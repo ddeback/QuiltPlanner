@@ -378,6 +378,14 @@
     return write('fabrics', (s) => putAllFabrics(s, fabrics));
   }
 
+  // A hand-edited or damaged project could be drawn at one size or hand and planned at another. Each value goes
+  // through Number() (so "2" is 2): a scale must be finite and above 0, else 1; a flip below 0 is -1, else 1.
+  function repairPiece(piece) {
+    const scale = Number(piece.scale);
+    const flip = (v) => (Number(v) < 0 ? -1 : 1);
+    return { ...piece, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, flipX: flip(piece.flipX), flipY: flip(piece.flipY) };
+  }
+
   async function load() {
     const project = await read('kv', (s) => s.get('project'));
     const fabrics = await read('fabrics', (s) => s.getAll());
@@ -389,7 +397,7 @@
       state.quilt = { ...defaultQuilt(), ...project.quilt };
       state.shapes = project.shapes || [];
       state.fabrics = ordered;
-      state.pieces = project.pieces || [];
+      state.pieces = (project.pieces || []).map(repairPiece);
       state.locked = !!project.locked;
     } else {
       newProject(true);
@@ -436,12 +444,13 @@
     if (!data || data.app !== 'quilt-designer' || !Array.isArray(data.pieces)) {
       throw new Error('This file is not a Quilt Designer project.');
     }
+    const pieces = data.pieces.map(repairPiece); // before any state changes, so a piece that cannot be read leaves the open quilt alone
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = data.name || 'Untitled quilt';
     state.quilt = { ...defaultQuilt(), ...data.quilt };
     state.shapes = data.shapes || [];
     state.fabrics = data.fabrics || [];
-    state.pieces = data.pieces;
+    state.pieces = pieces;
     state.locked = !!data.locked;
     replaceAllFabrics(state.fabrics);
     saveProject();

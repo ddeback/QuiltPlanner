@@ -102,7 +102,8 @@
   }
 
   // An outline must not come out short: a cut that is bigger than the exact size by more than 1/16″ is called odd.
-  const overCut = (cut, exact) => cut - exact > 0.0625 + EPS;
+  const ODD_MARGIN = 0.0625;
+  const overCut = (cut, exact) => cut - exact > ODD_MARGIN + EPS;
 
   // ---------------------------------------------------------------- squares and rectangles
   // a and b are the finished sides, already scaled and snapped.
@@ -376,6 +377,6 @@
 
   Q.cutPlan = {
     settings, settingRanges: SETTING_RANGES, tolerance: EPS, roundUp, snapEighth, formatInches, formatYards, cleanOutline,
-    perStrip, recipeFor, overCut, pieceScale, isFlipped, pieceHand, rows,
+    perStrip, recipeFor, overCut, oddMargin: ODD_MARGIN, pieceScale, isFlipped, pieceHand, rows,
   };
 })((window.Q = window.Q || {}));

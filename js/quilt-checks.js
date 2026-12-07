@@ -29,7 +29,7 @@
       if (shape && !outlineOk.has(shape)) outlineOk.set(shape, Q.cutPlan.cleanOutline(shape.points) !== null);
       if (!shape || !outlineOk.get(shape)) { unreadable.push({ piece }); continue; }
       const points = Q.geo.pieceWorldPoints(piece, shape);
-      readable.push({ piece, shape, points, box: Q.geo.bounds(points), scale: piece.scale || 1 });
+      readable.push({ piece, shape, points, box: Q.geo.bounds(points), scale: Q.cutPlan.pieceScale(piece) });
     }
     return { readable, unreadable };
   }

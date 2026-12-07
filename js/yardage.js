@@ -162,5 +162,5 @@
     };
   }
 
-  Q.yardage = { planRow, fabricAmounts, quiltBox, backingOptions, binding, finishing };
+  Q.yardage = { planRow, fabricAmounts, quiltBox, backingOptions, binding, finishing, squaringInches: SQUARING_INCHES };
 })((window.Q = window.Q || {}));

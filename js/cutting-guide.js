@@ -9,6 +9,8 @@
   const WIDE_BACKING_LABEL = '108″ wide backing';
 
   const F = (x) => Q.cutPlan.formatInches(x);
+  // F reads to the nearest eighth, so a finer margin such as 0.0625 is written as a ruler fraction: '1⁄16″'.
+  const unitFraction = (x) => '1⁄' + Math.round(1 / x) + '″';
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
   const sizes = (list) => list.map(F).join(' × ');
@@ -47,7 +49,7 @@
     }
     if (odd.length) {
       const n = rowPieces(odd);
-      checks.push(rowCheck('odd', 'info', odd, plural(n, 'piece') + (n === 1 ? ' has' : ' have') + ' an odd size: the cut is rounded up by more than 1⁄16″'));
+      checks.push(rowCheck('odd', 'info', odd, plural(n, 'piece') + (n === 1 ? ' has' : ' have') + ' an odd size: the cut is rounded up by more than ' + unitFraction(Q.cutPlan.oddMargin)));
     }
     return checks;
   }
@@ -241,7 +243,7 @@
         <tr><th scope="col">FABRIC</th><th scope="col" class="num">CUTS USE</th><th scope="col" class="num">NEEDED</th><th scope="col">HAVE</th><th scope="col">BUY</th></tr>
         ${rows}${finishingRowsHtml(guide)}
       </table>
-      <p class="cg-legend">Each cut size has its own strips, so a few small cuts can need more fabric than they seem to. NEEDED adds ${guide.settings.waste}% and 2″ to what the cuts use.</p>${guide.finishingNote ? `
+      <p class="cg-legend">Each cut size has its own strips, so a few small cuts can need more fabric than they seem to. NEEDED adds ${guide.settings.waste}% and ${F(Q.yardage.squaringInches)} to what the cuts use.</p>${guide.finishingNote ? `
       <p class="cg-legend">${guide.finishingNote}</p>` : ''}`;
   }
 
@@ -366,6 +368,15 @@
     return canvas.toDataURL('image/png');
   }
 
+  // The picture, or '' when it cannot be drawn; the quilter hears of a failure only while its opening is current.
+  function drawPicture(state, isCurrent) {
+    return renderPicture(state).catch((err) => {
+      console.error(err);
+      if (isCurrent()) Q.ui.toast('The quilt picture could not be drawn; the guide will print without it');
+      return '';
+    });
+  }
+
   // ---------------------------------------------------------------- printing
   const PRINT_CLASS = 'cutting-guide';
   const PAGE_RULE = '@page { size: portrait; margin: 12mm; }';
@@ -423,11 +434,7 @@
     const opening = ++ui.opening;
     ui.picture = '';
     ui.printBtn.disabled = true;
-    ui.picturePending = renderPicture(Q.store.state)
-      .catch((err) => {
-        console.error(err);
-        return '';
-      })
+    ui.picturePending = drawPicture(Q.store.state, () => opening === ui.opening)
       .then((url) => {
         if (opening !== ui.opening) return '';
         ui.picture = url;
@@ -438,8 +445,10 @@
   }
 
   async function print() {
+    saveFocusedSetting();
     const picture = await ui.picturePending;
     fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(picture));
+    // decode() rejects (EncodingError) when the image failed to load or is corrupt; print the guide without it rather than not at all.
     await Promise.all([...ui.printArea.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
     window.print();
   }
@@ -448,6 +457,7 @@
   function onBeforePrint() {
     if (!ui.dialog.open || ui.printArea.classList.contains(PRINT_CLASS)) return;
     try {
+      saveFocusedSetting();
       fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(ui.picture));
     } catch (err) {
       reportError(err);
@@ -471,13 +481,24 @@
     return result;
   }
 
+  const settingInUse = (field) => String(Q.cutPlan.settings(Q.store.state.quilt)[SETTING_KEYS[field]]);
+
   // A refused value leaves the setting as it was.
-  function onSettingChange(e) {
-    const input = e.target, field = input.dataset.setting;
-    if (!field) return;
+  function saveSettingBox(input) {
+    const field = input.dataset.setting;
     const result = checkSettingBox(ui.settingInputs, input);
     if (result.ok) Q.store.setCuttingSettings({ [field]: result.value });
-    input.value = String(Q.cutPlan.settings(Q.store.state.quilt)[SETTING_KEYS[field]]);
+    input.value = settingInUse(field);
+  }
+
+  function onSettingChange(e) {
+    if (e.target.dataset.setting) saveSettingBox(e.target);
+  }
+
+  // Ctrl+P fires no change event, so a box still being typed in is saved here before the guide is built for printing.
+  function saveFocusedSetting() {
+    const input = document.activeElement;
+    if (ui.settingInputs.includes(input) && input.value !== settingInUse(input.dataset.setting)) saveSettingBox(input);
   }
 
   function clearSettingMessages(inputs) {
@@ -524,5 +545,5 @@
     });
   }
 
-  Q.cuttingGuide = { build, rowText, guideHtml, outlineSvg, acceptSetting, checkSettingBox, pictureDpi, shouldRerender, fillPrintArea, clearPrintArea, print, cutLine, buyTextByFabric, init };
+  Q.cuttingGuide = { build, rowText, guideHtml, outlineSvg, acceptSetting, checkSettingBox, pictureDpi, drawPicture, shouldRerender, fillPrintArea, clearPrintArea, print, cutLine, buyTextByFabric, init };
 })((window.Q = window.Q || {}));
