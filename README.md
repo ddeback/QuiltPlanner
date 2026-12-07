@@ -66,12 +66,10 @@ The app itself needs nothing but a browser. These dev-only checks keep it that w
 tests/index.html                  Browser tests: open it in any browser, from disk is fine
 tests/run.sh                      Runs the browser tests in headless Chrome or Chromium
 tests/check-offline-cache.sh      Every app file is listed in the offline cache (sw.js)
+tests/check-offline-cache.test.sh Tests for that check
 ast-grep scan                     Browser-only lint rules (.ast-grep/rules): no ES modules, no remote requests
 ast-grep test --skip-snapshot-tests   Tests for those lint rules
 ```
-
-`.github/workflows/checks.yml` runs all of them on pull requests and on pushes to other branches.
-The deploy workflow runs them first and stops if any fail.
 
 ## Hosting on GitHub Pages
 

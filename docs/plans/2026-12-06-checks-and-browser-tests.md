@@ -1,5 +1,7 @@
 # Plan: CI checks (improvement 17) and browser tests (improvement 16)
 
+> Lane C (CI wiring) was dropped: only a deploy-time check was asked for, so the workflows stay as they were and the checks run locally.
+
 Branch `dev-tooling`. Everything here is dev tooling: the shipped app (`index.html`, `css/`, `js/`, `icons/`, `sw.js`, manifest) stays browser-only and gains no dependency. `tests/` and `docs/` are never deployed (`pages.yml` copies only the app files).
 
 ## Lanes

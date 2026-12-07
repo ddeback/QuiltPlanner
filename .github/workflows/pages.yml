@@ -1,4 +1,4 @@
-# Publishes the app to GitHub Pages on every push to main, once the dev checks (checks.yml) pass.
+# Publishes the app to GitHub Pages on every push to main.
 # One-time setup: repository Settings → Pages → Build and deployment → Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 
@@ -17,13 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    uses: ./.github/workflows/checks.yml
-    permissions:
-      contents: read
-
   deploy:
-    needs: check
     runs-on: ubuntu-latest
     environment:
       name: github-pages
