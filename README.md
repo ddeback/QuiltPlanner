@@ -104,15 +104,7 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys.
 
 ## Development
 
-The app itself needs nothing but a browser. These dev-only checks keep it that way, and none of
-them ship. `tests/run.sh` needs Chrome or Chromium.
-
-| Command | What it checks |
-|---|---|
-| `tests/index.html` | Browser tests: open it in any browser, from disk is fine |
-| `tests/run.sh` | The same tests in headless Chrome or Chromium |
-| `tests/check-offline-cache.sh` | Every app file is listed in the offline cache (`sw.js`) |
-| `tests/check-offline-cache.test.sh` | Tests for that check |
+The app itself needs nothing but a browser.
 
 ### Keeping it browser-only
 
@@ -146,7 +138,6 @@ js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard shortcuts
-tests/                    Browser tests and the offline-cache check (dev only)
 ```
 
 </details>
