@@ -10,3 +10,4 @@ node_modules/
 /.ast-grep/
 /sgconfig.yml
 /tests/
+/docs/plans/
