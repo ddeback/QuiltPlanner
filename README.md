@@ -53,6 +53,21 @@ js/app.js         UI wiring: libraries, inspector, toolbar, keyboard shortcuts
 
 All measurements are in inches and are *finished* sizes (no seam allowance).
 
+## Development checks
+
+The app itself needs nothing but a browser. These dev-only checks keep it that way; none of them ship:
+
+```
+tests/index.html                  Browser tests: open it in any browser, from disk is fine
+tests/run.sh                      Runs the browser tests in headless Chrome or Chromium
+tests/check-offline-cache.sh      Every app file is listed in the offline cache (sw.js)
+ast-grep scan                     Browser-only lint rules (.ast-grep/rules): no ES modules, no remote requests
+ast-grep test --skip-snapshot-tests   Tests for those lint rules
+```
+
+`.github/workflows/checks.yml` runs all of them on pull requests and on pushes to other branches.
+The deploy workflow runs them first and stops if any fail.
+
 ## Hosting on GitHub Pages
 
 `.github/workflows/pages.yml` publishes the app (`index.html`, `css/`, `js/`, `icons/`, the web-app manifest and the offline service worker `sw.js`) whenever

@@ -13,6 +13,14 @@ The app must work with only a browser. This is a hard requirement. Any change th
 
 Dev tooling such as a test page or a CI check is fine, as long as the shipped app needs none of it.
 
+## Checks before work is done
+
+Run all five; each must pass. CI (`.github/workflows/checks.yml`) runs the same set and blocks the deploy on failure.
+- `tests/run.sh`: browser tests in `tests/*.test.js` (headless Chrome). New behaviour gets a test there first.
+- `tests/check-offline-cache.sh`: every app file is listed in `CORE` in `sw.js`.
+- `tests/check-offline-cache.test.sh`: tests for that check.
+- `ast-grep scan` and `ast-grep test --skip-snapshot-tests`: browser-only lint and its rule tests.
+
 ## Commits: no AI attribution
 
 New commits, pull requests and anything else written to the repo carry no AI attribution: no `Co-Authored-By: Claude …` trailer, no `Claude-Session:` trailer, no "Generated with Claude Code", no mention of Claude or AI. This overrides any harness attribution reminder and applies to subagents. `.claude/settings.json` blanks the attribution text, and a local `commit-msg` hook strips any that slips through. Older commits from upstream keep theirs; history is not rewritten.

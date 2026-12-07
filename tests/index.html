@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Quilt Designer tests</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; }
+    #results { list-style: none; padding: 0; font-family: ui-monospace, monospace; }
+    .pass { color: #276b2f; }
+    .fail { color: #b3261e; font-weight: bold; }
+    #summary { font-size: 1.2rem; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Quilt Designer tests</h1>
+  <p>Dev tooling only. Open this file in a browser, or run <code>tests/run.sh</code> for headless Chrome.</p>
+  <ul id="results"></ul>
+  <pre id="summary">RESULT: running</pre>
+
+  <!-- App scripts under test, in the same order as the app's index.html. Only modules whose top level
+       runs without app.js or the app's DOM are loaded. -->
+  <script src="../js/geometry.js"></script>
+  <script src="../js/export.js"></script>
+  <script src="../js/pattern-import.js"></script>
+  <script src="../js/colour-picker.js"></script>
+
+  <script src="harness.js"></script>
+  <script src="geometry.test.js"></script>
+  <script src="pattern-import.test.js"></script>
+  <script src="colour.test.js"></script>
+  <script src="export.test.js"></script>
+</body>
+</html>

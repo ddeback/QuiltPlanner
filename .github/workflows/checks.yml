@@ -1,0 +1,34 @@
+# Dev checks: browser-only lint rules, offline-cache completeness and the browser test page.
+# Runs on pushes to other branches and on pull requests; the deploy workflow calls it for main,
+# so a failing check blocks the deploy.
+name: Checks
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ast-grep
+        run: pipx install ast-grep-cli==0.51.2
+
+      - name: Lint rule tests
+        run: ast-grep test --skip-snapshot-tests
+
+      - name: Browser-only lint
+        run: ast-grep scan
+
+      - name: Offline cache lists every app file
+        run: tests/check-offline-cache.sh
+
+      - name: Browser tests (headless Chrome)
+        run: tests/run.sh
