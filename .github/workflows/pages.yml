@@ -1,0 +1,61 @@
+# Publishes Quilt Designer to GitHub Pages on every push to main.
+# One-time setup: repository Settings → Pages → Build and deployment → Source: "GitHub Actions".
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+
+      # Only the app itself is published: no README, notes or repo files.
+      - name: Collect the app files
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js icons css js _site/
+
+      # Stamp this release onto every CSS/JS link and the offline cache name,
+      # so browsers never mix old and new files after an update.
+      - name: Stamp the release
+        run: |
+          VERSION="${GITHUB_SHA::8}"
+          sed -i "s/?v=dev/?v=${VERSION}/g" _site/index.html
+          sed -i "s/quilt-planner-dev/quilt-planner-${VERSION}/" _site/sw.js
+          if grep -q '?v=dev' _site/index.html || grep -q 'quilt-planner-dev' _site/sw.js; then
+            echo "::error::A dev stamp was left unchanged"; exit 1
+          fi
+
+      # The offline cache installs only if every file it lists exists:
+      # stop the deploy if a file was renamed or never added.
+      - name: Check the offline file list
+        run: |
+          missing=0
+          for f in $(sed -n "/^const CORE/,/^];/p" _site/sw.js | grep -o "'[^']*'" | tr -d "'"); do
+            [ "$f" = "./" ] && continue
+            [ -f "_site/$f" ] || { echo "::error::sw.js lists $f but it is not in the site"; missing=1; }
+          done
+          exit $missing
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
