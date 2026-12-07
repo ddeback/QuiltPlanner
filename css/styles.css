@@ -337,6 +337,17 @@ kbd {
   border-radius: 5px; font: 12px/1.4 var(--font); background: var(--panel-2); color: var(--text);
 }
 
+/* ---------------------------------------------------------------- save banner & storage line */
+.save-banner {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 45;
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px);
+  padding: 10px 10px 10px 16px; border: 1px solid var(--accent); border-radius: var(--radius);
+  background: var(--accent-soft); color: var(--text); font-size: 13.5px; box-shadow: var(--shadow);
+}
+.save-banner[hidden] { display: none; }
+.save-banner .btn { flex: none; }
+.storage-line { margin: 0; font-size: 12.5px; color: var(--muted); }
+
 /* ---------------------------------------------------------------- toast & tooltip */
 .toast {
   position: fixed; left: 50%; bottom: 76px; transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
@@ -501,6 +512,7 @@ button, .shape-item, .fabric-item { -webkit-tap-highlight-color: transparent; to
   .btn { height: 40px; }
   .btn.sm { height: 38px; }
   .toast { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 72px); }
+  .save-banner { left: 10px; right: 66px; transform: none; width: auto; max-width: none; } /* clear of the float bar */
 
   /* dialogs go full screen (except small confirmations) */
   .modal:not(.modal-sm) { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }

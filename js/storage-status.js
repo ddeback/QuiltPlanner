@@ -1,0 +1,123 @@
+/* Storage status: warn when autosave fails, ask the browser to keep the data, show storage use.
+ * Everything stays in the browser; the store reports save failures through saveStatus(). */
+(function (Q) {
+  'use strict';
+
+  const ASKED_KEY = 'quilt-designer.persist-asked';
+
+  function formatBytes(n) {
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = n, i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+      v /= 1024;
+      i++;
+    }
+    const shown = i === 0 || v >= 10 ? Math.round(v) : +v.toFixed(1);
+    return `${shown} ${units[i]}`;
+  }
+
+  function bannerText(status) {
+    if (!status || status.ok) return '';
+    if (status.reason === 'unavailable') {
+      return "This browser isn't letting the quilt save itself (private browsing can do this).";
+    }
+    if (status.reason === 'quota') return "This browser's storage is full, so your latest changes aren't saved.";
+    return "Saving failed, so your latest changes aren't saved in this browser.";
+  }
+
+  function renderBanner(el, status, onSave) {
+    const text = bannerText(status);
+    el.hidden = !text;
+    if (!text) return;
+    el.textContent = '';
+    const msg = document.createElement('span');
+    msg.textContent = `${text} Save a quilt file to keep a copy.`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn primary';
+    btn.textContent = 'Save quilt file';
+    btn.onclick = onSave;
+    el.append(msg, btn);
+  }
+
+  // Ask once, the first time the user adds a photo fabric: that's when losing data starts to hurt.
+  // Fabrics already in the library when this starts (the sample prints) don't count.
+  function makePersistAsker({ storage, memory, initialFabrics }) {
+    const known = new Set(initialFabrics.filter((f) => f.kind === 'image').map((f) => f.id));
+    return async function maybeAsk(fabrics) {
+      let added = false;
+      for (const f of fabrics) {
+        if (f.kind === 'image' && !known.has(f.id)) {
+          known.add(f.id);
+          added = true;
+        }
+      }
+      if (!added || !storage || typeof storage.persist !== 'function' || memory.getItem(ASKED_KEY)) return false;
+      try {
+        if (await storage.persisted()) return false;
+        memory.setItem(ASKED_KEY, '1');
+        await storage.persist();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    };
+  }
+
+  async function storageLine(storage) {
+    if (!storage || typeof storage.estimate !== 'function') return '';
+    try {
+      const [{ usage = 0 }, kept] = await Promise.all([
+        storage.estimate(),
+        typeof storage.persisted === 'function' ? storage.persisted() : false,
+      ]);
+      return `Saved in this browser · ${formatBytes(usage)} · ${kept ? 'kept safe' : 'may be cleared by the browser'}`;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  async function fillStorageLine(el, storage = navigator.storage) {
+    if (!el) return;
+    const line = await storageLine(storage);
+    el.textContent = line;
+    (el.closest('.insp-section') || el).hidden = !line;
+  }
+
+  // localStorage can be missing or throw (some file:// and privacy settings); forgetting is harmless.
+  const safeMemory = {
+    getItem(k) {
+      try {
+        return localStorage.getItem(k);
+      } catch (e) {
+        return null;
+      }
+    },
+    setItem(k, v) {
+      try {
+        localStorage.setItem(k, v);
+      } catch (e) {
+        /* nothing to remember with */
+      }
+    },
+  };
+
+  // Call after the store has loaded, so the starting fabrics are known.
+  function init({ save, container = document.body, store = Q.store, storage = navigator.storage, memory = safeMemory } = {}) {
+    const banner = document.createElement('div');
+    banner.className = 'save-banner';
+    banner.setAttribute('role', 'alert');
+    banner.hidden = true;
+    container.append(banner);
+
+    const status = () => (typeof store.saveStatus === 'function' ? store.saveStatus() : { ok: true });
+    const maybeAsk = makePersistAsker({ storage, memory, initialFabrics: store.state.fabrics });
+    renderBanner(banner, status(), save);
+    store.subscribe((reason) => {
+      if (reason === 'save-status') renderBanner(banner, status(), save);
+      else if (reason === 'fabrics' || reason === 'load') maybeAsk(store.state.fabrics);
+    });
+  }
+
+  Q.storageStatus = { init, formatBytes, bannerText, renderBanner, makePersistAsker, storageLine, fillStorageLine };
+})((window.Q = window.Q || {}));

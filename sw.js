@@ -9,6 +9,7 @@ const CORE = [
   'js/geometry.js',
   'js/samples.js',
   'js/store.js',
+  'js/storage-status.js',
   'js/editor.js',
   'js/builder.js',
   'js/export.js',

@@ -114,15 +114,35 @@
   }
 
   // ---------------- history ----------------
-  // Fabrics are kept out of history (they can be large); everything else is undoable.
+  // Snapshots hold fabric metadata but not image data (it can be large). Photos stay in fabricImages
+  // for the session instead, so undoing a delete brings the photo back.
   const history = { past: [], future: [], limit: 150 };
+  const fabricImages = new Map(); // fabric id -> dataUrl
+
+  function withoutImage(fabric) {
+    const { dataUrl, ...meta } = fabric;
+    return meta;
+  }
+
   const snapshot = () =>
-    JSON.stringify({ name: state.name, quilt: state.quilt, shapes: state.shapes, pieces: state.pieces });
+    JSON.stringify({
+      name: state.name,
+      quilt: state.quilt,
+      shapes: state.shapes,
+      fabrics: state.fabrics.map(withoutImage),
+      pieces: state.pieces,
+    });
+
+  function rememberImages() {
+    for (const f of state.fabrics) if (f.dataUrl) fabricImages.set(f.id, f.dataUrl);
+  }
 
   let lastSnap = null;
   function resetHistory() {
     history.past = [];
     history.future = [];
+    fabricImages.clear();
+    rememberImages();
     lastSnap = snapshot();
   }
 
@@ -130,6 +150,7 @@
   function commit(reason = 'change') {
     const snap = snapshot();
     if (snap === lastSnap) return;
+    rememberImages();
     history.past.push(lastSnap);
     if (history.past.length > history.limit) history.past.shift();
     history.future = [];
@@ -143,11 +164,30 @@
     state.name = s.name;
     state.quilt = s.quilt;
     state.shapes = s.shapes;
-    const fabricIds = new Set(state.fabrics.map((f) => f.id));
-    state.pieces = s.pieces.map((p) => (p.fabricId && !fabricIds.has(p.fabricId) ? { ...p, fabricId: null } : p));
+    restoreFabrics(s.fabrics);
+    state.pieces = s.pieces;
     lastSnap = snap;
     scheduleSave();
     emit('history');
+  }
+
+  // Rebuilds the library from snapshot metadata plus the session's images, then brings IndexedDB and
+  // the object URLs in line: fabrics that came back or changed are written, ones that went are deleted.
+  function restoreFabrics(metas) {
+    const current = new Map(state.fabrics.map((f) => [f.id, f]));
+    state.fabrics = metas.map((meta) => {
+      const f = fabricImages.has(meta.id) ? { ...meta, dataUrl: fabricImages.get(meta.id) } : meta;
+      const old = current.get(meta.id);
+      current.delete(meta.id);
+      if (old && old.dataUrl === f.dataUrl && JSON.stringify(withoutImage(old)) === JSON.stringify(meta)) return old;
+      if (old && old.dataUrl !== f.dataUrl) releaseFabricAsset(f.id);
+      saveFabric(f);
+      return f;
+    });
+    for (const id of current.keys()) {
+      releaseFabricAsset(id);
+      deleteFabricRecord(id);
+    }
   }
 
   function undo() {
@@ -165,41 +205,116 @@
   }
 
   // ---------------- persistence ----------------
-  const DB_NAME = 'quilt-designer';
+  // A page may set QUILT_STORE_OPTIONS = { dbName, indexedDB } before this file loads; the test page
+  // does, so tests never touch the real autosave. The app sets neither.
+  const storeOptions = window.QUILT_STORE_OPTIONS || {};
+  const DB_NAME = storeOptions.dbName || 'quilt-designer';
+  // IndexedDB is missing, refused (some private modes) or failed to open.
+  class StorageUnavailable extends Error {}
+  const errorText = (err) => (err && err.message) || String(err);
+
   let dbPromise = null;
   function db() {
     if (!dbPromise) {
-      dbPromise = new Promise((resolve) => {
-        try {
-          const req = indexedDB.open(DB_NAME, 1);
-          req.onupgradeneeded = () => {
-            const d = req.result;
-            d.createObjectStore('kv');
-            d.createObjectStore('fabrics', { keyPath: 'id' });
-          };
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => resolve(null);
-        } catch (e) {
-          resolve(null);
-        }
+      const opening = new Promise((resolve, reject) => {
+        const factory = 'indexedDB' in storeOptions ? storeOptions.indexedDB : window.indexedDB;
+        if (!factory) throw new Error('This browser has no IndexedDB storage.');
+        const req = factory.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          d.createObjectStore('kv');
+          d.createObjectStore('fabrics', { keyPath: 'id' });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      }).catch((cause) => {
+        if (dbPromise === opening) dbPromise = null; // the next save tries again
+        throw new StorageUnavailable(errorText(cause), { cause });
       });
+      dbPromise = opening;
     }
     return dbPromise;
   }
 
-  async function tx(storeName, mode, fn) {
+  // Drops the connection so the next read or write reopens it with the current QUILT_STORE_OPTIONS
+  // (tests swap QUILT_STORE_OPTIONS.indexedDB this way).
+  function closeDatabase() {
+    const pending = dbPromise;
+    dbPromise = null;
+    // An open that failed has nothing to close; its failure was already reported.
+    return pending ? pending.then((d) => d.close(), () => {}) : Promise.resolve();
+  }
+
+  // One transaction over storeNames; fn gets the first store and the transaction. Resolves with the
+  // last request's result and rejects with the error that ended the transaction.
+  async function tx(storeNames, mode, fn) {
+    const names = [].concat(storeNames);
     const d = await db();
-    if (!d) return null;
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      const t = d.transaction(names, mode);
+      // A failed request aborts its transaction, and a full disk (QuotaExceededError) only shows as an abort.
+      t.onabort = () => reject(t.error || new Error('The browser cancelled the save.'));
+      let result;
       try {
-        const t = d.transaction(storeName, mode);
-        const result = fn(t.objectStore(storeName));
-        t.oncomplete = () => resolve(result && 'result' in result ? result.result : true);
-        t.onerror = () => resolve(null);
-      } catch (e) {
-        resolve(null);
+        result = fn(t.objectStore(names[0]), t);
+      } catch (err) {
+        t.abort(); // no partial writes
+        throw err;
       }
+      t.oncomplete = () => resolve(result && 'result' in result ? result.result : true);
     });
+  }
+
+  // ---------------- save status ----------------
+  let status = { ok: true };
+  // A fabric write failed, so the stored library may be stale: saving is not ok until the next
+  // project save has rewritten it.
+  let fabricsUnsaved = false;
+  const writesInFlight = new Set();
+
+  function saveStatus() {
+    return { ...status };
+  }
+
+  function setSaveStatus(next) {
+    const changed = next.ok !== status.ok || next.reason !== status.reason;
+    status = next;
+    if (changed) emit('save-status');
+  }
+
+  function saveFailed(err) {
+    let reason = 'error';
+    if (err instanceof StorageUnavailable) reason = 'unavailable';
+    else if (err && err.name === 'QuotaExceededError') reason = 'quota';
+    setSaveStatus({ ok: false, reason, message: errorText(err) });
+  }
+
+  // Every write reports to saveStatus and resolves true or false, never rejects, so callers may fire and forget.
+  function write(storeNames, fn) {
+    const done = tx(storeNames, 'readwrite', fn).then(
+      () => {
+        if (!fabricsUnsaved) setSaveStatus({ ok: true });
+        return true;
+      },
+      (err) => {
+        if ([].concat(storeNames).includes('fabrics')) fabricsUnsaved = true;
+        saveFailed(err);
+        return false;
+      }
+    );
+    writesInFlight.add(done);
+    done.then(() => writesInFlight.delete(done));
+    return done;
+  }
+
+  // Reads fall back to null so the app keeps working in memory; the failure shows in saveStatus.
+  async function read(storeName, fn) {
+    try {
+      return await tx(storeName, 'readonly', fn);
+    } catch (err) {
+      saveFailed(err);
+      return null;
+    }
   }
 
   let saveTimer = null;
@@ -217,27 +332,43 @@
       locked: state.locked,
       fabricOrder: state.fabrics.map((f) => f.id),
     };
-    return tx('kv', 'readwrite', (s) => s.put(project, 'project'));
-  }
-
-  function saveFabric(f) {
-    return tx('fabrics', 'readwrite', (s) => s.put(f));
-  }
-
-  function deleteFabricRecord(id) {
-    return tx('fabrics', 'readwrite', (s) => s.delete(id));
-  }
-
-  function replaceAllFabrics(fabrics) {
-    return tx('fabrics', 'readwrite', (s) => {
-      s.clear();
-      for (const f of fabrics) s.put(f);
+    const rewriteFabrics = fabricsUnsaved;
+    fabricsUnsaved = false; // a failed rewrite sets it again
+    return write(rewriteFabrics ? ['kv', 'fabrics'] : 'kv', (kv, t) => {
+      kv.put(project, 'project');
+      if (rewriteFabrics) putAllFabrics(t.objectStore('fabrics'), state.fabrics);
     });
   }
 
+  // Writes the project now instead of after the autosave delay, and resolves with saveStatus() once
+  // every write started so far has finished.
+  async function saveNow() {
+    clearTimeout(saveTimer);
+    saveProject();
+    await Promise.all(writesInFlight);
+    return saveStatus();
+  }
+
+  function saveFabric(f) {
+    return write('fabrics', (s) => s.put(f));
+  }
+
+  function deleteFabricRecord(id) {
+    return write('fabrics', (s) => s.delete(id));
+  }
+
+  function putAllFabrics(fabricStore, fabrics) {
+    fabricStore.clear();
+    for (const f of fabrics) fabricStore.put(f);
+  }
+
+  function replaceAllFabrics(fabrics) {
+    return write('fabrics', (s) => putAllFabrics(s, fabrics));
+  }
+
   async function load() {
-    const project = await tx('kv', 'readonly', (s) => s.get('project'));
-    const fabrics = await tx('fabrics', 'readonly', (s) => s.getAll());
+    const project = await read('kv', (s) => s.get('project'));
+    const fabrics = await read('fabrics', (s) => s.getAll());
     if (project && project.quilt) {
       const byId = new Map((fabrics || []).map((f) => [f.id, f]));
       const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
@@ -313,12 +444,14 @@
     emit('lock');
   }
 
-  function addFabric(fabric) {
+  // { commit: false } leaves the undo step to the caller's own commit, so a pattern import that adds
+  // several fabrics and then its pieces stays one step.
+  function addFabric(fabric, options = {}) {
     const f = { id: uid('fab'), ...fabric };
     state.fabrics.push(f);
     saveFabric(f);
-    saveProject();
-    emit('fabrics');
+    if (options.commit === false) emit('fabrics');
+    else commit('fabrics');
     return f;
   }
 
@@ -327,7 +460,7 @@
     if (!f) return;
     Object.assign(f, changes);
     saveFabric(f);
-    emit('fabrics');
+    commit('fabrics');
   }
 
   function removeFabric(id) {
@@ -336,8 +469,6 @@
     releaseFabricAsset(id);
     deleteFabricRecord(id);
     commit('fabrics');
-    saveProject();
-    emit('fabrics');
   }
 
   function moveFabric(id, toIndex) {
@@ -345,8 +476,7 @@
     if (i < 0) return;
     const [f] = state.fabrics.splice(i, 1);
     state.fabrics.splice(Math.max(0, Math.min(toIndex, state.fabrics.length)), 0, f);
-    saveProject();
-    emit('fabrics');
+    commit('fabrics');
   }
 
   Q.store = {
@@ -357,11 +487,15 @@
     commit,
     undo,
     redo,
+    snapshot,
     canUndo: () => history.past.length > 0,
     canRedo: () => history.future.length > 0,
     setLocked,
     load,
     newProject,
+    saveNow,
+    saveStatus,
+    closeDatabase,
     exportProjectFile,
     importProjectFile,
     shapeById,

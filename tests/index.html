@@ -24,10 +24,18 @@
   <script src="../js/pattern-import.js"></script>
   <script src="../js/colour-picker.js"></script>
 
+  <!-- The store must never open the real autosave database from a test page. -->
+  <script>window.QUILT_STORE_OPTIONS = { dbName: 'quilt-designer-tests' };</script>
+  <script src="../js/samples.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="../js/storage-status.js"></script>
+
   <script src="harness.js"></script>
   <script src="geometry.test.js"></script>
   <script src="pattern-import.test.js"></script>
   <script src="colour.test.js"></script>
   <script src="export.test.js"></script>
+  <script src="store.test.js"></script>
+  <script src="storage-status.test.js"></script>
 </body>
 </html>

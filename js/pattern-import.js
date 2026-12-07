@@ -471,7 +471,8 @@
     let name = colourName(group.rgb);
     for (let i = 2; takenNames.has(name); i++) name = `${colourName(group.rgb)} ${i}`;
     takenNames.add(name);
-    return Q.store.addFabric({ name, kind: 'color', color: group.hex });
+    // No undo step of its own: the import's single commit() below covers fabrics and pieces together.
+    return Q.store.addFabric({ name, kind: 'color', color: group.hex }, { commit: false });
   }
 
   function applyResult(result, cellSize, mode) {

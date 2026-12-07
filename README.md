@@ -34,7 +34,11 @@ No build step, no server, no dependencies — just open `index.html` in a modern
   shape: touch, slide to aim and lift to place each corner. It can be added to your home screen and
   works offline once it has been opened from the hosted site.
 - **Saving** – work is autosaved in the browser (IndexedDB). Use *Save* to download a
-  `.quilt` file you can open again later or on another computer.
+  `.quilt` file you can open again later or on another computer. If the browser can't save (storage
+  full, private browsing) a banner says so and offers to save a file instead. The app asks the browser
+  to keep its data the first time you add a photo fabric, and the Quilt panel shows how much is stored.
+- **Undo** – adding, editing, reordering or deleting a fabric can be undone like any other change;
+  a deleted photo comes back. A pattern import is one undo step.
 
 ## Project layout
 
@@ -44,6 +48,7 @@ css/styles.css    All styling
 js/geometry.js    Matrices, shape generators, piece transforms
 js/samples.js     Procedurally drawn sample prints
 js/store.js       State, undo/redo, autosave, project files
+js/storage-status.js  Save-failure banner, asks the browser to keep data, storage use
 js/editor.js      Quilt canvas: rendering, selection, drag/snap/rotate, zoom/pan
 js/builder.js     New/edit shape dialog (basic shapes + point-to-point drawing)
 js/export.js      Canvas renderer, PNG/JPEG/PDF export, printing

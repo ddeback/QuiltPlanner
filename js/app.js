@@ -339,13 +339,15 @@
         usageRows
           ? `<section class="insp-section"><h4>Fabric needed <small>(finished, no seam allowance)</small></h4><ul class="usage">${usageRows}</ul></section>`
           : ''
-      }`;
+      }
+      <section class="insp-section" hidden><h4>Storage</h4><p class="storage-line" id="storage-line"></p></section>`;
   }
 
   const colourButton = (id, c) =>
     `<button type="button" class="colour-btn" id="${id}"><i style="background:${c}"></i><span>${c}</span></button>`;
 
   function bindQuilt() {
+    Q.storageStatus.fillStorageLine($('#storage-line'));
     const q = () => S().quilt;
     const set = (changes) => {
       Object.assign(q(), changes);
@@ -773,6 +775,7 @@
 
   // ---------------------------------------------------------------- boot
   function refresh(reason) {
+    if (reason === 'save-status') return; // only the save banner cares (storage-status.js)
     if (reason === 'load' || reason === 'history' || reason === 'shapes') renderShapeLibrary();
     if (reason !== 'selection') {
       $('#project-name').value = S().name;
@@ -802,6 +805,7 @@
     store.subscribe(refresh);
     $('#inspector').addEventListener('focusout', () => setTimeout(() => inspectorStale && renderInspector()));
     await store.load();
+    Q.storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-wrap') });
     refresh('load');
   }
 
