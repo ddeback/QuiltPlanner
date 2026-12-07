@@ -22,6 +22,9 @@
       return "This browser isn't letting the quilt save itself (private browsing can do this).";
     }
     if (status.reason === 'quota') return "This browser's storage is full, so your latest changes aren't saved.";
+    if (status.reason === 'unread') {
+      return "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again.";
+    }
     return "Saving failed, so your latest changes aren't saved in this browser.";
   }
 
@@ -77,9 +80,15 @@
     }
   }
 
-  async function fillStorageLine(el, storage = navigator.storage) {
+  const saveStatusOf = (store) => (typeof store.saveStatus === 'function' ? store.saveStatus() : { ok: true });
+
+  // "Saved in this browser" is untrue while saving fails, so the line and its section go then. The status is
+  // asked again once the browser has measured, because a save can fail in the meantime.
+  async function fillStorageLine(el, storage = navigator.storage, store = Q.store) {
     if (!el) return;
-    const line = await storageLine(storage);
+    const isSaving = () => saveStatusOf(store).ok;
+    const measuredLine = isSaving() ? await storageLine(storage) : '';
+    const line = isSaving() ? measuredLine : '';
     el.textContent = line;
     (el.closest('.insp-section') || el).hidden = !line;
   }
@@ -110,12 +119,15 @@
     banner.hidden = true;
     container.append(banner);
 
-    const status = () => (typeof store.saveStatus === 'function' ? store.saveStatus() : { ok: true });
+    const status = () => saveStatusOf(store);
     const maybeAsk = makePersistAsker({ storage, memory, initialFabrics: store.state.fabrics });
     renderBanner(banner, status(), save);
     store.subscribe((reason) => {
-      if (reason === 'save-status') renderBanner(banner, status(), save);
-      else if (reason === 'fabrics' || reason === 'load') maybeAsk(store.state.fabrics);
+      if (reason === 'save-status') {
+        renderBanner(banner, status(), save);
+        // app.js does not redraw the quilt panel for this notice, so a storage line showing there is updated here.
+        fillStorageLine(document.getElementById('storage-line'), storage, store);
+      } else if (reason === 'fabrics' || reason === 'load') maybeAsk(store.state.fabrics);
     });
   }
 

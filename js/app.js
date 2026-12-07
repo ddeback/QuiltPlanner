@@ -220,9 +220,19 @@
     $('#fabric-color-field').hidden = !isColor;
     $('#fabric-width-field').hidden = isColor;
     $('#fabric-width-hint').hidden = isColor;
+    // Q.yardage calls by the yard 'yd'; the list, like a saved fabric, calls it 'yard'.
+    const unit = Q.yardage.unitFor(f);
+    $('#fabric-bought-as').value = unit === 'yd' ? 'yard' : unit;
+    updatePackHint();
     $('#fabric-delete').hidden = !f;
     updateFabricPreview();
     d.showModal();
+  }
+
+  // The hint explains the guide's pack line, so it shows only for the units that line covers (perPack above 0).
+  function updatePackHint() {
+    const precut = Q.yardage.units[$('#fabric-bought-as').value];
+    $('#fabric-pack-hint').hidden = !(precut && precut.perPack > 0);
   }
 
   function updateFabricPreview() {
@@ -242,15 +252,22 @@
     const d = $('#fabric-dialog');
     fabricPicker = Q.colourPicker.mount($('#fabric-colour-picker'), '#7a9e9f', updateFabricPreview);
     $('#fabric-width').addEventListener('input', updateFabricPreview);
+    $('#fabric-bought-as').addEventListener('change', updatePackHint);
     $('#fabric-save').addEventListener('click', () => {
       const name = $('#fabric-name').value.trim() || 'Fabric';
+      const boughtAs = $('#fabric-bought-as').value;
       if (fabricEditing) {
         const changes = { name };
         if (fabricEditing.kind === 'color') changes.color = fabricPicker.get();
         else changes.widthIn = Math.max(0.25, +$('#fabric-width').value || 8);
+        // 'yard' is written only where the fabric names a unit this version knows: an untouched fabric then saves
+        // unchanged (no undo step), and a boughtAs from a newer version stays.
+        if (boughtAs !== 'yard' || Q.yardage.unitFor(fabricEditing) !== 'yd') changes.boughtAs = boughtAs;
         store.updateFabric(fabricEditing.id, changes);
       } else {
-        const f = store.addFabric({ name, kind: 'color', color: fabricPicker.get() });
+        const fabric = { name, kind: 'color', color: fabricPicker.get() };
+        if (boughtAs !== 'yard') fabric.boughtAs = boughtAs;
+        const f = store.addFabric(fabric);
         if (editor.selection.size) editor.applyFabric(f.id);
       }
       d.close();
@@ -288,7 +305,7 @@
 
   function quiltHtml() {
     const q = S().quilt;
-    const usageRows = [...Q.cuttingGuide.buyTextByFabric(S())]
+    const usageRows = [...Q.cuttingPage.buyTextByFabric(S())]
       .map(([id, buy]) => {
         const f = id && store.fabricById(id);
         const sw = f ? `<i class="mini-swatch" style="${swatchStyle(f)}"></i>` : '<i class="mini-swatch empty"></i>';
@@ -301,18 +318,25 @@
     const snapOpts = [[1, '1″'], [0.5, '½″'], [0.25, '¼″'], [0.125, '⅛″']]
       .map(([v, l]) => `<option value="${v}" ${q.snapStep === v ? 'selected' : ''}>${l}</option>`)
       .join('');
+    const side = Q.quiltEdits.canvasSide, sideAttrs = `min="${side.min}" max="${side.max}" step="0.5"`;
     return `
       <div class="insp-head"><h3>Quilt</h3><p>${S().pieces.length} piece${S().pieces.length === 1 ? '' : 's'}</p></div>
       ${S().locked ? lockedNote() : ''}
       <section class="insp-section">
         <h4>Finished size</h4>
-        <div class="row gap">${field('Width', num('q-w', fmt(q.width), 'min="1" step="0.5"'))}${field('Height', num('q-h', fmt(q.height), 'min="1" step="0.5"'))}</div>
+        <div class="row gap">${field('Width', num('q-w', fmt(q.width), sideAttrs))}${field('Height', num('q-h', fmt(q.height), sideAttrs))}</div>
         <div class="presets">
           ${[['Baby', 36, 52], ['Throw', 50, 65], ['Twin', 70, 90], ['Queen', 90, 108], ['Mini', 24, 24]]
             .map(([n, w, h]) => `<button class="chip" data-size="${w}x${h}">${n}</button>`)
             .join('')}
         </div>
       </section>
+      ${S().locked ? '' : `<section class="insp-section">
+        <h4>Whole quilt</h4>
+        <button class="btn block" id="q-border" data-tool="border">Add a border</button>
+        <button class="btn block" id="q-sashing" data-tool="sashing">Add sashing</button>
+        <button class="btn block" id="q-resize" data-tool="resize">Resize the quilt</button>
+      </section>`}
       <section class="insp-section">
         <h4>Appearance</h4>
         <div class="row gap">
@@ -354,8 +378,21 @@
         if (v >= min) set({ [key]: v });
         else e.target.value = q()[key];
       });
-    onNum('q-w', 'width', 1);
-    onNum('q-h', 'height', 1);
+    // The canvas size is layout: it goes through the apply step, which refuses it while the layout is locked.
+    // canvasSize refuses a side outside the quilt's range, with the message the quilter sees.
+    const setCanvasSize = (size) => {
+      const result = Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), size));
+      if (result.reason === 'locked') editor.layoutLocked();
+      else if (!result.applied) toast(result.message);
+      return result.applied;
+    };
+    // An emptied box reads as 0, which canvasSize refuses like any other side out of range.
+    const onSize = (id, key) =>
+      $('#' + id).addEventListener('change', (e) => {
+        if (!setCanvasSize({ [key]: +e.target.value })) e.target.value = q()[key];
+      });
+    onSize('q-w', 'width');
+    onSize('q-h', 'height');
     onNum('q-grid', 'gridSize', 0.25);
     $('#q-snap').addEventListener('change', (e) => set({ snapStep: +e.target.value }));
     const pickInto = (id, key, title) =>
@@ -371,10 +408,11 @@
     for (const b of $$('[data-size]')) {
       b.addEventListener('click', () => {
         const [w, h] = b.dataset.size.split('x').map(Number);
-        set({ width: w, height: h });
-        editor.fit();
+        if (setCanvasSize({ width: w, height: h })) editor.fit();
       });
     }
+    // The Whole quilt section is absent while the layout is locked.
+    for (const b of $$('[data-tool]', $('#inspector'))) b.addEventListener('click', () => Q.quiltTools.open(b.dataset.tool));
   }
 
   function selectionHtml(sel) {
@@ -384,9 +422,10 @@
     const fabricIds = new Set(sel.map((p) => p.fabricId || ''));
     const fabric = fabricIds.size === 1 && store.fabricById([...fabricIds][0]);
     const fill = (single || sel[0]).fill || {};
-    const scales = new Set(sel.map((p) => p.scale || 1));
-    const scale = scales.size === 1 ? Math.round([...scales][0] * 100) : '';
-    const cut = Q.cuttingGuide.cutLine(S(), sel);
+    // Resizing there and back can leave a scale such as 0.9999999999999999, so pieces compare by the percent shown.
+    const percents = new Set(sel.map((p) => Math.round((p.scale || 1) * 100)));
+    const scale = percents.size === 1 ? [...percents][0] : '';
+    const cut = Q.cuttingPage.cutLine(S(), sel);
 
     let fabricBlock;
     if (fabric) {
@@ -628,10 +667,12 @@
     $('#btn-undo').addEventListener('click', () => store.undo());
     $('#btn-redo').addEventListener('click', () => store.redo());
     $('#btn-new').addEventListener('click', async () => {
-      const ok = await confirmDialog(
-        'Start a new quilt? The current design will be cleared (your shape and fabric libraries are kept). Save a file first if you want to keep it.',
-        'Start new'
-      );
+      // A saved quilt that could not be read left the default libraries in memory, so a new quilt replaces its own too.
+      const question =
+        store.saveStatus().reason === 'unread'
+          ? "Your saved quilt couldn't be read. Starting a new quilt saves over it, with its shapes and fabrics. To try reading it again, reload the page instead."
+          : 'Start a new quilt? The current design will be cleared (your shape and fabric libraries are kept). Save a file first if you want to keep it.';
+      const ok = await confirmDialog(question, 'Start new');
       if (ok) store.newProject(true);
     });
     $('#btn-save').addEventListener('click', () => {
@@ -644,6 +685,14 @@
       const file = e.target.files[0];
       e.target.value = '';
       if (!file) return;
+      // Opening a file lifts the store's hold on writes, so it saves over a saved quilt that could not be read.
+      if (store.saveStatus().reason === 'unread') {
+        const ok = await confirmDialog(
+          "Your saved quilt couldn't be read. Opening a file saves over it, with its shapes and fabrics. To try reading it again, reload the page instead.",
+          'Open file'
+        );
+        if (!ok) return;
+      }
       try {
         store.importProjectFile(await file.text());
         toast(`Opened “${S().name}”`);
@@ -772,7 +821,7 @@
 
   // ---------------------------------------------------------------- boot
   function refresh(reason) {
-    if (reason === 'save-status') return; // only the save banner cares (storage-status.js)
+    if (reason === 'save-status') return; // the save banner and the storage line follow it (storage-status.js)
     if (reason === 'load' || reason === 'history' || reason === 'shapes') renderShapeLibrary();
     if (reason !== 'selection') {
       $('#project-name').value = S().name;
@@ -798,6 +847,13 @@
     editor.frameSelection();
   }
 
+  // After a border, sashing or resize: show the whole quilt. The new pieces are not selected, so the quilt
+  // inspector and its tools stay in view.
+  function afterQuiltChange() {
+    openSheet('');
+    editor.fit();
+  }
+
   async function boot() {
     initTooltips();
     editor.init($('#stage'));
@@ -806,6 +862,7 @@
     initFabricDialog();
     initExport();
     Q.cuttingGuide.init({ select: selectFromGuide, swatchStyle });
+    Q.quiltTools.init({ select: selectFromGuide, afterChange: afterQuiltChange });
     initToolbar();
     initKeyboard();
     initMobile();

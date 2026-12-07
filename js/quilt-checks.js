@@ -86,8 +86,10 @@
       plural(extra.length, '1 piece sits exactly on top of another piece and is counted twice', 'N pieces sit exactly on top of other pieces and are counted twice'));
   }
 
+  const reachesOutside = (box, w, h) => box.minX < -NEAR || box.minY < -NEAR || box.maxX > w + NEAR || box.maxY > h + NEAR;
+
   function outside(items, w, h, fabricIds) {
-    const out = items.filter((it) => it.box.minX < -NEAR || it.box.minY < -NEAR || it.box.maxX > w + NEAR || it.box.maxY > h + NEAR);
+    const out = items.filter((it) => reachesOutside(it.box, w, h));
     if (!out.length) return null;
     return check('outside', 'warn', out.map((it) => it.piece.id), fabricsOf(out, fabricIds),
       plural(out.length, '1 piece reaches outside the quilt. Backing, binding and batting are sized to include it.',
@@ -98,12 +100,6 @@
   const LARGE_CELLS = 4096;  // a piece whose box spans more cells than this skips the grid
 
   const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-
-  function signedArea(points) {
-    let a = 0;
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) a += points[j][0] * points[i][1] - points[i][0] * points[j][1];
-    return a / 2;
-  }
 
   // Collinear corners (a cross product near zero next to the edge lengths) count as neither turn.
   function turn(o, a, b) {
@@ -144,7 +140,7 @@
   // A shape's convex parts as index lists into its clean outline: one part when it is convex.
   function convexParts(shape) {
     const points = Q.cutPlan.cleanOutline(shape.points);
-    const sign = Math.sign(signedArea(points));
+    const sign = Math.sign(Q.geo.signedArea(points));
     const parts = isConvex(points, sign) ? [points.map((_, i) => i)] : triangles(points, sign);
     return { points, parts };
   }
@@ -162,7 +158,7 @@
 
   // Sutherland–Hodgman: the part of convex polygon `subject` inside convex polygon `clip`.
   function clipConvex(subject, clip) {
-    const sign = Math.sign(signedArea(clip));
+    const sign = Math.sign(Q.geo.signedArea(clip));
     let out = subject;
     for (let i = 0, j = clip.length - 1; i < clip.length && out.length; j = i++) {
       const a = clip[j], b = clip[i], input = out;
@@ -284,5 +280,6 @@
     ].filter(Boolean);
   }
 
-  Q.quiltChecks = { run };
+  // readable and reachesOutside are shared with the border tools, so their refusals agree with these checks.
+  Q.quiltChecks = { run, readable: (state) => prepare(state).readable, reachesOutside };
 })((window.Q = window.Q || {}));

@@ -37,9 +37,27 @@ files you save.
 - **Arrange**: drag to move (snaps to the grid and to corners of other pieces), box-select,
   rotate (handle, buttons or `R`), mirror horizontally / vertically (`H` / `V`), duplicate,
   copy/paste, resize, undo/redo.
+- **Border, sashing and resize**: with nothing selected, the Quilt panel has three tools under
+  **Whole quilt**. The sizes you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all
+  work. Each change is one undo step.
+  - **Add a border**: four strips go round the edge of the quilt, sides first, then top and bottom,
+    and the quilt grows by twice the border width each way. Cut your real border strips last, to the
+    length you measure through the middle of the sewn top: the cutting guide lists the drawn length.
+  - **Add sashing**: say how many blocks the quilt has across and down, and the dialog shows the
+    block size. Strips go between the blocks, not round the outside, with squares where they cross
+    if you tick *Cornerstones*. No piece may cross a block edge. Add sashing before any border.
+  - **Resize the quilt**: type a new width. The height follows and every piece grows or shrinks to
+    match, while library shapes keep their size. The dialog says when finished sizes are off the ⅛″
+    ruler (template pieces are not checked).
+  - **Shared shapes**: if your library already has a square, or a wider-than-tall rectangle, of the
+    right size, a new cornerstone or strip uses it; if not, the shape is added to the library.
+    Editing or removing that shape changes or removes those pieces too.
+- **Quilt size**: *Width* and *Height* under **Finished size** (1″ to 400″) and the size presets
+  change the canvas only: pieces stay where they are.
 - **Lock layout**: the 🔒 button (or `L`) locks the arrangement once you are happy with it. Pieces
   can still be selected and given fabrics, but nothing can be moved, rotated, added or deleted until
-  you unlock it. The lock is saved with the quilt.
+  you unlock it. The quilt's size is locked too, and the **Whole quilt** tools are hidden. The lock
+  is saved with the quilt.
 
 ### Fabrics
 
@@ -57,9 +75,24 @@ files you save.
 - **Export**: PNG, JPEG or a one-page PDF (Letter, Legal, Tabloid, A4, A3), plus direct printing.
 - **Cutting guide**: the **Cutting guide** button (in the **More** menu on phones) lists what to
   cut from each fabric, lettered A, B, C to match a key. Each row gives the cut size with seam
-  allowance, the strips to cut and the amount in yards, with blank *Have* and *Buy* boxes to fill
-  in. Hexagons, curves and other odd shapes read *cut with a template*, with a picture of the
-  outline. Backing, binding and batting are sized too, and **Print** adds a picture of the quilt.
+  allowance and the strips to cut, and a table shows how much of each fabric to get, with blank
+  *Have* and *Buy* boxes to fill in. Hexagons, curves and other odd shapes read *cut with a
+  template*, with a picture of the outline. Backing, binding and batting are sized too. The page has
+  a picture of the quilt, and **Print** puts it all on paper.
+  - **Fat quarters and precuts**: edit a fabric (the pencil) and set **Bought as** to *Fat
+    quarters*, *Charm pack*, *Layer cake* or *Jelly roll*. The guide and the *Fabric needed* list
+    then count it in fat quarters, 5″ charm squares, 10″ layer cake squares or 2½″ jelly roll strips
+    instead of yards. A fabric with a piece too big for its fat quarter or precut is counted by the
+    yard, and the guide says so.
+  - **Fat-quarter counts** plan on 17½″ × 20″ of usable fabric (they are sold as 18″ × 21″ or 22″)
+    and include your extra for waste: measure yours before you cut.
+  - **Precut counts** use the whole square or strip, with no trimming room and nothing extra for
+    waste. A jelly roll strip counts as long as your fabric width setting, 42″ at most. Where
+    different cuts share a square, the guide says to cut the widest strips first.
+  - **Packs**: the guide adds up each kind, at 42 squares to a charm pack or layer cake and 40 strips
+    to a jelly roll. Packs differ by maker, so count yours. One fabric can stand for a whole assorted
+    pack. If you buy a pack of each colour, mark each colour's fabric: the guide then gives both
+    figures, mixed and separate, when they differ.
   - **Settings**, saved with the quilt: seam allowance (⅛, ¼, ⅜ or ½″), fabric width, extra for
     waste, backing extra, binding strip (2¼ or 2½″), and *Make N copies* for a design that is one
     block.
@@ -111,6 +144,10 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys.
   computer.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
   instead.
+- **If your saved quilt can't be read** when the app starts, you get a blank quilt and a banner.
+  Nothing is written over the saved one, so your new changes are not kept in the browser: reload the
+  page to try again, or save a file. **New quilt** and **Open quilt file** ask first, because either
+  one saves over it.
 - **Keeping the data**: the first time you add a photo fabric, the app asks the browser not to
   clear its data.
 - **Undo**: adding, editing, reordering or deleting a fabric can be undone like any other change,
@@ -152,9 +189,14 @@ js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
-js/yardage.js             Fabric amounts: strips, yardage, backing, binding and batting
+js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
-js/cutting-guide.js       Cutting guide: the printable list in a dialog, on paper and in the inspector
+js/cutting-page.js        Cutting guide page: the guide's rows, wording and HTML, the inspector's cut and amount lines, the setting lists and refusal messages
+js/cutting-guide.js       Cutting guide: the dialog, its settings boxes, the quilt picture and printing
+js/borders.js             Borders and sashing: works out the change that adds a border or sashing
+js/resize-design.js       Resize: works out the change to a new quilt width, and previews the sizes it makes
+js/quilt-edits.js         Applies a border, sashing, resize or canvas size: layout lock, one undo step, redraw notice
+js/quilt-tools.js         Whole-quilt dialogs (border, sashing, resize): read the typed sizes and hand over the change
 js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard shortcuts
 ```
 

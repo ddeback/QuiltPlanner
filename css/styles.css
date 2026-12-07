@@ -132,7 +132,11 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
 .right-panel { border-left: 1px solid var(--line); }
 .side-pane { display: flex; flex-direction: column; gap: 10px; border-radius: var(--radius); }
 .side-pane.drop-target { outline: 2px dashed var(--accent); outline-offset: 4px; background: var(--accent-soft); }
-.hint { color: var(--muted); font-size: 12.5px; margin: 0; line-height: 1.45; }
+.hint, .tool-line { color: var(--muted); font-size: 12.5px; margin: 0; line-height: 1.45; }
+/* whole-quilt dialogs: the live line, with Show beside it when a refusal names pieces */
+.tool-line.refused { color: var(--danger); }
+.tool-status { display: flex; align-items: center; gap: 8px; }
+.tool-status .tool-line { flex: 1; min-width: 0; }
 
 /* shape library */
 .shape-library { display: flex; flex-direction: column; gap: 4px; }
@@ -266,7 +270,7 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 5px; }
 .usage { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .usage li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .usage li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.usage li b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.usage li b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; flex: none; white-space: nowrap; }
 .mini-swatch { width: 18px; height: 18px; border-radius: 5px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
 .mini-swatch.empty { background: #e4ded3; }
 
@@ -602,6 +606,7 @@ body.locked .piece { cursor: pointer; }
 .cg-empty { margin: 0; color: var(--muted); }
 #cutting-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 860px; margin: 0 auto 16px; }
 #cutting-settings .field.inline { gap: 6px; }
+.cg-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #cutting-settings select { width: auto; }
 #cutting-settings .input-unit { width: 5.5em; }
 #cg-copies { width: 4em; }
@@ -649,7 +654,8 @@ body.locked .piece { cursor: pointer; }
   #print-area.cutting-guide .cg-table td { padding: 1.6mm 3mm 1.6mm 0; border-bottom-color: #cfc8bd; }
   #print-area.cutting-guide .cg-table tr { break-inside: avoid; }
   #print-area.cutting-guide .cg-legend { margin-top: 2mm; color: #4a443d; }
-  #print-area.cutting-guide .cg-fabric h2 { font-size: 11.5pt; margin: 0 0 1.5mm; break-inside: avoid; break-after: avoid; }
+  #print-area.cutting-guide .cg-fabric h2 { font-size: 11.5pt; margin: 0 0 1.5mm; }
+  #print-area.cutting-guide .cg-keep { break-inside: avoid; }
   #print-area.cutting-guide .cg-rows li { grid-template-columns: 4mm minmax(0, 1fr) minmax(0, 1fr); gap: 1mm 4mm; padding: 1.8mm 0; border-top-color: #cfc8bd; break-inside: avoid; }
   #print-area.cutting-guide .cg-detail { grid-column: auto; color: #4a443d; }
   #print-area.cutting-guide .cg-outline { width: 6mm; height: 6mm; margin-right: 1.5mm; }

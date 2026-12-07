@@ -1,12 +1,29 @@
-/* Fabric amounts: strips per row, yardage per fabric, backing, binding and batting.
+/* Fabric amounts: strips per row, yardage or precut pieces per fabric, backing, binding and batting.
  * Pure functions of cutting rows and settings; no DOM, no store. All lengths are in inches. */
 (function (Q) {
   'use strict';
 
   const INCHES_PER_YARD = 36;
+  // Fabric for the patches and the binding is bought in eighths of a yard; backing in quarters (backingOption).
+  const EIGHTH_YARD = 0.125;
   // Added to every fabric's length before rounding, for straightening the cut end.
   const SQUARING_INCHES = 2;
   const EPS = Q.cutPlan.tolerance;
+
+  // The units a fabric may be bought in besides the yard, each one piece of it at its usable size: a fat quarter
+  // squared and without selvage, a precut used whole. A strip may be pieced from several only where joins is true;
+  // the waste percentage is added only where waste is true. perPack is the pieces in one pack.
+  const UNITS = {
+    fatQuarter: { width: 20, length: 17.5, joins: true, waste: true, perPack: 0 },
+    charm: { width: 5, length: 5, joins: false, waste: false, perPack: 42 },
+    layerCake: { width: 10, length: 10, joins: false, waste: false, perPack: 42 },
+    jellyRoll: { width: 42, length: 2.5, joins: true, waste: false, perPack: 40 },
+  };
+
+  const precutOf = (unit) => (Object.prototype.hasOwnProperty.call(UNITS, unit) ? UNITS[unit] : null);
+
+  // A fabric is bought by the yard unless it names a unit this version knows.
+  const unitFor = (fabric) => (fabric && precutOf(fabric.boughtAs) ? fabric.boughtAs : 'yd');
 
   // Cuts lie side by side across the width of fabric in strips stripHeight tall.
   function stripLayout(recipe, cuts, W, stripHeight, lengthAlongStrip) {
@@ -21,16 +38,34 @@
     };
   }
 
-  // Both ways round are tried; the one using less length wins, and a tie goes to the shorter strip.
+  const bothWays = (recipe, cuts, W) => [
+    stripLayout(recipe, cuts, W, recipe.cutW, recipe.cutH),
+    stripLayout(recipe, cuts, W, recipe.cutH, recipe.cutW),
+  ];
+
+  // By the yard, the way using less length comes first, and a tie goes to the shorter strip.
+  const byLength = (a, b) => a.lengthUsed - b.lengthUsed || a.stripHeight - b.stripHeight;
+
+  // Both ways round are tried, by the yard's order.
   function shorterLayout(recipe, cuts, W) {
-    const flat = stripLayout(recipe, cuts, W, recipe.cutH, recipe.cutW);
-    const upright = stripLayout(recipe, cuts, W, recipe.cutW, recipe.cutH);
-    if (upright.lengthUsed !== flat.lengthUsed) return upright.lengthUsed < flat.lengthUsed ? upright : flat;
-    return upright.stripHeight < flat.stripHeight ? upright : flat;
+    const [upright, flat] = bothWays(recipe, cuts, W);
+    return byLength(upright, flat) < 0 ? upright : flat;
+  }
+
+  // For a precut `length` long: a strip taller than the precut is no candidate. The way needing fewer precuts wins;
+  // a tie goes to the strip exactly as tall as the precut (a jelly roll strip is cut across, never trimmed
+  // lengthwise), then to the yard's order. With no candidate the yard's way stands, and the row is too big.
+  function fewestPrecuts(length) {
+    const precuts = (way) => Math.ceil(way.strips / Q.cutPlan.fitsAcross(length, way.stripHeight));
+    const isFullHeight = (way) => Math.abs(way.stripHeight - length) <= EPS;
+    const byPrecuts = (a, b) => precuts(a) - precuts(b) || Number(isFullHeight(b)) - Number(isFullHeight(a)) || byLength(a, b);
+    return (recipe, cuts, W) => {
+      const ways = bothWays(recipe, cuts, W).filter((way) => way.stripHeight <= length + EPS);
+      return ways.length ? ways.sort(byPrecuts)[0] : shorterLayout(recipe, cuts, W);
+    };
   }
 
   const fitsWidth = (x, W) => x <= W + EPS;
-  const fitsAcross = (W, length) => Math.floor(W / length + EPS);
 
   // A cut longer than the width of fabric is pieced from strips sewn end to end; each join uses up two seam allowances.
   // An end piece that would finish under 1″ is avoided by making all the pieces equal.
@@ -40,12 +75,12 @@
     const end = length + joins * loss - joins * W;
     let join, strips;
     if (end >= 1 + loss) {
-      join = { fullStrips: joins, endPiece: Math.min(W, Q.cutPlan.roundUp(end, 0.125)), pieces: joins + 1 };
-      strips = count * joins + Math.ceil(count / fitsAcross(W, join.endPiece));
+      join = { fullStrips: joins, endPiece: Math.min(W, Q.cutPlan.roundUp(end, Q.cutPlan.eighthInch)), pieces: joins + 1 };
+      strips = count * joins + Math.ceil(count / Q.cutPlan.fitsAcross(W, join.endPiece));
     } else {
       const pieces = joins + 1;
-      join = { fullStrips: 0, endPiece: Q.cutPlan.roundUp((length + joins * loss) / pieces, 0.125), pieces };
-      strips = Math.ceil(count * pieces / fitsAcross(W, join.endPiece));
+      join = { fullStrips: 0, endPiece: Q.cutPlan.roundUp((length + joins * loss) / pieces, Q.cutPlan.eighthInch), pieces };
+      strips = Math.ceil(count * pieces / Q.cutPlan.fitsAcross(W, join.endPiece));
     }
     return { join, stripHeight, strips, lengthUsed: strips * stripHeight };
   }
@@ -57,7 +92,8 @@
     return false;
   }
 
-  function layoutFor(recipe, cuts, count, settings) {
+  // pickWay(recipe, cuts, W) chooses between the two ways round of a cut that fits across W either way.
+  function layoutFor(recipe, cuts, count, settings, pickWay) {
     const W = settings.width;
     if (isTooBig(recipe, W)) {
       // Sized as its bounding rectangle so the amount stays finite; the fabric's amount is then marked "at least".
@@ -69,24 +105,119 @@
       return { ...angled, usedWidth: null, spare: angled.strips * angled.perStrip - count, join: null, tooBig: false };
     }
     const fits = { spare: cuts * recipe.piecesPerCut - count, join: null, tooBig: false };
-    if (fitsWidth(recipe.cutW, W)) return { ...shorterLayout(recipe, cuts, W), ...fits };
+    if (fitsWidth(recipe.cutW, W)) return { ...pickWay(recipe, cuts, W), ...fits };
     // A template too wide (but not too long) is cut lengthwise: its long side runs down the strip.
     if (recipe.kind === 'template') return { ...stripLayout(recipe, cuts, W, recipe.cutW, recipe.cutH), ...fits };
     return { ...joinLayout(recipe.cutW, recipe.cutH, cuts, settings), perStrip: null, usedWidth: null, spare: fits.spare, tooBig: false };
   }
 
-  function planRow(row, settings) {
+  const fitsPrecut = (layout, precut) => layout.stripHeight <= precut.length + EPS && (precut.joins || !layout.join);
+
+  // A precut row is planned across the precut's width, never wider than the quilt's fabric width setting (a jelly
+  // roll strip is the width of its fabric). A too-big row keeps the figures of its layout.
+  function planRow(row, settings, unit = 'yd') {
     const recipe = row.recipe;
     const cuts = recipe.kind === 'strip' ? row.count : Math.ceil(row.count / recipe.piecesPerCut);
-    return { ...row, cuts, ...layoutFor(recipe, cuts, row.count, settings) };
+    const precut = precutOf(unit);
+    if (!precut) return { ...row, cuts, ...layoutFor(recipe, cuts, row.count, settings, shorterLayout), unit: 'yd', width: settings.width, unitMiss: false };
+    const width = Math.min(precut.width, settings.width);
+    const layout = layoutFor(recipe, cuts, row.count, { ...settings, width }, fewestPrecuts(precut.length));
+    return { ...row, cuts, ...layout, tooBig: layout.tooBig || !fitsPrecut(layout, precut), unit, width, unitMiss: false };
   }
 
+  // One fabric's rows. When any row is too big for the precut, the whole fabric is planned by the yard, and the
+  // rows that did not fit say so.
+  function planFabric(rows, settings, unit) {
+    const planned = rows.map((r) => planRow(r, settings, unit));
+    if (!precutOf(unit) || !planned.some((r) => r.tooBig)) return planned;
+    return rows.map((r, i) => ({ ...planRow(r, settings), unitMiss: planned[i].tooBig }));
+  }
+
+  // ---------------------------------------------------------------- amounts
+  const yardsFor = (usedInches, settings) =>
+    Q.cutPlan.roundUp((usedInches * (1 + settings.waste / 100) + SQUARING_INCHES) / INCHES_PER_YARD, EIGHTH_YARD);
+
+  // Strips of equal height added up across rows, tallest first: [[stripHeight, strips], ...].
+  function stripsByHeight(rows) {
+    const strips = new Map();
+    for (const r of rows) strips.set(r.stripHeight, (strips.get(r.stripHeight) || 0) + r.strips);
+    return [...strips].sort((a, b) => b[0] - a[0]);
+  }
+
+  // Puts up to `strips` strips `height` tall into a run of precuts with equal room left, in order: each precut
+  // takes all it holds before the next is used. Returns the runs of equal room they become and the strips left
+  // over. A strip taller than the room (a too-big row) takes a precut to itself.
+  function fillRun(run, height, strips) {
+    const each = Math.max(1, Q.cutPlan.fitsAcross(run.room, height));
+    const roomAfter = (n) => Math.max(0, run.room - n * height);
+    const full = Math.min(run.precuts, Math.floor(strips / each));
+    let left = strips - full * each, untouched = run.precuts - full;
+    const runs = full ? [{ room: roomAfter(each), precuts: full }] : [];
+    if (left > 0 && untouched > 0) {
+      runs.push({ room: roomAfter(left), precuts: 1 });
+      left = 0;
+      untouched -= 1;
+    }
+    if (untouched > 0) runs.push({ room: run.room, precuts: untouched });
+    return { runs, left };
+  }
+
+  // Runs next to each other with the same room left become one.
+  function joinedRuns(runs) {
+    const joined = [];
+    for (const run of runs) {
+      const last = joined[joined.length - 1];
+      if (last && Math.abs(last.room - run.room) <= EPS) last.precuts += run.precuts;
+      else joined.push({ ...run });
+    }
+    return joined;
+  }
+
+  // First-fit decreasing: each strip, tallest first, goes into the first precut opened that has room for it, or
+  // into a new one. Precuts are kept as runs of equal room left, in the order they were opened, and a run takes a
+  // whole group of equal strips at once: the inspector packs every fabric on each render, and a design made 200
+  // times over has hundreds of thousands of strips. The count is the same as strip by strip.
+  function packedPrecuts(rows, length) {
+    let runs = [];
+    for (const [height, strips] of stripsByHeight(rows)) {
+      const next = [];
+      let left = strips;
+      for (const run of runs) {
+        if (left === 0 || Q.cutPlan.fitsAcross(run.room, height) === 0) {
+          next.push(run);
+          continue;
+        }
+        const filled = fillRun(run, height, left);
+        next.push(...filled.runs);
+        left = filled.left;
+      }
+      if (left > 0) {
+        const opened = { room: length, precuts: Math.ceil(left / Math.max(1, Q.cutPlan.fitsAcross(length, height))) };
+        next.push(...fillRun(opened, height, left).runs);
+      }
+      runs = joinedRuns(next);
+    }
+    return runs.reduce((sum, run) => sum + run.precuts, 0);
+  }
+
+  // Whole precuts; a fat quarter also covers the strips' length plus the waste percentage. A strip taller than the
+  // precut counts as one precut's length there, since it takes a precut to itself. Nothing is added for
+  // straightening: the precut is used as it comes.
+  function precutsFor(rows, precut, settings) {
+    const packed = packedPrecuts(rows, precut.length);
+    if (!precut.waste) return packed;
+    const inches = rows.reduce((sum, r) => sum + r.strips * Math.min(r.stripHeight, precut.length), 0);
+    return Math.max(packed, Q.cutPlan.roundUp((inches * (1 + settings.waste / 100)) / precut.length, 1));
+  }
+
+  // A group whose rows mix units (planFabric never makes one) is counted by the yard from its rows' lengths.
   function amountFor(rows, settings) {
     const usedInches = rows.reduce((sum, r) => sum + r.lengthUsed, 0);
-    const withWaste = usedInches * (1 + settings.waste / 100) + SQUARING_INCHES;
+    const unit = rows[0].unit;
+    const precut = rows.every((r) => r.unit === unit) ? precutOf(unit) : null;
     return {
-      unit: 'yd',
-      value: Q.cutPlan.roundUp(withWaste / INCHES_PER_YARD, 0.125),
+      unit: precut ? unit : 'yd',
+      value: precut ? precutsFor(rows, precut, settings) : yardsFor(usedInches, settings),
       usedInches,
       atLeast: rows.some((r) => r.tooBig),
     };
@@ -124,7 +255,7 @@
   }
 
   function backingOption(side, panelLength, W) {
-    const panels = Math.max(1, Math.ceil((side - BACKING_SEAM) / (W - BACKING_SEAM) - EPS));
+    const panels = Q.cutPlan.spanCount(side, W, BACKING_SEAM);
     const inches = panels * panelLength;
     return { panels, panelLength, inches, yards: Q.cutPlan.roundUp(inches / INCHES_PER_YARD, 0.25) };
   }
@@ -138,17 +269,17 @@
   function binding(w, h, settings) {
     const W = settings.width, stripWidth = settings.bindingStrip;
     const need = 2 * (w + h) + BINDING_EXTRA;
-    const strips = Math.max(1, Math.ceil((need - stripWidth) / (W - stripWidth) - EPS));
+    const strips = Q.cutPlan.spanCount(need, W, stripWidth);
     const inches = strips * stripWidth + SQUARING_INCHES;
-    return { strips, stripWidth, inches, yards: Q.cutPlan.roundUp(inches / INCHES_PER_YARD, 0.125) };
+    return { strips, stripWidth, inches, yards: Q.cutPlan.roundUp(inches / INCHES_PER_YARD, EIGHTH_YARD) };
   }
 
   // Several copies may be finished differently, so the guide leaves finishing out for them.
   function finishing(state, settings) {
     if (settings.copies > 1) return null;
     const box = quiltBox(state);
-    const needW = Q.cutPlan.roundUp(box.w + 2 * settings.backingExtra, 0.125);
-    const needH = Q.cutPlan.roundUp(box.h + 2 * settings.backingExtra, 0.125);
+    const needW = Q.cutPlan.roundUp(box.w + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
+    const needH = Q.cutPlan.roundUp(box.h + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
     return {
       box,
       backing: {
@@ -162,5 +293,5 @@
     };
   }
 
-  Q.yardage = { planRow, fabricAmounts, quiltBox, backingOptions, binding, finishing, squaringInches: SQUARING_INCHES };
+  Q.yardage = { units: UNITS, unitFor, planRow, planFabric, fabricAmounts, quiltBox, backingOptions, binding, finishing, squaringInches: SQUARING_INCHES };
 })((window.Q = window.Q || {}));

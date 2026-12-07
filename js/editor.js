@@ -6,6 +6,8 @@
   const EMPTY_FILL = '#e4ded3';
   const ROTATE_HANDLE_PX = 28;
   const FRAME_MARGIN_PX = 32; // room left around a framed selection
+  const MIN_ZOOM = 1; // screen pixels per inch
+  const MAX_ZOOM = 400;
 
   const editor = {
     selection: new Set(),
@@ -128,7 +130,7 @@
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
     const pad = Math.min(64, Math.min(w, h) * 0.06);
-    const scale = Math.max(1, Math.min((w - pad * 2) / q.width, (h - pad * 2) / q.height));
+    const scale = Math.max(MIN_ZOOM, Math.min((w - pad * 2) / q.width, (h - pad * 2) / q.height));
     editor.view = { scale, x: q.width / 2 - w / 2 / scale, y: q.height / 2 - h / 2 / scale };
     updateViewBox();
   }
@@ -139,7 +141,7 @@
     const cy = clientY == null ? r.height / 2 : clientY - r.top;
     const v = editor.view;
     const wx = v.x + cx / v.scale, wy = v.y + cy / v.scale;
-    const scale = Math.min(400, Math.max(1, v.scale * factor));
+    const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.scale * factor));
     editor.view = { scale, x: wx - cx / scale, y: wy - cy / scale };
     updateViewBox();
   }
@@ -155,7 +157,7 @@
     if (b.minX - m >= v.x && b.minY - m >= v.y && b.maxX + m <= v.x + w / v.scale && b.maxY + m <= v.y + h / v.scale) return;
     const fits = b.w * v.scale + 2 * FRAME_MARGIN_PX <= w && b.h * v.scale + 2 * FRAME_MARGIN_PX <= h;
     const room = Math.min((w - 2 * FRAME_MARGIN_PX) / b.w, (h - 2 * FRAME_MARGIN_PX) / b.h);
-    const scale = fits ? v.scale : Math.min(400, Math.max(1, room));
+    const scale = fits ? v.scale : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, room));
     editor.view = { scale, x: b.minX + b.w / 2 - w / 2 / scale, y: b.minY + b.h / 2 - h / 2 / scale };
     updateViewBox();
   }
@@ -475,7 +477,7 @@
       if (touches.size < 2) return;
       const p = pinchState();
       const r = stage.getBoundingClientRect();
-      const scale = Math.min(400, Math.max(1, (drag.scale * p.dist) / drag.dist));
+      const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (drag.scale * p.dist) / drag.dist));
       editor.view = { scale, x: drag.anchor[0] - (p.mid[0] - r.left) / scale, y: drag.anchor[1] - (p.mid[1] - r.top) / scale };
       updateViewBox();
     } else if (drag.mode === 'pan') {

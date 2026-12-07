@@ -77,6 +77,13 @@
     return Math.abs(a / 2);
   }
 
+  // Positive when the points run anticlockwise (with y pointing up).
+  function signedArea(points) {
+    let a = 0;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) a += points[j][0] * points[i][1] - points[i][0] * points[j][1];
+    return a / 2;
+  }
+
   // ---- Shape generators for the basic-shape builder ----
   const regular = (n, side, startDeg) => {
     const r = side / (2 * Math.sin(Math.PI / n));
@@ -295,6 +302,7 @@
     polygonPath,
     pointInPolygon,
     polygonArea,
+    signedArea,
     SHAPE_TYPES,
     buildShape,
     shapeParams,

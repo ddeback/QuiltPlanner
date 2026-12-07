@@ -51,17 +51,12 @@
       snapPieces: true,
       seams: true,
       seamColor: '#2b2b2b',
-      seamAllowance: 0.25,
-      fabricWidth: 40,
-      wastePercent: 10,
-      backingOverage: 4,
-      bindingStripWidth: 2.5,
-      copies: 1,
+      ...Q.cutPlan.settingDefaults(),
     };
   }
 
   // Cutting settings are saved with the project but kept out of undo history, like the layout lock.
-  const CUTTING_FIELDS = ['seamAllowance', 'fabricWidth', 'wastePercent', 'backingOverage', 'bindingStripWidth', 'copies'];
+  const CUTTING_FIELDS = Q.cutPlan.settingFields.map((f) => f.field);
   const isCuttingField = (key) => CUTTING_FIELDS.includes(key);
   const cuttingSettingsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isCuttingField(k)));
   const withoutCuttingSettings = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isCuttingField(k)));
@@ -283,6 +278,8 @@
   // project save has rewritten it.
   let fabricsUnsaved = false;
   const writesInFlight = new Set();
+  // Set while the quilt in memory stands in for a stored one that load() could not read or open.
+  let writesHeld = false;
 
   function saveStatus() {
     return { ...status };
@@ -301,8 +298,25 @@
     setSaveStatus({ ok: false, reason, message: errorText(err) });
   }
 
+  // A load that could not read or open the stored quilt holds every write, or the blank quilt in memory would
+  // replace it: writes can work while a read fails, and db() tries a failed open again on the next write.
+  function holdWrites(err) {
+    writesHeld = true;
+    const reason = err instanceof StorageUnavailable ? 'unavailable' : 'unread';
+    setSaveStatus({ ok: false, reason, message: errorText(err) });
+  }
+
+  // Writes resume when the quilter replaces the quilt (New quilt, Open file) or a later load opens the stored one.
+  // A project save while held clears fabricsUnsaved without writing the library. That is safe: every way out of the
+  // hold either rewrites the whole library (New quilt, Open file) or reads it back from storage (load).
+  function resumeWrites() {
+    writesHeld = false;
+  }
+
   // Every write reports to saveStatus and resolves true or false, never rejects, so callers may fire and forget.
+  // A held write does nothing and resolves false: saveStatus already says why.
   function write(storeNames, fn) {
+    if (writesHeld) return Promise.resolve(false);
     const done = tx(storeNames, 'readwrite', fn).then(
       () => {
         if (!fabricsUnsaved) setSaveStatus({ ok: true });
@@ -319,13 +333,15 @@
     return done;
   }
 
-  // Reads fall back to null so the app keeps working in memory; the failure shows in saveStatus.
-  async function read(storeName, fn) {
+  // The stored project record (undefined on a first visit) and fabric library: { ok: true, project, fabrics },
+  // or { ok: false, error } when either cannot be read, so load() can tell a failed read from nothing stored.
+  async function readStored() {
     try {
-      return await tx(storeName, 'readonly', fn);
-    } catch (err) {
-      saveFailed(err);
-      return null;
+      const project = await tx('kv', 'readonly', (s) => s.get('project'));
+      const fabrics = await tx('fabrics', 'readonly', (s) => s.getAll());
+      return { ok: true, project, fabrics };
+    } catch (error) {
+      return { ok: false, error };
     }
   }
 
@@ -378,35 +394,78 @@
     return write('fabrics', (s) => putAllFabrics(s, fabrics));
   }
 
-  // A hand-edited or damaged project could be drawn at one size or hand and planned at another. Each value goes
-  // through Number() (so "2" is 2): a scale must be finite and above 0, else 1; a flip below 0 is -1, else 1.
+  // Number(value) when it is finite (and, for positiveOr, above 0), else fallback.
+  const finiteOr = (value, fallback) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const positiveOr = (value, fallback) => {
+    const n = finiteOr(value, 0);
+    return n > 0 ? n : fallback;
+  };
+  // A quoted number ("0.5") becomes its number; any other value is returned as it is. A blank string is left alone:
+  // Number('') is 0, which the guide would clamp to the setting's minimum (a 20″ fabric width), not its default.
+  const isQuotedNumber = (value) => typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value));
+  const unquoted = (value) => (isQuotedNumber(value) ? Number(value) : value);
+
+  // A hand-edited or damaged project could be drawn at one size, place, angle or hand and planned at another, and `+`
+  // joins a quoted number instead of adding it ("1.5" + 4 is "1.54"). Each value goes through Number() (so "2" is 2):
+  // a scale must be finite and above 0, else 1; a position or angle must be finite, else 0; a flip below 0 is -1,
+  // else 1.
   function repairPiece(piece) {
-    const scale = Number(piece.scale);
     const flip = (v) => (Number(v) < 0 ? -1 : 1);
-    return { ...piece, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, flipX: flip(piece.flipX), flipY: flip(piece.flipY) };
+    return {
+      ...piece,
+      x: finiteOr(piece.x, 0),
+      y: finiteOr(piece.y, 0),
+      rotation: finiteOr(piece.rotation, 0),
+      scale: positiveOr(piece.scale, 1),
+      flipX: flip(piece.flipX),
+      flipY: flip(piece.flipY),
+    };
   }
 
-  async function load() {
-    const project = await read('kv', (s) => s.get('project'));
-    const fabrics = await read('fabrics', (s) => s.getAll());
-    if (project && project.quilt) {
-      const byId = new Map((fabrics || []).map((f) => [f.id, f]));
-      const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
-      for (const f of fabrics || []) if (!ordered.includes(f)) ordered.push(f);
-      state.name = project.name || 'Untitled quilt';
-      state.quilt = { ...defaultQuilt(), ...project.quilt };
-      state.shapes = project.shapes || [];
-      state.fabrics = ordered;
-      state.pieces = (project.pieces || []).map(repairPiece);
-      state.locked = !!project.locked;
-    } else {
-      newProject(true);
+  // The quilt the same way: its width, height, grid size and snap step must be finite and above 0, else the default
+  // quilt's (a size past the tools' limit is kept; the tools refuse it). A cutting setting that is a quoted number
+  // becomes its number; any other value is left to Q.cutPlan.settings, which replaces what it cannot use.
+  function repairQuilt(quilt) {
+    const fallback = defaultQuilt();
+    const repaired = { ...fallback, ...quilt };
+    for (const key of ['width', 'height', 'gridSize', 'snapStep']) repaired[key] = positiveOr(repaired[key], fallback[key]);
+    for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
+    return repaired;
+  }
+
+  // The state a stored project opens with. Throws, before anything changes, when the record holds no quilt or a piece
+  // cannot be read.
+  function storedState(project, fabrics) {
+    if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
+    const pieces = (project.pieces || []).map(repairPiece);
+    const byId = new Map((fabrics || []).map((f) => [f.id, f]));
+    const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
+    for (const f of fabrics || []) if (!ordered.includes(f)) ordered.push(f);
+    return {
+      name: project.name || 'Untitled quilt',
+      quilt: repairQuilt(project.quilt),
+      shapes: project.shapes || [],
+      fabrics: ordered,
+      pieces,
+      locked: !!project.locked,
+    };
+  }
+
+  // Puts the stored project into the state: { ok: true }, or { ok: false, error } with the state unchanged.
+  function openStoredQuilt(project, fabrics) {
+    try {
+      Object.assign(state, storedState(project, fabrics));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error };
     }
-    resetHistory();
-    emit('load');
   }
 
-  function newProject(keepLibrary) {
+  // The default size and no pieces; keepLibrary keeps the shapes and fabrics in memory, when there are any.
+  function openBlankQuilt(keepLibrary) {
     const shapes = keepLibrary && state.shapes.length ? state.shapes : defaultShapes();
     const fabrics = keepLibrary && state.fabrics.length ? state.fabrics : defaultFabrics();
     state.name = 'Untitled quilt';
@@ -415,7 +474,32 @@
     state.fabrics = fabrics;
     state.pieces = [];
     state.locked = false;
-    replaceAllFabrics(fabrics);
+  }
+
+  // A stored quilt that cannot be read or opened opens as a blank one in memory, and nothing is written until the
+  // quilter replaces the quilt or a later load opens it. A damaged record never makes load() reject.
+  async function load() {
+    const stored = await readStored();
+    if (stored.ok && stored.project === undefined) {
+      newProject(true); // nothing is stored yet, so the new quilt is written
+    } else {
+      const opened = stored.ok ? openStoredQuilt(stored.project, stored.fabrics) : stored;
+      if (!opened.ok) {
+        holdWrites(opened.error);
+        openBlankQuilt(true);
+      } else if (writesHeld) {
+        resumeWrites();
+        setSaveStatus({ ok: true }); // the stored quilt is open again, so nothing is unsaved
+      }
+    }
+    resetHistory();
+    emit('load');
+  }
+
+  function newProject(keepLibrary) {
+    openBlankQuilt(keepLibrary);
+    resumeWrites();
+    replaceAllFabrics(state.fabrics);
     saveProject();
     resetHistory();
     emit('load');
@@ -447,11 +531,12 @@
     const pieces = data.pieces.map(repairPiece); // before any state changes, so a piece that cannot be read leaves the open quilt alone
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = data.name || 'Untitled quilt';
-    state.quilt = { ...defaultQuilt(), ...data.quilt };
+    state.quilt = repairQuilt(data.quilt);
     state.shapes = data.shapes || [];
     state.fabrics = data.fabrics || [];
     state.pieces = pieces;
     state.locked = !!data.locked;
+    resumeWrites();
     replaceAllFabrics(state.fabrics);
     saveProject();
     resetHistory();

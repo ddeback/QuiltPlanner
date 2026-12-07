@@ -334,39 +334,43 @@
     </header>
     <div class="modal-body cutting-body">
       <div id="cutting-settings">
-        <label class="field inline"><span>Seam allowance</span>
-          <select id="cg-seam" data-setting="seamAllowance">
-            <option value="0.125">⅛″</option>
-            <option value="0.25">¼″</option>
-            <option value="0.375">⅜″</option>
-            <option value="0.5">½″</option>
-          </select>
-          <small class="cg-setting-msg" role="alert"></small>
-        </label>
-        <label class="field inline"><span>Fabric width</span>
-          <span class="input-unit"><input type="text" inputmode="decimal" id="cg-width" data-setting="fabricWidth" autocomplete="off"><em>″</em></span>
-          <small class="cg-setting-msg" role="alert"></small>
-        </label>
-        <label class="field inline"><span>Extra for waste</span>
-          <span class="input-unit"><input type="text" inputmode="decimal" id="cg-waste" data-setting="wastePercent" autocomplete="off"><em>%</em></span>
-          <small class="cg-setting-msg" role="alert"></small>
-        </label>
-        <label class="field inline"><span>Backing extra</span>
-          <span class="input-unit"><input type="text" inputmode="decimal" id="cg-backing" data-setting="backingOverage" autocomplete="off"><em>″</em></span>
-          <small class="cg-setting-msg" role="alert"></small>
-        </label>
-        <label class="field inline"><span>Binding strip</span>
-          <select id="cg-binding" data-setting="bindingStripWidth">
-            <option value="2.25">2¼″</option>
-            <option value="2.5">2½″</option>
-          </select>
-          <small class="cg-setting-msg" role="alert"></small>
-        </label>
-        <label class="field inline"><span>Make</span>
-          <input type="text" inputmode="numeric" id="cg-copies" data-setting="copies" autocomplete="off">
-          <span>copies of this design</span>
-          <small class="cg-setting-msg" role="alert"></small>
-        </label>
+        <div class="cg-setting">
+          <label class="field inline"><span>Seam allowance</span>
+            <select id="cg-seam" data-setting="seamAllowance" aria-describedby="cg-seam-msg"></select>
+          </label>
+          <small class="cg-setting-msg" id="cg-seam-msg" role="alert"></small>
+        </div>
+        <div class="cg-setting">
+          <label class="field inline"><span>Fabric width</span>
+            <span class="input-unit"><input type="text" inputmode="decimal" id="cg-width" data-setting="fabricWidth" autocomplete="off" aria-describedby="cg-width-msg"><em>″</em></span>
+          </label>
+          <small class="cg-setting-msg" id="cg-width-msg" role="alert"></small>
+        </div>
+        <div class="cg-setting">
+          <label class="field inline"><span>Extra for waste</span>
+            <span class="input-unit"><input type="text" inputmode="decimal" id="cg-waste" data-setting="wastePercent" autocomplete="off" aria-describedby="cg-waste-msg"><em>%</em></span>
+          </label>
+          <small class="cg-setting-msg" id="cg-waste-msg" role="alert"></small>
+        </div>
+        <div class="cg-setting">
+          <label class="field inline"><span>Backing extra</span>
+            <span class="input-unit"><input type="text" inputmode="decimal" id="cg-backing" data-setting="backingOverage" autocomplete="off" aria-describedby="cg-backing-msg"><em>″</em></span>
+          </label>
+          <small class="cg-setting-msg" id="cg-backing-msg" role="alert"></small>
+        </div>
+        <div class="cg-setting">
+          <label class="field inline"><span>Binding strip</span>
+            <select id="cg-binding" data-setting="bindingStripWidth" aria-describedby="cg-binding-msg"></select>
+          </label>
+          <small class="cg-setting-msg" id="cg-binding-msg" role="alert"></small>
+        </div>
+        <div class="cg-setting">
+          <label class="field inline"><span>Make</span>
+            <input type="text" inputmode="numeric" id="cg-copies" data-setting="copies" autocomplete="off" aria-describedby="cg-copies-msg">
+            <span>copies of this design</span>
+          </label>
+          <small class="cg-setting-msg" id="cg-copies-msg" role="alert"></small>
+        </div>
         <button class="btn primary" id="cutting-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
       </div>
       <div id="cutting-page"></div>
@@ -387,12 +391,100 @@
         <div class="input-unit"><input type="number" id="fabric-width" min="0.25" step="0.25"><em>in</em></div>
       </label>
       <p class="hint" id="fabric-width-hint">Sets the real-world scale of the print. A photo of a 10″ wide piece of fabric → 10.</p>
+      <label class="field"><span>Bought as</span>
+        <select id="fabric-bought-as">
+          <option value="yard">By the yard</option>
+          <option value="fatQuarter">Fat quarters (18″ × 21″)</option>
+          <option value="charm">Charm pack (5″ squares)</option>
+          <option value="layerCake">Layer cake (10″ squares)</option>
+          <option value="jellyRoll">Jelly roll (2½″ strips)</option>
+        </select>
+      </label>
+      <p class="hint" id="fabric-pack-hint" hidden>Use one fabric to stand for a whole assorted pack. If you buy a pack of each colour, mark each colour's fabric: the guide shows both counts.</p>
     </div>
     <footer class="modal-foot">
       <button class="btn danger-ghost" id="fabric-delete"><svg><use href="#i-trash"/></svg>Delete</button>
       <span class="spacer"></span>
       <button class="btn" data-close>Cancel</button>
       <button class="btn primary" id="fabric-save">Save</button>
+    </footer>
+  </dialog>
+
+  <!-- Add a border -->
+  <dialog id="border-dialog" class="modal modal-sm">
+    <header class="modal-head">
+      <h2>Add a border</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body stack">
+      <label class="field"><span>Finished border width</span>
+        <div class="input-unit"><input type="text" inputmode="text" id="border-width" autocomplete="off" aria-describedby="border-line"><em>in</em></div>
+      </label>
+      <label class="field"><span>Fabric</span><select id="border-fabric"></select></label>
+      <div class="tool-status">
+        <p class="tool-line" id="border-line" role="status"></p>
+        <button class="btn sm" type="button" id="border-show" hidden>Show</button>
+      </div>
+      <p class="hint">Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length.</p>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="border-go">Add border</button>
+    </footer>
+  </dialog>
+
+  <!-- Add sashing -->
+  <dialog id="sashing-dialog" class="modal modal-sm">
+    <header class="modal-head">
+      <h2>Add sashing</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body stack">
+      <div class="row gap">
+        <label class="field"><span>Blocks across</span>
+          <input type="text" inputmode="numeric" id="sashing-cols" autocomplete="off" aria-describedby="sashing-line">
+        </label>
+        <label class="field"><span>Blocks down</span>
+          <input type="text" inputmode="numeric" id="sashing-rows" autocomplete="off" aria-describedby="sashing-line">
+        </label>
+      </div>
+      <label class="field"><span>Finished sashing width</span>
+        <div class="input-unit"><input type="text" inputmode="text" id="sashing-width" autocomplete="off" aria-describedby="sashing-line"><em>in</em></div>
+      </label>
+      <label class="field"><span>Fabric</span><select id="sashing-fabric"></select></label>
+      <label class="check"><input type="checkbox" id="sashing-cornerstones"> Cornerstones</label>
+      <label class="field" id="sashing-corner-field" hidden><span>Cornerstone fabric</span><select id="sashing-corner-fabric"></select></label>
+      <div class="tool-status">
+        <p class="tool-line" id="sashing-line" role="status"></p>
+        <button class="btn sm" type="button" id="sashing-show" hidden>Show</button>
+      </div>
+      <p class="hint">Sashing goes between blocks. For a frame round the outside, add a border afterwards. Add sashing before any border: if you've just added one, undo it first.</p>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="sashing-go">Add sashing</button>
+    </footer>
+  </dialog>
+
+  <!-- Resize the quilt -->
+  <dialog id="resize-dialog" class="modal modal-sm">
+    <header class="modal-head">
+      <h2>Resize the quilt</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body stack">
+      <label class="field"><span>New finished width</span>
+        <div class="input-unit"><input type="text" inputmode="text" id="resize-width" autocomplete="off" aria-describedby="resize-line"><em>in</em></div>
+      </label>
+      <p class="tool-line" id="resize-line" role="status"></p>
+      <p class="hint">Every piece grows with the quilt. Library shapes keep their size. To change only the canvas, use Finished size.</p>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="resize-go">Resize</button>
     </footer>
   </dialog>
 
@@ -430,6 +522,7 @@
 
   <script src="js/geometry.js?v=dev"></script>
   <script src="js/samples.js?v=dev"></script>
+  <script src="js/cut-plan.js?v=dev"></script>
   <script src="js/store.js?v=dev"></script>
   <script src="js/storage-status.js?v=dev"></script>
   <script src="js/editor.js?v=dev"></script>
@@ -437,10 +530,14 @@
   <script src="js/export.js?v=dev"></script>
   <script src="js/pattern-import.js?v=dev"></script>
   <script src="js/colour-picker.js?v=dev"></script>
-  <script src="js/cut-plan.js?v=dev"></script>
   <script src="js/yardage.js?v=dev"></script>
   <script src="js/quilt-checks.js?v=dev"></script>
+  <script src="js/cutting-page.js?v=dev"></script>
   <script src="js/cutting-guide.js?v=dev"></script>
+  <script src="js/borders.js?v=dev"></script>
+  <script src="js/resize-design.js?v=dev"></script>
+  <script src="js/quilt-edits.js?v=dev"></script>
+  <script src="js/quilt-tools.js?v=dev"></script>
   <script src="js/app.js?v=dev"></script>
   <script>
     // Offline support once hosted (service workers don't run from file://).
