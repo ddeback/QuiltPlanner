@@ -105,8 +105,7 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys.
 ## Development
 
 The app itself needs nothing but a browser. These dev-only checks keep it that way, and none of
-them ship. They need Chrome or Chromium (`tests/run.sh`) and [ast-grep](https://ast-grep.github.io/)
-(the lint rules were written against 0.51.2).
+them ship. `tests/run.sh` needs Chrome or Chromium.
 
 | Command | What it checks |
 |---|---|
@@ -114,8 +113,6 @@ them ship. They need Chrome or Chromium (`tests/run.sh`) and [ast-grep](https://
 | `tests/run.sh` | The same tests in headless Chrome or Chromium |
 | `tests/check-offline-cache.sh` | Every app file is listed in the offline cache (`sw.js`) |
 | `tests/check-offline-cache.test.sh` | Tests for that check |
-| `ast-grep scan` | Browser-only lint rules (`.ast-grep/rules`): no ES modules, no remote requests |
-| `ast-grep test --skip-snapshot-tests` | Tests for those lint rules |
 
 ### Keeping it browser-only
 

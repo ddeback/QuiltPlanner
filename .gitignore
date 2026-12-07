@@ -8,3 +8,4 @@ node_modules/
 /HANDOFF.md
 /.claude/
 /.ast-grep/
+/sgconfig.yml
