@@ -33,14 +33,18 @@ jobs:
           cp -r index.html manifest.webmanifest sw.js icons css js _site/
 
       # Stamp this release onto every CSS/JS link and the offline cache name,
-      # so browsers never mix old and new files after an update.
+      # so browsers never mix old and new files after an update, and write the
+      # commit and its date into the version line the Quilt panel shows.
       - name: Stamp the release
         run: |
           VERSION="${GITHUB_SHA::8}"
+          RELEASE="${GITHUB_SHA::7} · $(git log -1 --format=%cd --date=format:'%-d %b %Y')"
           sed -i "s/?v=dev/?v=${VERSION}/g" _site/index.html
+          sed -i "s/name=\"release\" content=\"dev\"/name=\"release\" content=\"${RELEASE}\"/" _site/index.html
           sed -i "s/quilt-planner-dev/quilt-planner-${VERSION}/" _site/sw.js
-          if grep -q '?v=dev' _site/index.html || grep -q 'quilt-planner-dev' _site/sw.js; then
-            echo "::error::A dev stamp was left unchanged"; exit 1
+          if grep -q '?v=dev' _site/index.html || grep -q 'quilt-planner-dev' _site/sw.js ||
+             ! grep -qF "name=\"release\" content=\"${RELEASE}\"" _site/index.html; then
+            echo "::error::The release stamp was not written"; exit 1
           fi
 
       # The offline cache installs only if every file it lists exists:

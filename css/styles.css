@@ -350,7 +350,7 @@ kbd {
 }
 .save-banner[hidden] { display: none; }
 .save-banner .btn { flex: none; }
-.storage-line { margin: 0; font-size: 12.5px; color: var(--muted); }
+.storage-line, .release-line { margin: 0; font-size: 12.5px; color: var(--muted); }
 
 /* ---------------------------------------------------------------- toast & tooltip */
 .toast {

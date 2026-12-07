@@ -9,6 +9,9 @@
   const fmt = (v) => +(+v).toFixed(2);
   const icon = (name) => `<svg><use href="#i-${name}"/></svg>`;
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  // The deploy writes the release into the page; a copy opened from disk, or an older cached page, counts as "dev".
+  const releaseTag = $('meta[name="release"]');
+  const release = releaseTag ? releaseTag.content : 'dev';
 
   // ---------------------------------------------------------------- small UI helpers
   let toastTimer;
@@ -359,7 +362,8 @@
           ? `<section class="insp-section"><h4>Fabric needed <small>(${usageNote})</small></h4><ul class="usage">${usageRows}</ul></section>`
           : ''
       }
-      <section class="insp-section" hidden><h4>Storage</h4><p class="storage-line" id="storage-line"></p></section>`;
+      <section class="insp-section" hidden><h4>Storage</h4><p class="storage-line" id="storage-line"></p></section>
+      <section class="insp-section"><p class="release-line">Version ${esc(release)}</p></section>`;
   }
 
   const colourButton = (id, c) =>

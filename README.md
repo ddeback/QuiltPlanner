@@ -207,3 +207,6 @@ js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard sho
 Any static file host works. Upload `index.html`, `manifest.webmanifest`, `sw.js`, `css/`, `js/` and
 `icons/`, and serve them over https. The service worker, and with it offline use and *Add to home
 screen*, only runs from a web address, not from `file://`.
+
+The Quilt panel ends with a version line. On the GitHub Pages site it names the release's commit and
+date, so you can tell whether the site has your latest change; anywhere else it says *Version dev*.
