@@ -1,79 +1,165 @@
+<div align="center">
+
+<img src="icons/icon.svg" width="88" height="88" alt="Quilt Designer logo">
+
 # Quilt Designer
 
-A simple, browser-only quilt design tool. Draw or pick shapes, arrange them into a quilt,
-fill each piece with a photo of your fabric, then export to PNG / JPEG / PDF or print.
+**Design a quilt in your browser: arrange the shapes, try your own fabrics at true scale, then export or print.**
 
-No build step, no server, no dependencies — just open `index.html` in a modern browser
-(Chrome, Edge, Firefox or Safari).
+[Quick start](#quick-start) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Saving](#saving-your-work) · [Develop](#development) · [Host it](#hosting-on-github-pages)
+
+</div>
+
+No build step, no server, no dependencies, no account. Open `index.html` in a modern browser
+(Chrome, Edge, Firefox or Safari). Your quilts and fabric photos stay in your browser and in the
+files you save.
+
+## Quick start
+
+1. Download or clone this repository.
+2. Open `index.html` in your browser. Double-clicking it works.
+3. Pick a shape from the library, or choose **Import pattern** to start from a picture.
+
+> [!NOTE]
+> Offline use and *Add to home screen* need the hosted copy of the app (see
+> [Hosting](#hosting-on-github-pages)). Browsers do not run service workers from `file://`,
+> so a copy opened from disk works fully but is not cached for offline use.
 
 ## Features
 
-- **Shape library** – common quilting shapes (squares, HSTs, QSTs, flying geese, diamonds,
+### Design
+
+- **Shape library**: common quilting shapes (squares, HSTs, QSTs, flying geese, diamonds,
   hexagons, drunkard's path, …). Click a shape to add it next to the selected piece, or drag it
   onto the quilt.
-- **New shapes** – build one from a basic shape with exact measurements, or draw it point to
+- **New shapes**: build one from a basic shape with exact measurements, or draw it point to
   point on a snapping grid. Shapes can be edited later.
-- **Arrange** – drag to move (snaps to the grid and to corners of other pieces), box-select,
+- **Arrange**: drag to move (snaps to the grid and to corners of other pieces), box-select,
   rotate (handle, buttons or `R`), mirror horizontally / vertically (`H` / `V`), duplicate,
   copy/paste, resize, undo/redo.
-- **Lock layout** – the 🔒 button (or `L`) locks the arrangement once you are happy with it. Pieces
+- **Lock layout**: the 🔒 button (or `L`) locks the arrangement once you are happy with it. Pieces
   can still be selected and given fabrics, but nothing can be moved, rotated, added or deleted until
   you unlock it. The lock is saved with the quilt.
-- **Fabrics** – upload photos of your fabric (or add solid colours). Set how many inches of
+
+### Fabrics
+
+- **Your own prints**: upload photos of your fabric, or add solid colours. Set how many inches of
   fabric the photo shows so prints appear at true scale, then fine-tune scale, angle and
   position per piece for fussy cutting.
-- **Import pattern** – turn a picture of a grid-based quilt pattern (diagram, screenshot or flat
+- **Import pattern**: turn a picture of a grid-based quilt pattern (diagram, screenshot or flat
   photo) into pieces. The grid is detected automatically and can be adjusted. Each square becomes
   plain squares, half-square or quarter-square triangles, halves or four-patches, and the colours
   become solid fabrics. To swap one for your own fabric, use *Select every piece in this fabric*
-  in the inspector, then click your fabric.
-- **Export** – PNG, JPEG or a one-page PDF (Letter, Legal, Tabloid, A4, A3), plus direct printing.
-- **Phones & tablets** – on small screens the panels become slide-up sheets opened from a bottom
+  in the inspector, then click your fabric. A pattern import is one undo step.
+
+### Output
+
+- **Export**: PNG, JPEG or a one-page PDF (Letter, Legal, Tabloid, A4, A3), plus direct printing.
+
+### Everywhere
+
+- **Phones & tablets**: on small screens the panels become slide-up sheets opened from a bottom
   tab bar. Drag pieces with a finger, drag empty space to pan, pinch to zoom, and use the toolbar
   under a selected piece to rotate, mirror, duplicate or delete it (☑ selects several). Drawing a
-  shape: touch, slide to aim and lift to place each corner. It can be added to your home screen and
-  works offline once it has been opened from the hosted site.
-- **Saving** – work is autosaved in the browser (IndexedDB). Use *Save* to download a
-  `.quilt` file you can open again later or on another computer. If the browser can't save (storage
-  full, private browsing) a banner says so and offers to save a file instead. The app asks the browser
-  to keep its data the first time you add a photo fabric, and the Quilt panel shows how much is stored.
-- **Undo** – adding, editing, reordering or deleting a fabric can be undone like any other change;
-  a deleted photo comes back. A pattern import is one undo step.
-
-## Project layout
-
-```
-index.html        App shell and dialogs
-css/styles.css    All styling
-js/geometry.js    Matrices, shape generators, piece transforms
-js/samples.js     Procedurally drawn sample prints
-js/store.js       State, undo/redo, autosave, project files
-js/storage-status.js  Save-failure banner, asks the browser to keep data, storage use
-js/editor.js      Quilt canvas: rendering, selection, drag/snap/rotate, zoom/pan
-js/builder.js     New/edit shape dialog (basic shapes + point-to-point drawing)
-js/export.js      Canvas renderer, PNG/JPEG/PDF export, printing
-js/pattern-import.js  Import a quilt pattern image: grid detection, shape & colour analysis
-js/app.js         UI wiring: libraries, inspector, toolbar, keyboard shortcuts
-```
+  shape: touch, slide to aim and lift to place each corner.
+- **Offline**: from the hosted site the app can be added to your home screen and works offline
+  once it has been opened.
 
 All measurements are in inches and are *finished* sizes (no seam allowance).
 
-## Development checks
+## Keyboard shortcuts
 
-The app itself needs nothing but a browser. These dev-only checks keep it that way; none of them ship:
+The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys.
+
+| Keys | Action |
+|---|---|
+| Click a shape in the library | Add it next to the selected piece |
+| `Shift` + click | Select several pieces |
+| Drag on empty space | Box-select pieces |
+| `R` / `Shift` + `R` | Rotate 90° clockwise / anticlockwise |
+| `H` / `V` | Mirror horizontally / vertically |
+| `Ctrl` + `D` | Duplicate the selection alongside |
+| `Ctrl` + `C` / `V` | Copy / paste |
+| `Delete` | Remove the selected pieces |
+| `L` | Lock / unlock the layout (fabrics can still be changed) |
+| Arrow keys | Nudge (hold `Shift` for 1″) |
+| `Ctrl` + `A` | Select all |
+| `Ctrl` + `Z` / `Ctrl` + `Shift` + `Z` | Undo / redo |
+| Mouse wheel, `+` / `-` / `0` | Zoom in / zoom out / fit the quilt |
+| Hold `Space` and drag, or right-drag | Pan around |
+| Hold `Alt` while dragging | Move without snapping |
+
+## Saving your work
+
+- **Autosave**: work is saved in the browser (IndexedDB) as you go. The Quilt panel shows how much
+  is stored and whether the browser has promised to keep it.
+- **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
+  computer.
+- **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
+  instead.
+- **Keeping the data**: the first time you add a photo fabric, the app asks the browser not to
+  clear its data.
+- **Undo**: adding, editing, reordering or deleting a fabric can be undone like any other change,
+  and a deleted photo comes back.
+
+## Development
+
+The app itself needs nothing but a browser. These dev-only checks keep it that way, and none of
+them ship. They need Chrome or Chromium (`tests/run.sh`) and [ast-grep](https://ast-grep.github.io/)
+(the lint rules were written against 0.51.2).
+
+| Command | What it checks |
+|---|---|
+| `tests/index.html` | Browser tests: open it in any browser, from disk is fine |
+| `tests/run.sh` | The same tests in headless Chrome or Chromium |
+| `tests/check-offline-cache.sh` | Every app file is listed in the offline cache (`sw.js`) |
+| `tests/check-offline-cache.test.sh` | Tests for that check |
+| `ast-grep scan` | Browser-only lint rules (`.ast-grep/rules`): no ES modules, no remote requests |
+| `ast-grep test --skip-snapshot-tests` | Tests for those lint rules |
+
+### Keeping it browser-only
+
+The app must keep working when `index.html` is opened from disk.
+
+- Scripts are classic `<script>` tags that share one `window.Q` namespace. ES modules do not load
+  from `file://` in Chrome.
+- The page and the service worker request only the app's own files. Fonts, scripts and styles ship
+  in the repository.
+- Heavy work runs on the device. Web Workers are built from an inline Blob, because Chrome blocks
+  `new Worker('file.js')` on `file://`.
+- A new file under `js/`, `css/` or `icons/` is listed in `index.html`, in `CORE` in `sw.js`, and in
+  the layout below.
+
+<details>
+<summary><strong>Project layout</strong></summary>
 
 ```
-tests/index.html                  Browser tests: open it in any browser, from disk is fine
-tests/run.sh                      Runs the browser tests in headless Chrome or Chromium
-tests/check-offline-cache.sh      Every app file is listed in the offline cache (sw.js)
-tests/check-offline-cache.test.sh Tests for that check
-ast-grep scan                     Browser-only lint rules (.ast-grep/rules): no ES modules, no remote requests
-ast-grep test --skip-snapshot-tests   Tests for those lint rules
+index.html                App shell and dialogs
+manifest.webmanifest      Web-app manifest (add to home screen)
+sw.js                     Service worker: offline cache of the app's own files
+css/styles.css            All styling
+icons/                    App icons
+js/geometry.js            Matrices, shape generators, piece transforms
+js/samples.js             Procedurally drawn sample prints
+js/store.js               State, undo/redo, autosave, project files
+js/storage-status.js      Save-failure banner, asks the browser to keep data, storage use
+js/editor.js              Quilt canvas: rendering, selection, drag/snap/rotate, zoom/pan
+js/builder.js             New/edit shape dialog (basic shapes + point-to-point drawing)
+js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
+js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
+js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
+js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard shortcuts
+tests/                    Browser tests and the offline-cache check (dev only)
 ```
+
+</details>
 
 ## Hosting on GitHub Pages
 
-`.github/workflows/pages.yml` publishes the app (`index.html`, `css/`, `js/`, `icons/`, the web-app manifest and the offline service worker `sw.js`) whenever
-`main` is pushed. One-time setup on GitHub: **Settings → Pages → Build and deployment → Source:
-GitHub Actions**. The site is then served at `https://illusivebagel.github.io/QuiltPlanner/`.
-You can also re-run the deploy by hand from the **Actions** tab ("Deploy to GitHub Pages" → *Run workflow*).
+`.github/workflows/pages.yml` publishes the app (`index.html`, `css/`, `js/`, `icons/`, the web-app
+manifest and the offline service worker `sw.js`) whenever `main` is pushed.
+
+1. One-time setup on GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. The site is then served at `https://<your-github-user>.github.io/QuiltPlanner/`.
+3. To redeploy by hand, open the **Actions** tab, choose "Deploy to GitHub Pages" and pick
+   *Run workflow*.
