@@ -228,14 +228,20 @@
     },
   };
 
-  function buildShape(type, params) {
-    const def = SHAPE_TYPES[type];
+  // The params buildShape draws from: each one a positive number, else its default.
+  function shapeParams(type, params) {
+    const def = Object.prototype.hasOwnProperty.call(SHAPE_TYPES, type) ? SHAPE_TYPES[type] : null;
+    if (!def || !params) return null;
     const p = {};
     for (const prm of def.params) {
       const v = Number(params[prm.key]);
       p[prm.key] = Number.isFinite(v) && v > 0 ? v : prm.def;
     }
-    return normalize(def.build(p));
+    return p;
+  }
+
+  function buildShape(type, params) {
+    return normalize(SHAPE_TYPES[type].build(shapeParams(type, params)));
   }
 
   // ---- Pieces: a placed copy of a shape ----
@@ -291,6 +297,7 @@
     polygonArea,
     SHAPE_TYPES,
     buildShape,
+    shapeParams,
     pieceMatrix,
     pieceWorldPoints,
     shapeBounds,

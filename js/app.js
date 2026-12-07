@@ -271,11 +271,6 @@
   const num = (id, value, attrs = '') =>
     `<div class="input-unit"><input type="number" id="${id}" value="${value}" ${attrs}><em>in</em></div>`;
 
-  function shapeArea(p) {
-    const shape = store.shapeById(p.shapeId);
-    return shape ? Q.geo.polygonArea(shape.points) * (p.scale || 1) ** 2 : 0;
-  }
-
   let inspectorStale = false;
   function renderInspector() {
     const box = $('#inspector');
@@ -293,16 +288,16 @@
 
   function quiltHtml() {
     const q = S().quilt;
-    const usage = new Map();
-    for (const p of S().pieces) usage.set(p.fabricId || '', (usage.get(p.fabricId || '') || 0) + shapeArea(p));
-    const usageRows = [...usage.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([id, area]) => {
+    const usageRows = [...Q.cuttingGuide.buyTextByFabric(S())]
+      .map(([id, buy]) => {
         const f = id && store.fabricById(id);
         const sw = f ? `<i class="mini-swatch" style="${swatchStyle(f)}"></i>` : '<i class="mini-swatch empty"></i>';
-        return `<li>${sw}<span>${f ? esc(f.name) : 'No fabric yet'}</span><b>${fmt(area)} sq in</b></li>`;
+        return `<li>${sw}<span>${f ? esc(f.name) : 'No fabric yet'}</span><b>${buy}</b></li>`;
       })
       .join('');
+    // The amounts are multiplied by the copies, a setting that lives only in the cutting guide.
+    const copies = Q.cutPlan.settings(q).copies;
+    const usageNote = (copies > 1 ? `for ${copies} copies; ` : '') + 'estimates; see the cutting guide';
     const snapOpts = [[1, '1″'], [0.5, '½″'], [0.25, '¼″'], [0.125, '⅛″']]
       .map(([v, l]) => `<option value="${v}" ${q.snapStep === v ? 'selected' : ''}>${l}</option>`)
       .join('');
@@ -337,7 +332,7 @@
       </section>
       ${
         usageRows
-          ? `<section class="insp-section"><h4>Fabric needed <small>(finished, no seam allowance)</small></h4><ul class="usage">${usageRows}</ul></section>`
+          ? `<section class="insp-section"><h4>Fabric needed <small>(${usageNote})</small></h4><ul class="usage">${usageRows}</ul></section>`
           : ''
       }
       <section class="insp-section" hidden><h4>Storage</h4><p class="storage-line" id="storage-line"></p></section>`;
@@ -391,6 +386,7 @@
     const fill = (single || sel[0]).fill || {};
     const scales = new Set(sel.map((p) => p.scale || 1));
     const scale = scales.size === 1 ? Math.round([...scales][0] * 100) : '';
+    const cut = Q.cuttingGuide.cutLine(S(), sel);
 
     let fabricBlock;
     if (fabric) {
@@ -416,6 +412,7 @@
       <div class="insp-head">
         <h3>${single ? esc(shape ? shape.name : 'Piece') : `${sel.length} pieces`}</h3>
         <p>${fmt(b.w)}″ × ${fmt(b.h)}″</p>
+        ${cut ? `<p class="insp-cut">${esc(cut)}</p>` : ''}
       </div>
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
       ${S().locked ? lockedNote() : `<section class="insp-section">
@@ -792,6 +789,15 @@
     updateSelBar();
   }
 
+  // Show in the cutting guide: select the pieces that are still on the canvas and bring them into view.
+  function selectFromGuide(ids) {
+    const want = new Set(ids), shapes = new Set(S().shapes.map((sh) => sh.id));
+    const found = S().pieces.filter((p) => want.has(p.id) && shapes.has(p.shapeId)).map((p) => p.id);
+    openSheet('');
+    editor.setSelection(found);
+    editor.frameSelection();
+  }
+
   async function boot() {
     initTooltips();
     editor.init($('#stage'));
@@ -799,6 +805,7 @@
     Q.patternImport.init();
     initFabricDialog();
     initExport();
+    Q.cuttingGuide.init({ select: selectFromGuide, swatchStyle });
     initToolbar();
     initKeyboard();
     initMobile();

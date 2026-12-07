@@ -55,6 +55,19 @@ files you save.
 ### Output
 
 - **Export**: PNG, JPEG or a one-page PDF (Letter, Legal, Tabloid, A4, A3), plus direct printing.
+- **Cutting guide**: the **Cutting guide** button (in the **More** menu on phones) lists what to
+  cut from each fabric, lettered A, B, C to match a key. Each row gives the cut size with seam
+  allowance, the strips to cut and the amount in yards, with blank *Have* and *Buy* boxes to fill
+  in. Hexagons, curves and other odd shapes read *cut with a template*, with a picture of the
+  outline. Backing, binding and batting are sized too, and **Print** adds a picture of the quilt.
+  - **Settings**, saved with the quilt: seam allowance (⅛, ¼, ⅜ or ½″), fabric width, extra for
+    waste, backing extra, binding strip (2¼ or 2½″), and *Make N copies* for a design that is one
+    block.
+  - **Check before you cut** lists pieces with no fabric, stacked or overlapping pieces and pieces
+    outside the quilt; **Show** selects them.
+  - **Inspector**: a selected piece shows its cut, and the quilt's *Fabric needed* list shows how
+    much of each fabric to get.
+  - Amounts are estimates that round up: check them before you cut.
 
 ### Everywhere
 
@@ -65,7 +78,8 @@ files you save.
 - **Offline**: from the hosted site the app can be added to your home screen and works offline
   once it has been opened.
 
-All measurements are in inches and are *finished* sizes (no seam allowance).
+All measurements are in inches. Shape sizes are *finished* sizes (no seam allowance); the cutting
+guide adds the seam allowance to its cut sizes.
 
 ## Keyboard shortcuts
 
@@ -137,6 +151,10 @@ js/builder.js             New/edit shape dialog (basic shapes + point-to-point d
 js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
+js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
+js/yardage.js             Fabric amounts: strips, yardage, backing, binding and batting
+js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
+js/cutting-guide.js       Cutting guide: the printable list in a dialog, on paper and in the inspector
 js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard shortcuts
 ```
 

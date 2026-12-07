@@ -5,6 +5,7 @@
   const NS = 'http://www.w3.org/2000/svg';
   const EMPTY_FILL = '#e4ded3';
   const ROTATE_HANDLE_PX = 28;
+  const FRAME_MARGIN_PX = 32; // room left around a framed selection
 
   const editor = {
     selection: new Set(),
@@ -100,7 +101,7 @@
         editor.selection.clear();
         fit();
       }
-      if (reason === 'selection') return;
+      if (reason === 'selection' || reason === 'cutting' || reason === 'save-status') return;
       const ids = new Set(S().pieces.map((p) => p.id));
       for (const id of [...editor.selection]) if (!ids.has(id)) editor.selection.delete(id);
       render();
@@ -140,6 +141,22 @@
     const wx = v.x + cx / v.scale, wy = v.y + cy / v.scale;
     const scale = Math.min(400, Math.max(1, v.scale * factor));
     editor.view = { scale, x: wx - cx / scale, y: wy - cy / scale };
+    updateViewBox();
+  }
+
+  // Brings the selection into view without zooming in, so a tiny piece never fills the screen:
+  // pans when it fits at the current zoom, zooms out just enough when it does not.
+  function frameSelection() {
+    const b = selectionBounds();
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (!b || !w || !h) return;
+    const v = editor.view;
+    const m = FRAME_MARGIN_PX / v.scale;
+    if (b.minX - m >= v.x && b.minY - m >= v.y && b.maxX + m <= v.x + w / v.scale && b.maxY + m <= v.y + h / v.scale) return;
+    const fits = b.w * v.scale + 2 * FRAME_MARGIN_PX <= w && b.h * v.scale + 2 * FRAME_MARGIN_PX <= h;
+    const room = Math.min((w - 2 * FRAME_MARGIN_PX) / b.w, (h - 2 * FRAME_MARGIN_PX) / b.h);
+    const scale = fits ? v.scale : Math.min(400, Math.max(1, room));
+    editor.view = { scale, x: b.minX + b.w / 2 - w / 2 / scale, y: b.minY + b.h / 2 - h / 2 / scale };
     updateViewBox();
   }
 
@@ -791,6 +808,7 @@
     render,
     fit,
     zoomAt,
+    frameSelection,
     zoomIn: () => zoomAt(1.25),
     zoomOut: () => zoomAt(0.8),
     selectedPieces,

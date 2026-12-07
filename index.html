@@ -52,6 +52,7 @@
       <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
       <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.9-.9"/></symbol>
       <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2M19 3a2 2 0 0 1 2 2M21 19a2 2 0 0 1-2 2M5 21a2 2 0 0 1-2-2M9 3h1M9 21h1M14 3h1M14 21h1M3 9v1M21 9v1M3 14v1M21 14v1"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></symbol>
       <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21z"/><path d="M22 21H7M5 11l9 9"/></symbol>
     </defs>
   </svg>
@@ -75,6 +76,7 @@
       <button class="icon-btn" id="btn-help" data-tip="Keyboard shortcuts"><svg><use href="#i-help"/></svg></button>
       <button class="btn" id="btn-import" data-tip="Turn a picture of a quilt pattern into pieces"><svg><use href="#i-image"/></svg><span class="label">Import pattern</span></button>
       <button class="btn" id="btn-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
+      <button class="btn" id="btn-cutting" data-tip="Cutting guide"><svg><use href="#i-cut"/></svg><span class="label">Cutting guide</span></button>
       <button class="btn primary" id="btn-export" aria-label="Export"><svg><use href="#i-download"/></svg><span class="label">Export</span></button>
       <button class="icon-btn" id="btn-more" aria-label="More" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
     </div>
@@ -84,6 +86,7 @@
       <button data-proxy="btn-open" role="menuitem"><svg><use href="#i-open"/></svg>Open quilt file</button>
       <button data-proxy="btn-save" role="menuitem"><svg><use href="#i-save"/></svg>Save quilt file</button>
       <button data-proxy="btn-print" role="menuitem"><svg><use href="#i-print"/></svg>Print</button>
+      <button data-proxy="btn-cutting" role="menuitem"><svg><use href="#i-cut"/></svg>Cutting guide</button>
       <button data-proxy="btn-help" role="menuitem"><svg><use href="#i-help"/></svg>Tips</button>
     </div>
     <input type="file" id="open-input" hidden>
@@ -323,6 +326,53 @@
     </footer>
   </dialog>
 
+  <!-- Cutting guide -->
+  <dialog id="cutting-dialog" class="modal modal-xl">
+    <header class="modal-head">
+      <h2>Cutting guide</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body cutting-body">
+      <div id="cutting-settings">
+        <label class="field inline"><span>Seam allowance</span>
+          <select id="cg-seam" data-setting="seamAllowance">
+            <option value="0.125">⅛″</option>
+            <option value="0.25">¼″</option>
+            <option value="0.375">⅜″</option>
+            <option value="0.5">½″</option>
+          </select>
+          <small class="cg-setting-msg" role="alert"></small>
+        </label>
+        <label class="field inline"><span>Fabric width</span>
+          <span class="input-unit"><input type="text" inputmode="decimal" id="cg-width" data-setting="fabricWidth" autocomplete="off"><em>″</em></span>
+          <small class="cg-setting-msg" role="alert"></small>
+        </label>
+        <label class="field inline"><span>Extra for waste</span>
+          <span class="input-unit"><input type="text" inputmode="decimal" id="cg-waste" data-setting="wastePercent" autocomplete="off"><em>%</em></span>
+          <small class="cg-setting-msg" role="alert"></small>
+        </label>
+        <label class="field inline"><span>Backing extra</span>
+          <span class="input-unit"><input type="text" inputmode="decimal" id="cg-backing" data-setting="backingOverage" autocomplete="off"><em>″</em></span>
+          <small class="cg-setting-msg" role="alert"></small>
+        </label>
+        <label class="field inline"><span>Binding strip</span>
+          <select id="cg-binding" data-setting="bindingStripWidth">
+            <option value="2.25">2¼″</option>
+            <option value="2.5">2½″</option>
+          </select>
+          <small class="cg-setting-msg" role="alert"></small>
+        </label>
+        <label class="field inline"><span>Make</span>
+          <input type="text" inputmode="numeric" id="cg-copies" data-setting="copies" autocomplete="off">
+          <span>copies of this design</span>
+          <small class="cg-setting-msg" role="alert"></small>
+        </label>
+        <button class="btn primary" id="cutting-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
+      </div>
+      <div id="cutting-page"></div>
+    </div>
+  </dialog>
+
   <!-- Fabric edit -->
   <dialog id="fabric-dialog" class="modal modal-sm">
     <header class="modal-head">
@@ -387,6 +437,10 @@
   <script src="js/export.js?v=dev"></script>
   <script src="js/pattern-import.js?v=dev"></script>
   <script src="js/colour-picker.js?v=dev"></script>
+  <script src="js/cut-plan.js?v=dev"></script>
+  <script src="js/yardage.js?v=dev"></script>
+  <script src="js/quilt-checks.js?v=dev"></script>
+  <script src="js/cutting-guide.js?v=dev"></script>
   <script src="js/app.js?v=dev"></script>
   <script>
     // Offline support once hosted (service workers don't run from file://).

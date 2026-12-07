@@ -51,8 +51,20 @@
       snapPieces: true,
       seams: true,
       seamColor: '#2b2b2b',
+      seamAllowance: 0.25,
+      fabricWidth: 40,
+      wastePercent: 10,
+      backingOverage: 4,
+      bindingStripWidth: 2.5,
+      copies: 1,
     };
   }
+
+  // Cutting settings are saved with the project but kept out of undo history, like the layout lock.
+  const CUTTING_FIELDS = ['seamAllowance', 'fabricWidth', 'wastePercent', 'backingOverage', 'bindingStripWidth', 'copies'];
+  const isCuttingField = (key) => CUTTING_FIELDS.includes(key);
+  const cuttingSettingsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isCuttingField(k)));
+  const withoutCuttingSettings = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isCuttingField(k)));
 
   // ---------------- state ----------------
   const state = {
@@ -127,7 +139,7 @@
   const snapshot = () =>
     JSON.stringify({
       name: state.name,
-      quilt: state.quilt,
+      quilt: withoutCuttingSettings(state.quilt),
       shapes: state.shapes,
       fabrics: state.fabrics.map(withoutImage),
       pieces: state.pieces,
@@ -162,7 +174,7 @@
   function restore(snap) {
     const s = JSON.parse(snap);
     state.name = s.name;
-    state.quilt = s.quilt;
+    state.quilt = { ...s.quilt, ...cuttingSettingsOf(state.quilt) };
     state.shapes = s.shapes;
     restoreFabrics(s.fabrics);
     state.pieces = s.pieces;
@@ -444,6 +456,12 @@
     emit('lock');
   }
 
+  function setCuttingSettings(changes) {
+    for (const key of CUTTING_FIELDS) if (Object.prototype.hasOwnProperty.call(changes, key)) state.quilt[key] = changes[key];
+    saveProject();
+    emit('cutting');
+  }
+
   // { commit: false } leaves the undo step to the caller's own commit, so a pattern import that adds
   // several fabrics and then its pieces stays one step.
   function addFabric(fabric, options = {}) {
@@ -491,6 +509,7 @@
     canUndo: () => history.past.length > 0,
     canRedo: () => history.future.length > 0,
     setLocked,
+    setCuttingSettings,
     load,
     newProject,
     saveNow,
