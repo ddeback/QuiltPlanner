@@ -4,3 +4,4 @@ node_modules/
 .claude/worktrees/
 .codegraph/
 .playwright-mcp/
+/CLAUDE.md
