@@ -1,0 +1,13 @@
+id: no-es-modules
+language: javascript
+severity: error
+message: ES modules break opening index.html from disk (file://). Use the window.Q namespace with plain <script> tags.
+note: Browser-only invariant, see CLAUDE.md.
+rule:
+  any:
+    - kind: import_statement
+    - kind: export_statement
+    - kind: call_expression
+      has:
+        field: function
+        kind: import

@@ -1,0 +1,5 @@
+# ast-grep project lint rules. Run `ast-grep scan` (lint) and `ast-grep test` (rule tests) from the repo root.
+ruleDirs:
+  - .ast-grep/rules
+testConfigs:
+  - testDir: .ast-grep/rule-tests

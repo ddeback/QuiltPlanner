@@ -1,0 +1,16 @@
+id: no-remote-requests
+valid:
+  - "fetch(req, { cache: 'no-cache' });"
+  - "fetch('index.html');"
+  - "const NS = 'http://www.w3.org/2000/svg';"
+  - "document.createElementNS('http://www.w3.org/2000/svg', 'path');"
+invalid:
+  - "fetch('https://api.example.com/x');"
+  - "fetch(`https://api.example.com/${id}`);"
+  - "fetch('//cdn.example.com/a.json');"
+  - "new WebSocket('wss://example.com');"
+  - "new EventSource('/stream');"
+  - "navigator.sendBeacon('/log', data);"
+  - "const x = new XMLHttpRequest();"
+  - "importScripts('https://cdn.example.com/lib.js');"
+  - "s.src = 'https://cdn.example.com/lib.js';"

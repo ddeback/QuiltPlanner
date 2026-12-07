@@ -1,0 +1,9 @@
+id: no-es-modules
+valid:
+  - "(function (Q) { Q.x = 1; })(window.Q = window.Q || {});"
+  - "const ns = 'import';"
+invalid:
+  - "import { a } from './a.js';"
+  - "export function f() {}"
+  - "export default 1;"
+  - "import('./lazy.js').then(run);"
