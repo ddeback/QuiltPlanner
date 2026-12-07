@@ -6,7 +6,7 @@
 
 **Design a quilt in your browser: arrange the shapes, try your own fabrics at true scale, then export or print.**
 
-[Quick start](#quick-start) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Saving](#saving-your-work) · [Develop](#development) · [Host it](#hosting-on-github-pages)
+[Quick start](#quick-start) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Saving](#saving-your-work) · [Develop](#development) · [Host it](#hosting)
 
 </div>
 
@@ -21,8 +21,8 @@ files you save.
 3. Pick a shape from the library, or choose **Import pattern** to start from a picture.
 
 > [!NOTE]
-> Offline use and *Add to home screen* need the hosted copy of the app (see
-> [Hosting](#hosting-on-github-pages)). Browsers do not run service workers from `file://`,
+> Offline use and *Add to home screen* need the app served from a web address (see
+> [Hosting](#hosting)). Browsers do not run service workers from `file://`,
 > so a copy opened from disk works fully but is not cached for offline use.
 
 ## Features
@@ -142,12 +142,8 @@ js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard sho
 
 </details>
 
-## Hosting on GitHub Pages
+## Hosting
 
-`.github/workflows/pages.yml` publishes the app (`index.html`, `css/`, `js/`, `icons/`, the web-app
-manifest and the offline service worker `sw.js`) whenever `main` is pushed.
-
-1. One-time setup on GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. The site is then served at `https://<your-github-user>.github.io/QuiltPlanner/`.
-3. To redeploy by hand, open the **Actions** tab, choose "Deploy to GitHub Pages" and pick
-   *Run workflow*.
+Any static file host works. Upload `index.html`, `manifest.webmanifest`, `sw.js`, `css/`, `js/` and
+`icons/`, and serve them over https. The service worker, and with it offline use and *Add to home
+screen*, only runs from a web address, not from `file://`.
