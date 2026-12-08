@@ -216,5 +216,6 @@ Any static file host works. Upload `index.html`, `manifest.webmanifest`, `sw.js`
 `icons/`, and serve them over https. The service worker, and with it offline use and *Add to home
 screen*, only runs from a web address, not from `file://`.
 
-The Quilt panel ends with a version line. On the GitHub Pages site it names the release's commit and
-date, so you can tell whether the site has your latest change; anywhere else it says *Version dev*.
+The Quilt panel ends with a version line. On the GitHub Pages site it gives the version number and
+the date, such as *Version 0.1.0 · 7 Dec 2026*, and [CHANGELOG.md](CHANGELOG.md) says what each
+version changed; anywhere else it says *Version dev*.
