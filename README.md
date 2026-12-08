@@ -179,6 +179,7 @@ manifest.webmanifest      Web-app manifest (add to home screen)
 sw.js                     Service worker: offline cache of the app's own files
 css/styles.css            All styling
 icons/                    App icons
+js/markup.js              Escapes values written into HTML and SVG markup
 js/geometry.js            Matrices, shape generators, piece transforms
 js/samples.js             Procedurally drawn sample prints
 js/store.js               State, undo/redo, autosave, project files

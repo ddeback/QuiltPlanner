@@ -68,17 +68,17 @@
     </div>
 
     <div class="toolbar">
-      <button class="icon-btn" id="btn-undo" data-tip="Undo (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
-      <button class="icon-btn" id="btn-redo" data-tip="Redo (Ctrl+Shift+Z)"><svg><use href="#i-redo"/></svg></button>
+      <button class="icon-btn" id="btn-undo" data-tip="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+      <button class="icon-btn" id="btn-redo" data-tip="Redo (Ctrl+Shift+Z)" aria-label="Redo (Ctrl+Shift+Z)"><svg><use href="#i-redo"/></svg></button>
       <span class="divider"></span>
-      <button class="icon-btn" id="btn-new" data-tip="New quilt"><svg><use href="#i-file"/></svg></button>
-      <button class="icon-btn" id="btn-open" data-tip="Open quilt file"><svg><use href="#i-open"/></svg></button>
-      <button class="icon-btn" id="btn-save" data-tip="Save quilt file"><svg><use href="#i-save"/></svg></button>
+      <button class="icon-btn" id="btn-new" data-tip="New quilt" aria-label="New quilt"><svg><use href="#i-file"/></svg></button>
+      <button class="icon-btn" id="btn-open" data-tip="Open quilt file" aria-label="Open quilt file"><svg><use href="#i-open"/></svg></button>
+      <button class="icon-btn" id="btn-save" data-tip="Save quilt file" aria-label="Save quilt file"><svg><use href="#i-save"/></svg></button>
       <span class="divider"></span>
-      <button class="icon-btn" id="btn-help" data-tip="Keyboard shortcuts"><svg><use href="#i-help"/></svg></button>
+      <button class="icon-btn" id="btn-help" data-tip="Keyboard shortcuts" aria-label="Keyboard shortcuts"><svg><use href="#i-help"/></svg></button>
       <button class="btn" id="btn-import" data-tip="Turn a picture of a quilt pattern into pieces"><svg><use href="#i-image"/></svg><span class="label">Import pattern</span></button>
       <button class="btn" id="btn-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
-      <button class="btn" id="btn-cutting" data-tip="Cutting guide"><svg><use href="#i-cut"/></svg><span class="label">Cutting guide</span></button>
+      <button class="btn" id="btn-cutting" data-tip="Cutting guide" aria-label="Cutting guide"><svg><use href="#i-cut"/></svg><span class="label">Cutting guide</span></button>
       <button class="btn primary" id="btn-export" aria-label="Export"><svg><use href="#i-download"/></svg><span class="label">Export</span></button>
       <button class="icon-btn" id="btn-more" aria-label="More" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
     </div>
@@ -127,14 +127,14 @@
         <span class="narrow-only">Tap <b>Shapes</b> below to add pieces,<br>or <b>⋯ → Import pattern</b> to start from a picture</span>
       </div>
       <div class="float-bar">
-        <button class="icon-btn" id="btn-zoom-out" data-tip="Zoom out (−)"><svg><use href="#i-zoom-out"/></svg></button>
+        <button class="icon-btn" id="btn-zoom-out" data-tip="Zoom out (−)" aria-label="Zoom out (−)"><svg><use href="#i-zoom-out"/></svg></button>
         <button class="zoom-readout" id="zoom-readout" data-tip="Fit quilt to screen (0)">100%</button>
-        <button class="icon-btn" id="btn-zoom-in" data-tip="Zoom in (+)"><svg><use href="#i-zoom-in"/></svg></button>
-        <button class="icon-btn" id="btn-fit" data-tip="Fit to screen"><svg><use href="#i-fit"/></svg></button>
+        <button class="icon-btn" id="btn-zoom-in" data-tip="Zoom in (+)" aria-label="Zoom in (+)"><svg><use href="#i-zoom-in"/></svg></button>
+        <button class="icon-btn" id="btn-fit" data-tip="Fit to screen" aria-label="Fit to screen"><svg><use href="#i-fit"/></svg></button>
         <span class="divider"></span>
-        <button class="icon-btn toggle" id="btn-grid" data-tip="Show grid"><svg><use href="#i-grid"/></svg></button>
-        <button class="icon-btn toggle" id="btn-snap" data-tip="Snap to grid &amp; pieces (hold Alt to ignore)"><svg><use href="#i-magnet"/></svg></button>
-        <button class="icon-btn toggle" id="btn-lock" data-tip="Lock the layout so pieces can't be moved (L)" aria-pressed="false"><svg><use href="#i-unlock"/></svg></button>
+        <button class="icon-btn toggle" id="btn-grid" data-tip="Show grid" aria-label="Show grid"><svg><use href="#i-grid"/></svg></button>
+        <button class="icon-btn toggle" id="btn-snap" data-tip="Snap to grid &amp; pieces (hold Alt to ignore)" aria-label="Snap to grid &amp; pieces (hold Alt to ignore)"><svg><use href="#i-magnet"/></svg></button>
+        <button class="icon-btn toggle" id="btn-lock" data-tip="Lock the layout so pieces can't be moved (L)" aria-label="Lock the layout (L)" aria-pressed="false"><svg><use href="#i-unlock"/></svg></button>
       </div>
       <button class="locked-pill" id="locked-pill" hidden><svg><use href="#i-lock"/></svg>Layout locked · choosing fabrics</button>
       <div class="sel-bar" id="sel-bar" hidden>
@@ -522,6 +522,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div id="print-area"></div>
 
+  <script src="js/markup.js?v=dev"></script>
   <script src="js/geometry.js?v=dev"></script>
   <script src="js/samples.js?v=dev"></script>
   <script src="js/cut-plan.js?v=dev"></script>

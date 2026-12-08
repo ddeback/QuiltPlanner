@@ -5,10 +5,10 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
   const { store, editor } = Q;
+  const { esc } = Q.markup;
   const S = () => store.state;
   const fmt = (v) => +(+v).toFixed(2);
   const icon = (name) => `<svg><use href="#i-${name}"/></svg>`;
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   // The deploy writes the release into the page; a copy opened from disk, or an older cached page, counts as "dev".
   const releaseTag = $('meta[name="release"]');
   const release = releaseTag ? releaseTag.content : 'dev';
@@ -46,31 +46,54 @@
 
   Q.ui = { toast, confirm: confirmDialog };
 
-  // Tooltips from data-tip
+  // Tooltips from data-tip: on mouse hover, and on keyboard focus. A control's name comes from its aria-label or its own text, never from the tooltip.
   function initTooltips() {
     const tip = document.createElement('div');
     tip.className = 'tooltip';
+    tip.setAttribute('role', 'tooltip');
     document.body.append(tip);
     let timer;
+    let anchor = null; // the control the tooltip is shown for, or about to be
+    const show = (t) => {
+      if (!t.isConnected) return hide();
+      tip.textContent = t.dataset.tip;
+      const r = t.getBoundingClientRect();
+      tip.classList.add('show');
+      const tw = tip.offsetWidth;
+      const above = r.top > window.innerHeight - 80;
+      tip.style.left = Math.max(8, Math.min(window.innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px';
+      tip.style.top = (above ? r.top - tip.offsetHeight - 8 : r.bottom + 8) + 'px';
+    };
+    const hide = () => {
+      clearTimeout(timer);
+      anchor = null;
+      tip.classList.remove('show');
+    };
     document.addEventListener('pointerover', (e) => {
       if (e.pointerType !== 'mouse') return; // no hover tooltips for touch
       const t = e.target.closest('[data-tip]');
+      if (!t) return hide();
       clearTimeout(timer);
-      if (!t) return tip.classList.remove('show');
-      timer = setTimeout(() => {
-        tip.textContent = t.dataset.tip;
-        const r = t.getBoundingClientRect();
-        tip.classList.add('show');
-        const tw = tip.offsetWidth;
-        const above = r.top > window.innerHeight - 80;
-        tip.style.left = Math.max(8, Math.min(window.innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px';
-        tip.style.top = (above ? r.top - tip.offsetHeight - 8 : r.bottom + 8) + 'px';
-      }, 350);
+      anchor = t;
+      timer = setTimeout(() => show(t), 350);
     });
-    document.addEventListener('pointerdown', () => {
+    document.addEventListener('focusin', (e) => {
+      const t = e.target.closest('[data-tip]');
+      if (!t || !t.matches(':focus-visible')) return;
       clearTimeout(timer);
-      tip.classList.remove('show');
+      anchor = t;
+      show(t);
     });
+    document.addEventListener('focusout', hide);
+    document.addEventListener('pointerdown', hide);
+    // Escape must still reach the app's own handlers (clear the selection, close a sheet), so it is not stopped here.
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') hide();
+    });
+    // A re-render can remove the control under the tooltip without any pointer or focus event.
+    new MutationObserver(() => {
+      if (anchor && !anchor.isConnected) hide();
+    }).observe(document.body, { childList: true, subtree: true });
   }
 
   // ---------------------------------------------------------------- shape library
@@ -92,8 +115,8 @@
       const actions = document.createElement('div');
       actions.className = 'item-actions';
       actions.innerHTML =
-        `<button class="icon-btn xs" data-act="edit" data-tip="Edit shape">${icon('pencil')}</button>` +
-        `<button class="icon-btn xs" data-act="delete" data-tip="Remove from library">${icon('trash')}</button>`;
+        `<button class="icon-btn xs" data-act="edit" data-tip="Edit shape" aria-label="Edit shape">${icon('pencil')}</button>` +
+        `<button class="icon-btn xs" data-act="delete" data-tip="Remove from library" aria-label="Remove from library">${icon('trash')}</button>`;
       item.append(actions);
 
       item.addEventListener('click', (e) => {
@@ -146,8 +169,8 @@
       item.tabIndex = 0;
       item.title = f.name;
       item.innerHTML =
-        `<div class="swatch" style="${swatchStyle(f)}"></div><span>${esc(f.name)}</span>` +
-        `<button class="icon-btn xs edit" data-tip="Edit fabric">${icon('pencil')}</button>`;
+        `<div class="swatch" style="${esc(swatchStyle(f))}"></div><span>${esc(f.name)}</span>` +
+        `<button class="icon-btn xs edit" data-tip="Edit fabric" aria-label="Edit fabric">${icon('pencil')}</button>`;
       item.addEventListener('click', (e) => {
         if (e.target.closest('.edit')) return openFabricDialog(f);
         if (!editor.applyFabric(f.id)) toast('Select one or more pieces first, then click a fabric');
@@ -308,7 +331,7 @@
     const usageRows = [...Q.cuttingPage.buyTextByFabric(S())]
       .map(([id, buy]) => {
         const f = id && store.fabricById(id);
-        const sw = f ? `<i class="mini-swatch" style="${swatchStyle(f)}"></i>` : '<i class="mini-swatch empty"></i>';
+        const sw = f ? `<i class="mini-swatch" style="${esc(swatchStyle(f))}"></i>` : '<i class="mini-swatch empty"></i>';
         return `<li>${sw}<span>${f ? esc(f.name) : 'No fabric yet'}</span><b>${buy}</b></li>`;
       })
       .join('');
@@ -364,7 +387,7 @@
   }
 
   const colourButton = (id, c) =>
-    `<button type="button" class="colour-btn" id="${id}"><i style="background:${c}"></i><span>${c}</span></button>`;
+    `<button type="button" class="colour-btn" id="${id}"><i style="background:${esc(c)}"></i><span>${esc(c)}</span></button>`;
 
   function bindQuilt() {
     Q.storageStatus.fillStorageLine($('#storage-line'));
@@ -430,16 +453,16 @@
 
     let fabricBlock;
     if (fabric) {
-      fabricBlock = `<div class="current-fabric"><i class="swatch" style="${swatchStyle(fabric)}"></i>
-        <div><strong>${esc(fabric.name)}</strong><span>${fabric.kind === 'color' ? fabric.color : 'Print'}</span></div>
-        <button class="icon-btn xs" id="s-same-fabric" data-tip="Select every piece in this fabric">${icon('select')}</button>
-        <button class="icon-btn xs" id="s-clear-fabric" data-tip="Remove fabric">${icon('x')}</button></div>`;
+      fabricBlock = `<div class="current-fabric"><i class="swatch" style="${esc(swatchStyle(fabric))}"></i>
+        <div><strong>${esc(fabric.name)}</strong><span>${fabric.kind === 'color' ? esc(fabric.color) : 'Print'}</span></div>
+        <button class="icon-btn xs" id="s-same-fabric" data-tip="Select every piece in this fabric" aria-label="Select every piece in this fabric">${icon('select')}</button>
+        <button class="icon-btn xs" id="s-clear-fabric" data-tip="Remove fabric" aria-label="Remove fabric">${icon('x')}</button></div>`;
       if (fabric.kind === 'image') {
         fabricBlock += `
-          <label class="slider"><span>Print scale</span><output>${Math.round((fill.zoom || 1) * 100)}%</output><input type="range" id="s-zoom" min="0.25" max="4" step="0.05" value="${fill.zoom || 1}"></label>
-          <label class="slider"><span>Print angle</span><output>${fill.rotation || 0}°</output><input type="range" id="s-frot" min="0" max="359" step="1" value="${fill.rotation || 0}"></label>
-          <label class="slider"><span>Shift across</span><output>${fmt(fill.offsetX || 0)}″</output><input type="range" id="s-fx" min="-12" max="12" step="0.05" value="${fill.offsetX || 0}"></label>
-          <label class="slider"><span>Shift down</span><output>${fmt(fill.offsetY || 0)}″</output><input type="range" id="s-fy" min="-12" max="12" step="0.05" value="${fill.offsetY || 0}"></label>
+          <label class="slider"><span>Print scale</span><output>${Math.round((fill.zoom || 1) * 100)}%</output><input type="range" id="s-zoom" min="0.25" max="4" step="0.05" value="${esc(fill.zoom || 1)}"></label>
+          <label class="slider"><span>Print angle</span><output>${esc(fill.rotation || 0)}°</output><input type="range" id="s-frot" min="0" max="359" step="1" value="${esc(fill.rotation || 0)}"></label>
+          <label class="slider"><span>Shift across</span><output>${fmt(fill.offsetX || 0)}″</output><input type="range" id="s-fx" min="-12" max="12" step="0.05" value="${esc(fill.offsetX || 0)}"></label>
+          <label class="slider"><span>Shift down</span><output>${fmt(fill.offsetY || 0)}″</output><input type="range" id="s-fy" min="-12" max="12" step="0.05" value="${esc(fill.offsetY || 0)}"></label>
           <button class="link-btn" id="s-reset-fill">Reset print placement</button>`;
       }
     } else {
@@ -458,10 +481,10 @@
       ${S().locked ? lockedNote() : `<section class="insp-section">
         <h4>Rotate</h4>
         <div class="btn-row">
-          <button class="btn sm" data-rot="-90" data-tip="Rotate 90° anticlockwise (Shift+R)">${icon('rot-ccw')}90°</button>
-          <button class="btn sm" data-rot="-45">${icon('rot-ccw')}45°</button>
-          <button class="btn sm" data-rot="45">${icon('rot-cw')}45°</button>
-          <button class="btn sm" data-rot="90" data-tip="Rotate 90° clockwise (R)">${icon('rot-cw')}90°</button>
+          <button class="btn sm" data-rot="-90" data-tip="Rotate 90° anticlockwise (Shift+R)" aria-label="Rotate 90° anticlockwise (Shift+R)">${icon('rot-ccw')}90°</button>
+          <button class="btn sm" data-rot="-45" aria-label="Rotate 45° anticlockwise">${icon('rot-ccw')}45°</button>
+          <button class="btn sm" data-rot="45" aria-label="Rotate 45° clockwise">${icon('rot-cw')}45°</button>
+          <button class="btn sm" data-rot="90" data-tip="Rotate 90° clockwise (R)" aria-label="Rotate 90° clockwise (R)">${icon('rot-cw')}90°</button>
         </div>
         ${single ? field('Angle', `<div class="input-unit"><input type="number" id="s-angle" value="${fmt(single.rotation || 0)}" step="1"><em>°</em></div>`, 'inline') : ''}
       </section>
@@ -778,6 +801,8 @@
     const btn = $('#btn-lock');
     btn.classList.toggle('on', locked);
     btn.setAttribute('aria-pressed', locked);
+    // The tooltip says what a click does, but the name stays 'Lock the layout (L)': a toggle keeps one name and
+    // aria-pressed says the state.
     btn.dataset.tip = locked ? 'Unlock the layout (L)' : "Lock the layout so pieces can't be moved (L)";
     $('use', btn).setAttribute('href', locked ? '#i-lock' : '#i-unlock');
     $('#locked-pill').hidden = !locked;

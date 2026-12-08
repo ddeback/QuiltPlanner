@@ -22,10 +22,10 @@
   // Charm and layer cake squares, which strips are cut across.
   const isPrecutSquare = (unit) => unit === 'charm' || unit === 'layerCake';
 
+  const { esc } = Q.markup;
   const F = (x) => Q.cutPlan.formatInches(x);
   // F reads to the nearest eighth, so a finer margin such as 0.0625 is written as a ruler fraction: '1⁄16″'.
   const unitFraction = (x) => '1⁄' + Math.round(1 / x) + '″';
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
   const unitCount = (n, unit) => plural(n, UNIT_WORDS[unit].one, UNIT_WORDS[unit].many);
   const sizes = (list) => list.map(F).join(' × ');

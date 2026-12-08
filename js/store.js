@@ -232,7 +232,21 @@
           d.createObjectStore('kv');
           d.createObjectStore('fabrics', { keyPath: 'id' });
         };
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+          const d = req.result;
+          // The browser closes the connection when site data is cleared, and another tab's upgrade waits until we
+          // close it. Either way the next save reopens and rewrites the library, which a clear deleted.
+          const dropped = () => {
+            if (dbPromise === opening) dbPromise = null;
+            fabricsUnsaved = true;
+          };
+          d.onclose = dropped;
+          d.onversionchange = () => {
+            d.close();
+            dropped();
+          };
+          resolve(d);
+        };
         req.onerror = () => reject(req.error);
       }).catch((cause) => {
         if (dbPromise === opening) dbPromise = null; // the next save tries again
@@ -425,25 +439,56 @@
     };
   }
 
+  // A colour from a file or a stored record is used only when it is a hex colour.
+  const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+  const colourOr = (value, fallback) => (typeof value === 'string' && HEX_COLOUR.test(value) ? value : fallback);
+  const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
+
   // The quilt the same way: its width, height, grid size and snap step must be finite and above 0, else the default
   // quilt's (a size past the tools' limit is kept; the tools refuse it). A cutting setting that is a quoted number
   // becomes its number; any other value is left to Q.cutPlan.settings, which replaces what it cannot use.
+  // Its background and seam colour must be hex colours, else the default quilt's: they are written into markup.
   function repairQuilt(quilt) {
     const fallback = defaultQuilt();
     const repaired = { ...fallback, ...quilt };
     for (const key of ['width', 'height', 'gridSize', 'snapStep']) repaired[key] = positiveOr(repaired[key], fallback[key]);
     for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
+    for (const key of ['background', 'seamColor']) repaired[key] = colourOr(repaired[key], fallback[key]);
     return repaired;
   }
 
-  // The state a stored project opens with. Throws, before anything changes, when the record holds no quilt or a piece
-  // cannot be read.
+  // A solid fabric's colour the same way, else a mid grey.
+  function repairFabric(fabric) {
+    if (!fabric || fabric.kind !== 'color') return fabric;
+    return { ...fabric, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
+  }
+
+  // Ids are written into markup and looked up by, so one that is not plain letters, digits, _ or - is refused rather
+  // than remapped. A piece may have no fabric, and one without a shape is left out of the drawing.
+  const ID = /^[A-Za-z0-9_-]{1,64}$/;
+  const isId = (id) => typeof id === 'string' && ID.test(id);
+  const isIdOrNone = (id) => id === null || id === undefined || isId(id);
+  const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
+
+  // Throws when a piece, shape or fabric id, or a piece's shape or fabric, cannot be read.
+  function checkIds(pieces, shapes, fabrics) {
+    const readable =
+      pieces.every((p) => isId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId)) &&
+      shapes.every((s) => s && isId(s.id)) &&
+      fabrics.every((f) => f && isId(f.id));
+    if (!readable) throw new Error(UNREADABLE_ID);
+  }
+
+  // The state a stored project opens with. Throws, before anything changes, when the record holds no quilt, or a piece
+  // or an id cannot be read.
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
     const pieces = (project.pieces || []).map(repairPiece);
-    const byId = new Map((fabrics || []).map((f) => [f.id, f]));
+    checkIds(pieces, project.shapes || [], fabrics || []);
+    const repaired = (fabrics || []).map(repairFabric);
+    const byId = new Map(repaired.map((f) => [f.id, f]));
     const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
-    for (const f of fabrics || []) if (!ordered.includes(f)) ordered.push(f);
+    for (const f of repaired) if (!ordered.includes(f)) ordered.push(f);
     return {
       name: project.name || 'Untitled quilt',
       quilt: repairQuilt(project.quilt),
@@ -528,12 +573,14 @@
     if (!data || data.app !== 'quilt-designer' || !Array.isArray(data.pieces)) {
       throw new Error('This file is not a Quilt Designer project.');
     }
-    const pieces = data.pieces.map(repairPiece); // before any state changes, so a piece that cannot be read leaves the open quilt alone
+    // Before any state changes, so a piece or an id that cannot be read leaves the open quilt alone.
+    const pieces = data.pieces.map(repairPiece);
+    checkIds(pieces, data.shapes || [], data.fabrics || []);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = data.name || 'Untitled quilt';
     state.quilt = repairQuilt(data.quilt);
     state.shapes = data.shapes || [];
-    state.fabrics = data.fabrics || [];
+    state.fabrics = (data.fabrics || []).map(repairFabric);
     state.pieces = pieces;
     state.locked = !!data.locked;
     resumeWrites();

@@ -17,6 +17,7 @@
   --shadow-sm: 0 1px 2px rgba(31, 28, 25, 0.06);
   --shadow: 0 4px 16px rgba(31, 28, 25, 0.08), 0 1px 3px rgba(31, 28, 25, 0.06);
   --shadow-lg: 0 24px 64px rgba(31, 28, 25, 0.18), 0 4px 12px rgba(31, 28, 25, 0.08);
+  --page-width: 860px;
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color-scheme: light;
 }
@@ -557,6 +558,7 @@ button, .shape-item, .fabric-item { -webkit-tap-highlight-color: transparent; to
   #btn-cutting .label { display: none; }
 }
 /* Just above phone width the logo gives way so the quilt name keeps at least 80px. */
+/* A media query cannot read var(), so this 860px stays a literal; it is the toolbar's breakpoint, not --page-width. */
 @media (min-width: 761px) and (max-width: 860px) {
   .brand .logo { display: none; }
 }
@@ -581,7 +583,7 @@ body.locked .piece { cursor: pointer; }
 
 /* ---------------------------------------------------------------- cutting guide */
 .cutting-body { background: var(--panel-2); }
-.cg-page { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; font-size: 14px; line-height: 1.45; }
+.cg-page { max-width: var(--page-width); margin: 0 auto; display: flex; flex-direction: column; gap: 18px; font-size: 14px; line-height: 1.45; }
 .cg-head h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
 .cg-head h1 small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
 .cg-head p { margin: 0; color: var(--muted); font-size: 13px; }
@@ -604,7 +606,7 @@ body.locked .piece { cursor: pointer; }
 .cg-note { display: block; color: var(--muted); font-size: 12.5px; }
 .cg-table tr.cg-finishing td { border-top: 1px solid var(--line-strong); }
 .cg-empty { margin: 0; color: var(--muted); }
-#cutting-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: 860px; margin: 0 auto 16px; }
+#cutting-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: var(--page-width); margin: 0 auto 16px; }
 #cutting-settings .field.inline { gap: 6px; }
 .cg-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #cutting-settings select { width: auto; }
@@ -636,42 +638,48 @@ body.locked .piece { cursor: pointer; }
 
 /* The guide on paper: overrides the picture-print rules above (centred text, full-page image). */
 @media print {
-  #print-area.cutting-guide { text-align: left; color: #1f1b17; font: 10.5pt/1.4 var(--font); }
-  #print-area.cutting-guide .cg-print { width: 100%; border-collapse: collapse; }
-  #print-area.cutting-guide .cg-print > thead > tr > td,
-  #print-area.cutting-guide .cg-print > tbody > tr > td { padding: 0; vertical-align: top; }
-  #print-area.cutting-guide .cg-head { padding-bottom: 3mm; margin-bottom: 4mm; border-bottom: 0.3mm solid #8a8178; }
-  #print-area.cutting-guide h1 { font: 600 15pt/1.2 var(--font); margin: 0 0 1mm; }
-  #print-area.cutting-guide .cg-head h1 small { font-size: 10.5pt; color: #4a443d; }
-  #print-area.cutting-guide p { font: 10pt/1.35 var(--font); color: #1f1b17; margin: 0; }
-  #print-area.cutting-guide .cg-page { display: block; max-width: none; font-size: 10.5pt; }
-  #print-area.cutting-guide .cg-page > * + * { margin-top: 5mm; }
-  /* The printed page is narrower than 760px, so undo the phone layout. */
-  #print-area.cutting-guide .cg-picture { flex-direction: row; break-inside: avoid; gap: 6mm; }
-  #print-area.cutting-guide img { max-width: 55%; max-height: 40vh; border-radius: 0; box-shadow: none; }
-  #print-area.cutting-guide .cg-key { grid-template-columns: repeat(auto-fill, minmax(40mm, 1fr)); gap: 1.5mm 5mm; }
-  #print-area.cutting-guide .cg-table th { font-size: 10pt; color: #4a443d; border-bottom-color: #8a8178; }
-  #print-area.cutting-guide .cg-table td { padding: 1.6mm 3mm 1.6mm 0; border-bottom-color: #cfc8bd; }
-  #print-area.cutting-guide .cg-table tr { break-inside: avoid; }
-  #print-area.cutting-guide .cg-legend { margin-top: 2mm; color: #4a443d; }
-  #print-area.cutting-guide .cg-fabric h2 { font-size: 11.5pt; margin: 0 0 1.5mm; }
-  #print-area.cutting-guide .cg-keep { break-inside: avoid; }
-  #print-area.cutting-guide .cg-rows li { grid-template-columns: 4mm minmax(0, 1fr) minmax(0, 1fr); gap: 1mm 4mm; padding: 1.8mm 0; border-top-color: #cfc8bd; break-inside: avoid; }
-  #print-area.cutting-guide .cg-detail { grid-column: auto; color: #4a443d; }
-  #print-area.cutting-guide .cg-outline { width: 6mm; height: 6mm; margin-right: 1.5mm; }
-  #print-area.cutting-guide .cg-outline path { stroke: #1f1b17; stroke-width: 0.3mm; }
-  #print-area.cutting-guide .cg-note { font-size: 9.5pt; color: #4a443d; }
-  #print-area.cutting-guide .cg-table tr.cg-finishing td { border-top: 0.3mm solid #8a8178; }
-  #print-area.cutting-guide .mini-swatch { width: 5mm; height: 5mm; border-radius: 1mm; border: 0.25mm solid #8a8178; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  #print-area.cutting-guide .cg-tick,
-  #print-area.cutting-guide .cg-box { border: 0.35mm solid #1f1b17; border-radius: 0.6mm; background: none; }
-  #print-area.cutting-guide .cg-tick { width: 4mm; height: 4mm; margin-top: 0.4mm; }
-  #print-area.cutting-guide .cg-box { width: 18mm; height: 6mm; }
-  #print-area.cutting-guide .cg-checks { padding: 2mm 3mm; border: 0.3mm solid #8a8178; border-radius: 1mm; background: none; break-inside: avoid; }
-  #print-area.cutting-guide .cg-checks h2 { font-size: 10pt; color: #1f1b17; margin: 0 0 1.5mm; }
-  #print-area.cutting-guide .cg-check { gap: 2mm; }
-  #print-area.cutting-guide .cg-check .cg-sign,
-  #print-area.cutting-guide .cg-warn { color: #1f1b17; }
+  #print-area.cutting-guide {
+    --print-ink: var(--text);
+    --print-muted: #4a443d;
+    --print-rule: #8a8178;
+    text-align: left; color: var(--print-ink); font: 10.5pt/1.4 var(--font);
+
+    .cg-print { width: 100%; border-collapse: collapse; }
+    .cg-print > thead > tr > td,
+    .cg-print > tbody > tr > td { padding: 0; vertical-align: top; }
+    .cg-head { padding-bottom: 3mm; margin-bottom: 4mm; border-bottom: 0.3mm solid var(--print-rule); }
+    & h1 { font: 600 15pt/1.2 var(--font); margin: 0 0 1mm; }
+    .cg-head h1 small { font-size: 10.5pt; color: var(--print-muted); }
+    & p { font: 10pt/1.35 var(--font); color: var(--print-ink); margin: 0; }
+    .cg-page { display: block; max-width: none; font-size: 10.5pt; }
+    .cg-page > * + * { margin-top: 5mm; }
+    /* The printed page is narrower than 760px, so undo the phone layout. */
+    .cg-picture { flex-direction: row; break-inside: avoid; gap: 6mm; }
+    & img { max-width: 55%; max-height: 40vh; border-radius: 0; box-shadow: none; }
+    .cg-key { grid-template-columns: repeat(auto-fill, minmax(40mm, 1fr)); gap: 1.5mm 5mm; }
+    .cg-table th { font-size: 10pt; color: var(--print-muted); border-bottom-color: var(--print-rule); }
+    .cg-table td { padding: 1.6mm 3mm 1.6mm 0; border-bottom-color: #cfc8bd; }
+    .cg-table tr { break-inside: avoid; }
+    .cg-legend { margin-top: 2mm; color: var(--print-muted); }
+    .cg-fabric h2 { font-size: 11.5pt; margin: 0 0 1.5mm; }
+    .cg-keep { break-inside: avoid; }
+    .cg-rows li { grid-template-columns: 4mm minmax(0, 1fr) minmax(0, 1fr); gap: 1mm 4mm; padding: 1.8mm 0; border-top-color: #cfc8bd; break-inside: avoid; }
+    .cg-detail { grid-column: auto; color: var(--print-muted); }
+    .cg-outline { width: 6mm; height: 6mm; margin-right: 1.5mm; }
+    .cg-outline path { stroke: var(--print-ink); stroke-width: 0.3mm; }
+    .cg-note { font-size: 9.5pt; color: var(--print-muted); }
+    .cg-table tr.cg-finishing td { border-top: 0.3mm solid var(--print-rule); }
+    .mini-swatch { width: 5mm; height: 5mm; border-radius: 1mm; border: 0.25mm solid var(--print-rule); box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .cg-tick,
+    .cg-box { border: 0.35mm solid var(--print-ink); border-radius: 0.6mm; background: none; }
+    .cg-tick { width: 4mm; height: 4mm; margin-top: 0.4mm; }
+    .cg-box { width: 18mm; height: 6mm; }
+    .cg-checks { padding: 2mm 3mm; border: 0.3mm solid var(--print-rule); border-radius: 1mm; background: none; break-inside: avoid; }
+    .cg-checks h2 { font-size: 10pt; color: var(--print-ink); margin: 0 0 1.5mm; }
+    .cg-check { gap: 2mm; }
+    .cg-check .cg-sign,
+    .cg-warn { color: var(--print-ink); }
+  }
 }
 
 /* ---------------------------------------------------------------- colour picker */

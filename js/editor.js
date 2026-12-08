@@ -24,6 +24,7 @@
 
   const S = () => Q.store.state;
   const fmt = (v) => +v.toFixed(2);
+  const { esc } = Q.markup;
 
   function el(tag, attrs, parent) {
     const n = document.createElementNS(NS, tag);
@@ -196,12 +197,12 @@
   function fillFor(piece, shape) {
     const fabric = piece.fabricId && Q.store.fabricById(piece.fabricId);
     if (!fabric) return { fill: EMPTY_FILL };
-    if (fabric.kind === 'color') return { fill: fabric.color };
+    if (fabric.kind === 'color') return { fill: esc(fabric.color) };
     const asset = Q.store.fabricAsset(fabric);
     const zoom = (piece.fill && piece.fill.zoom) || 1;
     const tw = (fabric.widthIn || 6) * zoom;
     const th = tw * (fabric.imgH / fabric.imgW);
-    const pid = 'pf-' + piece.id;
+    const pid = 'pf-' + esc(piece.id);
     const pattern =
       `<pattern id="${pid}" patternUnits="userSpaceOnUse" width="${fmt4(tw)}" height="${fmt4(th)}" ` +
       `patternTransform="${Q.M.toSvg(Q.geo.fabricMatrix(piece, shape))}">` +
@@ -227,14 +228,14 @@
 
     let patterns = '';
     let html = '';
-    const seam = q.seams ? `stroke="${q.seamColor}" stroke-width="1" vector-effect="non-scaling-stroke"` : 'stroke="none"';
+    const seam = q.seams ? `stroke="${esc(q.seamColor)}" stroke-width="1" vector-effect="non-scaling-stroke"` : 'stroke="none"';
     for (const p of pieces) {
       const shape = Q.store.shapeById(p.shapeId);
       if (!shape) continue;
       const f = fillFor(p, shape);
       if (f.pattern) patterns += f.pattern;
       html +=
-        `<g class="piece" data-id="${p.id}" transform="${Q.M.toSvg(Q.geo.pieceMatrix(p, shape))}">` +
+        `<g class="piece" data-id="${esc(p.id)}" transform="${Q.M.toSvg(Q.geo.pieceMatrix(p, shape))}">` +
         `<path d="${shapePath(shape)}" fill="${f.fill}" ${seam} stroke-linejoin="round"/></g>`;
     }
     defs.innerHTML = patterns;

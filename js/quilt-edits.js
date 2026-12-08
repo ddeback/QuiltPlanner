@@ -281,8 +281,12 @@
   // the layout is locked.
   const editFabricOf = (state, ids, edit) => ({ ...editPieces(state, ids, (given) => given.map(edit)), layout: false });
 
-  // Pure: each given piece in this fabric; null takes the fabric off.
-  const assignFabric = (state, ids, fabricId) => editFabricOf(state, ids, (p) => (p.fabricId === fabricId ? p : { ...p, fabricId }));
+  // Pure: each given piece in this fabric; null takes the fabric off. A fabric the library does not hold changes
+  // nothing: a drop from another page can carry any id, and a stored one the open check refuses stops the quilt opening.
+  function assignFabric(state, ids, fabricId) {
+    const held = fabricId === null || state.fabrics.some((f) => f.id === fabricId);
+    return editFabricOf(state, held ? ids : [], (p) => (p.fabricId === fabricId ? p : { ...p, fabricId }));
+  }
 
   // Pure: each given piece's print placement with `changes` laid over it. A piece from an old file with none starts empty.
   function setFill(state, ids, changes) {
