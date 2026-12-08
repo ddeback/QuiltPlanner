@@ -99,14 +99,18 @@
     });
 
     Q.store.subscribe((reason) => {
+      if (reason === 'selection' || reason === 'cutting' || reason === 'save-status') return;
+      const held = new Map(S().pieces.map((p) => [p.id, p]));
+      // Dropped before anything is drawn (fit() draws the overlay), and not drawn back: render() below draws the quilt
+      // as it now is. A drag the notice left alone keeps showing its preview.
+      if (isDragOutdated(held)) drag = null;
       if (reason === 'load') {
         editor.selection.clear();
         fit();
       }
-      if (reason === 'selection' || reason === 'cutting' || reason === 'save-status') return;
-      const ids = new Set(S().pieces.map((p) => p.id));
-      for (const id of [...editor.selection]) if (!ids.has(id)) editor.selection.delete(id);
+      for (const id of [...editor.selection]) if (!held.has(id)) editor.selection.delete(id);
       render();
+      if (drag && drag.preview) updatePieceTransforms(drag.preview);
     });
   }
 
@@ -168,6 +172,12 @@
     return [v.x + (e.clientX - r.left) / v.scale, v.y + (e.clientY - r.top) / v.scale];
   }
 
+  // The middle of the visible canvas, in quilt inches.
+  function viewCentre() {
+    const v = editor.view;
+    return [v.x + stage.clientWidth / 2 / v.scale, v.y + stage.clientHeight / 2 / v.scale];
+  }
+
   function onWheel(e) {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 40 || e.deltaMode !== 0) {
@@ -201,8 +211,13 @@
   const fmt4 = (v) => +v.toFixed(4);
 
   function render() {
-    const st = S();
-    const q = st.quilt;
+    drawPieces(S().pieces);
+  }
+
+  // Draws the quilt with `pieces` in place of its own, to show a change not yet applied (a print slider being dragged).
+  // The next render() draws the quilt's own pieces again.
+  function drawPieces(pieces) {
+    const q = S().quilt;
     quiltRect.setAttribute('width', q.width);
     quiltRect.setAttribute('height', q.height);
     quiltRect.setAttribute('fill', q.background);
@@ -213,7 +228,7 @@
     let patterns = '';
     let html = '';
     const seam = q.seams ? `stroke="${q.seamColor}" stroke-width="1" vector-effect="non-scaling-stroke"` : 'stroke="none"';
-    for (const p of st.pieces) {
+    for (const p of pieces) {
       const shape = Q.store.shapeById(p.shapeId);
       if (!shape) continue;
       const f = fillFor(p, shape);
@@ -280,11 +295,12 @@
     return pts.length ? Q.geo.bounds(pts) : null;
   }
 
+  // Outlines the selection, or during a move or rotate drag the pieces as the drag shows them.
   function renderOverlay(extra) {
     if (!overlayG) return;
     overlayG.innerHTML = '';
     const scale = editor.view.scale;
-    const sel = selectedPieces();
+    const sel = drag && drag.preview ? drag.preview : selectedPieces();
     for (const p of sel) {
       const d = Q.geo.polygonPath(worldPoints(p));
       el('path', { d, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, overlayG);
@@ -384,8 +400,10 @@
         mode: 'rotate',
         center: c,
         startAngle: Math.atan2(world[1] - c[1], world[0] - c[0]),
-        start: sel.map((p) => ({ p, x: p.x, y: p.y, rotation: p.rotation || 0 })),
-        changed: false,
+        ids: sel.map((p) => p.id),
+        pieces: sel,
+        preview: null,
+        deg: 0,
       };
     } else if (target.closest('.piece')) {
       const id = target.closest('.piece').dataset.id;
@@ -414,11 +432,14 @@
           mode: 'move',
           touch: isTouch,
           origin: world,
-          start: sel.map((p) => ({ p, x: p.x, y: p.y })),
+          ids: sel.map((p) => p.id),
+          pieces: sel,
           movingPts: thin(movingPts),
           staticPts,
           bounds: Q.geo.bounds(movingPts),
-          changed: false,
+          preview: null,
+          dx: 0,
+          dy: 0,
         };
       }
     } else if (isTouch) {
@@ -432,20 +453,20 @@
     if (drag) svg.setPointerCapture(e.pointerId);
   }
 
-  // Put pieces back where they were if a gesture is interrupted (e.g. by a second finger).
+  // Draw pieces back where they were if a gesture is interrupted (e.g. by a second finger).
   function cancelDrag() {
     if (!drag) return;
-    if (drag.start && drag.changed) {
-      for (const s of drag.start) {
-        s.p.x = s.x;
-        s.p.y = s.y;
-        if (s.rotation != null) s.p.rotation = s.rotation;
-      }
-      updatePieceTransforms(drag.start.map((s) => s.p));
-    }
+    if (drag.preview) updatePieceTransforms(drag.pieces);
     if (drag.mode === 'marquee') editor.selection = drag.base;
     drag = null;
     renderOverlay();
+  }
+
+  // A move or rotate drag is outdated once the layout is locked, or once the quilt no longer holds one of its pieces as
+  // the same object (an undo, a load, a delete, a shape removed). `held` maps each piece id to the piece the quilt holds.
+  function isDragOutdated(held) {
+    if (!drag || !drag.pieces) return false;
+    return S().locked || drag.pieces.some((p) => held.get(p.id) !== p);
   }
 
   function pinchState() {
@@ -488,29 +509,24 @@
     } else if (drag.mode === 'move') {
       let dx = world[0] - drag.origin[0];
       let dy = world[1] - drag.origin[1];
-      if (!drag.changed && Math.hypot(dx, dy) * editor.view.scale < (drag.touch ? 6 : 3)) return;
-      drag.changed = true;
+      if (!drag.preview && Math.hypot(dx, dy) * editor.view.scale < (drag.touch ? 6 : 3)) return;
       const snapped = e.altKey ? { dx, dy } : snapDelta(dx, dy, drag);
-      for (const s of drag.start) {
-        s.p.x = s.x + snapped.dx;
-        s.p.y = s.y + snapped.dy;
-      }
-      updatePieceTransforms(drag.start.map((s) => s.p));
+      drag.dx = snapped.dx;
+      drag.dy = snapped.dy;
+      drag.preview = Q.quiltEdits.movePieces(drag.pieces, snapped.dx, snapped.dy);
+      updatePieceTransforms(drag.preview);
       renderOverlay(snapped);
     } else if (drag.mode === 'rotate') {
       const c = drag.center;
       const a = Math.atan2(world[1] - c[1], world[0] - c[0]);
       let deg = ((a - drag.startAngle) * 180) / Math.PI;
       deg = e.shiftKey ? Math.round(deg) : Math.round(deg / 15) * 15;
-      drag.changed = deg !== 0;
-      for (const s of drag.start) {
-        const [nx, ny] = rotateAround([s.x, s.y], c, deg);
-        s.p.x = nx;
-        s.p.y = ny;
-        s.p.rotation = normAngle(s.rotation + deg);
-      }
-      updatePieceTransforms(drag.start.map((s) => s.p));
-      renderOverlay({ angle: drag.start.length === 1 ? drag.start[0].p.rotation : deg });
+      // Turned back to 0° the drag shows, and on release applies, nothing.
+      drag.deg = deg;
+      drag.preview = deg !== 0 ? Q.quiltEdits.rotatePieces(drag.pieces, c, deg) : null;
+      const shown = drag.preview || drag.pieces;
+      updatePieceTransforms(shown);
+      renderOverlay({ angle: shown.length === 1 ? Q.geo.normAngle(shown[0].rotation || 0) : deg });
     } else if (drag.mode === 'marquee') {
       const [ox, oy] = drag.origin;
       const r = { x: Math.min(ox, world[0]), y: Math.min(oy, world[1]), width: Math.abs(world[0] - ox), height: Math.abs(world[1] - oy) };
@@ -532,14 +548,11 @@
       drag = rest ? { mode: 'pan', sx: rest[0], sy: rest[1], vx: editor.view.x, vy: editor.view.y } : null;
       return;
     }
+    // Cleared before the release applies, so the redraw on the change's own notice shows the quilt, not the preview.
     drag = null;
     stage.classList.remove('panning');
-    if ((d.mode === 'move' || d.mode === 'rotate') && d.changed) {
-      for (const s of d.start) {
-        s.p.x = Q.geo.round(s.p.x);
-        s.p.y = Q.geo.round(s.p.y);
-      }
-      Q.store.commit(d.mode);
+    if (d.preview) {
+      applyEdit(d.mode === 'move' ? Q.quiltEdits.moveBy(S(), d.ids, d.dx, d.dy) : Q.quiltEdits.rotate(S(), d.ids, d.deg));
       Q.store.emit('selection');
     } else if (d.mode === 'marquee') {
       setSelection(editor.selection);
@@ -587,55 +600,9 @@
     return corners.some((c) => Q.geo.pointInPolygon(c, pts));
   }
 
-  const normAngle = (a) => {
-    a = Math.round(a * 1000) / 1000;
-    return ((a % 360) + 360) % 360;
-  };
-
-  function rotateAround([x, y], [cx, cy], deg) {
-    const r = (deg * Math.PI) / 180;
-    const c = Math.cos(r), s = Math.sin(r);
-    return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
-  }
-
   // ---------------------------------------------------------------- placement
-  function snapToGrid(v) {
-    const st = S().quilt.snapStep || 0.25;
-    return Math.round(v / st) * st;
-  }
-
-  // Shift a set of pieces so their combined bounding box starts at (left, top).
-  function moveGroupTo(pieces, left, top) {
-    const b = selectionBounds(pieces);
-    const dx = left - b.minX, dy = top - b.minY;
-    for (const p of pieces) {
-      p.x = Q.geo.round(p.x + dx);
-      p.y = Q.geo.round(p.y + dy);
-    }
-  }
-
-  // Where to put new pieces: right after the reference group, wrapping to a new row at the
-  // quilt's right edge. Falls back to the middle of the visible area.
-  function placeNewGroup(pieces, after) {
-    const q = S().quilt;
-    const nb = selectionBounds(pieces);
-    if (after) {
-      let left = after.maxX, top = after.minY;
-      if (left + nb.w > q.width + 1e-6) {
-        left = 0;
-        top = after.maxY;
-      }
-      moveGroupTo(pieces, left, top);
-    } else if (!S().pieces.length) {
-      moveGroupTo(pieces, 0, 0);
-    } else {
-      const v = editor.view;
-      const g = q.gridSize || 1;
-      const cx = v.x + stage.clientWidth / 2 / v.scale;
-      const cy = v.y + stage.clientHeight / 2 / v.scale;
-      moveGroupTo(pieces, Math.round((cx - nb.w / 2) / g) * g, Math.round((cy - nb.h / 2) / g) * g);
-    }
-  }
+  // Where Q.quiltEdits puts new pieces: centred on `at` when given, else after the selection, else the middle of the view.
+  const placement = (at) => ({ at, afterIds: [...editor.selection], centre: viewCentre() });
 
   // While the layout is locked nothing may move, appear or disappear; fabrics can still change.
   function layoutLocked() {
@@ -644,39 +611,24 @@
     return true;
   }
 
-  function addPiece(shapeId, at) {
-    if (layoutLocked()) return;
-    const shape = Q.store.shapeById(shapeId);
-    if (!shape) return;
-    const piece = { id: Q.store.uid('pc'), shapeId, x: 0, y: 0, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null, fill: {} };
-    const b = Q.geo.shapeBounds(shape);
-    if (at) {
-      moveGroupTo([piece], snapToGrid(at[0] - b.w / 2), snapToGrid(at[1] - b.h / 2));
-    } else {
-      const sel = selectedPieces();
-      placeNewGroup([piece], sel.length ? selectionBounds(sel) : null);
-    }
-    S().pieces.push(piece);
-    editor.selection = new Set([piece.id]);
-    Q.store.commit('add');
-    Q.store.emit('selection');
-    return piece;
+  // Applies a change worked out by Q.quiltEdits; a locked layout gets the lock toast. Returns whether it was applied.
+  function applyEdit(change) {
+    const result = Q.quiltEdits.applyChange(change);
+    if (result.reason === 'locked') layoutLocked();
+    return result.applied;
   }
 
-  function cloneGroup(pieces) {
-    return pieces.map((p) => ({ ...JSON.parse(JSON.stringify(p)), id: Q.store.uid('pc') }));
+  // The pieces an applied change added become the selection; a change that added none keeps it.
+  function applyAddition(change) {
+    if (applyEdit(change) && change.added.length) setSelection(change.added);
+  }
+
+  function addPiece(shapeId, at) {
+    applyAddition(Q.quiltEdits.addPiece(S(), shapeId, placement(at), Q.store.uid));
   }
 
   function duplicateSelected() {
-    if (layoutLocked()) return;
-    const sel = selectedPieces();
-    if (!sel.length) return;
-    const copies = cloneGroup(sel);
-    placeNewGroup(copies, selectionBounds(sel));
-    S().pieces.push(...copies);
-    editor.selection = new Set(copies.map((p) => p.id));
-    Q.store.commit('duplicate');
-    Q.store.emit('selection');
+    applyAddition(Q.quiltEdits.duplicate(S(), [...editor.selection], Q.store.uid));
   }
 
   function copySelected() {
@@ -692,122 +644,63 @@
   }
 
   function paste() {
-    if (layoutLocked()) return;
-    if (!clipboard) return;
-    const valid = clipboard.filter((p) => Q.store.shapeById(p.shapeId));
-    if (!valid.length) return;
-    const copies = cloneGroup(valid);
-    const sel = selectedPieces();
-    placeNewGroup(copies, sel.length ? selectionBounds(sel) : null);
-    S().pieces.push(...copies);
-    editor.selection = new Set(copies.map((p) => p.id));
-    Q.store.commit('paste');
-    Q.store.emit('selection');
+    applyAddition(Q.quiltEdits.paste(S(), clipboard, placement(), Q.store.uid));
   }
 
+  // With nothing selected nothing changes, so the selection is left alone: setting it would rebuild the panel and
+  // take the focus off a panel button.
   function deleteSelected() {
-    if (layoutLocked()) return;
-    if (!editor.selection.size) return;
-    S().pieces = S().pieces.filter((p) => !editor.selection.has(p.id));
-    editor.selection.clear();
-    Q.store.commit('delete');
-    Q.store.emit('selection');
+    const ids = [...editor.selection];
+    if (applyEdit(Q.quiltEdits.removePieces(S(), ids)) && ids.length) setSelection([]);
   }
 
   // ---------------------------------------------------------------- transforms
+  // Each turns, mirrors, sizes, moves or reorders the selected pieces through Q.quiltEdits. With nothing selected
+  // nothing changes, and a locked layout gets the lock toast.
   function rotateSelected(deg) {
-    if (layoutLocked()) return;
-    const sel = selectedPieces();
-    if (!sel.length) return;
-    const b = selectionBounds(sel);
-    const c = [b.minX + b.w / 2, b.minY + b.h / 2];
-    for (const p of sel) {
-      [p.x, p.y] = rotateAround([p.x, p.y], c, deg).map(Q.geo.round);
-      p.rotation = normAngle((p.rotation || 0) + deg);
-    }
-    Q.store.commit('rotate');
+    applyEdit(Q.quiltEdits.rotate(S(), [...editor.selection], deg));
   }
 
   function setRotation(deg) {
-    if (layoutLocked()) return;
-    const sel = selectedPieces();
-    for (const p of sel) p.rotation = normAngle(deg);
-    Q.store.commit('rotate');
+    applyEdit(Q.quiltEdits.setRotation(S(), [...editor.selection], deg));
   }
 
   // Mirror across the selection's vertical axis ('h') or horizontal axis ('v').
   function flipSelected(axis) {
-    if (layoutLocked()) return;
-    const sel = selectedPieces();
-    if (!sel.length) return;
-    const b = selectionBounds(sel);
-    for (const p of sel) {
-      if (axis === 'h') {
-        p.x = Q.geo.round(2 * (b.minX + b.w / 2) - p.x);
-        p.flipX = -(p.flipX || 1);
-      } else {
-        p.y = Q.geo.round(2 * (b.minY + b.h / 2) - p.y);
-        p.flipY = -(p.flipY || 1);
-      }
-      p.rotation = normAngle(-(p.rotation || 0));
-    }
-    // Keep the group in place (mirroring can shift the bounding box of rotated shapes).
-    moveGroupTo(sel, b.minX, b.minY);
-    Q.store.commit('flip');
+    applyEdit(Q.quiltEdits.flip(S(), [...editor.selection], axis));
   }
 
   function setScale(scale) {
-    if (layoutLocked()) return;
-    if (!(scale > 0)) return;
-    for (const p of selectedPieces()) p.scale = scale;
-    Q.store.commit('scale');
+    applyEdit(Q.quiltEdits.setScale(S(), [...editor.selection], scale));
   }
 
   function setPosition(left, top) {
-    if (layoutLocked()) return;
-    const sel = selectedPieces();
-    if (!sel.length) return;
-    const b = selectionBounds(sel);
-    moveGroupTo(sel, left == null ? b.minX : left, top == null ? b.minY : top);
-    Q.store.commit('move');
+    applyEdit(Q.quiltEdits.moveTo(S(), [...editor.selection], left, top));
   }
 
   function nudge(dx, dy) {
-    if (layoutLocked()) return;
-    const sel = selectedPieces();
-    if (!sel.length) return;
-    for (const p of sel) {
-      p.x = Q.geo.round(p.x + dx);
-      p.y = Q.geo.round(p.y + dy);
-    }
-    Q.store.commit('move');
+    applyEdit(Q.quiltEdits.moveBy(S(), [...editor.selection], dx, dy));
   }
 
   function reorder(where) {
-    if (layoutLocked()) return;
-    const st = S();
-    const sel = st.pieces.filter((p) => editor.selection.has(p.id));
-    const rest = st.pieces.filter((p) => !editor.selection.has(p.id));
-    st.pieces = where === 'front' ? [...rest, ...sel] : [...sel, ...rest];
-    Q.store.commit('order');
+    applyEdit(Q.quiltEdits.reorder(S(), [...editor.selection], where));
   }
 
+  // Both still apply while the layout is locked. With no pieces given they return false, so the caller can ask the
+  // quilter to select some first.
   function applyFabric(fabricId, ids = [...editor.selection]) {
     if (!ids.length) return false;
-    const set = new Set(ids);
-    for (const p of S().pieces) if (set.has(p.id)) p.fabricId = fabricId;
-    Q.store.commit('fabric');
-    return true;
+    return applyEdit(Q.quiltEdits.assignFabric(S(), ids, fabricId));
   }
 
-  function setFill(changes) {
-    for (const p of selectedPieces()) p.fill = { ...(p.fill || {}), ...changes };
-    Q.store.commit('fill');
+  function setFill(changes, ids = [...editor.selection]) {
+    if (!ids.length) return false;
+    return applyEdit(Q.quiltEdits.setFill(S(), ids, changes));
   }
 
   Object.assign(editor, {
     init,
-    render,
+    drawPieces,
     fit,
     zoomAt,
     frameSelection,

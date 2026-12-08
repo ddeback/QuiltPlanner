@@ -123,10 +123,7 @@
       ? `Remove “${shape.name}” from the library? ${used} piece${used > 1 ? 's' : ''} using it will also be removed from the quilt.`
       : `Remove “${shape.name}” from the library?`;
     if (!(await confirmDialog(msg, 'Remove', true))) return;
-    S().shapes = S().shapes.filter((s) => s.id !== shape.id);
-    S().pieces = S().pieces.filter((p) => p.shapeId !== shape.id);
-    store.commit('shapes');
-    toast('Shape removed — Ctrl+Z to undo');
+    if (Q.quiltEdits.applyChange(Q.quiltEdits.removeShape(S(), shape.id)).applied) toast('Shape removed — Ctrl+Z to undo');
   }
 
   // ---------------------------------------------------------------- fabric library
@@ -427,7 +424,7 @@
     const fabric = fabricIds.size === 1 && store.fabricById([...fabricIds][0]);
     const fill = (single || sel[0]).fill || {};
     // Resizing there and back can leave a scale such as 0.9999999999999999, so pieces compare by the percent shown.
-    const percents = new Set(sel.map((p) => Math.round((p.scale || 1) * 100)));
+    const percents = new Set(sel.map((p) => Math.round(Q.geo.pieceScale(p) * 100)));
     const scale = percents.size === 1 ? [...percents][0] : '';
     const cut = Q.cuttingPage.cutLine(S(), sel);
 
@@ -528,7 +525,8 @@
     });
     on('s-reset-fill', 'click', () => editor.setFill({ zoom: 1, rotation: 0, offsetX: 0, offsetY: 0 }));
 
-    // Sliders preview live and commit (one undo step) on release.
+    // Sliders preview live and apply (one undo step) on release.
+    const ids = sel.map((p) => p.id);
     const slider = (id, key, label) => {
       const input = $('#' + id);
       if (!input) return;
@@ -536,10 +534,9 @@
       input.addEventListener('input', () => {
         const v = +input.value;
         out.textContent = label(v);
-        for (const p of sel) p.fill = { ...(p.fill || {}), [key]: v };
-        editor.render();
+        editor.drawPieces(Q.quiltEdits.setFill(S(), ids, { [key]: v }).pieces);
       });
-      input.addEventListener('change', () => store.commit('fill'));
+      input.addEventListener('change', () => editor.setFill({ [key]: +input.value }, ids));
     };
     slider('s-zoom', 'zoom', (v) => Math.round(v * 100) + '%');
     slider('s-frot', 'rotation', (v) => v + '°');

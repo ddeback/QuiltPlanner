@@ -54,25 +54,13 @@
     return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
   }
 
-  const samePoints = (a, b) =>
-    a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-3 && Math.abs(p[1] - b[i][1]) < 1e-3);
-
   // Makes the rectangle and square pieces one change adds. Each outline is the library's shape when it has one,
-  // else a new shape made once, on first use; `made` lists those new shapes.
+  // else a new shape made once, on first use; `made` lists those new shapes. Only library shapes with a clean outline
+  // are reused. Q.quiltEdits loads after this file, so its shape rule is read when a change is worked out.
   function rectangleMaker(state, uid) {
     const known = state.shapes.filter((s) => Q.cutPlan.cleanOutline(s.points) !== null);
-    const made = [];
-
-    function shapeFor(word, type, params, long, short) {
-      const points = Q.geo.buildShape(type, params);
-      let shape = known.find((s) => samePoints(s.points, points));
-      if (!shape) {
-        shape = { id: uid('shp'), name: `${word} ${+long.toFixed(3)}×${+short.toFixed(3)}`, type, params, points };
-        known.push(shape);
-        made.push(shape);
-      }
-      return shape;
-    }
+    const { shapeFor, made } = Q.quiltEdits.shapeMaker(known, uid);
+    const named = (word, long, short) => () => `${word} ${+long.toFixed(3)}×${+short.toFixed(3)}`;
 
     const placed = (shape, { left, top, w, h }, rotation, fabricId) => ({
       id: uid('pc'), shapeId: shape.id, x: Q.geo.round(left + w / 2), y: Q.geo.round(top + h / 2),
@@ -83,11 +71,11 @@
     function rectanglePiece(word, b, fabricId) {
       const isUpright = b.h > b.w;
       const long = isUpright ? b.h : b.w, short = isUpright ? b.w : b.h;
-      return placed(shapeFor(word, 'rectangle', { w: long, h: short }, long, short), b, isUpright ? 90 : 0, fabricId);
+      return placed(shapeFor('rectangle', { w: long, h: short }, named(word, long, short)), b, isUpright ? 90 : 0, fabricId);
     }
 
     // A square piece whose box is w × w with its top left corner at (left, top).
-    const squarePiece = (word, b, fabricId) => placed(shapeFor(word, 'square', { size: b.w }, b.w, b.w), b, 0, fabricId);
+    const squarePiece = (word, b, fabricId) => placed(shapeFor('square', { size: b.w }, named(word, b.w, b.w)), b, 0, fabricId);
 
     return { rectanglePiece, squarePiece, made };
   }

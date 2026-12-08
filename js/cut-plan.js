@@ -344,7 +344,6 @@
     return drawnRectRecipe(shape, pts, seam) || templateRecipe(shape, pts, params, scale, seam);
   }
 
-  const pieceScale = (piece) => (isNumber(piece.scale) && piece.scale > 0 ? piece.scale : 1);
   const flipOf = (v) => (isNumber(v) ? v : 1);
   const isFlipped = (piece) => flipOf(piece.flipX) * flipOf(piece.flipY) < 0;
   // Which hand of its cut a piece is: always false for a cut that is its own mirror image. Two pieces of one
@@ -370,7 +369,7 @@
     return (piece) => {
       const shape = shapes.get(piece.shapeId);
       if (!shape) return null;
-      const scale = pieceScale(piece), memo = piece.shapeId + '|' + scale;
+      const scale = Q.geo.pieceScale(piece), memo = piece.shapeId + '|' + scale;
       if (!recipes.has(memo)) recipes.set(memo, Q.cutPlan.recipeFor(shape, scale, seam));
       return recipes.get(memo);
     };
@@ -407,6 +406,6 @@
 
   Q.cutPlan = {
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatYards, cleanOutline,
-    fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, overCut, oddMargin: ODD_MARGIN, pieceScale, isFlipped, pieceHand, rows,
+    fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, overCut, oddMargin: ODD_MARGIN, isFlipped, pieceHand, rows,
   };
 })((window.Q = window.Q || {}));

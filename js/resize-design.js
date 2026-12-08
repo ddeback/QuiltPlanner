@@ -23,7 +23,7 @@
       ...piece,
       x: Q.geo.round(piece.x * factor),
       y: Q.geo.round(piece.y * factor),
-      scale: Q.cutPlan.pieceScale(piece) * factor,
+      scale: Q.geo.pieceScale(piece) * factor,
     };
   }
 

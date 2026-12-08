@@ -406,12 +406,9 @@
         ? { name, type: basic.type, params: Object.fromEntries(Object.entries(basic.params).map(([k, v]) => [k, +v])), points }
         : { name, type: 'custom', params: null, points };
     const st = Q.store.state;
-    if (editing) {
-      Object.assign(editing, data);
-    } else {
-      st.shapes.push({ id: Q.store.uid('shp'), ...data });
-    }
-    Q.store.commit('shapes');
+    const change = editing ? Q.quiltEdits.replaceShape(st, editing.id, data) : Q.quiltEdits.addShape(st, data, Q.store.uid);
+    // Not applied: the dialog stays open with the shape as drawn, and a toast would sit behind it.
+    if (!Q.quiltEdits.applyChange(change).applied) return;
     dlg.close();
     Q.ui.toast(editing ? 'Shape updated' : `“${name}” added to your library`);
   }

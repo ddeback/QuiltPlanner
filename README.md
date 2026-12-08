@@ -195,7 +195,7 @@ js/cutting-page.js        Cutting guide page: the guide's rows, wording and HTML
 js/cutting-guide.js       Cutting guide: the dialog, its settings boxes, the quilt picture and printing
 js/borders.js             Borders and sashing: works out the change that adds a border or sashing
 js/resize-design.js       Resize: works out the change to a new quilt width, and previews the sizes it makes
-js/quilt-edits.js         Applies a border, sashing, resize or canvas size: layout lock, one undo step, redraw notice
+js/quilt-edits.js         Works out and applies changes to pieces (fabric, print placement), shapes and canvas size
 js/quilt-tools.js         Whole-quilt dialogs (border, sashing, resize): read the typed sizes and hand over the change
 js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard shortcuts
 ```

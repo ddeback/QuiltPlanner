@@ -447,67 +447,95 @@
     return unitShapeCache.get(kind);
   }
 
-  const samePoints = (a, b) =>
-    a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-3 && Math.abs(p[1] - b[i][1]) < 1e-3);
-
-  function findOrCreateShape(kind, size) {
-    const [type, params] = UNIT_SHAPES[kind](size);
-    const points = Q.geo.buildShape(type, params);
-    const st = Q.store.state;
-    let shape = st.shapes.find((s) => samePoints(s.points, points));
-    if (!shape) {
-      const b = Q.geo.bounds(points);
-      const label = Q.geo.SHAPE_TYPES[type].label;
-      shape = { id: Q.store.uid('shp'), name: `${label} ${+b.w.toFixed(2)}×${+b.h.toFixed(2)}`, type, params, points };
-      st.shapes.push(shape);
+  // The library shape for each kind of unit piece at this cell size, found by outline or made once.
+  // Q.quiltEdits loads after this file, so its shape rule is read when an import is worked out.
+  function unitShapesAt(cellSize, shapes, uid) {
+    const { shapeFor, made } = Q.quiltEdits.shapeMaker(shapes, uid);
+    const ids = new Map();
+    function idOf(kind) {
+      if (!ids.has(kind)) {
+        const [type, params] = UNIT_SHAPES[kind](cellSize);
+        ids.set(kind, shapeFor(type, params, (points) => sizedName(type, points)).id);
+      }
+      return ids.get(kind);
     }
-    return shape;
+    return { idOf, made };
   }
 
-  function findOrCreateFabric(group, takenNames) {
-    for (const f of Q.store.state.fabrics) {
-      if (f.kind === 'color' && dist2(srgbToLab(...hexToRgb(f.color)), group.lab) < 3 ** 2) return f;
-    }
-    let name = colourName(group.rgb);
-    for (let i = 2; takenNames.has(name); i++) name = `${colourName(group.rgb)} ${i}`;
-    takenNames.add(name);
-    // No undo step of its own: the import's single commit() below covers fabrics and pieces together.
-    return Q.store.addFabric({ name, kind: 'color', color: group.hex }, { commit: false });
+  function sizedName(type, points) {
+    const b = Q.geo.bounds(points);
+    return `${Q.geo.SHAPE_TYPES[type].label} ${+b.w.toFixed(2)}×${+b.h.toFixed(2)}`;
   }
 
-  function applyResult(result, cellSize, mode) {
-    const st = Q.store.state;
-    const takenNames = new Set(st.fabrics.map((f) => f.name));
-    const fabricFor = new Map(result.palette.map((g) => [g.index, findOrCreateFabric(g, takenNames).id]));
-    const shapeFor = {};
-    const pieces = result.pieces.map((p) => {
-      shapeFor[p.kind] = shapeFor[p.kind] || findOrCreateShape(p.kind, cellSize);
-      return {
-        id: Q.store.uid('pc'),
-        shapeId: shapeFor[p.kind].id,
-        x: Q.geo.round(p.cx * cellSize),
-        y: Q.geo.round(p.cy * cellSize),
-        rotation: p.rotation,
-        flipX: 1,
-        flipY: 1,
-        scale: 1,
-        fabricId: fabricFor.get(p.colour),
-        fill: {},
-      };
-    });
-    if (mode === 'replace') {
-      st.pieces = pieces;
-      st.quilt.width = Q.geo.round(result.cols * cellSize);
-      st.quilt.height = Q.geo.round(result.rows * cellSize);
-      if (st.quilt.gridSize > cellSize || (cellSize / st.quilt.gridSize) % 1) st.quilt.gridSize = cellSize;
-    } else {
-      st.pieces.push(...pieces);
+  // Finds a fabric by its colour or makes it, as Q.quiltEdits.shapeMaker does shapes. fabricFor gives the first colour
+  // fabric of the library, or of the fabrics it has made, within 3 Lab units of the palette colour; else a new one,
+  // made once and listed in `made`, under a name no other fabric has. The library itself is left alone.
+  function fabricMaker(state, uid) {
+    const known = state.fabrics.slice();
+    const made = [];
+    function fabricFor(group) {
+      const isNear = (f) => f.kind === 'color' && dist2(srgbToLab(...hexToRgb(f.color)), group.lab) < 3 ** 2;
+      const found = known.find(isNear);
+      if (found) return found;
+      const takenNames = new Set(known.map((f) => f.name));
+      let name = colourName(group.rgb);
+      for (let i = 2; takenNames.has(name); i++) name = `${colourName(group.rgb)} ${i}`;
+      const fabric = { id: uid('fab'), name, kind: 'color', color: group.hex };
+      known.push(fabric);
+      made.push(fabric);
+      return fabric;
     }
-    Q.store.commit('import');
-    Q.store.emit('shapes');
-    Q.editor.setSelection(mode === 'replace' ? [] : pieces.map((p) => p.id));
-    Q.editor.fit();
-    return pieces.length;
+    return { fabricFor, made };
+  }
+
+  // A replace import sets the quilt to the grid's size, which must fit the canvas: why it cannot, or null.
+  function sizeRefusal(cols, rows, cellSize) {
+    const { min, max } = Q.quiltEdits.canvasSide;
+    for (const [count, over, under] of [[cols, 'wider', 'narrower'], [rows, 'taller', 'shorter']]) {
+      const side = Q.geo.round(count * cellSize);
+      if (side > max) return `This picture would make a quilt ${over} than ${max}″. Use a smaller cell size.`;
+      if (side < min) return `This picture would make a quilt ${under} than ${min}″. Use a larger cell size.`;
+    }
+    return null;
+  }
+
+  // The quilt the grid makes; a grid size that does not divide the cell becomes the cell.
+  function quiltForGrid(quilt, result, cellSize) {
+    const fields = { width: Q.geo.round(result.cols * cellSize), height: Q.geo.round(result.rows * cellSize) };
+    if (quilt.gridSize > cellSize || (cellSize / quilt.gridSize) % 1) fields.gridSize = cellSize;
+    return fields;
+  }
+
+  // Pure: the change that imports analyse's result at cellSize inches a grid square. 'replace' swaps the quilt's
+  // pieces and size for the grid's, refused when that size does not fit the canvas; 'add' puts the pieces after
+  // the quilt's own. New fabrics and shapes travel in the change, so nothing reaches the library unless it is applied.
+  function importChange(state, result, cellSize, mode, uid) {
+    const isReplace = mode === 'replace';
+    const refusal = isReplace ? sizeRefusal(result.cols, result.rows, cellSize) : null;
+    if (refusal) return { ok: false, message: refusal };
+    const { fabricFor, made: newFabrics } = fabricMaker(state, uid);
+    const fabricIdOf = new Map(result.palette.map((g) => [g.index, fabricFor(g).id]));
+    const unitShapes = unitShapesAt(cellSize, state.shapes, uid);
+    const pieces = result.pieces.map((p) => ({
+      id: uid('pc'),
+      shapeId: unitShapes.idOf(p.kind),
+      x: Q.geo.round(p.cx * cellSize),
+      y: Q.geo.round(p.cy * cellSize),
+      rotation: p.rotation,
+      flipX: 1,
+      flipY: 1,
+      scale: 1,
+      fabricId: fabricIdOf.get(p.colour),
+      fill: {},
+    }));
+    return {
+      ok: true,
+      quilt: isReplace ? quiltForGrid(state.quilt, result, cellSize) : {},
+      shapes: unitShapes.made,
+      pieces: isReplace ? pieces : state.pieces.concat(pieces),
+      added: pieces.map((p) => p.id),
+      fabrics: newFabrics,
+    };
   }
 
   // ------------------------------------------------------------------ dialog
@@ -575,13 +603,28 @@
       $('#' + id).addEventListener('input', schedule);
       $('#' + id).addEventListener('change', schedule);
     }
+    for (const radio of document.querySelectorAll('input[name=import-mode]')) {
+      radio.addEventListener('change', () => ui.result && renderSummary());
+    }
     $('#import-auto').addEventListener('click', autoDetect);
     $('#import-go').addEventListener('click', () => {
+      // A change typed in the last moment has not been analysed yet: analyse it now, so its size is the one checked.
+      if (timer !== null) run();
       if (!ui.result) return;
-      const mode = $('input[name=import-mode]:checked').value;
-      const n = applyResult(ui.result, cellSize(), mode);
-      d.close();
-      Q.ui.toast(`Imported ${n} pieces in ${ui.result.palette.length} colours — swap in your fabrics any time`);
+      const mode = importMode();
+      const change = importChange(Q.store.state, ui.result, cellSize(), mode, Q.store.uid);
+      const outcome = Q.quiltEdits.applyChange(change);
+      if (outcome.applied) {
+        Q.editor.setSelection(mode === 'replace' ? [] : change.added);
+        Q.editor.fit();
+        d.close();
+        Q.ui.toast(`Imported ${change.added.length} pieces in ${ui.result.palette.length} colours — swap in your fabrics any time`);
+      } else if (outcome.reason === 'locked') {
+        Q.editor.layoutLocked();
+      } else {
+        // A toast would sit behind the open dialog, so the summary line says why.
+        showRefusal(outcome.message);
+      }
     });
 
     const svg = $('#import-svg');
@@ -647,13 +690,17 @@
   }
 
   const cellSize = () => Math.max(0.25, +$('#import-cell').value || 3);
+  const importMode = () => $('input[name=import-mode]:checked').value;
 
   function schedule() {
     clearTimeout(timer);
     timer = setTimeout(run, 60);
   }
 
+  // Analyses the picture now; a run still scheduled is dropped.
   function run() {
+    clearTimeout(timer);
+    timer = null;
     if (!ui.img || !ui.crop) return;
     const opts = {
       crop: ui.crop,
@@ -666,10 +713,22 @@
     };
     ui.result = analyse(ui.img, opts);
     renderPreview();
-    const c = cellSize();
-    $('#import-summary').textContent =
-      `${ui.result.pieces.length} pieces · ${ui.result.palette.length} colours · quilt ${+(ui.cols * c).toFixed(2)}″ × ${+(ui.rows * c).toFixed(2)}″`;
+    renderSummary();
     $('#import-go').textContent = `Import ${ui.result.pieces.length} pieces`;
+  }
+
+  // What the import will make; in replace mode, a quilt size the canvas cannot take is said instead and Import waits.
+  function renderSummary() {
+    const r = ui.result, c = cellSize();
+    const refusal = importMode() === 'replace' ? sizeRefusal(r.cols, r.rows, c) : null;
+    if (refusal) return showRefusal(refusal);
+    $('#import-summary').textContent = `${r.pieces.length} pieces · ${r.palette.length} colours · quilt ${+(r.cols * c).toFixed(2)}″ × ${+(r.rows * c).toFixed(2)}″`;
+    $('#import-go').disabled = false;
+  }
+
+  function showRefusal(message) {
+    $('#import-summary').textContent = message;
+    $('#import-go').disabled = true;
   }
 
   // ---- image + grid overlay
@@ -750,5 +809,5 @@
     pal.innerHTML = r.palette.map((g) => `<i style="background:${g.hex}" title="${colourName(g.rgb)} ${g.hex}"></i>`).join('');
   }
 
-  Q.patternImport = { init, analyse, detectGrid, colourName };
+  Q.patternImport = { init, analyse, detectGrid, colourName, importChange };
 })((window.Q = window.Q || {}));

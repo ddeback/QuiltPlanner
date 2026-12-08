@@ -56,6 +56,21 @@
     return Math.round(v * 10000) / 10000;
   }
 
+  // Rounded to 3 places, then brought into 0 ≤ angle < 360. The sum runs in whole thousandths of a degree, which are
+  // exact, so 45.12345 gives 45.123 and not 45.12299999999999.
+  function normAngle(deg) {
+    const turn = 360 * 1000;
+    const thousandths = Math.round(deg * 1000);
+    return (((thousandths % turn) + turn) % turn) / 1000;
+  }
+
+  // The point turned deg degrees about centre, the way M.rotate turns; not rounded.
+  function rotateAround([x, y], [cx, cy], deg) {
+    const r = (deg * Math.PI) / 180;
+    const c = Math.cos(r), s = Math.sin(r);
+    return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+  }
+
   function polygonPath(points) {
     return 'M' + points.map((p) => `${+p[0].toFixed(4)} ${+p[1].toFixed(4)}`).join('L') + 'Z';
   }
@@ -264,9 +279,12 @@
     return b;
   }
 
+  // The one scale rule every reader uses: a finite number above 0, else 1.
+  const pieceScale = (piece) => (Number.isFinite(piece.scale) && piece.scale > 0 ? piece.scale : 1);
+
   function pieceMatrix(piece, shape) {
     const b = shapeBounds(shape);
-    const s = piece.scale || 1;
+    const s = pieceScale(piece);
     return M.chain(
       M.translate(piece.x, piece.y),
       M.rotate(piece.rotation || 0),
@@ -284,7 +302,7 @@
   // rotation (like real cut fabric) but is not mirrored or resized when the piece is.
   function fabricMatrix(piece, shape) {
     const b = shapeBounds(shape);
-    const s = piece.scale || 1;
+    const s = pieceScale(piece);
     const f = piece.fill || {};
     return M.chain(
       M.translate(b.w / 2, b.h / 2),
@@ -299,6 +317,8 @@
     bounds,
     normalize,
     round,
+    normAngle,
+    rotateAround,
     polygonPath,
     pointInPolygon,
     polygonArea,
@@ -306,6 +326,7 @@
     SHAPE_TYPES,
     buildShape,
     shapeParams,
+    pieceScale,
     pieceMatrix,
     pieceWorldPoints,
     shapeBounds,
