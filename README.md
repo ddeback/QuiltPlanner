@@ -93,6 +93,13 @@ files you save.
     to a jelly roll. Packs differ by maker, so count yours. One fabric can stand for a whole assorted
     pack. If you buy a pack of each colour, mark each colour's fabric: the guide then gives both
     figures, mixed and separate, when they differ.
+  - **How much to get**: each fabric bought by the yard adds your extra for waste, or 2″ when that is more,
+    and rounds up to the next ⅛ yd. The backing line offers one length fewer when that still leaves
+    3″ of extra on the two sides it shortens. The batting line names a packaged size that covers
+    the quilt; sizes differ by maker, so check yours.
+  - **Triangles to trim**: a triangle whose finished size is off the ⅛″ (the setting triangles of
+    an on-point quilt) is cut from a square a little larger than the exact one, on the next ¼″
+    with at least 1⁄16″ to spare, and the guide says to trim it after sewing.
   - **Settings**, saved with the quilt: seam allowance (⅛, ¼, ⅜ or ½″), fabric width, extra for
     waste, backing extra, binding strip (2¼ or 2½″), and *Make N copies* for a design that is one
     block.

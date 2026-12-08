@@ -4,9 +4,10 @@
   'use strict';
 
   const INCHES_PER_YARD = 36;
-  // Fabric for the patches and the binding is bought in eighths of a yard; backing in quarters (backingOption).
+  // Fabric for the patches and the binding is bought in eighths of a yard; backing in quarters (backingLengths).
   const EIGHTH_YARD = 0.125;
-  // Added to every fabric's length before rounding, for straightening the cut end.
+  // The least added to a fabric's length before rounding, for straightening the cut end; the waste percentage
+  // covers it where that comes to more (yardsFor). The binding adds it in full.
   const SQUARING_INCHES = 2;
   const EPS = Q.cutPlan.tolerance;
 
@@ -135,7 +136,7 @@
 
   // ---------------------------------------------------------------- amounts
   const yardsFor = (usedInches, settings) =>
-    Q.cutPlan.roundUp((usedInches * (1 + settings.waste / 100) + SQUARING_INCHES) / INCHES_PER_YARD, EIGHTH_YARD);
+    Q.cutPlan.roundUp((usedInches + Math.max(usedInches * settings.waste / 100, SQUARING_INCHES)) / INCHES_PER_YARD, EIGHTH_YARD);
 
   // Strips of equal height added up across rows, tallest first: [[stripHeight, strips], ...].
   function stripsByHeight(rows) {
@@ -241,6 +242,18 @@
   const BACKING_SEAM = 1;
   // Binding: extra length for turning corners and joining the ends.
   const BINDING_EXTRA = 12;
+  // The least backing left past the quilt on each side for a backing of one length fewer to be offered: with less
+  // there is too little to baste or load on a frame.
+  const FEWER_BACKING_MIN_EXTRA = 3;
+  // Packaged batting, smallest first. Makers' sizes differ a little, so these are typical figures.
+  const BATTING_SIZES = [
+    { name: 'Crib', w: 45, h: 60 },
+    { name: 'Throw', w: 60, h: 60 },
+    { name: 'Twin', w: 72, h: 90 },
+    { name: 'Full', w: 81, h: 96 },
+    { name: 'Queen', w: 90, h: 108 },
+    { name: 'King', w: 120, h: 120 },
+  ];
 
   // The canvas, grown to take in every piece that reaches past it; a piece with an unreadable shape is left out.
   function quiltBox(state) {
@@ -254,16 +267,46 @@
     return { w: b.w, h: b.h };
   }
 
-  function backingOption(side, panelLength, W) {
-    const panels = Q.cutPlan.spanCount(side, W, BACKING_SEAM);
+  const backingLengths = (panels, panelLength) => {
     const inches = panels * panelLength;
     return { panels, panelLength, inches, yards: Q.cutPlan.roundUp(inches / INCHES_PER_YARD, 0.25) };
+  };
+
+  const backingOption = (side, panelLength, W) => backingLengths(Q.cutPlan.spanCount(side, W, BACKING_SEAM), panelLength);
+
+  // An unseamed backing wins a tie on yards.
+  const byYards = (a, b) => a.yards - b.yards || a.panels - b.panels || a.inches - b.inches;
+
+  // Panels run either way.
+  function backingOptions(needW, needH, W) {
+    return [backingOption(needW, needH, W), backingOption(needH, needW, W)].sort(byYards);
   }
 
-  // Panels run either way; an unseamed backing wins a tie on yards.
-  function backingOptions(needW, needH, W) {
-    return [backingOption(needW, needH, W), backingOption(needH, needW, W)]
-      .sort((a, b) => a.yards - b.yards || a.panels - b.panels || a.inches - b.inches);
+  // One length fewer than backingOption needs, where the joined lengths still pass the quilt's own side by the
+  // minimum on each side. `side` is the need across the lengths, `quiltSide` the quilt's own measure there.
+  function fewerBackingOption(side, quiltSide, panelLength, W) {
+    const panels = Q.cutPlan.spanCount(side, W, BACKING_SEAM) - 1;
+    if (panels < 1) return null;
+    const spare = (panels * W - (panels - 1) * BACKING_SEAM - quiltSide) / 2;
+    if (spare < FEWER_BACKING_MIN_EXTRA - EPS) return null;
+    // Rounded down, so the figure shown is never more than the quilt really gets.
+    const extraEachSide = Math.floor(spare / Q.cutPlan.eighthInch + EPS) * Q.cutPlan.eighthInch;
+    return { ...backingLengths(panels, panelLength), extraEachSide };
+  }
+
+  // The cheapest way round, offered only when it is cheaper than the standard backing and has fewer lengths: turned
+  // the other way it can have as many, in shorter pieces, which is not "one length fewer".
+  function fewerBacking(box, needW, needH, W, standard) {
+    const [best] = [fewerBackingOption(needW, box.w, needH, W), fewerBackingOption(needH, box.h, needW, W)]
+      .filter(Boolean).sort(byYards);
+    return best && best.panels < standard.panels && best.yards < standard.yards ? best : null;
+  }
+
+  // The smallest packaged size that covers the need with the batting either way up, as it is listed.
+  function battingSize(needW, needH) {
+    const covers = (listed, w, h) => w <= listed.w + EPS && h <= listed.h + EPS;
+    const size = BATTING_SIZES.find((listed) => covers(listed, needW, needH) || covers(listed, needH, needW));
+    return size ? { ...size } : null;
   }
 
   function binding(w, h, settings) {
@@ -280,16 +323,18 @@
     const box = quiltBox(state);
     const needW = Q.cutPlan.roundUp(box.w + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
     const needH = Q.cutPlan.roundUp(box.h + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
+    const standard = backingOptions(needW, needH, settings.width)[0];
     return {
       box,
       backing: {
         needW,
         needH,
-        standard: backingOptions(needW, needH, settings.width)[0],
+        standard,
         wide: backingOptions(needW, needH, WIDE_BACKING_WIDTH)[0],
+        fewer: fewerBacking(box, needW, needH, settings.width, standard),
       },
       binding: binding(box.w, box.h, settings),
-      batting: { w: needW, h: needH },
+      batting: { w: needW, h: needH, size: battingSize(needW, needH) },
     };
   }
 

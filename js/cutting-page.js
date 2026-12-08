@@ -188,8 +188,14 @@
       if (slice) return ' — odd size: the exact slice width, ' + F(r.exactSpacing) + ', is not a ruler size';
       return ' — odd size: the exact strip, ' + F(r.exactH) + ', is not a ruler size';
     }
-    const exact = r.kind === 'square-cut' || r.name === 'square' ? F(r.exactW) : F(r.exactW) + ' × ' + F(r.exactH);
+    const exact = r.name === 'square' ? F(r.exactW) : F(r.exactW) + ' × ' + F(r.exactH);
     return ' — odd size: the exact cut, ' + exact + ', is not a ruler size';
+  }
+
+  // A triangle off the ruler has no exact cut: its square is cut a little large and trimmed after sewing.
+  function trimText(r) {
+    if (!r.trim) return '';
+    return ' — cut large and trim after sewing: the exact square is ' + F(r.exactW);
   }
 
   // A single strip is as long as its cuts, read up to the ruler.
@@ -291,7 +297,7 @@
   }
 
   function rowText(row, settings) {
-    return { main: cutText(row) + handText(row) + oddText(row.recipe), detail: detailText(row, settings) };
+    return { main: cutText(row) + handText(row) + oddText(row.recipe) + trimText(row.recipe), detail: detailText(row, settings) };
   }
 
   // ---------------------------------------------------------------- outline picture
@@ -356,7 +362,10 @@
   // How NEEDED is worked out for each way a fabric on the page is counted; backing and binding are always by the yard.
   function legendText(guide) {
     const s = guide.settings, squaring = F(Q.yardage.squaringInches), units = Q.yardage.units;
-    const byTheYard = 'NEEDED adds ' + s.waste + '% and ' + squaring + ' to what the cuts use.';
+    // At 0% the percentage never beats the squaring allowance, so only the allowance is named.
+    const byTheYard = s.waste === 0
+      ? 'NEEDED adds ' + squaring + ' to what the cuts use.'
+      : 'NEEDED adds ' + s.waste + '% to what the cuts use, or ' + squaring + ' when that is more.';
     const sentences = ['Each cut size has its own strips, so a few small cuts can need more fabric than they seem to.',
       guide.fabrics.every((f) => f.amount.unit === 'yd') ? byTheYard : 'For fabric by the yard, ' + byTheYard];
     if (isCountedIn(guide, 'fatQuarter')) {
@@ -369,13 +378,27 @@
     return sentences.join(' ');
   }
 
-  const supplyRowHtml = (cls, name, note, uses, need) => `<tr class="${cls}">
+  const usedAndNeededCellsHtml = (uses, need) => `<td class="num">${esc(uses)}</td>
+          <td class="num">${esc(need)}</td>`;
+
+  // Batting has no CUTS USE figure: its size takes both columns, so the two number columns share its width instead
+  // of NEEDED growing alone and squeezing the first column on a phone.
+  const spanningCellHtml = (figure) => `<td class="num" colspan="2">${esc(figure)}</td>`;
+
+  const supplyRowHtml = (cls, name, note, figureCellsHtml) => `<tr class="${cls}">
           <td>${esc(name)}${note ? `<small class="cg-note">${esc(note)}</small>` : ''}</td>
-          <td class="num">${esc(uses)}</td>
-          <td class="num">${esc(need)}</td>
+          ${figureCellsHtml}
           <td><span class="cg-box"></span></td>
           <td><span class="cg-box"></span></td>
         </tr>`;
+
+  // Names the extra left on the two sides, since only the quilter can say whether that is enough to baste.
+  const fewerBackingText = (fewer) => (fewer
+    ? '; or ' + plural(fewer.panels, 'length') + ' of ' + F(fewer.panelLength) + ' (' + yards(fewer.yards) + ') if ' + F(fewer.extraEachSide) + ' extra on two sides is enough'
+    : '');
+
+  // The packaged size is a note, not the NEEDED figure: makers' sizes differ.
+  const battingNote = (batting) => (batting.size ? batting.size.name + ' size (' + sizes([batting.size.w, batting.size.h]) + ') covers it; sizes differ by maker' : '');
 
   // finishing.backing holds one best option per fabric width, so no option prints twice; wide backing
   // is offered only when it needs fewer yards than the quilter's own width.
@@ -383,11 +406,11 @@
     const f = guide.finishing, s = guide.settings;
     if (!f) return '';
     const std = f.backing.standard, wide = f.backing.wide;
-    const backingNote = plural(std.panels, 'length') + ' of ' + F(std.panelLength) + ', ' + F(s.width) + ' wide' +
+    const backingNote = plural(std.panels, 'length') + ' of ' + F(std.panelLength) + ', ' + F(s.width) + ' wide' + fewerBackingText(f.backing.fewer) +
       (wide.yards < std.yards ? '; or ' + yards(wide.yards) + ' of ' + WIDE_BACKING_LABEL : '');
-    return supplyRowHtml('cg-finishing', 'Backing (' + F(s.backingExtra) + ' extra each side)', backingNote, F(std.inches), yards(std.yards)) +
-      supplyRowHtml('', 'Binding', plural(f.binding.strips, 'strip') + ' ' + F(f.binding.stripWidth), F(f.binding.inches), yards(f.binding.yards)) +
-      supplyRowHtml('', 'Batting', '', '', 'at least ' + F(f.batting.w) + ' × ' + F(f.batting.h));
+    return supplyRowHtml('cg-finishing', 'Backing (' + F(s.backingExtra) + ' extra each side)', backingNote, usedAndNeededCellsHtml(F(std.inches), yards(std.yards))) +
+      supplyRowHtml('', 'Binding', plural(f.binding.strips, 'strip') + ' ' + F(f.binding.stripWidth), usedAndNeededCellsHtml(F(f.binding.inches), yards(f.binding.yards))) +
+      supplyRowHtml('', 'Batting', battingNote(f.batting), spanningCellHtml('at least ' + F(f.batting.w) + ' × ' + F(f.batting.h)));
   }
 
   // No <thead> here: guideHtml keeps the only <thead> for the printed header.

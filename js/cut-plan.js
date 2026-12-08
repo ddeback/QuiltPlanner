@@ -158,13 +158,21 @@
     twice: { extra: 2 * (1 + Math.SQRT2), piecesPerCut: 4 },
   };
 
+  // A finished size off the ruler (14.1421″ for an on-point setting triangle) has no exact cut, so patterns cut the
+  // square a little large and trim after sewing; ¼″ is the step they use.
+  const TRIM_STEP = 0.25;
+  // The least a square cut large is made bigger than the exact one: under 1⁄16″ is too little to trim, and the guide
+  // would say "cut large and trim" beside a cut equal to the exact size.
+  const LEAST_TRIM = 0.0625;
+
   function squareCutRecipe(shape, a, diagonal, seam) {
-    const exact = a + SQUARE_CUTS[diagonal].extra * seam, cut = roundUp(exact, EIGHTH_INCH);
-    // The published cuts (3⅞″ for a 3″ triangle) are on the ruler; only an off-grid finished size is called odd.
+    const exact = a + SQUARE_CUTS[diagonal].extra * seam, trim = !isMultiple(a, EIGHTH_INCH);
+    const cut = trim ? roundUp(exact + LEAST_TRIM, TRIM_STEP) : roundUp(exact, EIGHTH_INCH);
+    // Never odd: on the ruler it is cut to the next ⅛″ (3⅞″ for a 3″ triangle), off the ruler it is cut large on purpose and trimmed.
     return {
       kind: 'square-cut', key: 'sq|' + diagonal + '|' + cut + '|' + a, shapeType: shape.type, name: 'triangle',
       finished: [a], measures: [], cutW: cut, cutH: cut, exactW: exact, exactH: exact,
-      piecesPerCut: SQUARE_CUTS[diagonal].piecesPerCut, odd: !isMultiple(a, EIGHTH_INCH) && overCut(cut, exact), diagonal, chiral: false,
+      piecesPerCut: SQUARE_CUTS[diagonal].piecesPerCut, odd: false, trim, diagonal, chiral: false,
     };
   }
 
