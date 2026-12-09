@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- The installed app (home screen or desktop) is now named Quilt Designer, the same as the browser
+  tab. An app that is already installed may keep its old name until it is installed again.
+
 ## [0.2.0] - 2026-12-08
 
 ### Changed

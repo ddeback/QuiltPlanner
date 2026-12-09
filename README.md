@@ -8,6 +8,8 @@
 
 [Quick start](#quick-start) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Saving](#saving-your-work) · [Develop](#development) · [Host it](#hosting)
 
+<img src=".github/screenshot.png" width="860" alt="Quilt Designer with an Ohio Star and Churn Dash quilt on the canvas, the shape library on the left and the quilt's settings on the right">
+
 </div>
 
 No build step, no server, no dependencies, no account. Open `index.html` in a modern browser
@@ -219,3 +221,8 @@ screen*, only runs from a web address, not from `file://`.
 The Quilt panel ends with a version line. On the GitHub Pages site it gives the version number and
 the date, such as *Version 0.1.0 · 7 Dec 2026*, and [CHANGELOG.md](CHANGELOG.md) says what each
 version changed; anywhere else it says *Version dev*.
+
+## Credits
+
+Quilt Designer is a fork of [IllusiveBagel/QuiltPlanner](https://github.com/IllusiveBagel/QuiltPlanner),
+with thanks to its author for the project it grew from.

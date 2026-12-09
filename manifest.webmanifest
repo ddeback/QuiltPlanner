@@ -1,6 +1,6 @@
 {
-  "name": "Quilt Planner",
-  "short_name": "Quilt Planner",
+  "name": "Quilt Designer",
+  "short_name": "Quilt Designer",
   "description": "Design quilts in your browser: arrange shapes, add your fabrics, export or print.",
   "start_url": "./",
   "scope": "./",
