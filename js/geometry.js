@@ -231,7 +231,8 @@
     return pts;
   };
 
-  // Each type: label, params [{key, label, def, integer}], build(params) -> points
+  // Each type: label, params [{key, label, def, integer, choices, unit}], build(params) -> points. A size marked `integer`
+  // is a count; one with `choices` may take only the values listed; `unit: 'deg'` marks an angle, which always has choices.
   const SHAPE_TYPES = {
     square: {
       label: 'Square',
@@ -273,6 +274,27 @@
       params: [{ key: 'w', label: 'Width', def: 3 }, { key: 'h', label: 'Height', def: 5 }],
       build: ({ w, h }) => [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]],
     },
+    angleDiamond: {
+      label: 'Diamond (side, angle)',
+      params: [
+        { key: 'side', label: 'Side', def: 2 },
+        { key: 'angle', label: 'Angle', def: 60, choices: [30, 45, 60], unit: 'deg' },
+      ],
+      build: ({ side, angle }) => {
+        const half = (angle * Math.PI) / 360, w = 2 * side * Math.sin(half), h = 2 * side * Math.cos(half);
+        return [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]];
+      },
+    },
+    halfDiamond: {
+      label: 'Half diamond',
+      params: [{ key: 'side', label: 'Diamond side', def: 2 }],
+      build: ({ side }) => [[0, 0], [side * Math.sqrt(3), 0], [(side * Math.sqrt(3)) / 2, side / 2]],
+    },
+    quarterDiamond: {
+      label: 'Quarter diamond',
+      params: [{ key: 'side', label: 'Diamond side', def: 2 }],
+      build: ({ side }) => [[0, 0], [(side * Math.sqrt(3)) / 2, 0], [0, side / 2]],
+    },
     parallelogram: {
       label: 'Parallelogram',
       params: [
@@ -298,6 +320,14 @@
       label: 'Hexagon',
       params: [{ key: 'side', label: 'Side', def: 2 }],
       build: ({ side }) => regular(6, side, 0),
+    },
+    halfHexagon: {
+      label: 'Half hexagon',
+      params: [{ key: 'side', label: 'Side', def: 2 }],
+      build: ({ side }) => {
+        const h = (side * Math.sqrt(3)) / 2;
+        return [[side / 2, 0], [1.5 * side, 0], [2 * side, h], [0, h]];
+      },
     },
     octagon: {
       label: 'Octagon',
@@ -376,13 +406,24 @@
   const MAX_OUTLINE_POINTS = 1000;
   const isCoordinate = (n) => Number.isFinite(n) && Math.abs(n) <= MAX_COORDINATE;
 
+  // The value of a size with choices: a number, or a string that reads as one, kept when listed; anything else is the
+  // default. A list or true never counts, though Number([45]) is 45 and Number(true) is 1.
+  function listedChoice(prm, raw) {
+    const v = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN;
+    return prm.choices.includes(v) ? v : prm.def;
+  }
+
   // The params buildShape draws from: each one a positive number, else its default. A count param is also a whole
-  // number from MIN_SHAPE_COUNT to MAX_SHAPE_COUNT.
+  // number from MIN_SHAPE_COUNT to MAX_SHAPE_COUNT; a size with choices is one of them, else its default.
   function shapeParams(type, params) {
     const def = Object.prototype.hasOwnProperty.call(SHAPE_TYPES, type) ? SHAPE_TYPES[type] : null;
     if (!def || !params) return null;
     const p = {};
     for (const prm of def.params) {
+      if (prm.choices) {
+        p[prm.key] = listedChoice(prm, params[prm.key]);
+        continue;
+      }
       const v = Number(params[prm.key]);
       const value = Number.isFinite(v) && v > 0 ? v : prm.def;
       p[prm.key] = prm.integer ? wholeCount(value) : value;
@@ -392,6 +433,24 @@
 
   function buildShape(type, params) {
     return normalize(SHAPE_TYPES[type].build(shapeParams(type, params)));
+  }
+
+  // As close, by distance, as a built corner must come to the stored one for the shape still to be its type.
+  const SAME_CORNER = 0.001;
+  const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isPair = (point) => Array.isArray(point) && point.length === 2 && typeof point[0] === 'number' && typeof point[1] === 'number';
+
+  // The shape's cleaned sizes when they build its stored points corner for corner (the same count, order and starting
+  // corner), else null: an edited outline is not its type any more. Null too for a shape this cannot read, never a throw.
+  function matchingParams(shape) {
+    const { type, params, points } = shape || {};
+    // The spread reads a hole in a sparse array as undefined, which every would skip.
+    if (!isPlainObject(params) || !Array.isArray(points) || ![...points].every(isPair)) return null;
+    const sizes = shapeParams(type, params);
+    if (!sizes) return null;
+    const drawn = buildShape(type, sizes);
+    const same = drawn.length === points.length && drawn.every(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]) <= SAME_CORNER);
+    return same ? sizes : null;
   }
 
   // ---- Pieces: a placed copy of a shape ----
@@ -463,6 +522,7 @@
     isCoordinate,
     buildShape,
     shapeParams,
+    matchingParams,
     pieceScale,
     pieceMatrix,
     pieceWorldPoints,

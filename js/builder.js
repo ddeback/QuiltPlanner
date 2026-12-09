@@ -36,6 +36,13 @@
     return svg;
   }
 
+  // A tile reads as its type's label, except the diamond set by width and height: its label stays Diamond (names and the
+  // pattern importer use it), and the tile says what tells it from the diamond set by side and angle.
+  const TILE_LABELS = { diamond: 'Diamond (W × H)' };
+  const tileLabel = (type) => TILE_LABELS[type] || Q.geo.SHAPE_TYPES[type].label;
+  // Each space inside a bracket becomes a no-break space, so the bracket wraps as one piece.
+  const keepBracketsWhole = (text) => text.replace(/\([^)]*\)/g, (bracket) => bracket.replace(/ /g, '\u00a0'));
+
   function init() {
     dlg = $('#shape-dialog');
     for (const b of dlg.querySelectorAll('[data-tab]')) b.addEventListener('click', () => setTab(b.dataset.tab));
@@ -46,15 +53,15 @@
 
     // Basic shape types
     const grid = $('#type-grid');
-    for (const [key, def] of Object.entries(Q.geo.SHAPE_TYPES)) {
+    for (const key of Object.keys(Q.geo.SHAPE_TYPES)) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'type-btn';
       b.dataset.type = key;
-      b.title = def.label;
+      b.title = tileLabel(key);
       b.append(thumb(Q.geo.buildShape(key, {}), 34));
       const span = document.createElement('span');
-      span.textContent = def.label;
+      span.textContent = keepBracketsWhole(tileLabel(key));
       b.append(span);
       b.addEventListener('click', () => selectType(key));
       grid.append(b);
@@ -104,11 +111,20 @@
     $('#shape-dialog-title').textContent = shape ? 'Edit shape' : 'New shape';
     $('#shape-save').textContent = shape ? 'Save changes' : 'Add to library';
     $('#shape-name').value = shape ? shape.name : '';
-    if (shape && isBuiltInType(shape.type)) {
-      basic.params = Q.geo.shapeParams(shape.type, shape.params || {});
+    // Sizes that no longer draw the stored outline would redraw every placed piece on Save, so the shape opens as drawn.
+    const builtIn = !!shape && isBuiltInType(shape.type);
+    const sizes = builtIn ? Q.geo.matchingParams(shape) : null;
+    $('#shape-as-drawn').hidden = !builtIn || !!sizes;
+    if (sizes) {
+      basic.params = sizes;
       selectType(shape.type, true);
       setTab('basic');
     } else if (shape) {
+      // Choosing Basic shape from here is the quilter's own choice to redraw the shape. A drawn shape has no type of
+      // its own, so the tab is redrawn from the type last used with cleaned sizes: its boxes and strip line are this visit's.
+      const type = builtIn ? shape.type : basic.type;
+      basic.params = Q.geo.shapeParams(type, builtIn ? shape.params || {} : basic.params);
+      selectType(type, true);
       const b = Q.geo.bounds(shape.points);
       draw.board = [6, 12, 24, 48].find((s) => s >= Math.max(b.w, b.h) + 2) || 48;
       draw.pts = shape.points.map(([x, y]) => [x + 1, y + 1]);
@@ -125,13 +141,23 @@
     $('#draw-board').value = String(draw.board);
     $('#draw-snap').value = String(draw.snap);
     dlg.showModal();
+    showActiveTile();
     renderDraw();
+  }
+
+  // The picker is one row on a phone and keeps its place between openings, so the chosen tile can lie out of sight. A
+  // tile in a closed dialog or a hidden pane does not scroll: this runs once the dialog is open and when the Basic tab
+  // shows. Tapping a tile never calls it, since a row that moves under a finger makes the next tap pick the neighbour.
+  function showActiveTile() {
+    const tile = dlg.querySelector('.type-btn.active');
+    if (tile) tile.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
   function setTab(t) {
     tab = t;
     for (const b of dlg.querySelectorAll('[data-tab]')) b.classList.toggle('active', b.dataset.tab === t);
     for (const p of dlg.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== t;
+    if (t === 'basic') showActiveTile();
     if (t === 'draw') {
       renderDraw();
       $('#draw-svg').focus({ preventScroll: true });
@@ -152,28 +178,50 @@
       const label = document.createElement('label');
       label.className = 'field';
       label.innerHTML = `<span>${prm.label}</span>`;
-      const wrap = document.createElement('div');
-      wrap.className = 'input-unit';
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.min = prm.integer ? Q.geo.MIN_SHAPE_COUNT : 0.125;
-      if (prm.integer) input.max = Q.geo.MAX_SHAPE_COUNT;
-      input.step = prm.integer ? 1 : 0.125;
-      input.value = basic.params[prm.key];
-      input.addEventListener('input', () => {
-        basic.params[prm.key] = input.value;
-        renderBasic();
-      });
-      wrap.append(input);
-      if (!prm.integer) {
-        const u = document.createElement('em');
-        u.textContent = 'in';
-        wrap.append(u);
-      }
-      label.append(wrap);
+      label.append(prm.choices ? choiceSelect(prm) : numberBox(prm));
+      label.querySelector('input, select').setAttribute('aria-describedby', 'basic-strip');
       form.append(label);
     }
     renderBasic();
+  }
+
+  function numberBox(prm) {
+    const wrap = document.createElement('div');
+    wrap.className = 'input-unit';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = prm.integer ? Q.geo.MIN_SHAPE_COUNT : 0.125;
+    if (prm.integer) input.max = Q.geo.MAX_SHAPE_COUNT;
+    input.step = prm.integer ? 1 : 0.125;
+    input.value = basic.params[prm.key];
+    input.addEventListener('input', () => {
+      basic.params[prm.key] = input.value;
+      renderBasic();
+    });
+    wrap.append(input);
+    if (!prm.integer) {
+      const u = document.createElement('em');
+      u.textContent = 'in';
+      wrap.append(u);
+    }
+    return wrap;
+  }
+
+  // A size with choices takes only those values: each option names one, in its unit (30°), and a pick is kept as a number.
+  function choiceSelect(prm) {
+    const select = document.createElement('select');
+    for (const choice of prm.choices) {
+      const option = document.createElement('option');
+      option.value = choice;
+      option.textContent = prm.unit === 'deg' ? `${choice}°` : String(choice);
+      select.append(option);
+    }
+    select.value = Q.geo.shapeParams(basic.type, basic.params)[prm.key];
+    select.addEventListener('change', () => {
+      basic.params[prm.key] = +select.value;
+      renderBasic();
+    });
+    return select;
   }
 
   function basicPoints() {
@@ -187,6 +235,8 @@
     box.append(thumb(pts, 220, 'preview'));
     const b = Q.geo.bounds(pts);
     $('#basic-dims').textContent = `${fmtIn(b.w)} wide × ${fmtIn(b.h)} tall`;
+    const shape = { id: editing ? editing.id : undefined, type: basic.type, params: Q.geo.shapeParams(basic.type, basic.params), points: pts };
+    $('#basic-strip').textContent = Q.cuttingPage.stripLine(shape, Q.store.state);
     autoName();
     validate();
   }
@@ -405,13 +455,27 @@
     if (nameTouched) return;
     let name = '';
     if (tab === 'basic') {
-      const pts = basicPoints();
-      const b = Q.geo.bounds(pts);
-      name = `${Q.geo.SHAPE_TYPES[basic.type].label} ${+b.w.toFixed(2)}×${+b.h.toFixed(2)}`;
+      name = basicName();
     } else {
       name = 'Custom shape';
     }
     $('#shape-name').value = name;
+  }
+
+  // A side on the eighth-inch ruler is written as the cutting guide writes it (2⅛″), any other as the sizes are (2.3″).
+  const sideText = (side) => (Q.cutPlan.isMultiple(side, Q.cutPlan.eighthInch) ? Q.cutPlan.formatInches(side) : fmtIn(side));
+  const NAMED_BY_SIDE = ['halfDiamond', 'quarterDiamond', 'halfHexagon'];
+
+  // From the cleaned sizes, never the text as typed: a size half typed names what is drawn.
+  function basicName() {
+    const type = basic.type, label = Q.geo.SHAPE_TYPES[type].label;
+    if (type === 'angleDiamond') {
+      const { side, angle } = Q.geo.shapeParams(type, basic.params);
+      return `${angle}° diamond, ${sideText(side)} sides`;
+    }
+    if (NAMED_BY_SIDE.includes(type)) return `${label} ${sideText(Q.geo.shapeParams(type, basic.params).side)}`;
+    const b = Q.geo.bounds(basicPoints());
+    return `${label} ${+b.w.toFixed(2)}×${+b.h.toFixed(2)}`;
   }
 
   // Runs on opening the dialog and after every change to the shape, which is also what takes a refusal off the dialog.

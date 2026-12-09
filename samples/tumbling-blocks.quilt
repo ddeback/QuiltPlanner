@@ -24,10 +24,10 @@
   {
    "id": "shape-60-diamond",
    "name": "60° diamond",
-   "type": "diamond",
+   "type": "angleDiamond",
    "params": {
-    "w": 2,
-    "h": 3.4641
+    "side": 2,
+    "angle": 60
    },
    "points": [
     [
@@ -73,8 +73,10 @@
   {
    "id": "shape-half-diamond",
    "name": "Half diamond",
-   "type": "custom",
-   "params": null,
+   "type": "halfDiamond",
+   "params": {
+    "side": 2
+   },
    "points": [
     [
      0,
@@ -93,8 +95,10 @@
   {
    "id": "shape-quarter-diamond",
    "name": "Quarter diamond",
-   "type": "custom",
-   "params": null,
+   "type": "quarterDiamond",
+   "params": {
+    "side": 2
+   },
    "points": [
     [
      0,

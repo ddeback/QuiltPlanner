@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:quilt-designer:file-format:v1",
   "title": "Quilt Designer Project File (.quilt) v1",
-  "description": "JSON Schema for Quilt Designer v1 .quilt project files. All lengths are finished measurements in inches; angles are clockwise degrees; world origin (0, 0) is the top-left corner of the canvas with +x right and +y down.",
+  "description": "JSON Schema for Quilt Designer v1 .quilt project files. All lengths are finished measurements in inches; a rotation is in clockwise degrees, and a shape's angle is a corner of the shape, not a turn; world origin (0, 0) is the top-left corner of the canvas with +x right and +y down.",
   "type": "object",
   "required": [
     "app",
@@ -243,7 +243,7 @@
       }
     },
     "Shape": {
-      "description": "A shape library entry: one of 18 built-in parametric types or a 'custom' polygon.",
+      "description": "A shape library entry: one of 22 built-in parametric types or a 'custom' polygon.",
       "allOf": [
         {
           "$ref": "#/$defs/ShapeBase"
@@ -375,6 +375,52 @@
           }
         },
         {
+          "title": "Diamond (side, angle)",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "angleDiamond" },
+            "params": {
+              "type": "object",
+              "required": ["side", "angle"],
+              "properties": {
+                "side": { "$ref": "#/$defs/PositiveNumber", "default": 2 },
+                "angle": { "type": "number", "enum": [30, 45, 60], "default": 60 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Half diamond",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "halfDiamond" },
+            "params": {
+              "type": "object",
+              "required": ["side"],
+              "properties": {
+                "side": { "$ref": "#/$defs/PositiveNumber", "default": 2 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Quarter diamond",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "quarterDiamond" },
+            "params": {
+              "type": "object",
+              "required": ["side"],
+              "properties": {
+                "side": { "$ref": "#/$defs/PositiveNumber", "default": 2 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
           "title": "Parallelogram",
           "required": ["params"],
           "properties": {
@@ -413,6 +459,21 @@
           "required": ["params"],
           "properties": {
             "type": { "const": "hexagon" },
+            "params": {
+              "type": "object",
+              "required": ["side"],
+              "properties": {
+                "side": { "$ref": "#/$defs/PositiveNumber", "default": 2 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Half hexagon",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "halfHexagon" },
             "params": {
               "type": "object",
               "required": ["side"],

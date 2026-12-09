@@ -46,7 +46,7 @@ A `.quilt` file is the project file saved and opened by Quilt Designer.
 - **Units:** Inches throughout. Quilt Designer rounds coordinates and generated shape vertices to 4 decimal places (`0.0001″`).
 - **Canvas axes:** Origin `(0, 0)` is the **top-left corner** of the canvas; `+x` goes right and `+y` goes down. Pieces may sit outside `[0, quilt.width] × [0, quilt.height]` (the cutting guide warns about them and grows the quilt box to include them for backing, binding, and batting).
 - **Shape axes:** Each shape's `points` live in shape-local inches, normalised so its bounding box starts at `(0, 0)` (`minX = 0`, `minY = 0`).
-- **Angles:** Degrees **clockwise**. Quilt Designer normalises edited piece angles to `[0, 360)` rounded to 3 decimal places, though any finite angle (such as `-90`) is accepted on open.
+- **Angles:** Degrees **clockwise**. Quilt Designer normalises edited piece angles to `[0, 360)` rounded to 3 decimal places, though any finite angle (such as `-90`) is accepted on open. A shape's `angle` size is a corner of the shape, not a turn.
 
 ### Placing a piece on the canvas
 
@@ -119,19 +119,19 @@ Each entry in `shapes` is an outline kept in the shape library:
 |---|---|---|---|
 | `id` | Identifier | Yes | Unique shape ID. |
 | `name` | `string` | Yes | Name shown in the shape library and cutting guide. |
-| `type` | `string` | Yes | One of the 18 built-in types below, or `"custom"`. |
-| `params` | `object \| null` | Yes (built-in) | Dimensions for the built-in `type`, or `null` when `type` is `"custom"`. |
+| `type` | `string` | Yes | One of the 22 built-in types below, or `"custom"`. |
+| `params` | `object \| null` | Yes (built-in) | Sizes for the built-in `type`, or `null` when `type` is `"custom"`. |
 | `points` | `[number, number][]` | Yes | 3 to 1,000 `[x, y]` vertices in shape-local inches, each coordinate within ±100,000″, normalised so `minX = 0` and `minY = 0`, with area `>= 1e-6` sq in. The polygon closes automatically from the last point back to the first. |
 
 ### How `type`, `params` and `points` work together
 
 - **Drawing and export** always use `points` directly.
-- **Editing a shape** opens the *Basic shape* tab if `type` is a built-in type (pre-filled from `params`), or the *Draw point to point* tab otherwise.
-- **Cutting guide recipes** check whether rebuilding the shape from `type` and `params` produces the same vertices as `points` (within `0.001″`). If they match, the guide uses the built-in ruler cutting recipe (where available). If they differ — or for `"custom"` shapes — the guide checks whether the outline is a 4-corner right-angled rectangle (within `0.5°` and `0.002″` opposite sides) and otherwise lists it as a template piece.
+- **Editing a shape** opens the *Basic shape* tab if `type` is a built-in type whose sizes, as Quilt Designer reads them, build `points` corner for corner within `0.001″` in the same order from the same starting corner (pre-filled with those sizes), or the *Draw point to point* tab otherwise; saving from there stores the shape as `"custom"`.
+- **Cutting guide recipes** check whether rebuilding the shape from `type` and `params` produces the same vertices as `points` (within `0.001″`). If they match, the guide uses the built-in ruler cutting recipe (where available). If they differ — or the built-in recipe gives no cut, or for `"custom"` shapes — the guide checks whether the outline is a 4-corner right-angled rectangle (within `0.5°` and `0.002″` opposite sides), a half diamond or a half hexagon (recognised by outline, like a rectangle, within `0.5°` and `0.002″` on the sides that must be equal; a half hexagon's long side is twice its short side within `0.004″`) and otherwise lists it as a template piece.
 
 ### Built-in shape types
 
-All lengths are positive numbers in inches (`min 0.125` in the UI); `sides` and `points` are integers from `3` to `100`. Whenever Quilt Designer builds an outline from `params` (a new shape, an edit, or a repair on open) it rounds these two to a whole number and keeps them within `3`–`100`.
+All lengths are positive numbers in inches (`min 0.125` in the UI); `angle` is a number of degrees, not a length; `sides` and `points` are integers from `3` to `100`. Whenever Quilt Designer builds an outline from `params` (a new shape, an edit, or a repair on open) it rounds these two to a whole number and keeps them within `3`–`100`; an `angle` of `30`, `45` or `60` stays as it is (a quoted `"45"` is read as `45`) and any other `angle` becomes `60`. A stored shape whose `angle` does not build its `points` (`50` beside a 50° outline, say) is drawn from `points`: it is not read as `60`.
 
 | `type` | `params` (with defaults) | Outline & cutting-guide recipe |
 |---|---|---|
@@ -140,12 +140,16 @@ All lengths are positive numbers in inches (`min 0.125` in the UI); `sides` and 
 | `hst` | `{ "size": 3 }` | 3 vertices (half-square triangle); square cut once on diagonal (2 per cut) |
 | `qst` | `{ "size": 6 }` | 3 vertices (quarter-square triangle, `size` is the square); square cut twice on diagonals (4 per cut) |
 | `rightTriangle` | `{ "w": 4, "h": 3 }` | 3 vertices (base `w`, height `h`); HST cut when `w ≈ h`, else template |
-| `isoTriangle` | `{ "w": 6, "h": 3 }` | 3 vertices (flying geese, base `w`, height `h`); QST cut when `w ≈ 2h`, else template |
+| `isoTriangle` | `{ "w": 6, "h": 3 }` | 3 vertices (flying geese, base `w`, height `h`); QST cut when `w ≈ 2h`, 30° strip cut when the outline is a half diamond, else template |
 | `equilateral` | `{ "size": 4 }` | 3 vertices (side `size`); 60° angled strip cut |
 | `diamond` | `{ "w": 3, "h": 5 }` | 4 vertices (diagonals `w` and `h`); square cut when `w ≈ h`, 30°/45°/60° strip cut when acute angle matches a ruler angle, else template |
+| `angleDiamond` | `{ "side": 2, "angle": 60 }` | 4 vertices (sides `side`, acute corner `angle`); 30°/45°/60° angled strip cut |
+| `halfDiamond` | `{ "side": 2 }` | 3 vertices (half of a 60° diamond with sides `side`, cut along its long diagonal, so the base is that diagonal, `side × √3`); 30° strip cut |
+| `quarterDiamond` | `{ "side": 2 }` | 3 vertices (half of a half diamond: a quarter of a 60° diamond with sides `side`); template |
 | `parallelogram` | `{ "w": 4, "h": 2, "slant": 2 }` | 4 vertices; 30°/45°/60° angled strip cut when `atan2(h, slant)` matches a ruler angle (tracks left/right hand unless a rhombus), else template |
-| `trapezoid` | `{ "top": 3, "bottom": 6, "h": 1.5 }` | 4 vertices (symmetric isosceles trapezoid); template |
+| `trapezoid` | `{ "top": 3, "bottom": 6, "h": 1.5 }` | 4 vertices (symmetric isosceles trapezoid); 60° strip cut when the outline is a half hexagon, else template |
 | `hexagon` | `{ "side": 2 }` | 6 vertices; template |
+| `halfHexagon` | `{ "side": 2 }` | 4 vertices (short side `side`, long side twice that); 60° strip cut |
 | `octagon` | `{ "side": 2 }` | 8 vertices; template |
 | `polygon` | `{ "sides": 5, "side": 2 }` | Regular `sides`-gon; template |
 | `kite` | `{ "w": 3, "h": 5, "cross": 1.5 }` | 4 vertices (`cross` measured from top); template |
@@ -153,7 +157,7 @@ All lengths are positive numbers in inches (`min 0.125` in the UI); `sides` and 
 | `circle` | `{ "d": 4 }` | 72-vertex polygon approximation; template |
 | `quarterCircle` | `{ "r": 4 }` | 26 vertices (origin + 24-step quarter arc); template |
 | `drunkardsPath` | `{ "size": 4, "r": 2.5 }` | 28 vertices (`size × size` square with `min(r, size)` curved cutout); template |
-| `custom` | `null` | User-drawn or custom polygon; rectangle cut if 4 right corners, else template |
+| `custom` | `null` | User-drawn or custom polygon; rectangle cut if 4 right corners, 30° strip cut if the outline is a half diamond, 60° strip cut if it is a half hexagon, else template |
 
 ---
 
@@ -231,7 +235,7 @@ When opening a `.quilt` file, Quilt Designer checks the file before replacing th
   - Invalid JSON, missing or wrong `app`, non-array `pieces`, or an entry in `pieces` that is `null` or not an object.
   - Any `id`, non-null `shapeId`, or non-null `fabricId` that does not match `^[A-Za-z0-9_-]{1,64}$`.
 - **Repaired on open, with a notice** (*"Opened with repairs: 1 shape rebuilt, 2 pictures missing (now grey), 1 quilt side reduced to 1,000″, 3 pieces put back"*). The notice names each count above 0, in this order: shapes rebuilt, shapes removed, pictures missing (now grey), fabrics removed, quilt sides reduced to 1,000″, pieces put back.
-  - **A shape without a usable outline.** `points` must be an array of 3 to 1,000 `[x, y]` pairs of unquoted finite numbers, each within ±100,000″. An outline with more than 1,000 points or a point past ±100,000″ is not usable. Otherwise a built-in `type` whose `params` is an object is redrawn from its `type` and `params` (missing or unusable sizes take the type's defaults; `sides` and `points` are kept within `3`–`100`), and the repaired `params` and `points` are what the next save writes. A `"custom"` shape, an unknown `type`, or a rebuild that still gives no outline is **removed** from the library; its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them.
+  - **A shape without a usable outline.** `points` must be an array of 3 to 1,000 `[x, y]` pairs of unquoted finite numbers, each within ±100,000″. An outline with more than 1,000 points or a point past ±100,000″ is not usable. Otherwise a built-in `type` whose `params` is an object is redrawn from its `type` and `params` (missing or unusable sizes take the type's defaults, an `angle` other than `30`, `45` or `60` among them; `sides` and `points` are kept within `3`–`100`), and the repaired `params` and `points` are what the next save writes. A `"custom"` shape, an unknown `type`, or a rebuild that still gives no outline is **removed** from the library; its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them.
   - **A fabric that cannot be shown.** A fabric whose `kind` is neither `"color"` nor `"image"`, or an `"image"` fabric with a missing or unreadable base64 `dataUrl` or an `imgW`/`imgH` that is not a finite number `>= 0`, becomes a grey solid (`#bdbdbd`). It keeps its `id` and `name`, so its pieces keep their fabric; its other fields, `boughtAs` included, are dropped.
   - **A library that is not a list.** `shapes` or `fabrics` set to anything other than an array, `null`, or omitted opens as an empty library and counts as one entry removed. An entry in either list that is not an object is removed.
   - **An ID used twice in `shapes` or in `fabrics`.** A later entry with an ID an earlier one holds is removed, and counted once, as a shape or a fabric removed, whatever else would have been counted for it. For fabrics the first entry stays, grey if its picture cannot be shown. For shapes the first one that survives its repair stays, so a shape that cannot be drawn does not keep its ID from a later one that can. Pieces that use the ID use the one that stays, as the drawing already did.
@@ -246,7 +250,7 @@ When opening a `.quilt` file, Quilt Designer checks the file before replacing th
   - Each `fill` field (`zoom`, `rotation`, `offsetX`, `offsetY`) is read as a number, so a quoted `"2"` becomes `2`; one that does not read as a finite number is removed, so its default applies. Other fields of `fill` are kept.
   - An `image` fabric's `widthIn` that is missing or does not read as a number above `0` becomes `6`, the width the drawing already falls back to; a quoted number is read as its number. It is not removed: the schema requires it.
   - Out-of-range cutting settings are clamped or reset to defaults when the cutting guide runs.
-- **Forward compatibility:** Unrecognised properties on `quilt` are preserved across save/load, and an unrecognised `fabric.boughtAs` value is counted by the yard without being overwritten when you edit the fabric.
+- **Forward compatibility:** Unrecognised properties on `quilt` are preserved across save/load, and an unrecognised `fabric.boughtAs` value is counted by the yard without being overwritten when you edit the fabric. A shape `type` the running app does not know is kept as written, drawn from `points` and cut from its outline; `angleDiamond`, `halfDiamond`, `quarterDiamond` and `halfHexagon` are not known to Quilt Designer 0.3.0 and earlier.
 - **Generating files:** Always emit valid JSON matching [quilt.v1.schema.json](quilt.v1.schema.json) — unquoted numbers, valid hex colours, valid `points` outlines, and complete `image` fabric fields (`dataUrl`, `imgW`, `imgH`, `widthIn`) — so files open cleanly across versions.
 
 ---
@@ -417,4 +421,4 @@ JSON Schema validates types, ranges, enums, and patterns, but cannot check a few
 1. Unique `id` values within `shapes`, within `fabrics`, and within `pieces`.
 2. Non-null `piece.shapeId` and `piece.fabricId` pointing to existing entries in `shapes` and `fabrics`.
 3. Non-degenerate shape outlines (`polygonArea(points) >= 1e-6` sq in, normalised to `minX = 0, minY = 0`).
-4. For built-in shape types that use ruler cutting recipes, `points` matching the polygon built from `type` and `params` within `0.001″`.
+4. For built-in shape types, `points` matching the polygon built from `type` and `params` within `0.001″`.

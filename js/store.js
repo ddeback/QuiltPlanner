@@ -14,7 +14,7 @@
       mk('Quarter-square triangle', 'qst', { size: 6 }),
       mk('Flying geese', 'isoTriangle', { w: 6, h: 3 }),
       mk('Equilateral triangle', 'equilateral', { size: 4 }),
-      mk('60° diamond', 'diamond', { w: 2, h: 3.4641 }),
+      mk('60° diamond', 'angleDiamond', { side: 2, angle: 60 }),
       mk('Hexagon', 'hexagon', { side: 2 }),
       mk('Parallelogram', 'parallelogram', { w: 4, h: 2, slant: 2 }),
       mk('Quarter circle', 'quarterCircle', { r: 3 }),

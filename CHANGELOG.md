@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- New shapes in New shape → Basic shape: a diamond set by its side and angle (30°, 45° or 60°), the
+  half and the quarter of a 60° diamond, and a half hexagon.
+- The cutting guide cuts half diamonds and half hexagons from strips, including ones already in
+  your quilts.
+- New shape says which strips a strip-cut shape is cut from, and when its size is an odd one.
+
 ### Changed
 
 - **Opening a quilt:** a quilt wider or taller than 1,000″ opens at 1,000″. A piece placed far
@@ -17,7 +25,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **Canvas:** moving around a quilt with many pieces selected is smoother.
 - **Sample quilts:** "Try a sample quilt" is now "Pick a sample quilt": a choice of eight, from
   plain patchwork squares to Tumbling Blocks, each with its size, piece count and a line on how hard
-  it is. A sample gives the quilt its name while it is still called Untitled quilt.
+  it is. A sample gives the quilt its name while it is still called Untitled quilt. Tumbling
+  Blocks' cutting guide lists 4 template pieces, not 22.
+- **Shape builder:** the diamond set by width and height reads Diamond (W × H). On a first visit,
+  the shape library's 60° diamond is set by side and angle, and so are the Tumbling Blocks sample's
+  diamond, half diamond and quarter diamond; a library you already have is left as it is.
 
 ### Fixed
 
@@ -27,8 +39,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **Side panel:** an emptied Left, Top or Angle box no longer moves or turns the piece, and a size
   or position too small or too big to use is refused with a message.
 - **Shape builder:** a shape too big to use, or with more than 1,000 corners, is refused with a
-  message, instead of being added or saved. A lost touch no longer adds or moves a corner, and Edit
-  opens a shape of a kind this version does not know, as a drawn shape.
+  message, instead of being added or saved. A lost touch no longer adds or moves a corner. Edit
+  opens a shape of a kind this version does not know, or one whose outline no longer matches its
+  sizes, as a drawn shape, so saving cannot redraw it. On a phone, Edit opens with the shape's tile
+  in view.
 - **Import pattern:** a lost touch on the frame puts the frame back, instead of leaving it half
   moved.
 - **Export and print:** when the picture cannot be made the message says so, and Print no longer

@@ -5,8 +5,6 @@
   const EMPTY_QUILT_MESSAGE = 'A sample quilt goes on an empty quilt';
   const SOLIDS_MESSAGE = 'A sample quilt holds solid colours only';
   const UNTITLED = 'Untitled quilt';
-  // As close as a built corner must come to the stored one for the shape still to be its type (js/cut-plan.js typedParams).
-  const SAME_CORNER = 0.001;
 
   // The sample quilts in list order, each with its name, its card line and its size and piece count.
   function cards(data = Q.sampleQuiltFiles) {
@@ -15,15 +13,6 @@
       const size = `${Q.cutPlan.formatInches(sample.quilt.width)} × ${Q.cutPlan.formatInches(sample.quilt.height)}`;
       return { file, name: sample.name, line, facts: `${size} · ${sample.pieces.length} pieces` };
     });
-  }
-
-  // True when the shape's type and sizes draw its stored points. A later build moves this test to Q.geo.matchingParams.
-  function sizesBuildPoints(shape) {
-    const params = Q.geo.shapeParams(shape.type, shape.params);
-    if (!params) return false;
-    const built = Q.geo.buildShape(shape.type, params);
-    return built.length === shape.points.length &&
-      built.every(([x, y], i) => Math.hypot(x - shape.points[i][0], y - shape.points[i][1]) <= SAME_CORNER);
   }
 
   // Finds a colour fabric by its colour or makes it, as Q.quiltEdits.shapeMaker does shapes. fabricFor gives the first
@@ -53,7 +42,7 @@
     const used = new Set(file.pieces.map((p) => p.shapeId));
     const { shapeFor, outlineFor, made } = Q.quiltEdits.shapeMaker(state.shapes, uid);
     const ids = new Map(file.shapes.filter((s) => used.has(s.id)).map((s) => {
-      const shape = sizesBuildPoints(s) ? shapeFor(s.type, { ...s.params }, () => s.name) : outlineFor(s.points, s.name);
+      const shape = Q.geo.matchingParams(s) !== null ? shapeFor(s.type, { ...s.params }, () => s.name) : outlineFor(s.points, s.name);
       return [s.id, shape.id];
     }));
     return { ids, made };

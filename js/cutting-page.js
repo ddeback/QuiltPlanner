@@ -168,6 +168,9 @@
     }
     if (r.kind === 'strip') {
       if (r.name === 'parallelogram') return plural(row.count, r.name) + ', finish ' + sizes(r.finished);
+      // A half diamond exists at 60° only, so the 60° is words; its recipe angle is the ruler line it is cut along.
+      if (r.name === 'half diamond') return plural(row.count, r.name) + ' (from a 60° diamond), finish ' + F(r.finished[0]) + ' on the short sides';
+      if (r.name === 'half hexagon') return plural(row.count, r.name) + ' (' + r.angle + '°), finish ' + F(r.finished[0]) + ' on the short sides, ' + F(r.finished[1]) + ' on the long side';
       return plural(row.count, r.name) + ' (' + r.angle + '°), finish ' + F(r.finished[0]) + ' on each side';
     }
     return row.count + ' ' + r.name + ' ' + (row.count === 1 ? 'piece' : 'pieces') + ' (' + templateSize(r) + '): cut with a template';
@@ -179,17 +182,25 @@
     return row.recipe.kind === 'template' ? ', reversed: turn the template over' : ', reversed';
   }
 
+  // The second ruler measure of the strips that have one: a parallelogram's slice width, a half hexagon's long side.
+  const SECOND_MEASURE = { parallelogram: 'slice width', 'half hexagon': 'long side' };
+
   // Angled strips name the measure that is off the ruler; lead + advance is never printed.
   function oddText(r) {
     if (!r.odd) return '';
     if (r.kind === 'strip') {
-      const strip = offRuler(r.cutH, r.exactH), slice = r.name === 'parallelogram' && offRuler(r.spacing, r.exactSpacing);
-      if (strip && slice) return ' — odd size: the exact strip, ' + F(r.exactH) + ', and slice width, ' + F(r.exactSpacing) + ', are not ruler sizes';
-      if (slice) return ' — odd size: the exact slice width, ' + F(r.exactSpacing) + ', is not a ruler size';
+      const second = SECOND_MEASURE[r.name], strip = offRuler(r.cutH, r.exactH), other = second && offRuler(r.spacing, r.exactSpacing);
+      if (strip && other) return ' — odd size: the exact strip, ' + F(r.exactH) + ', and ' + second + ', ' + F(r.exactSpacing) + ', are not ruler sizes';
+      if (other) return ' — odd size: the exact ' + second + ', ' + F(r.exactSpacing) + ', is not a ruler size';
       return ' — odd size: the exact strip, ' + F(r.exactH) + ', is not a ruler size';
     }
     const exact = r.name === 'square' ? F(r.exactW) : F(r.exactW) + ' × ' + F(r.exactH);
     return ' — odd size: the exact cut, ' + exact + ', is not a ruler size';
+  }
+
+  // A half diamond's strip is rounded up to the ruler: the extra lies on the long edge only, so the short sides finish exact.
+  function cutLargeText(r) {
+    return r.cutLarge ? ' — cut a little large: match the wide corners; the extra is on the long edge' : '';
   }
 
   // A triangle off the ruler has no exact cut: its square is cut a little large and trimmed after sewing.
@@ -271,6 +282,7 @@
     return 'for each piece, ' + pieces + sewn + ending;
   }
 
+  // How a strip is cut into its pieces; '' for a strip the guide has no words for.
   function angledText(row, settings) {
     const r = row.recipe;
     if (r.name === 'triangle') {
@@ -278,8 +290,14 @@
       const blunt = settings.seam === 0.25 ? ' With a blunt-tip 60° triangle ruler, cut the strip ¼″ narrower.' : '';
       return 'cut with the ' + r.angle + '° line of a straight ruler, turning the ruler after each cut.' + blunt;
     }
+    if (r.name === 'half diamond') return 'cut with the ' + r.angle + '° line of a straight ruler (not the 60° line), turning the ruler after each cut';
+    if (r.name === 'half hexagon') {
+      return 'trim the strip end at ' + r.angle + '°; from the sharp point measure ' + F(r.spacing) + ' along that edge and cut at ' + r.angle
+        + '° the other way; turn the strip around for the next one';
+    }
     const slices = 'then cut slices ' + F(r.spacing) + ' wide, measured square to the angled edge';
     if (r.name === 'diamond') return 'trim the strip end at ' + r.angle + '°, ' + slices;
+    if (r.name !== 'parallelogram') return '';
     const lean = row.firstFlipped ? 'leaning left ( \\ )' : 'leaning right ( / )';
     return 'open the strip flat, right side up, one layer; trim the end at ' + r.angle + '° ' + lean + ', ' + slices;
   }
@@ -290,14 +308,16 @@
     const parts = [stripText(row)];
     if (row.join) parts.push(joinText(row, settings));
     if (r.kind === 'square-cut') parts.push('cut each square ' + r.diagonal + ' on the diagonal');
-    if (r.kind === 'strip') parts.push(angledText(row, settings));
+    const cutting = r.kind === 'strip' ? angledText(row, settings) : '';
+    if (cutting) parts.push(cutting);
     if (r.kind === 'template') parts.push('each patch fits ' + F(r.cutW) + ' × ' + F(r.cutH) + ' including the ' + F(settings.seam) + ' seam allowance');
     if (r.kind !== 'strip' && row.spare > 0) parts.push(row.spare + ' spare');
     return parts.join('; ');
   }
 
   function rowText(row, settings) {
-    return { main: cutText(row) + handText(row) + oddText(row.recipe) + trimText(row.recipe), detail: detailText(row, settings) };
+    const r = row.recipe;
+    return { main: cutText(row) + handText(row) + oddText(r) + cutLargeText(r) + trimText(r), detail: detailText(row, settings) };
   }
 
   // ---------------------------------------------------------------- outline picture
@@ -528,6 +548,17 @@
     return 'Cut with a template: patch ' + F(r.cutW) + ' × ' + F(r.cutH) + ' with seam allowance';
   }
 
+  // The shape dialog's line under the size boxes. It is worked out for a piece at 100%: a placed piece at another scale
+  // is cut as a different strip, so the line stays empty when one is placed rather than name the wrong strip. A scale
+  // within rounding of 1, such as Resize design leaves, still counts as 100%.
+  function stripLine(shape, state) {
+    const seam = Q.cutPlan.settings(state.quilt).seam, r = Q.cutPlan.recipeFor(shape, 1, seam);
+    if (!r || r.kind !== 'strip') return '';
+    const isOtherScale = (piece) => Math.abs(Q.geo.pieceScale(piece) - 1) > Q.cutPlan.tolerance;
+    if (shape.id && state.pieces.some((piece) => piece.shapeId === shape.id && isOtherScale(piece))) return '';
+    return 'Cut from ' + F(r.cutH) + ' strips (' + F(seam) + ' seam allowance)' + (r.odd ? ' — an odd size: it finishes a little larger than drawn' : '');
+  }
+
   // One line for the inspector, only when every piece is the same cut in the same hand.
   function cutLine(state, pieces) {
     const cut = pieces.length ? selectionCut(state, pieces, Q.cutPlan.settings(state.quilt).seam) : null;
@@ -567,5 +598,5 @@
     return valid ? { ok: true, value } : { ok: false, message: SETTING_MESSAGES[field](rule) };
   }
 
-  Q.cuttingPage = { build, rowText, guideHtml, outlineSvg, acceptSetting, settingOptionsHtml, cutLine, buyTextByFabric };
+  Q.cuttingPage = { build, rowText, guideHtml, outlineSvg, acceptSetting, settingOptionsHtml, stripLine, cutLine, buyTextByFabric };
 })((window.Q = window.Q || {}));
