@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- An empty quilt now offers **Try a sample quilt**: one click lays out a Tumbling Blocks quilt
+  (34.64″ × 36″, 377 pieces in three colours) to explore, recolour or open in the cutting guide.
+  Ctrl+Z takes it away.
+
 ## [0.2.1] - 2026-12-08
 
 ### Changed

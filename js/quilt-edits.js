@@ -85,22 +85,26 @@
 
   // Finds a shape by its outline or makes it. shapeFor gives the first of `shapes`, or of the shapes it has made,
   // whose points match the outline type and params build; else a new shape named nameOf(points), made once
-  // and listed in `made`. A shape whose points are not an array (a damaged file's) has no outline to match and is passed
-  // over. `shapes` itself is left alone.
+  // and listed in `made`. outlineFor does the same for points given directly, matching them once normalized (the same
+  // points in the same order from the same start) and making a custom shape called `name`. A shape whose points are
+  // not an array (a damaged file's) has no outline to match and is passed over. `shapes` itself is left alone.
   function shapeMaker(shapes, uid) {
     const known = shapes.slice();
     const made = [];
-    function shapeFor(type, params, nameOf) {
-      const points = Q.geo.buildShape(type, params);
+    function findOrMake(points, makeShape) {
       let shape = known.find((s) => Array.isArray(s.points) && samePoints(s.points, points));
       if (!shape) {
-        shape = { id: uid('shp'), name: nameOf(points), type, params, points };
+        shape = { id: uid('shp'), ...makeShape(points) };
         known.push(shape);
         made.push(shape);
       }
       return shape;
     }
-    return { shapeFor, made };
+    const shapeFor = (type, params, nameOf) =>
+      findOrMake(Q.geo.buildShape(type, params), (points) => ({ name: nameOf(points), type, params, points }));
+    const outlineFor = (points, name) =>
+      findOrMake(Q.geo.normalize(points), (normalized) => ({ name, type: 'custom', params: null, points: normalized }));
+    return { shapeFor, outlineFor, made };
   }
 
   // Pure: a new library shape. Not a layout edit, so New shape works while the layout is locked.

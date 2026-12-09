@@ -208,7 +208,10 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
 .empty-hint svg { width: 28px; height: 28px; fill: none; stroke: var(--accent); stroke-width: 1.6; margin-bottom: 4px; }
 .empty-hint strong { font-size: 15px; }
 .empty-hint span { color: var(--muted); }
+/* The hint takes no pointer, its button alone does (10px below the text with the 4px gap) and not once the hint hides. */
+.empty-hint .btn { margin-top: 6px; pointer-events: auto; }
 .empty-hint.hidden { opacity: 0; }
+.empty-hint.hidden .btn { pointer-events: none; }
 
 .float-bar {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);

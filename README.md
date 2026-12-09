@@ -36,6 +36,8 @@ files you save.
   onto the quilt.
 - **New shapes**: build one from a basic shape with exact measurements, or draw it point to
   point on a snapping grid. Shapes can be edited later.
+- **Sample quilt**: on an empty quilt, *Try a sample quilt* lays out a Tumbling Blocks quilt in three
+  colours, with real sizes for the cutting guide.
 - **Arrange**: drag to move (snaps to the grid and to corners of other pieces), box-select,
   rotate (handle, buttons or `R`), mirror horizontally / vertically (`H` / `V`), duplicate,
   copy/paste, resize, undo/redo.
@@ -190,7 +192,7 @@ css/styles.css            All styling
 icons/                    App icons
 js/markup.js              Escapes values written into HTML and SVG markup
 js/geometry.js            Matrices, shape generators, piece transforms
-js/samples.js             Procedurally drawn sample prints
+js/samples.js             Sample prints and the sample quilt
 js/store.js               State, undo/redo, autosave, project files
 js/storage-status.js      Save-failure banner, asks the browser to keep data, storage use
 js/editor.js              Quilt canvas: rendering, selection, drag/snap/rotate, zoom/pan
