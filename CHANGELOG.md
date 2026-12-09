@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- **Tips:** a link to the handbook, a step-by-step guide on the web to a first quilt and to every
+  part of the cutting guide. The ? button is now called Tips & shortcuts.
+
 ## [0.4.1] - 2026-12-09
 
 ### Changed

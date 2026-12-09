@@ -121,13 +121,15 @@ files you save.
   shape: touch, slide to aim and lift to place each corner.
 - **Offline**: from the hosted site the app can be added to your home screen and works offline
   once it has been opened.
+- **Handbook**: step-by-step help on the [project wiki](https://github.com/ddeback/QuiltPlanner/wiki),
+  linked from Tips.
 
 All measurements are in inches. Shape sizes are *finished* sizes (no seam allowance); the cutting
 guide adds the seam allowance to its cut sizes.
 
 ## Keyboard shortcuts
 
-The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys.
+The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and links to the handbook.
 
 | Keys | Action |
 |---|---|

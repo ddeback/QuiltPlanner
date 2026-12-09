@@ -404,6 +404,9 @@ kbd {
   #print-area img { max-width: 100%; max-height: 92vh; object-fit: contain; }
 }
 #help-dialog { width: min(580px, calc(100vw - 32px)); }
+.help-handbook { margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--text); }
+.help-handbook a { color: var(--accent-hover); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.help-handbook a:hover { color: var(--text); }
 
 /* ---------------------------------------------------------------- pattern import */
 .modal-xl { width: min(1180px, calc(100vw - 32px)); height: min(720px, calc(100vh - 32px)); }
