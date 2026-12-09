@@ -23,6 +23,18 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
   }
 
+  // What an open repaired, as the toast says it, or '' when it repaired nothing.
+  function repairNotice(repairs) {
+    const count = (n, one, many) => n && `${n} ${n === 1 ? one : many}`;
+    const parts = [
+      count(repairs.shapesRebuilt, 'shape rebuilt', 'shapes rebuilt'),
+      count(repairs.shapesRemoved, 'shape removed', 'shapes removed'),
+      count(repairs.picturesLost, 'picture missing (now grey)', 'pictures missing (now grey)'),
+      count(repairs.fabricsRemoved, 'fabric removed', 'fabrics removed'),
+    ].filter(Boolean);
+    return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
+  }
+
   function confirmDialog(message, okLabel = 'OK', danger = false) {
     return new Promise((resolve) => {
       const d = document.createElement('dialog');
@@ -767,7 +779,7 @@
       }
       try {
         store.importProjectFile(await file.text());
-        toast(`Opened “${S().name}”`);
+        toast(repairNotice(store.lastRepairs()) || `Opened “${S().name}”`);
       } catch (err) {
         toast(err.message || 'Could not open that file');
       }
@@ -963,6 +975,8 @@
     store.subscribe(refresh);
     initCatchUp();
     await store.load();
+    const repaired = repairNotice(store.lastRepairs());
+    if (repaired) toast(repaired);
     Q.storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-wrap') });
     refresh('load');
   }

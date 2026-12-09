@@ -158,7 +158,8 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys.
 - **If your saved quilt can't be read** when the app starts, you get a blank quilt and a banner.
   Nothing is written over the saved one, so your new changes are not kept in the browser: reload the
   page to try again, or save a file. **New quilt** and **Open quilt file** ask first, because either
-  one saves over it.
+  one saves over it. A saved quilt or file with a damaged shape or fabric opens repaired instead, and
+  the app tells you what it changed.
 - **Keeping the data**: the first time you add a photo fabric, the app asks the browser not to
   clear its data.
 - **Undo**: adding, editing, reordering or deleting a fabric can be undone like any other change,

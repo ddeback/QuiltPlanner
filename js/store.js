@@ -470,15 +470,16 @@
   const isIdOrNone = (id) => id === null || id === undefined || isId(id);
   const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
 
-  // A shape or fabric the drawing cannot use is refused rather than repaired, like an id. A shape with a list of points
-  // holds at least 3 pairs of finite numbers (a quoted number is refused: the app never writes one); one without a
-  // list is left out of the drawing, as a piece without a shape is. A fabric is a colour or an image, and an image
-  // has a size of 0 or more (a picture over about 3200 times wider than high is stored with a height of 0) and a data
-  // URL dataUrlToBlob can read.
+  // A shape or fabric the drawing cannot use is repaired rather than refused. An outline is at least 3 pairs of finite
+  // numbers (a quoted number is not: the app never writes one). A shape without one is redrawn from its built-in type
+  // and sizes, or else removed, and its pieces are left out of the drawing as a piece without a shape is. A fabric is
+  // a colour, or an image with a size of 0 or more (a picture over about 3200 times wider than high is stored with a
+  // height of 0) and a data URL dataUrlToBlob can read; any other becomes a grey solid.
   const MIN_OUTLINE_POINTS = 3;
   const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
-  const isOutline = (points) => points.length >= MIN_OUTLINE_POINTS && points.every(isPoint);
-  const isReadableShape = (s) => s && isId(s.id) && (!Array.isArray(s.points) || isOutline(s.points));
+  const isOutline = (points) => Array.isArray(points) && points.length >= MIN_OUTLINE_POINTS && points.every(isPoint);
+  const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(Q.geo.SHAPE_TYPES, type);
 
   const isSize = (n) => Number.isFinite(n) && n >= 0;
   // Not a string (TypeError) or a body atob refuses (DOMException) are the throws the drawing would meet; any other
@@ -493,48 +494,91 @@
     }
   }
   const isReadableImage = (f) => isSize(f.imgW) && isSize(f.imgH) && isReadableDataUrl(f.dataUrl);
-  const isReadableFabric = (f) => f && isId(f.id) && (f.kind === 'color' || (f.kind === 'image' && isReadableImage(f)));
+  const isShowable = (f) => f.kind === 'color' || (f.kind === 'image' && isReadableImage(f));
 
-  // A library from a file or a stored record is a list, or missing or null for an empty one: a 0, '' or false is not
-  // an empty list. `shapes` and `fabrics` are as the file or record holds them.
-  const isListOrNone = (list) => list === null || list === undefined || Array.isArray(list);
+  // What the last open repaired: each count above 0 is a change the quilter is told about.
+  const NO_REPAIRS = { shapesRebuilt: 0, shapesRemoved: 0, picturesLost: 0, fabricsRemoved: 0 };
+  let repairsAtOpen = NO_REPAIRS;
+  const wasRepaired = (repairs) => Object.values(repairs).some((count) => count > 0);
 
-  // Throws when a piece, shape or fabric cannot be read: an id, a piece's shape or fabric, a shape's outline or a
-  // fabric's kind or picture.
-  function checkReadable(pieces, shapes, fabrics) {
-    const readable =
-      isListOrNone(shapes) &&
-      isListOrNone(fabrics) &&
-      pieces.every((p) => isId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId)) &&
-      (shapes || []).every(isReadableShape) &&
-      (fabrics || []).every(isReadableFabric);
-    if (!readable) throw new Error(UNREADABLE_ID);
+  function lastRepairs() {
+    return { ...repairsAtOpen };
   }
 
-  // The state a stored project opens with. Throws, before anything changes, when the record holds no quilt, or a piece,
-  // shape or fabric cannot be read.
+  // A library from a file or a stored record is a list, or missing or null for an empty one. Any other value reads as
+  // an empty list and counts as one entry removed; an entry that is not an object is removed.
+  function libraryEntries(list) {
+    if (list === null || list === undefined) return { entries: [], removed: 0 };
+    if (!Array.isArray(list)) return { entries: [], removed: 1 };
+    const entries = list.filter(isPlainObject);
+    return { entries, removed: list.length - entries.length };
+  }
+
+  // The shape as the drawing can use it, or null when it cannot be redrawn.
+  function repairShape(shape, repairs) {
+    if (isOutline(shape.points)) return shape;
+    if (isBuiltInType(shape.type) && isPlainObject(shape.params)) {
+      repairs.shapesRebuilt += 1;
+      return { ...shape, params: Q.geo.shapeParams(shape.type, shape.params), points: Q.geo.buildShape(shape.type, shape.params) };
+    }
+    repairs.shapesRemoved += 1;
+    return null;
+  }
+
+  function repairFabricKind(fabric, repairs) {
+    if (isShowable(fabric)) return fabric;
+    repairs.picturesLost += 1;
+    return { id: fabric.id, name: fabric.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
+  }
+
+  // The shapes and fabrics a file or stored record opens with, and what was repaired. `shapes` and `fabrics` are as the
+  // file or record holds them. Throws, before anything changes, when an id cannot be read: a piece's, its shape's or
+  // fabric's, or a shape's or fabric's own.
+  function repairLibrary(pieces, shapes, fabrics) {
+    const shapeEntries = libraryEntries(shapes);
+    const fabricEntries = libraryEntries(fabrics);
+    const readable =
+      pieces.every((p) => isId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId)) &&
+      shapeEntries.entries.every((s) => isId(s.id)) &&
+      fabricEntries.entries.every((f) => isId(f.id));
+    if (!readable) throw new Error(UNREADABLE_ID);
+    const repairs = { ...NO_REPAIRS, shapesRemoved: shapeEntries.removed, fabricsRemoved: fabricEntries.removed };
+    return {
+      shapes: shapeEntries.entries.map((s) => repairShape(s, repairs)).filter(Boolean),
+      fabrics: fabricEntries.entries.map((f) => repairFabricKind(f, repairs)),
+      repairs,
+    };
+  }
+
+  // The state a stored project opens with, and what was repaired. Throws, before anything changes, when the record
+  // holds no quilt or an id cannot be read.
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
     const pieces = (project.pieces || []).map(repairPiece);
-    checkReadable(pieces, project.shapes, fabrics);
-    const repaired = (fabrics || []).map(repairFabric);
+    const library = repairLibrary(pieces, project.shapes, fabrics);
+    const repaired = library.fabrics.map(repairFabric);
     const byId = new Map(repaired.map((f) => [f.id, f]));
     const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
     for (const f of repaired) if (!ordered.includes(f)) ordered.push(f);
     return {
-      name: project.name || 'Untitled quilt',
-      quilt: repairQuilt(project.quilt),
-      shapes: project.shapes || [],
-      fabrics: ordered,
-      pieces,
-      locked: !!project.locked,
+      opened: {
+        name: project.name || 'Untitled quilt',
+        quilt: repairQuilt(project.quilt),
+        shapes: library.shapes,
+        fabrics: ordered,
+        pieces,
+        locked: !!project.locked,
+      },
+      repairs: library.repairs,
     };
   }
 
   // Puts the stored project into the state: { ok: true }, or { ok: false, error } with the state unchanged.
   function openStoredQuilt(project, fabrics) {
     try {
-      Object.assign(state, storedState(project, fabrics));
+      const { opened, repairs } = storedState(project, fabrics);
+      Object.assign(state, opened);
+      repairsAtOpen = repairs;
       return { ok: true };
     } catch (error) {
       return { ok: false, error };
@@ -551,10 +595,12 @@
     state.fabrics = fabrics;
     state.pieces = [];
     state.locked = false;
+    repairsAtOpen = NO_REPAIRS;
   }
 
   // A stored quilt that cannot be read or opened opens as a blank one in memory, and nothing is written until the
-  // quilter replaces the quilt or a later load opens it. A damaged record never makes load() reject.
+  // quilter replaces the quilt or a later load opens it. A damaged record never makes load() reject. A stored quilt that
+  // opened repaired is written back at once, so the next load opens it as it is now.
   async function load() {
     const stored = await readStored();
     if (stored.ok && stored.project === undefined) {
@@ -567,6 +613,10 @@
       } else if (writesHeld) {
         resumeWrites();
         setSaveStatus({ ok: true }); // the stored quilt is open again, so nothing is unsaved
+      }
+      if (opened.ok && wasRepaired(repairsAtOpen)) {
+        fabricsUnsaved = true; // one write of the record and the library, so a failure leaves neither half repaired
+        saveProject();
       }
     }
     resetHistory();
@@ -605,16 +655,17 @@
     if (!data || data.app !== 'quilt-designer' || !Array.isArray(data.pieces)) {
       throw new Error('This file is not a Quilt Designer project.');
     }
-    // Before any state changes, so a piece, shape or fabric that cannot be read leaves the open quilt alone.
+    // Before any state changes, so an id that cannot be read leaves the open quilt alone.
     const pieces = data.pieces.map(repairPiece);
-    checkReadable(pieces, data.shapes, data.fabrics);
+    const library = repairLibrary(pieces, data.shapes, data.fabrics);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = data.name || 'Untitled quilt';
     state.quilt = repairQuilt(data.quilt);
-    state.shapes = data.shapes || [];
-    state.fabrics = (data.fabrics || []).map(repairFabric);
+    state.shapes = library.shapes;
+    state.fabrics = library.fabrics.map(repairFabric);
     state.pieces = pieces;
     state.locked = !!data.locked;
+    repairsAtOpen = library.repairs;
     resumeWrites();
     replaceAllFabrics(state.fabrics);
     saveProject();
@@ -687,6 +738,7 @@
     newProject,
     saveNow,
     saveStatus,
+    lastRepairs,
     closeDatabase,
     exportProjectFile,
     importProjectFile,
