@@ -391,10 +391,12 @@
     $('#shape-name').value = name;
   }
 
+  // Runs on opening the dialog and after every change to the shape, which is also what takes a refusal off the dialog.
   function validate() {
     const pts = currentPoints();
     const ok = pts && Q.geo.polygonArea(pts) > 1e-4;
     $('#shape-save').disabled = !ok;
+    $('#shape-refusal').hidden = true;
     return ok;
   }
 
@@ -408,8 +410,14 @@
         : { name, type: 'custom', params: null, points };
     const st = Q.store.state;
     const change = editing ? Q.quiltEdits.replaceShape(st, editing.id, data) : Q.quiltEdits.addShape(st, data, Q.store.uid);
-    // Not applied: the dialog stays open with the shape as drawn, and a toast would sit behind it.
-    if (!Q.quiltEdits.applyChange(change).applied) return;
+    const result = Q.quiltEdits.applyChange(change);
+    // Not applied: the dialog stays open with the shape as drawn, and a toast would sit behind it, so the line says why.
+    if (!result.applied) {
+      const refusal = $('#shape-refusal');
+      refusal.textContent = result.message || '';
+      refusal.hidden = !result.message;
+      return;
+    }
     dlg.close();
     Q.ui.toast(editing ? 'Shape updated' : `“${name}” added to your library`);
   }

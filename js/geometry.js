@@ -118,16 +118,17 @@
 
   // Indices of the points the merge keeps, in given order: a point is dropped when a kept point lies strictly within
   // SNAP_MERGE of it each way. Kept points are filed in cells twice that size, so only the 3 × 3 cells around a point can
-  // hold one near it; two cells sharing a key (far apart, or past 2^31 cells) only cost extra comparisons.
+  // hold one near it; two cells sharing a key (far apart, or past 2^31 cells) only cost extra comparisons. The 3 × 3
+  // walk counts offsets, not cells: past 2^53 cells, cx + 1 is cx, and a loop on the cell number would never end.
   function keptSnapIndices(points) {
     const cellOf = (v) => Math.floor(v / (2 * SNAP_MERGE));
     const keyOf = (cx, cy) => cx * 4194304 + cy;
     const cells = new Map(), kept = [];
     const isNear = (i, x, y) => Math.abs(points[i][0] - x) < SNAP_MERGE && Math.abs(points[i][1] - y) < SNAP_MERGE;
     const hasKeptNear = (x, y, cx, cy) => {
-      for (let a = cx - 1; a <= cx + 1; a++) {
-        for (let b = cy - 1; b <= cy + 1; b++) {
-          const cell = cells.get(keyOf(a, b));
+      for (let da = -1; da <= 1; da++) {
+        for (let db = -1; db <= 1; db++) {
+          const cell = cells.get(keyOf(cx + da, cy + db));
           if (cell && cell.some((i) => isNear(i, x, y))) return true;
         }
       }
@@ -367,6 +368,14 @@
   const MAX_SHAPE_COUNT = 100;
   const wholeCount = (v) => Math.min(MAX_SHAPE_COUNT, Math.max(MIN_SHAPE_COUNT, Math.round(v)));
 
+  // The furthest a piece's position or an outline's point may lie from 0, in inches, the largest size a piece may be
+  // scaled to, and the most points an outline may hold. A damaged file past them could stall every loop that walks
+  // the canvas cell by cell.
+  const MAX_COORDINATE = 100000;
+  const MAX_PIECE_SCALE = 1000;
+  const MAX_OUTLINE_POINTS = 1000;
+  const isCoordinate = (n) => Number.isFinite(n) && Math.abs(n) <= MAX_COORDINATE;
+
   // The params buildShape draws from: each one a positive number, else its default. A count param is also a whole
   // number from MIN_SHAPE_COUNT to MAX_SHAPE_COUNT.
   function shapeParams(type, params) {
@@ -448,6 +457,10 @@
     SHAPE_TYPES,
     MIN_SHAPE_COUNT,
     MAX_SHAPE_COUNT,
+    MAX_COORDINATE,
+    MAX_PIECE_SCALE,
+    MAX_OUTLINE_POINTS,
+    isCoordinate,
     buildShape,
     shapeParams,
     pieceScale,

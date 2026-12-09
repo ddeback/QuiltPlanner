@@ -83,10 +83,14 @@
       "prefixItems": [
         {
           "type": "number",
+          "minimum": -100000,
+          "maximum": 100000,
           "description": "X coordinate in shape-local inches."
         },
         {
           "type": "number",
+          "minimum": -100000,
+          "maximum": 100000,
           "description": "Y coordinate in shape-local inches."
         }
       ],
@@ -101,7 +105,8 @@
         "$ref": "#/$defs/Point"
       },
       "minItems": 3,
-      "description": "Closed polygon vertices in shape-local inches, normalised so the bounding box starts at (0, 0), with polygon area at least 1e-6 sq in."
+      "maxItems": 1000,
+      "description": "Closed polygon vertices in shape-local inches, normalised so the bounding box starts at (0, 0), with polygon area at least 1e-6 sq in. An outline with more than 1000 points or a coordinate past ±100000 is not usable: the shape is rebuilt from its type and params, or else removed, on open."
     },
     "QuiltSettings": {
       "type": "object",
@@ -113,13 +118,15 @@
       "properties": {
         "width": {
           "$ref": "#/$defs/PositiveNumber",
+          "maximum": 1000,
           "default": 36,
-          "description": "Finished quilt top width in inches (UI range 1–400; larger positive values are preserved on open)."
+          "description": "Finished quilt top width in inches (UI range 1–400; a width over 1000 opens as 1000, with a notice)."
         },
         "height": {
           "$ref": "#/$defs/PositiveNumber",
+          "maximum": 1000,
           "default": 36,
-          "description": "Finished quilt top height in inches (UI range 1–400; larger positive values are preserved on open)."
+          "description": "Finished quilt top height in inches (UI range 1–400; a height over 1000 opens as 1000, with a notice)."
         },
         "background": {
           "$ref": "#/$defs/HexColour",
@@ -128,13 +135,15 @@
         },
         "gridSize": {
           "$ref": "#/$defs/PositiveNumber",
+          "minimum": 0.015625,
           "default": 1,
-          "description": "Canvas grid spacing in inches (UI minimum 0.25)."
+          "description": "Canvas grid spacing in inches (UI minimum 0.25; a value under 1/64 opens as the default)."
         },
         "snapStep": {
           "$ref": "#/$defs/PositiveNumber",
+          "minimum": 0.015625,
           "default": 0.5,
-          "description": "Grid snap and arrow-key nudge increment in inches (UI presets: 1, 0.5, 0.25, 0.125)."
+          "description": "Grid snap and arrow-key nudge increment in inches (UI presets: 1, 0.5, 0.25, 0.125; a value under 1/64 opens as the default)."
         },
         "showGrid": {
           "type": "boolean",
@@ -694,11 +703,15 @@
         },
         "x": {
           "type": "number",
-          "description": "World X coordinate of the shape's bounding-box centre, in inches."
+          "minimum": -100000,
+          "maximum": 100000,
+          "description": "World X coordinate of the shape's bounding-box centre, in inches. A value past ±100000 opens as 0, with a notice."
         },
         "y": {
           "type": "number",
-          "description": "World Y coordinate of the shape's bounding-box centre, in inches."
+          "minimum": -100000,
+          "maximum": 100000,
+          "description": "World Y coordinate of the shape's bounding-box centre, in inches. A value past ±100000 opens as 0, with a notice."
         },
         "rotation": {
           "type": "number",
@@ -719,8 +732,9 @@
         },
         "scale": {
           "$ref": "#/$defs/PositiveNumber",
+          "maximum": 1000,
           "default": 1,
-          "description": "Uniform size multiplier applied to the shape's outline."
+          "description": "Uniform size multiplier applied to the shape's outline. A value over 1000 opens as 1, with a notice."
         },
         "fill": {
           "$ref": "#/$defs/PrintPlacement",

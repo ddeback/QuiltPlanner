@@ -424,16 +424,21 @@
 
   // A hand-edited or damaged project could be drawn at one size, place, angle or hand and planned at another, and `+`
   // joins a quoted number instead of adding it ("1.5" + 4 is "1.54"). Each value goes through Number() (so "2" is 2):
-  // a scale must be finite and above 0, else 1; a position or angle must be finite, else 0; a flip below 0 is -1,
-  // else 1.
-  function repairPiece(piece) {
+  // a scale must be finite, above 0 and at most Q.geo.MAX_PIECE_SCALE, else 1; a position must be within
+  // Q.geo.MAX_COORDINATE of 0, else 0; an angle must be finite, else 0; a flip below 0 is -1, else 1. A piece put back
+  // from a finite position or scale past those limits is counted in repairs.piecesPutBack, once: the quilter placed it
+  // somewhere, and a far-off piece stalls the snap and overlap searches.
+  function repairPiece(piece, repairs) {
     const flip = (v) => (Number(v) < 0 ? -1 : 1);
+    const x = finiteOr(piece.x, 0), y = finiteOr(piece.y, 0), scale = positiveOr(piece.scale, 1);
+    const isTooBig = scale > Q.geo.MAX_PIECE_SCALE;
+    if (!Q.geo.isCoordinate(x) || !Q.geo.isCoordinate(y) || isTooBig) repairs.piecesPutBack += 1;
     return {
       ...piece,
-      x: finiteOr(piece.x, 0),
-      y: finiteOr(piece.y, 0),
+      x: Q.geo.isCoordinate(x) ? x : 0,
+      y: Q.geo.isCoordinate(y) ? y : 0,
       rotation: finiteOr(piece.rotation, 0),
-      scale: positiveOr(piece.scale, 1),
+      scale: isTooBig ? 1 : scale,
       flipX: flip(piece.flipX),
       flipY: flip(piece.flipY),
     };
@@ -444,14 +449,29 @@
   const colourOr = (value, fallback) => (typeof value === 'string' && HEX_COLOUR.test(value) ? value : fallback);
   const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
 
-  // The quilt the same way: its width, height, grid size and snap step must be finite and above 0, else the default
-  // quilt's (a size past the tools' limit is kept; the tools refuse it). A cutting setting that is a quoted number
-  // becomes its number; any other value is left to Q.cutPlan.settings, which replaces what it cannot use.
-  // Its background and seam colour must be hex colours, else the default quilt's: they are written into markup.
-  function repairQuilt(quilt) {
+  // The longest side a quilt opens with, in inches: at 1,000″ a side the export's largest size is exactly 10 pixels
+  // an inch, its floor (js/export.js), so a longer side would export past the size limits. The smallest grid or snap
+  // step: the boxes offer none under ⅛″, and a step of 1e-320 snaps a drag to Infinity.
+  const MAX_STORED_SIDE = 1000;
+  const MIN_STORED_STEP = 1 / 64;
+
+  // The quilt the same way: its width and height must be finite and above 0, else the default quilt's, and a side over
+  // MAX_STORED_SIDE becomes MAX_STORED_SIDE, counted in repairs.sidesReduced. Its grid size and snap step must be at
+  // least MIN_STORED_STEP, else the default quilt's, uncounted: such a step was never usable. A cutting setting that is
+  // a quoted number becomes its number; any other value is left to Q.cutPlan.settings, which replaces what it cannot
+  // use. Its background and seam colour must be hex colours, else the default quilt's: they are written into markup.
+  function repairQuilt(quilt, repairs) {
     const fallback = defaultQuilt();
     const repaired = { ...fallback, ...quilt };
-    for (const key of ['width', 'height', 'gridSize', 'snapStep']) repaired[key] = positiveOr(repaired[key], fallback[key]);
+    for (const key of ['width', 'height']) {
+      const side = positiveOr(repaired[key], fallback[key]);
+      if (side > MAX_STORED_SIDE) repairs.sidesReduced += 1;
+      repaired[key] = Math.min(side, MAX_STORED_SIDE);
+    }
+    for (const key of ['gridSize', 'snapStep']) {
+      const step = finiteOr(repaired[key], 0);
+      repaired[key] = step >= MIN_STORED_STEP ? step : fallback[key];
+    }
     for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
     for (const key of ['background', 'seamColor']) repaired[key] = colourOr(repaired[key], fallback[key]);
     return repaired;
@@ -470,14 +490,19 @@
   const isIdOrNone = (id) => id === null || id === undefined || isId(id);
   const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
 
-  // A shape or fabric the drawing cannot use is repaired rather than refused. An outline is at least 3 pairs of finite
-  // numbers (a quoted number is not: the app never writes one). A shape without one is redrawn from its built-in type
-  // and sizes, or else removed, and its pieces are left out of the drawing as a piece without a shape is. A fabric is
-  // a colour, or an image with a size of 0 or more (a picture over about 3200 times wider than high is stored with a
-  // height of 0) and a data URL dataUrlToBlob can read; any other becomes a grey solid.
+  // A shape or fabric the drawing cannot use is repaired rather than refused. An outline is 3 to
+  // Q.geo.MAX_OUTLINE_POINTS pairs of numbers within Q.geo.MAX_COORDINATE of 0 (a quoted number is not one: the app
+  // never writes one). A shape without one is redrawn from its built-in type and sizes, or else removed, and its pieces
+  // are left out of the drawing as a piece without a shape is. A fabric is a colour, or an image with a size of 0 or
+  // more (a picture over about 3200 times wider than high is stored with a height of 0) and a data URL dataUrlToBlob
+  // can read; any other becomes a grey solid.
   const MIN_OUTLINE_POINTS = 3;
-  const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
-  const isOutline = (points) => Array.isArray(points) && points.length >= MIN_OUTLINE_POINTS && points.every(isPoint);
+  const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => Q.geo.isCoordinate(n));
+  const isOutline = (points) =>
+    Array.isArray(points) &&
+    points.length >= MIN_OUTLINE_POINTS &&
+    points.length <= Q.geo.MAX_OUTLINE_POINTS &&
+    points.every(isPoint);
   const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(Q.geo.SHAPE_TYPES, type);
 
@@ -497,7 +522,14 @@
   const isShowable = (f) => f.kind === 'color' || (f.kind === 'image' && isReadableImage(f));
 
   // What the last open repaired: each count above 0 is a change the quilter is told about.
-  const NO_REPAIRS = { shapesRebuilt: 0, shapesRemoved: 0, picturesLost: 0, fabricsRemoved: 0 };
+  const NO_REPAIRS = {
+    shapesRebuilt: 0,
+    shapesRemoved: 0,
+    picturesLost: 0,
+    fabricsRemoved: 0,
+    sidesReduced: 0,
+    piecesPutBack: 0,
+  };
   let repairsAtOpen = NO_REPAIRS;
   const wasRepaired = (repairs) => Object.values(repairs).some((count) => count > 0);
 
@@ -535,10 +567,10 @@
     return { id: fabric.id, name: fabric.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
   }
 
-  // The shapes and fabrics a file or stored record opens with, and what was repaired. `shapes` and `fabrics` are as the
-  // file or record holds them. Throws, before anything changes, when an id cannot be read: a piece's, its shape's or
-  // fabric's, or a shape's or fabric's own.
-  function repairLibrary(pieces, shapes, fabrics) {
+  // The shapes and fabrics a file or stored record opens with; what was repaired is counted in the open's repairs.
+  // `shapes` and `fabrics` are as the file or record holds them. Throws, before anything changes, when an id cannot be
+  // read: a piece's, its shape's or fabric's, or a shape's or fabric's own.
+  function repairLibrary(pieces, shapes, fabrics, repairs) {
     const shapeEntries = libraryEntries(shapes);
     const fabricEntries = libraryEntries(fabrics);
     const readable =
@@ -546,11 +578,11 @@
       shapeEntries.entries.every((s) => isId(s.id)) &&
       fabricEntries.entries.every((f) => isId(f.id));
     if (!readable) throw new Error(UNREADABLE_ID);
-    const repairs = { ...NO_REPAIRS, shapesRemoved: shapeEntries.removed, fabricsRemoved: fabricEntries.removed };
+    repairs.shapesRemoved += shapeEntries.removed;
+    repairs.fabricsRemoved += fabricEntries.removed;
     return {
       shapes: shapeEntries.entries.map((s) => repairShape(s, repairs)).filter(Boolean),
       fabrics: fabricEntries.entries.map((f) => repairFabricKind(f, repairs)),
-      repairs,
     };
   }
 
@@ -558,8 +590,9 @@
   // holds no quilt or an id cannot be read.
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
-    const pieces = (project.pieces || []).map(repairPiece);
-    const library = repairLibrary(pieces, project.shapes, fabrics);
+    const repairs = { ...NO_REPAIRS };
+    const pieces = (project.pieces || []).map((p) => repairPiece(p, repairs));
+    const library = repairLibrary(pieces, project.shapes, fabrics, repairs);
     const repaired = library.fabrics.map(repairFabric);
     const byId = new Map(repaired.map((f) => [f.id, f]));
     const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
@@ -567,13 +600,13 @@
     return {
       opened: {
         name: project.name || 'Untitled quilt',
-        quilt: repairQuilt(project.quilt),
+        quilt: repairQuilt(project.quilt, repairs),
         shapes: library.shapes,
         fabrics: ordered,
         pieces,
         locked: !!project.locked,
       },
-      repairs: library.repairs,
+      repairs,
     };
   }
 
@@ -660,16 +693,17 @@
       throw new Error('This file is not a Quilt Designer project.');
     }
     // Before any state changes, so an id that cannot be read leaves the open quilt alone.
-    const pieces = data.pieces.map(repairPiece);
-    const library = repairLibrary(pieces, data.shapes, data.fabrics);
+    const repairs = { ...NO_REPAIRS };
+    const pieces = data.pieces.map((p) => repairPiece(p, repairs));
+    const library = repairLibrary(pieces, data.shapes, data.fabrics, repairs);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = data.name || 'Untitled quilt';
-    state.quilt = repairQuilt(data.quilt);
+    state.quilt = repairQuilt(data.quilt, repairs);
     state.shapes = library.shapes;
     state.fabrics = library.fabrics.map(repairFabric);
     state.pieces = pieces;
     state.locked = !!data.locked;
-    repairsAtOpen = library.repairs;
+    repairsAtOpen = repairs;
     resumeWrites();
     replaceAllFabrics(state.fabrics);
     saveProject();

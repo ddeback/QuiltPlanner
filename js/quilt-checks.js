@@ -226,8 +226,9 @@
       if (b.maxX <= b.minX || b.maxY <= b.minY) return;   // thinner than NEAR: cannot overlap deeper than that
       const x0 = Math.floor(b.minX / cell), x1 = Math.floor(b.maxX / cell), y0 = Math.floor(b.minY / cell), y1 = Math.floor(b.maxY / cell);
       if ((x1 - x0 + 1) * (y1 - y0 + 1) > LARGE_CELLS) { large.push(i); return; }
-      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
-        const key = cx + ',' + cy, list = buckets.get(key);
+      // counted by offset: past 2^53 cells, cx + 1 is cx, and a loop on the cell number would never end
+      for (let dx = 0; dx <= x1 - x0; dx++) for (let dy = 0; dy <= y1 - y0; dy++) {
+        const cx = x0 + dx, cy = y0 + dy, key = cx + ',' + cy, list = buckets.get(key);
         // each pair is tested once: in the cell holding the top-left corner of where its boxes meet
         for (const j of list || []) {
           if (Math.floor(Math.max(b.minX, boxes[j].minX) / cell) === cx && Math.floor(Math.max(b.minY, boxes[j].minY) / cell) === cy) test(j, i);

@@ -85,11 +85,11 @@ The print follows the piece's rotation (like real cut fabric) without being mirr
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `width` | `number` (`> 0`) | `36` | Finished canvas width in inches. UI controls allow `1″`–`400″`; larger positive values in a file are preserved on open. |
-| `height` | `number` (`> 0`) | `36` | Finished canvas height in inches. Same range note as `width`. |
+| `width` | `number` (`> 0`, `<= 1000`) | `36` | Finished canvas width in inches. UI controls allow `1″`–`400″`; a side over `1,000″` in a file opens as `1,000″`, with a notice. |
+| `height` | `number` (`> 0`, `<= 1000`) | `36` | Finished canvas height in inches. Same range note as `width`. |
 | `background` | Hex colour | `"#fbfaf7"` | Canvas background (`#RGB` or `#RRGGBB`, case-insensitive). |
-| `gridSize` | `number` (`> 0`) | `1` | Grid line spacing in inches (UI minimum `0.25`; every 4th line is a major line). |
-| `snapStep` | `number` (`> 0`) | `0.5` | Snap and arrow-key nudge increment in inches (UI choices: `1`, `0.5`, `0.25`, `0.125`). |
+| `gridSize` | `number` (`>= 0.015625`) | `1` | Grid line spacing in inches (UI minimum `0.25`; every 4th line is a major line). A value under `1/64″` in a file opens as the default, silently. |
+| `snapStep` | `number` (`>= 0.015625`) | `0.5` | Snap and arrow-key nudge increment in inches (UI choices: `1`, `0.5`, `0.25`, `0.125`). A value under `1/64″` in a file opens as the default, silently. |
 | `showGrid` | `boolean` | `true` | Show the grid overlay on the canvas. |
 | `snapGrid` | `boolean` | `true` | Snap dragged pieces to `snapStep`. |
 | `snapPieces` | `boolean` | `true` | Snap corners of dragged pieces to other pieces and the canvas corners. |
@@ -121,7 +121,7 @@ Each entry in `shapes` is an outline kept in the shape library:
 | `name` | `string` | Yes | Name shown in the shape library and cutting guide. |
 | `type` | `string` | Yes | One of the 18 built-in types below, or `"custom"`. |
 | `params` | `object \| null` | Yes (built-in) | Dimensions for the built-in `type`, or `null` when `type` is `"custom"`. |
-| `points` | `[number, number][]` | Yes | At least 3 `[x, y]` vertices in shape-local inches, normalised so `minX = 0` and `minY = 0`, with area `>= 1e-6` sq in. The polygon closes automatically from the last point back to the first. |
+| `points` | `[number, number][]` | Yes | 3 to 1,000 `[x, y]` vertices in shape-local inches, each coordinate within ±100,000″, normalised so `minX = 0` and `minY = 0`, with area `>= 1e-6` sq in. The polygon closes automatically from the last point back to the first. |
 
 ### How `type`, `params` and `points` work together
 
@@ -202,12 +202,12 @@ Each entry in `pieces` is one placed copy of a library shape:
 | `id` | Identifier | Yes | — | Unique piece ID. |
 | `shapeId` | `Identifier \| null` | Yes | — | ID from `shapes[]`, or `null`. |
 | `fabricId` | `Identifier \| null` | Yes | — | ID from `fabrics[]`, or `null` (*No fabric yet*). |
-| `x` | `number` | Yes | `0` | World X of the shape's bounding-box centre, in inches. |
-| `y` | `number` | Yes | `0` | World Y of the shape's bounding-box centre, in inches. |
+| `x` | `number` (`-100000`–`100000`) | Yes | `0` | World X of the shape's bounding-box centre, in inches. A value past ±100,000″ in a file opens as `0`, with a notice. |
+| `y` | `number` (`-100000`–`100000`) | Yes | `0` | World Y of the shape's bounding-box centre, in inches. Same range note as `x`. |
 | `rotation` | `number` | Yes | `0` | Clockwise rotation in degrees about `(x, y)`. |
 | `flipX` | `-1 \| 1` | Yes | `1` | Horizontal mirror before rotation (`1` normal, `-1` mirrored). |
 | `flipY` | `-1 \| 1` | Yes | `1` | Vertical mirror before rotation (`1` normal, `-1` mirrored). |
-| `scale` | `number` (`> 0`) | Yes | `1` | Uniform size multiplier applied to the shape (UI minimum `0.05` / `5%`). |
+| `scale` | `number` (`> 0`, `<= 1000`) | Yes | `1` | Uniform size multiplier applied to the shape (the Size box takes `5%`–`100,000%`, that is `0.05`–`1000`). A value over `1000` in a file opens as `1`, with a notice. |
 | `fill` | `object` | No | `{}` | Optional print-placement overrides (ignored for solid fabrics). |
 
 ### Print placement (`fill`)
@@ -230,13 +230,16 @@ When opening a `.quilt` file, Quilt Designer checks the file before replacing th
 - **Refused (open quilt stays untouched):**
   - Invalid JSON, missing or wrong `app`, non-array `pieces`, or an entry in `pieces` that is `null` or not an object.
   - Any `id`, non-null `shapeId`, or non-null `fabricId` that does not match `^[A-Za-z0-9_-]{1,64}$`.
-- **Repaired on open, with a notice** (*"Opened with repairs: 1 shape rebuilt, 2 pictures missing (now grey)"*):
-  - **A shape without a usable outline.** `points` must be an array of at least 3 `[x, y]` pairs of unquoted finite numbers. Otherwise a built-in `type` whose `params` is an object is redrawn from its `type` and `params` (missing or unusable sizes take the type's defaults; `sides` and `points` are kept within `3`–`100`), and the repaired `params` and `points` are what the next save writes. A `"custom"` shape, an unknown `type`, or a rebuild that still gives no outline is **removed** from the library; its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them.
+- **Repaired on open, with a notice** (*"Opened with repairs: 1 shape rebuilt, 2 pictures missing (now grey), 1 quilt side reduced to 1,000″, 3 pieces put back"*). The notice names each count above 0, in this order: shapes rebuilt, shapes removed, pictures missing (now grey), fabrics removed, quilt sides reduced to 1,000″, pieces put back.
+  - **A shape without a usable outline.** `points` must be an array of 3 to 1,000 `[x, y]` pairs of unquoted finite numbers, each within ±100,000″. An outline with more than 1,000 points or a point past ±100,000″ is not usable. Otherwise a built-in `type` whose `params` is an object is redrawn from its `type` and `params` (missing or unusable sizes take the type's defaults; `sides` and `points` are kept within `3`–`100`), and the repaired `params` and `points` are what the next save writes. A `"custom"` shape, an unknown `type`, or a rebuild that still gives no outline is **removed** from the library; its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them.
   - **A fabric that cannot be shown.** A fabric whose `kind` is neither `"color"` nor `"image"`, or an `"image"` fabric with a missing or unreadable base64 `dataUrl` or an `imgW`/`imgH` that is not a finite number `>= 0`, becomes a grey solid (`#bdbdbd`). It keeps its `id` and `name`, so its pieces keep their fabric; its other fields, `boughtAs` included, are dropped.
   - **A library that is not a list.** `shapes` or `fabrics` set to anything other than an array, `null`, or omitted opens as an empty library and counts as one entry removed. An entry in either list that is not an object is removed.
+  - **A side over 1,000″.** A `quilt.width` or `quilt.height` over `1000` opens as `1000`; each side counts once.
+  - **A piece placed or sized far off.** A piece whose finite `x` or `y` is past ±100,000″ is put back at `0` on that axis, and one whose `scale` is over `1000` is put back at scale `1`. Each such piece counts once.
 - **Repaired on open, silently:**
   - Quoted numbers on `quilt` sizes, grid/snap steps, cutting settings, and piece transforms (e.g. `"36"`) are converted to numbers.
-  - Non-positive or non-numeric canvas/grid/snap/scale values fall back to defaults (`36`, `1`, `0.5`, `1`); non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
+  - Non-positive or non-numeric canvas/scale values fall back to defaults (`36`, `1`); non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
+  - A non-numeric `gridSize` or `snapStep`, or one under `1/64″` (`0.015625`), opens as the default (`1`, `0.5`).
   - Non-hex colours on `quilt.background`, `quilt.seamColor`, and solid `fabric.color` are replaced with `#fbfaf7`, `#2b2b2b`, and `#bdbdbd` respectively.
   - Out-of-range cutting settings are clamped or reset to defaults when the cutting guide runs.
 - **Forward compatibility:** Unrecognised properties on `quilt` are preserved across save/load, and an unrecognised `fabric.boughtAs` value is counted by the yard without being overwritten when you edit the fabric.

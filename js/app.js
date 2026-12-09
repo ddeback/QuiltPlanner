@@ -31,6 +31,8 @@
       count(repairs.shapesRemoved, 'shape removed', 'shapes removed'),
       count(repairs.picturesLost, 'picture missing (now grey)', 'pictures missing (now grey)'),
       count(repairs.fabricsRemoved, 'fabric removed', 'fabrics removed'),
+      count(repairs.sidesReduced, 'quilt side reduced to 1,000″', 'quilt sides reduced to 1,000″'),
+      count(repairs.piecesPutBack, 'piece put back', 'pieces put back'),
     ].filter(Boolean);
     return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
   }
@@ -498,6 +500,19 @@
     for (const b of $$('[data-tool]', $('#inspector'))) b.addEventListener('click', () => Q.quiltTools.open(b.dataset.tool));
   }
 
+  // What the Size, Left, Top and Angle boxes show for the selection; '' where a box shows "mixed" or has no box. The
+  // template fills the boxes from this, and an emptied box is put back from it, so the two cannot disagree.
+  function shownSelectionValues(sel = editor.selectedPieces(), bounds = editor.selectionBounds(sel)) {
+    // Resizing there and back can leave a scale such as 0.9999999999999999, so pieces compare by the percent shown.
+    const percents = new Set(sel.map((p) => Math.round(Q.geo.pieceScale(p) * 100)));
+    return {
+      left: bounds ? fmt(bounds.minX) : '',
+      top: bounds ? fmt(bounds.minY) : '',
+      scale: percents.size === 1 ? [...percents][0] : '',
+      angle: sel.length === 1 ? fmt(sel[0].rotation || 0) : '',
+    };
+  }
+
   function selectionHtml(sel) {
     const single = sel.length === 1 ? sel[0] : null;
     const shape = single && store.shapeById(single.shapeId);
@@ -506,9 +521,7 @@
     const fabricIds = new Set(sel.map((p) => p.fabricId || ''));
     const fabric = fabricIds.size === 1 && store.fabricById([...fabricIds][0]);
     const fill = (single || sel[0]).fill || {};
-    // Resizing there and back can leave a scale such as 0.9999999999999999, so pieces compare by the percent shown.
-    const percents = new Set(sel.map((p) => Math.round(Q.geo.pieceScale(p) * 100)));
-    const scale = percents.size === 1 ? [...percents][0] : '';
+    const shown = shownSelectionValues(sel, b);
     const cut = Q.cuttingPage.cutLine(S(), sel);
 
     let fabricBlock;
@@ -546,7 +559,7 @@
           <button class="btn sm" data-rot="45" aria-label="Rotate 45° clockwise">${icon('rot-cw')}45°</button>
           <button class="btn sm" data-rot="90" data-tip="Rotate 90° clockwise (R)" aria-label="Rotate 90° clockwise (R)">${icon('rot-cw')}90°</button>
         </div>
-        ${single ? field('Angle', `<div class="input-unit"><input type="number" id="s-angle" value="${fmt(single.rotation || 0)}" step="1"><em>°</em></div>`, 'inline') : ''}
+        ${single ? field('Angle', `<div class="input-unit"><input type="number" id="s-angle" value="${shown.angle}" step="1"><em>°</em></div>`, 'inline') : ''}
       </section>
       <section class="insp-section">
         <h4>Mirror</h4>
@@ -558,9 +571,9 @@
       <section class="insp-section">
         <h4>Size &amp; position</h4>
         <div class="row gap">
-          ${field('Size', `<div class="input-unit"><input type="number" id="s-scale" value="${scale}" min="5" step="5" placeholder="mixed"><em>%</em></div>`)}
-          ${b ? field('Left', num('s-x', fmt(b.minX), 'step="0.25"')) : ''}
-          ${b ? field('Top', num('s-y', fmt(b.minY), 'step="0.25"')) : ''}
+          ${field('Size', `<div class="input-unit"><input type="number" id="s-scale" value="${shown.scale}" min="5" step="5" placeholder="mixed"><em>%</em></div>`)}
+          ${b ? field('Left', num('s-x', shown.left, 'step="0.25"')) : ''}
+          ${b ? field('Top', num('s-y', shown.top, 'step="0.25"')) : ''}
         </div>
       </section>
       <section class="insp-section">
@@ -587,13 +600,16 @@
       const n = $('#' + id);
       if (n) n.addEventListener(ev, fn);
     };
-    on('s-angle', 'change', (e) => editor.setRotation(+e.target.value || 0));
-    on('s-scale', 'change', (e) => {
-      const v = +e.target.value;
-      if (v > 0) editor.setScale(v / 100);
-    });
-    on('s-x', 'change', (e) => editor.setPosition(+e.target.value, null));
-    on('s-y', 'change', (e) => editor.setPosition(null, +e.target.value));
+    // An emptied box has no number to apply, and 0 would move or turn the piece: it makes no edit and shows its value
+    // again. So does a number the quilt refuses (`apply` returns whether the edit was applied, and the editor has said why).
+    const onBox = (id, key, apply) =>
+      on(id, 'change', (e) => {
+        if (e.target.value === '' || !apply(+e.target.value)) e.target.value = shownSelectionValues()[key];
+      });
+    onBox('s-angle', 'angle', editor.setRotation);
+    onBox('s-scale', 'scale', (percent) => percent > 0 && editor.setScale(percent / 100));
+    onBox('s-x', 'left', (left) => editor.setPosition(left, null));
+    onBox('s-y', 'top', (top) => editor.setPosition(null, top));
     on('s-dup', 'click', editor.duplicateSelected);
     on('s-del', 'click', editor.deleteSelected);
     on('s-front', 'click', () => editor.reorder('front'));

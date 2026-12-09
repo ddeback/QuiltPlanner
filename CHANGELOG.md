@@ -7,6 +7,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- **Opening a quilt:** a quilt wider or taller than 1,000″ opens at 1,000″. A piece placed far
+  outside any quilt is brought back to the canvas's edge, and one sized far too big goes back to
+  full size. The app says what it changed.
+- **Editing:** a move, paste, resize or import that would put a piece more than 100,000″ from the
+  canvas, or make it bigger than 100,000%, is refused with a message.
+
+### Fixed
+
+- **Opening a quilt:** a damaged file with a far-off position or size no longer freezes the page.
+- **Side panel:** an emptied Left, Top or Angle box no longer moves or turns the piece, and a size
+  or position too small or too big to use is refused with a message.
+- **Shape builder:** a shape too big to use, or with more than 1,000 corners, is refused with a
+  message, instead of being added or saved.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

@@ -775,10 +775,12 @@
     return true;
   }
 
-  // Applies a change worked out by Q.quiltEdits; a locked layout gets the lock toast. Returns whether it was applied.
+  // Applies a change worked out by Q.quiltEdits; a locked layout gets the lock toast, and a refusal that says why gets
+  // that as a toast. Returns whether it was applied.
   function applyEdit(change) {
     const result = Q.quiltEdits.applyChange(change);
     if (result.reason === 'locked') layoutLocked();
+    if (result.reason === 'refused' && result.message && Q.ui) Q.ui.toast(result.message);
     return result.applied;
   }
 
@@ -825,8 +827,10 @@
     applyEdit(Q.quiltEdits.rotate(S(), [...editor.selection], deg));
   }
 
+  // This and setScale and setPosition return whether the change was applied: the side panel puts a refused number's
+  // box back as it was.
   function setRotation(deg) {
-    applyEdit(Q.quiltEdits.setRotation(S(), [...editor.selection], deg));
+    return applyEdit(Q.quiltEdits.setRotation(S(), [...editor.selection], deg));
   }
 
   // Mirror across the selection's vertical axis ('h') or horizontal axis ('v').
@@ -835,11 +839,11 @@
   }
 
   function setScale(scale) {
-    applyEdit(Q.quiltEdits.setScale(S(), [...editor.selection], scale));
+    return applyEdit(Q.quiltEdits.setScale(S(), [...editor.selection], scale));
   }
 
   function setPosition(left, top) {
-    applyEdit(Q.quiltEdits.moveTo(S(), [...editor.selection], left, top));
+    return applyEdit(Q.quiltEdits.moveTo(S(), [...editor.selection], left, top));
   }
 
   function nudge(dx, dy) {

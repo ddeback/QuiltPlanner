@@ -1,6 +1,7 @@
 /* Quilt edits: works out a change to the quilt and applies it to the store.
- * Working out a change leaves the quilt it is given alone. Applying one checks the layout lock, makes one undo step
- * and sends the redraw notice. Nothing here toasts or touches the selection. */
+ * Working out a change leaves the quilt it is given alone. Applying one checks the layout lock, refuses a change that
+ * would put a piece or a shape out of reach or give a shape too many corners (with a message), makes one undo step and
+ * sends the redraw notice. Nothing here toasts or touches the selection. */
 (function (Q) {
   'use strict';
 
@@ -8,13 +9,17 @@
   const CANVAS_SIDE = { min: 1, max: 400 };
 
   // A change that changes nothing makes no commit, and one equal to the quilt as it is makes no undo step either:
-  // Q.store.commit skips an unchanged snapshot. Fabrics, quilt fields, shapes and pieces land in that order and make
-  // one undo step; a change marked layout: false (fabric or print placement) is applied while the layout is locked.
+  // Q.store.commit skips an unchanged snapshot. A change that would put a piece or a shape out of reach, or give a shape
+  // too many corners, is refused with a message before anything is written. Fabrics, quilt fields, shapes and pieces
+  // land in that order and make one undo step; a change marked layout: false (fabric or print placement) is applied
+  // while the layout is locked.
   function applyChange(change) {
     const { layout, fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
     const state = Q.store.state;
     if (state.locked && layout !== false) return { applied: false, reason: 'locked' };
     if (!change.ok) return { applied: false, reason: 'refused', message: change.message };
+    const reachMessage = reachRefusal(change, state);
+    if (reachMessage) return { applied: false, reason: 'refused', message: reachMessage };
     if (changesNothing(change, state)) return { applied: true };
     // Each sends its own 'fabrics' notice, as the pattern import does; the commit below makes the undo step.
     for (const fabric of fabrics) Q.store.addFabric(fabric, { commit: false });
@@ -26,6 +31,38 @@
     // The library redraws on 'shapes', as after deleting a shape.
     Q.store.commit(changesLibrary ? 'shapes' : 'quilt');
     return { applied: true };
+  }
+
+  // Out of reach, so the quilter cannot reach it: a piece's place past Q.geo.MAX_COORDINATE of the canvas's corner each
+  // way, a piece's scale over Q.geo.MAX_PIECE_SCALE, or a shape's point past Q.geo.MAX_COORDINATE.
+  const isPieceFar = (p) => !(Q.geo.isCoordinate(p.x) && Q.geo.isCoordinate(p.y));
+  const isPieceBig = (p) => p.scale > Q.geo.MAX_PIECE_SCALE;
+  const isShapeInReach = (s) => !Array.isArray(s.points) || s.points.every((pt) => Q.geo.isCoordinate(pt[0]) && Q.geo.isCoordinate(pt[1]));
+  // More corners than an outline may hold: the next open would remove the shape.
+  const hasTooManyCorners = (s) => Array.isArray(s.points) && s.points.length > Q.geo.MAX_OUTLINE_POINTS;
+
+  // The message for the pieces' first fault, or null: one pass, and a piece too far anywhere in the list is named
+  // before one too big.
+  function pieceRefusal(pieces) {
+    let tooBig = false;
+    for (const piece of pieces) {
+      if (isPieceFar(piece)) return 'That would put a piece too far from the canvas.';
+      tooBig = tooBig || isPieceBig(piece);
+    }
+    return tooBig ? 'That would make a piece too big.' : null;
+  }
+
+  // The message for a change that puts a piece or an outline out of reach, or gives a shape too many corners, or null,
+  // checked in that order: pieces, then a shape's points, then its corners. The piece list the quilt already holds is
+  // not looked at again, so a change that leaves the pieces alone (a shape, the canvas size) does not walk them; a drag
+  // hands over a new list, so every piece is checked.
+  function reachRefusal(change, state) {
+    const { replacedShapes = [] } = change;
+    const piecesMessage = change.pieces === state.pieces ? null : pieceRefusal(change.pieces);
+    if (piecesMessage) return piecesMessage;
+    if (!change.shapes.every(isShapeInReach) || !replacedShapes.every(isShapeInReach)) return 'That shape is too big.';
+    const tooManyCorners = change.shapes.some(hasTooManyCorners) || replacedShapes.some(hasTooManyCorners);
+    return tooManyCorners ? 'That shape has too many corners.' : null;
   }
 
   // True when applying the change would leave the quilt as it is: no fabrics, quilt fields or library changes, and the
@@ -280,9 +317,14 @@
       return movePieces(flipped, box.minX - after.minX, box.minY - after.minY);
     });
 
-  // Pure: each given piece at this scale; a scale not above 0 changes nothing.
+  // A piece's scale runs from 5% to 100,000%, the range of the Size box.
+  const PIECE_SCALE = { min: 0.05, max: Q.geo.MAX_PIECE_SCALE };
+
+  // Pure: each given piece at this scale; a scale not above 0 changes nothing, and one outside PIECE_SCALE is refused
+  // as { ok: false, message }.
   function setScale(state, ids, scale) {
     if (!(scale > 0)) return changeWith(state, {});
+    if (scale < PIECE_SCALE.min || scale > PIECE_SCALE.max) return { ok: false, message: 'Size: 5% to 100,000%' };
     return editPieces(state, ids, (given) => given.map((p) => ({ ...p, scale })));
   }
 
