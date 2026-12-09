@@ -514,12 +514,16 @@
     return { entries, removed: list.length - entries.length };
   }
 
-  // The shape as the drawing can use it, or null when it cannot be redrawn.
+  // The shape as the drawing can use it, or null when it cannot be redrawn: a built-in type's sizes can draw a point
+  // past the range (a polygon of side 1e308), which is no outline either.
   function repairShape(shape, repairs) {
     if (isOutline(shape.points)) return shape;
     if (isBuiltInType(shape.type) && isPlainObject(shape.params)) {
-      repairs.shapesRebuilt += 1;
-      return { ...shape, params: Q.geo.shapeParams(shape.type, shape.params), points: Q.geo.buildShape(shape.type, shape.params) };
+      const points = Q.geo.buildShape(shape.type, shape.params);
+      if (isOutline(points)) {
+        repairs.shapesRebuilt += 1;
+        return { ...shape, params: Q.geo.shapeParams(shape.type, shape.params), points };
+      }
     }
     repairs.shapesRemoved += 1;
     return null;

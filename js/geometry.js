@@ -361,14 +361,22 @@
     },
   };
 
-  // The params buildShape draws from: each one a positive number, else its default.
+  // The fewest and most corners a count param (a polygon's sides, a star's points) may ask for. The top limit keeps a
+  // damaged file from asking buildShape for a billion of them.
+  const MIN_SHAPE_COUNT = 3;
+  const MAX_SHAPE_COUNT = 100;
+  const wholeCount = (v) => Math.min(MAX_SHAPE_COUNT, Math.max(MIN_SHAPE_COUNT, Math.round(v)));
+
+  // The params buildShape draws from: each one a positive number, else its default. A count param is also a whole
+  // number from MIN_SHAPE_COUNT to MAX_SHAPE_COUNT.
   function shapeParams(type, params) {
     const def = Object.prototype.hasOwnProperty.call(SHAPE_TYPES, type) ? SHAPE_TYPES[type] : null;
     if (!def || !params) return null;
     const p = {};
     for (const prm of def.params) {
       const v = Number(params[prm.key]);
-      p[prm.key] = Number.isFinite(v) && v > 0 ? v : prm.def;
+      const value = Number.isFinite(v) && v > 0 ? v : prm.def;
+      p[prm.key] = prm.integer ? wholeCount(value) : value;
     }
     return p;
   }
@@ -438,6 +446,8 @@
     polygonArea,
     signedArea,
     SHAPE_TYPES,
+    MIN_SHAPE_COUNT,
+    MAX_SHAPE_COUNT,
     buildShape,
     shapeParams,
     pieceScale,

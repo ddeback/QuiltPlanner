@@ -13,6 +13,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   (34.64″ × 36″, 377 pieces in three colours) to explore, recolour or open in the cutting guide.
   Ctrl+Z takes it away.
 
+### Changed
+
+- A star has 3 to 100 points and a polygon 3 to 100 sides, in the shape builder and in a file that is
+  opened, so a damaged file cannot freeze the page.
+
 ### Fixed
 
 - Typing a number in the side panel, or the quilt's name, and then pressing Tab or clicking something

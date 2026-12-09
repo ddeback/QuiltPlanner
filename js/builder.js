@@ -103,7 +103,7 @@
     $('#shape-save').textContent = shape ? 'Save changes' : 'Add to library';
     $('#shape-name').value = shape ? shape.name : '';
     if (shape && shape.type && Q.geo.SHAPE_TYPES[shape.type]) {
-      basic.params = { ...shape.params };
+      basic.params = Q.geo.shapeParams(shape.type, shape.params || {});
       selectType(shape.type, true);
       setTab('basic');
     } else if (shape) {
@@ -154,7 +154,8 @@
       wrap.className = 'input-unit';
       const input = document.createElement('input');
       input.type = 'number';
-      input.min = prm.integer ? 3 : 0.125;
+      input.min = prm.integer ? Q.geo.MIN_SHAPE_COUNT : 0.125;
+      if (prm.integer) input.max = Q.geo.MAX_SHAPE_COUNT;
       input.step = prm.integer ? 1 : 0.125;
       input.value = basic.params[prm.key];
       input.addEventListener('input', () => {
@@ -403,7 +404,7 @@
     const name = $('#shape-name').value.trim() || 'Shape';
     const data =
       tab === 'basic'
-        ? { name, type: basic.type, params: Object.fromEntries(Object.entries(basic.params).map(([k, v]) => [k, +v])), points }
+        ? { name, type: basic.type, params: Q.geo.shapeParams(basic.type, basic.params), points }
         : { name, type: 'custom', params: null, points };
     const st = Q.store.state;
     const change = editing ? Q.quiltEdits.replaceShape(st, editing.id, data) : Q.quiltEdits.addShape(st, data, Q.store.uid);
