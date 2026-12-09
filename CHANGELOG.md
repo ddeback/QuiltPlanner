@@ -14,14 +14,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   full size. The app says what it changed.
 - **Editing:** a move, paste, resize or import that would put a piece more than 100,000″ from the
   canvas, or make it bigger than 100,000%, is refused with a message.
+- **Canvas:** moving around a quilt with many pieces selected is smoother.
 
 ### Fixed
 
-- **Opening a quilt:** a damaged file with a far-off position or size no longer freezes the page.
+- **Opening a quilt:** a damaged file with a far-off position or size no longer freezes the page. A
+  hand-edited file with a short colour such as #fff, an empty or broken entry among its pieces, or
+  an id used twice now opens as it should, or is refused with a plain message.
 - **Side panel:** an emptied Left, Top or Angle box no longer moves or turns the piece, and a size
   or position too small or too big to use is refused with a message.
 - **Shape builder:** a shape too big to use, or with more than 1,000 corners, is refused with a
-  message, instead of being added or saved.
+  message, instead of being added or saved. A lost touch no longer adds or moves a corner, and Edit
+  opens a shape of a kind this version does not know, as a drawn shape.
+- **Import pattern:** a lost touch on the frame puts the frame back, instead of leaving it half
+  moved.
+- **Export and print:** when the picture cannot be made the message says so, and Print no longer
+  fails without a word.
 
 ## [0.3.0] - 2026-12-09
 

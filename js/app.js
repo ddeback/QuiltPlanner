@@ -802,7 +802,11 @@
     });
     $('#btn-print').addEventListener('click', async () => {
       if (!S().pieces.length) return toast('Add some pieces first');
-      await Q.exporter.print({ dpi: 150, seams: S().quilt.seams });
+      try {
+        await Q.exporter.print({ dpi: 150, seams: S().quilt.seams });
+      } catch (err) {
+        toast('Print failed: ' + err.message);
+      }
     });
     $('#btn-help').addEventListener('click', () => $('#help-dialog').showModal());
     $('#btn-lock').addEventListener('click', toggleLock);

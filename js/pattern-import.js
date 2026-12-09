@@ -634,6 +634,9 @@
       if (ui.drag) schedule();
       ui.drag = null;
     });
+    svg.addEventListener('pointercancel', cancelDrag);
+    // Follows every pointerup, which has already ended its drag: only a pointer taken away mid-drag finds one still set.
+    svg.addEventListener('lostpointercapture', cancelDrag);
   }
 
   function open() {
@@ -761,8 +764,18 @@
     return [p.x, p.y];
   }
 
+  // Ends a frame drag without applying it (a lost touch, a pointer the browser took away, a button no longer down): the
+  // frame goes back to where the drag found it. The analysis is as it was, since only a finished drag runs it again.
+  function cancelDrag() {
+    if (!ui.drag) return;
+    ui.crop = ui.drag.crop;
+    ui.drag = null;
+    renderOverlay();
+  }
+
   function onDown(e) {
     const h = e.target.dataset && e.target.dataset.h;
+    cancelDrag(); // a drag an earlier pointer left has no end coming
     if (!h) return;
     $('#import-svg').setPointerCapture(e.pointerId);
     ui.drag = { h, start: svgPoint(e), crop: { ...ui.crop } };
@@ -770,6 +783,11 @@
 
   function onMove(e) {
     if (!ui.drag) return;
+    // A button let go where no pointerup came (outside the window, say) leaves the drag set, so it ends at the next move.
+    if (e.buttons === 0) {
+      cancelDrag();
+      return;
+    }
     const [px, py] = svgPoint(e);
     const { h, start, crop } = ui.drag;
     const W = ui.img.naturalWidth, H = ui.img.naturalHeight;

@@ -65,7 +65,7 @@
     svg.addEventListener('pointermove', onDrawMove);
     svg.addEventListener('pointerdown', onDrawDown);
     svg.addEventListener('pointerup', onDrawUp);
-    svg.addEventListener('pointercancel', onDrawUp);
+    svg.addEventListener('pointercancel', onDrawCancel);
     svg.addEventListener('pointerleave', () => {
       draw.cursor = null;
       renderDraw();
@@ -96,13 +96,15 @@
     });
   }
 
+  const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(Q.geo.SHAPE_TYPES, type);
+
   function open(shape) {
     editing = shape || null;
     nameTouched = !!shape;
     $('#shape-dialog-title').textContent = shape ? 'Edit shape' : 'New shape';
     $('#shape-save').textContent = shape ? 'Save changes' : 'Add to library';
     $('#shape-name').value = shape ? shape.name : '';
-    if (shape && shape.type && Q.geo.SHAPE_TYPES[shape.type]) {
+    if (shape && isBuiltInType(shape.type)) {
       basic.params = Q.geo.shapeParams(shape.type, shape.params || {});
       selectType(shape.type, true);
       setTab('basic');
@@ -209,6 +211,7 @@
   // corner removes it.
   let pendingTouch = false;
   let pressTimer = null;
+  let dragStart = null; // the corner being dragged: where it began, and whether this press made it
   const cancelPress = () => {
     clearTimeout(pressTimer);
     pressTimer = null;
@@ -217,6 +220,7 @@
   function onDrawUp(e) {
     cancelPress();
     draw.dragIdx = -1;
+    dragStart = null;
     if (pendingTouch) {
       pendingTouch = false;
       const p = draw.cursor || boardPoint(e); // where the finger was aimed, not where it lifted
@@ -231,6 +235,22 @@
       renderDraw();
       validate();
     }
+  }
+
+  // A lost touch changes nothing: it adds no corner, does not close the shape, and a corner being dragged goes back to
+  // where the drag began (a corner the press made is taken away again).
+  function onDrawCancel() {
+    cancelPress();
+    pendingTouch = false;
+    if (draw.dragIdx >= 0 && dragStart) {
+      if (dragStart.made) draw.pts.splice(draw.dragIdx, 1);
+      else draw.pts[draw.dragIdx] = dragStart.at;
+    }
+    draw.dragIdx = -1;
+    dragStart = null;
+    draw.cursor = null;
+    renderDraw();
+    validate();
   }
 
   function onDrawMove(e) {
@@ -257,10 +277,12 @@
         closeShape();
       } else {
         draw.dragIdx = i;
+        dragStart = { at: draw.pts[i], made: false };
         if (e.pointerType === 'touch' && (draw.pts.length > 3 || !draw.closed)) {
           pressTimer = setTimeout(() => {
             pressTimer = null;
             draw.dragIdx = -1;
+            dragStart = null;
             draw.pts.splice(i, 1);
             if (!draw.pts.length) draw.closed = false;
             renderDraw();
@@ -272,6 +294,7 @@
       const i = +t.dataset.i;
       draw.pts.splice(i + 1, 0, p);
       draw.dragIdx = i + 1;
+      dragStart = { at: p, made: true };
     } else if (e.pointerType === 'touch' && !draw.closed) {
       pendingTouch = true;
       draw.cursor = p;

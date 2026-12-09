@@ -22,6 +22,7 @@
   // drawn elsewhere, whose transforms the next redraw puts back. Null until the first draw.
   let drawn = null;
   let redraws = 0; // render() calls, so a release can tell whether its change's notice redrew the quilt
+  let overlayScale = null; // the zoom renderOverlay last drew at: a pan leaves the outline as it is, a zoom redraws it
   let drag = null;
   let spaceDown = false;
   const touches = new Map(); // active touch pointers: id -> [clientX, clientY]
@@ -116,8 +117,8 @@
     Q.store.subscribe((reason) => {
       if (reason === 'selection' || reason === 'cutting' || reason === 'save-status') return;
       const held = new Map(S().pieces.map((p) => [p.id, p]));
-      // Dropped before anything is drawn (fit() draws the overlay), and not drawn back: render() below draws the quilt
-      // as it now is. A drag the notice left alone keeps showing its preview.
+      // Dropped before anything is drawn (fit() may draw the overlay, and render() below always does), and not drawn
+      // back: render() draws the quilt as it now is. A drag the notice left alone keeps showing its preview.
       if (isDragOutdated(held)) drag = null;
       if (reason === 'load') {
         editor.selection.clear();
@@ -145,7 +146,8 @@
     const w = stage.clientWidth || 1, h = stage.clientHeight || 1;
     svg.setAttribute('viewBox', `${x} ${y} ${w / scale} ${h / scale}`);
     renderGrid();
-    renderOverlay();
+    // The outline holds quilt inches and screen-sized parts (the box's padding, the handle), so only a new zoom changes it.
+    if (scale !== overlayScale) renderOverlay();
     if (editor.onViewChange) editor.onViewChange(editor.view);
   }
 
@@ -444,6 +446,7 @@
       const t = el('text', { x: b.minX + b.w / 2, y: b.maxY + 24 / scale, 'font-size': 12 / scale, 'stroke-width': 3 / scale, class: 'angle-label' }, overlayG);
       t.textContent = `${Math.round(extra.angle)}°`;
     }
+    overlayScale = scale;
   }
 
   function drawSnapDot([x, y]) {

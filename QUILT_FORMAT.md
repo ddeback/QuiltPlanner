@@ -72,7 +72,7 @@ The print follows the piece's rotation (like real cut fabric) without being mirr
 
 - **Allowed format:** Every `id` (and every non-null `shapeId` / `fabricId`) must be 1–64 ASCII characters matching `^[A-Za-z0-9_-]{1,64}$`. Quilt Designer refuses any file with an ID outside this set.
 - **Generated IDs:** Quilt Designer prefixes generated IDs with `shp_` (shapes), `fab_` (fabrics), and `pc_` (pieces), but any string matching the pattern works.
-- **Uniqueness:** IDs must be unique within `shapes`, within `fabrics`, and within `pieces`.
+- **Uniqueness:** IDs must be unique within `shapes`, within `fabrics`, and within `pieces`. The schema cannot check this, so it only says so in its descriptions; a shape, a fabric and a piece may share an ID, as each is looked up in its own list. A file that repeats an ID still opens: see [Validation, repair and compatibility](#validation-repair-and-compatibility).
 - **Missing references:**
   - `piece.shapeId` may be `null` (or reference an ID absent from `shapes`). The piece is not drawn or counted in the cutting guide, and *Check before you cut* flags it.
   - `piece.fabricId` may be `null` (or reference an ID absent from `fabrics`). The piece is drawn in a neutral placeholder colour (`#e4ded3`) and listed under *No fabric yet*.
@@ -87,14 +87,14 @@ The print follows the piece's rotation (like real cut fabric) without being mirr
 |---|---|---|---|
 | `width` | `number` (`> 0`, `<= 1000`) | `36` | Finished canvas width in inches. UI controls allow `1″`–`400″`; a side over `1,000″` in a file opens as `1,000″`, with a notice. |
 | `height` | `number` (`> 0`, `<= 1000`) | `36` | Finished canvas height in inches. Same range note as `width`. |
-| `background` | Hex colour | `"#fbfaf7"` | Canvas background (`#RGB` or `#RRGGBB`, case-insensitive). |
+| `background` | Hex colour | `"#fbfaf7"` | Canvas background (`#RGB` or `#RRGGBB`, case-insensitive). A `#RGB` colour opens as `#RRGGBB`, silently. |
 | `gridSize` | `number` (`>= 0.015625`) | `1` | Grid line spacing in inches (UI minimum `0.25`; every 4th line is a major line). A value under `1/64″` in a file opens as the default, silently. |
 | `snapStep` | `number` (`>= 0.015625`) | `0.5` | Snap and arrow-key nudge increment in inches (UI choices: `1`, `0.5`, `0.25`, `0.125`). A value under `1/64″` in a file opens as the default, silently. |
 | `showGrid` | `boolean` | `true` | Show the grid overlay on the canvas. |
 | `snapGrid` | `boolean` | `true` | Snap dragged pieces to `snapStep`. |
 | `snapPieces` | `boolean` | `true` | Snap corners of dragged pieces to other pieces and the canvas corners. |
 | `seams` | `boolean` | `true` | Draw seam lines around pieces on screen and in prints. |
-| `seamColor` | Hex colour | `"#2b2b2b"` | Colour of the drawn seam lines (`#RGB` or `#RRGGBB`). |
+| `seamColor` | Hex colour | `"#2b2b2b"` | Colour of the drawn seam lines (`#RGB` or `#RRGGBB`). A `#RGB` colour opens as `#RRGGBB`, silently. |
 
 ### Cutting guide settings
 
@@ -180,7 +180,7 @@ Precut planning sizes when `boughtAs` is set:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `color` | Hex colour | Yes | `#RGB` or `#RRGGBB` (case-insensitive). |
+| `color` | Hex colour | Yes | `#RGB` or `#RRGGBB` (case-insensitive). A `#RGB` colour opens as `#RRGGBB`, silently. |
 
 ### Print / photo (`kind: "image"`)
 
@@ -189,7 +189,7 @@ Precut planning sizes when `boughtAs` is set:
 | `dataUrl` | `string` | Yes | Base64 data URL (`data:image/<type>;base64,...`). Uploaded photos are resized to `<= 1600 px` on the longest side and encoded as `image/jpeg` (quality `0.88`); built-in sample prints are `256 × 256` `image/png`. |
 | `imgW` | `integer` (`>= 0`) | Yes | Encoded image width in pixels. Write `1` or more: `0` is accepted on open only because Quilt Designer itself stores `0` for a picture several thousand times longer than it is wide, and such a print does not draw properly. |
 | `imgH` | `integer` (`>= 0`) | Yes | Encoded image height in pixels. Same note as `imgW`. |
-| `widthIn` | `number` (`> 0`) | Yes | Real-world width of fabric shown across the image, in inches (defaults to `8″` on upload; UI minimum `0.25″`; renders as `6″` if omitted). |
+| `widthIn` | `number` (`> 0`) | Yes | Real-world width of fabric shown across the image, in inches (defaults to `8″` on upload; UI minimum `0.25″`). A value that is missing or does not read as a number above `0` opens as `6″`, silently; a quoted number is read as its number. |
 
 ---
 
@@ -212,7 +212,7 @@ Each entry in `pieces` is one placed copy of a library shape:
 
 ### Print placement (`fill`)
 
-All fields are optional; newly created pieces store `{}`.
+All fields are optional; newly created pieces store `{}`. A field is read as a number when the file opens, silently (a quoted `"2"` becomes `2`); one that does not read as a finite number is removed, so its default applies.
 
 | Field | Type | Default | UI slider range | Purpose |
 |---|---|---|---|---|
@@ -234,13 +234,17 @@ When opening a `.quilt` file, Quilt Designer checks the file before replacing th
   - **A shape without a usable outline.** `points` must be an array of 3 to 1,000 `[x, y]` pairs of unquoted finite numbers, each within ±100,000″. An outline with more than 1,000 points or a point past ±100,000″ is not usable. Otherwise a built-in `type` whose `params` is an object is redrawn from its `type` and `params` (missing or unusable sizes take the type's defaults; `sides` and `points` are kept within `3`–`100`), and the repaired `params` and `points` are what the next save writes. A `"custom"` shape, an unknown `type`, or a rebuild that still gives no outline is **removed** from the library; its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them.
   - **A fabric that cannot be shown.** A fabric whose `kind` is neither `"color"` nor `"image"`, or an `"image"` fabric with a missing or unreadable base64 `dataUrl` or an `imgW`/`imgH` that is not a finite number `>= 0`, becomes a grey solid (`#bdbdbd`). It keeps its `id` and `name`, so its pieces keep their fabric; its other fields, `boughtAs` included, are dropped.
   - **A library that is not a list.** `shapes` or `fabrics` set to anything other than an array, `null`, or omitted opens as an empty library and counts as one entry removed. An entry in either list that is not an object is removed.
+  - **An ID used twice in `shapes` or in `fabrics`.** A later entry with an ID an earlier one holds is removed, and counted once, as a shape or a fabric removed, whatever else would have been counted for it. For fabrics the first entry stays, grey if its picture cannot be shown. For shapes the first one that survives its repair stays, so a shape that cannot be drawn does not keep its ID from a later one that can. Pieces that use the ID use the one that stays, as the drawing already did.
   - **A side over 1,000″.** A `quilt.width` or `quilt.height` over `1000` opens as `1000`; each side counts once.
   - **A piece placed or sized far off.** A piece whose finite `x` or `y` is past ±100,000″ is put back at `0` on that axis, and one whose `scale` is over `1000` is put back at scale `1`. Each such piece counts once.
 - **Repaired on open, silently:**
+  - A piece whose `id` is already used by an earlier piece gets a new generated `pc_` ID that no other piece in the file holds. The first piece keeps the ID, and every piece keeps its place in the list and its other fields.
   - Quoted numbers on `quilt` sizes, grid/snap steps, cutting settings, and piece transforms (e.g. `"36"`) are converted to numbers.
   - Non-positive or non-numeric canvas/scale values fall back to defaults (`36`, `1`); non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
   - A non-numeric `gridSize` or `snapStep`, or one under `1/64″` (`0.015625`), opens as the default (`1`, `0.5`).
-  - Non-hex colours on `quilt.background`, `quilt.seamColor`, and solid `fabric.color` are replaced with `#fbfaf7`, `#2b2b2b`, and `#bdbdbd` respectively.
+  - Non-hex colours on `quilt.background`, `quilt.seamColor`, and solid `fabric.color` are replaced with `#fbfaf7`, `#2b2b2b`, and `#bdbdbd` respectively. A 3-digit colour is expanded, each digit doubled as written: `#fA0` opens as `#ffAA00`.
+  - Each `fill` field (`zoom`, `rotation`, `offsetX`, `offsetY`) is read as a number, so a quoted `"2"` becomes `2`; one that does not read as a finite number is removed, so its default applies. Other fields of `fill` are kept.
+  - An `image` fabric's `widthIn` that is missing or does not read as a number above `0` becomes `6`, the width the drawing already falls back to; a quoted number is read as its number. It is not removed: the schema requires it.
   - Out-of-range cutting settings are clamped or reset to defaults when the cutting guide runs.
 - **Forward compatibility:** Unrecognised properties on `quilt` are preserved across save/load, and an unrecognised `fabric.boughtAs` value is counted by the yard without being overwritten when you edit the fabric.
 - **Generating files:** Always emit valid JSON matching [quilt.v1.schema.json](quilt.v1.schema.json) — unquoted numbers, valid hex colours, valid `points` outlines, and complete `image` fabric fields (`dataUrl`, `imgW`, `imgH`, `widthIn`) — so files open cleanly across versions.

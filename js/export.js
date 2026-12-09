@@ -92,7 +92,11 @@
     return canvas;
   }
 
-  const toBlob = (canvas, type, quality) => new Promise((res) => canvas.toBlob(res, type, quality));
+  // The browser answers null when it cannot encode the canvas, so say so rather than hand on a null.
+  const toBlob = (canvas, type, quality) =>
+    new Promise((res, rej) =>
+      canvas.toBlob((blob) => (blob ? res(blob) : rej(new Error('The picture could not be made.'))), type, quality)
+    );
 
   function download(blob, filename) {
     const a = document.createElement('a');

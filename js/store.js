@@ -427,13 +427,13 @@
   // a scale must be finite, above 0 and at most Q.geo.MAX_PIECE_SCALE, else 1; a position must be within
   // Q.geo.MAX_COORDINATE of 0, else 0; an angle must be finite, else 0; a flip below 0 is -1, else 1. A piece put back
   // from a finite position or scale past those limits is counted in repairs.piecesPutBack, once: the quilter placed it
-  // somewhere, and a far-off piece stalls the snap and overlap searches.
+  // somewhere, and a far-off piece stalls the snap and overlap searches. A print placement is repaired by repairFill.
   function repairPiece(piece, repairs) {
     const flip = (v) => (Number(v) < 0 ? -1 : 1);
     const x = finiteOr(piece.x, 0), y = finiteOr(piece.y, 0), scale = positiveOr(piece.scale, 1);
     const isTooBig = scale > Q.geo.MAX_PIECE_SCALE;
     if (!Q.geo.isCoordinate(x) || !Q.geo.isCoordinate(y) || isTooBig) repairs.piecesPutBack += 1;
-    return {
+    const repaired = {
       ...piece,
       x: Q.geo.isCoordinate(x) ? x : 0,
       y: Q.geo.isCoordinate(y) ? y : 0,
@@ -442,11 +442,53 @@
       flipX: flip(piece.flipX),
       flipY: flip(piece.flipY),
     };
+    if (isPlainObject(piece.fill)) repaired.fill = repairFill(piece.fill);
+    return repaired;
   }
 
-  // A colour from a file or a stored record is used only when it is a hex colour.
+  // A print placement's four fields each go through Number(): a finite result is kept as a number ("2" becomes 2), any
+  // other value is removed so the reader's default applies (a string makes the drawing's pattern attributes NaN).
+  // Fields this version does not know are kept.
+  const FILL_FIELDS = ['zoom', 'rotation', 'offsetX', 'offsetY'];
+  function repairFill(fill) {
+    const repaired = { ...fill };
+    for (const key of FILL_FIELDS) {
+      const n = Number(repaired[key]);
+      if (Number.isFinite(n)) repaired[key] = n;
+      else delete repaired[key];
+    }
+    return repaired;
+  }
+
+  // A new piece id that is not in `taken`, the ids of the file or record.
+  function unusedPieceId(taken) {
+    let id = uid('pc');
+    while (taken.has(id)) id = uid('pc');
+    return id;
+  }
+
+  // The pieces of a file or stored record, each repaired. A second piece with an id already used gets a new id, silently:
+  // the app finds a piece by its id, and the first match would stand for both.
+  function repairPieces(list, repairs) {
+    const pieces = list.map((piece) => repairPiece(piece, repairs));
+    const taken = new Set(pieces.map((piece) => piece.id));
+    const used = new Set();
+    return pieces.map((piece) => {
+      if (!used.has(piece.id)) {
+        used.add(piece.id);
+        return piece;
+      }
+      const id = unusedPieceId(taken);
+      taken.add(id);
+      return { ...piece, id };
+    });
+  }
+
+  // A colour from a file or a stored record is used only when it is a hex colour, and #RGB opens as #RRGGBB (each
+  // digit doubled as written: #fA0 is #ffAA00), the form every reader of a colour expects.
   const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-  const colourOr = (value, fallback) => (typeof value === 'string' && HEX_COLOUR.test(value) ? value : fallback);
+  const sixDigits = (hex) => hex.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+  const colourOr = (value, fallback) => (typeof value === 'string' && HEX_COLOUR.test(value) ? sixDigits(value) : fallback);
   const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
 
   // The longest side a quilt opens with, in inches: at 1,000″ a side the export's largest size is exactly 10 pixels
@@ -477,10 +519,15 @@
     return repaired;
   }
 
-  // A solid fabric's colour the same way, else a mid grey.
+  // A solid fabric's colour the same way, else a mid grey. A picture's width, in inches, must be a number above 0 (a
+  // quoted number becomes its number), else DEFAULT_PICTURE_WIDTH, the width the drawing already falls back to. It is
+  // kept, not removed: the format requires it.
+  const DEFAULT_PICTURE_WIDTH = 6;
   function repairFabric(fabric) {
-    if (!fabric || fabric.kind !== 'color') return fabric;
-    return { ...fabric, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
+    if (!fabric) return fabric;
+    if (fabric.kind === 'color') return { ...fabric, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
+    if (fabric.kind === 'image') return { ...fabric, widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
+    return fabric;
   }
 
   // Ids are written into markup and looked up by, so one that is not plain letters, digits, _ or - is refused rather
@@ -567,9 +614,37 @@
     return { id: fabric.id, name: fabric.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
   }
 
+  // The first entry of each id. The drawing looks an entry up by the first match and the cutting guide, which builds a
+  // Map of the shapes and of the fabrics, by the last, so a repeat would be drawn one way and cut another.
+  function firstOfEachId(entries) {
+    const seen = new Set();
+    return entries.filter((entry) => {
+      if (seen.has(entry.id)) return false;
+      seen.add(entry.id);
+      return true;
+    });
+  }
+
+  // The shapes the drawing can use. The first shape of an id to survive its repair stays; a later one with that id is
+  // removed, counted once as removed and not repaired, so a repeat is never counted as rebuilt. A shape that cannot be
+  // drawn does not keep its id from a later one that can.
+  function repairShapes(entries, repairs) {
+    const kept = new Map();
+    for (const entry of entries) {
+      if (kept.has(entry.id)) {
+        repairs.shapesRemoved += 1;
+        continue;
+      }
+      const shape = repairShape(entry, repairs);
+      if (shape) kept.set(entry.id, shape);
+    }
+    return [...kept.values()];
+  }
+
   // The shapes and fabrics a file or stored record opens with; what was repaired is counted in the open's repairs.
-  // `shapes` and `fabrics` are as the file or record holds them. Throws, before anything changes, when an id cannot be
-  // read: a piece's, its shape's or fabric's, or a shape's or fabric's own.
+  // `shapes` and `fabrics` are as the file or record holds them. A second fabric with an id already seen is removed and
+  // counted, before the repairs: a fabric repair never removes one, so the first stays whatever it is repaired to. Throws,
+  // before anything changes, when an id cannot be read: a piece's, its shape's or fabric's, or a shape's or fabric's own.
   function repairLibrary(pieces, shapes, fabrics, repairs) {
     const shapeEntries = libraryEntries(shapes);
     const fabricEntries = libraryEntries(fabrics);
@@ -578,11 +653,12 @@
       shapeEntries.entries.every((s) => isId(s.id)) &&
       fabricEntries.entries.every((f) => isId(f.id));
     if (!readable) throw new Error(UNREADABLE_ID);
+    const fabricsKept = firstOfEachId(fabricEntries.entries);
     repairs.shapesRemoved += shapeEntries.removed;
-    repairs.fabricsRemoved += fabricEntries.removed;
+    repairs.fabricsRemoved += fabricEntries.removed + fabricEntries.entries.length - fabricsKept.length;
     return {
-      shapes: shapeEntries.entries.map((s) => repairShape(s, repairs)).filter(Boolean),
-      fabrics: fabricEntries.entries.map((f) => repairFabricKind(f, repairs)),
+      shapes: repairShapes(shapeEntries.entries, repairs),
+      fabrics: fabricsKept.map((f) => repairFabricKind(f, repairs)),
     };
   }
 
@@ -591,7 +667,7 @@
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
     const repairs = { ...NO_REPAIRS };
-    const pieces = (project.pieces || []).map((p) => repairPiece(p, repairs));
+    const pieces = repairPieces(project.pieces || [], repairs);
     const library = repairLibrary(pieces, project.shapes, fabrics, repairs);
     const repaired = library.fabrics.map(repairFabric);
     const byId = new Map(repaired.map((f) => [f.id, f]));
@@ -692,9 +768,10 @@
     if (!data || data.app !== 'quilt-designer' || !Array.isArray(data.pieces)) {
       throw new Error('This file is not a Quilt Designer project.');
     }
-    // Before any state changes, so an id that cannot be read leaves the open quilt alone.
+    // Before any state changes, so a piece that is not an object, or an id that cannot be read, leaves the open quilt alone.
+    if (!data.pieces.every(isPlainObject)) throw new Error(UNREADABLE_ID);
     const repairs = { ...NO_REPAIRS };
-    const pieces = data.pieces.map((p) => repairPiece(p, repairs));
+    const pieces = repairPieces(data.pieces, repairs);
     const library = repairLibrary(pieces, data.shapes, data.fabrics, repairs);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = data.name || 'Untitled quilt';
