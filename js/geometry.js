@@ -146,7 +146,7 @@
 
   // The kept points sorted on one axis (0 for x, 1 for y), ties in given order.
   function sortedSnapTargets(points, kept, axis) {
-    const order = Uint32Array.from(kept.toSorted((a, b) => points[a][axis] - points[b][axis]));
+    const order = Uint32Array.from(kept.slice().sort((a, b) => points[a][axis] - points[b][axis]));
     return { xs: Float64Array.from(order, (i) => points[i][0]), ys: Float64Array.from(order, (i) => points[i][1]), order };
   }
 

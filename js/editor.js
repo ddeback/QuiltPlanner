@@ -249,6 +249,8 @@
   // The pieces to redraw when `pieces` differ from the drawn list only in where pieces sit and the look is as drawn:
   // the moved ones and the ones a drag drew elsewhere. Null when anything else differs, so a full redraw is due. An
   // unchanged piece object counts as drawn: Q.store.removeFabric edits pieces in place, but it also changes the look.
+  // A piece changed in place therefore keeps its old picture, and every change makes a new piece object; the lint
+  // rule quilt-writes-through-edits cannot catch x, y or Object.assign.
   function movedOnly(pieces) {
     if (!drawn || drawn.pieces.length !== pieces.length || !sameLook(drawn.look, lookNow())) return null;
     const moved = [];
@@ -352,6 +354,8 @@
     const shape = Q.store.shapeById(p.shapeId);
     return shape ? Q.geo.pieceWorldPoints(p, shape) : [];
   }
+
+  const hasOutline = (p) => worldPoints(p).length > 0;
 
   function selectionBounds(pieces = selectedPieces()) {
     const pts = [];
@@ -546,7 +550,9 @@
       const sel = selectedPieces();
       if (S().locked) {
         drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y };
-      } else if (sel.length) {
+      } else if (sel.some(hasOutline)) {
+        // A piece with no outline (its shape is missing) is not drawn, so a drag of only those has nothing to follow
+        // and nothing to measure for a snap.
         drag = {
           mode: 'move',
           touch: isTouch,

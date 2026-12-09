@@ -13,6 +13,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   (34.64″ × 36″, 377 pieces in three colours) to explore, recolour or open in the cutting guide.
   Ctrl+Z takes it away.
 
+### Fixed
+
+- Typing a number in the side panel, or the quilt's name, and then pressing Tab or clicking something
+  no longer loses your place or the click.
+- A damaged `.quilt` file or saved quilt (a garbled shape outline, or a fabric picture that is
+  missing) now says it cannot be read instead of opening part-way.
+- Dragging can no longer leave a piece without a position when the only pieces left selected have no
+  shape.
+
 ## [0.2.1] - 2026-12-08
 
 ### Changed

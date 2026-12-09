@@ -470,21 +470,53 @@
   const isIdOrNone = (id) => id === null || id === undefined || isId(id);
   const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
 
-  // Throws when a piece, shape or fabric id, or a piece's shape or fabric, cannot be read.
-  function checkIds(pieces, shapes, fabrics) {
+  // A shape or fabric the drawing cannot use is refused rather than repaired, like an id. A shape with a list of points
+  // holds at least 3 pairs of finite numbers (a quoted number is refused: the app never writes one); one without a
+  // list is left out of the drawing, as a piece without a shape is. A fabric is a colour or an image, and an image
+  // has a size of 0 or more (a picture over about 3200 times wider than high is stored with a height of 0) and a data
+  // URL dataUrlToBlob can read.
+  const MIN_OUTLINE_POINTS = 3;
+  const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  const isOutline = (points) => points.length >= MIN_OUTLINE_POINTS && points.every(isPoint);
+  const isReadableShape = (s) => s && isId(s.id) && (!Array.isArray(s.points) || isOutline(s.points));
+
+  const isSize = (n) => Number.isFinite(n) && n >= 0;
+  // Not a string (TypeError) or a body atob refuses (DOMException) are the throws the drawing would meet; any other
+  // error is a fault in the app and travels up.
+  function isReadableDataUrl(dataUrl) {
+    try {
+      dataUrlToBlob(dataUrl);
+      return true;
+    } catch (err) {
+      if (err instanceof TypeError || err instanceof DOMException) return false;
+      throw err;
+    }
+  }
+  const isReadableImage = (f) => isSize(f.imgW) && isSize(f.imgH) && isReadableDataUrl(f.dataUrl);
+  const isReadableFabric = (f) => f && isId(f.id) && (f.kind === 'color' || (f.kind === 'image' && isReadableImage(f)));
+
+  // A library from a file or a stored record is a list, or missing or null for an empty one: a 0, '' or false is not
+  // an empty list. `shapes` and `fabrics` are as the file or record holds them.
+  const isListOrNone = (list) => list === null || list === undefined || Array.isArray(list);
+
+  // Throws when a piece, shape or fabric cannot be read: an id, a piece's shape or fabric, a shape's outline or a
+  // fabric's kind or picture.
+  function checkReadable(pieces, shapes, fabrics) {
     const readable =
+      isListOrNone(shapes) &&
+      isListOrNone(fabrics) &&
       pieces.every((p) => isId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId)) &&
-      shapes.every((s) => s && isId(s.id)) &&
-      fabrics.every((f) => f && isId(f.id));
+      (shapes || []).every(isReadableShape) &&
+      (fabrics || []).every(isReadableFabric);
     if (!readable) throw new Error(UNREADABLE_ID);
   }
 
-  // The state a stored project opens with. Throws, before anything changes, when the record holds no quilt, or a piece
-  // or an id cannot be read.
+  // The state a stored project opens with. Throws, before anything changes, when the record holds no quilt, or a piece,
+  // shape or fabric cannot be read.
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
     const pieces = (project.pieces || []).map(repairPiece);
-    checkIds(pieces, project.shapes || [], fabrics || []);
+    checkReadable(pieces, project.shapes, fabrics);
     const repaired = (fabrics || []).map(repairFabric);
     const byId = new Map(repaired.map((f) => [f.id, f]));
     const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
@@ -573,9 +605,9 @@
     if (!data || data.app !== 'quilt-designer' || !Array.isArray(data.pieces)) {
       throw new Error('This file is not a Quilt Designer project.');
     }
-    // Before any state changes, so a piece or an id that cannot be read leaves the open quilt alone.
+    // Before any state changes, so a piece, shape or fabric that cannot be read leaves the open quilt alone.
     const pieces = data.pieces.map(repairPiece);
-    checkIds(pieces, data.shapes || [], data.fabrics || []);
+    checkReadable(pieces, data.shapes, data.fabrics);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = data.name || 'Untitled quilt';
     state.quilt = repairQuilt(data.quilt);

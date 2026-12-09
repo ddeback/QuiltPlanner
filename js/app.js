@@ -159,6 +159,11 @@
   }
 
   function renderFabricLibrary() {
+    if (typedFieldChanging) {
+      fabricsStale = true;
+      return;
+    }
+    fabricsStale = false;
     const lib = $('#fabric-library');
     const selFabrics = new Set(editor.selectedPieces().map((p) => p.fabricId));
     lib.innerHTML = '';
@@ -311,11 +316,48 @@
   const num = (id, value, attrs = '') =>
     `<div class="input-unit"><input type="number" id="${id}" value="${value}" ${attrs}><em>in</em></div>`;
 
+  // A typed number or name applies on its box's change, which the browser sends while the focus is already leaving the
+  // box for the next press or Tab. A rebuild inside that change would take away the control being pressed or tabbed to,
+  // so the side panel and the fabric list wait for catchUp instead.
   let inspectorStale = false;
+  let fabricsStale = false;
+  let typedFieldChanging = false; // a side-panel number box's or the quilt name's change is being dispatched
+  let pressing = false; // from pointerdown or mousedown to pointerup, pointercancel or mouseup
+  function catchUp() {
+    if (typedFieldChanging || pressing) return;
+    if (fabricsStale) renderFabricLibrary();
+    // The panel waits while the focus is in it: the Tab after a typed number lands on the next control there.
+    if (inspectorStale && !$('#inspector').contains(document.activeElement)) renderInspector();
+  }
+
+  function initCatchUp() {
+    const typedField = (el) => el.matches('#inspector input[type=number], #project-name');
+    document.addEventListener('change', (e) => {
+      if (typedField(e.target)) typedFieldChanging = true;
+    }, true);
+    document.addEventListener('change', () => {
+      if (!typedFieldChanging) return;
+      typedFieldChanging = false;
+      setTimeout(catchUp);
+    });
+    // A touch sends its mousedown, and so the box's change, after its pointerup: the mouse events bound a press too.
+    const pressEnded = () => {
+      pressing = false;
+      setTimeout(catchUp);
+    };
+    const pressStarted = () => {
+      pressing = true;
+    };
+    for (const type of ['pointerdown', 'mousedown']) window.addEventListener(type, pressStarted, true);
+    for (const type of ['pointerup', 'pointercancel', 'mouseup']) window.addEventListener(type, pressEnded, true);
+    window.addEventListener('blur', pressEnded); // a release outside the window never arrives
+    $('#inspector').addEventListener('focusout', () => setTimeout(catchUp));
+  }
+
   function renderInspector() {
     const box = $('#inspector');
-    if (box.contains(document.activeElement) && document.activeElement.matches('input[type=number]')) {
-      // Don't rebuild under the user's cursor while they're typing; catch up when they leave.
+    if (typedFieldChanging || (box.contains(document.activeElement) && document.activeElement.matches('input[type=number]'))) {
+      // Don't rebuild under the user's cursor while they're typing, nor under the press or Tab that applied it.
       inspectorStale = true;
       return;
     }
@@ -919,7 +961,7 @@
     initKeyboard();
     initMobile();
     store.subscribe(refresh);
-    $('#inspector').addEventListener('focusout', () => setTimeout(() => inspectorStale && renderInspector()));
+    initCatchUp();
     await store.load();
     Q.storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-wrap') });
     refresh('load');
