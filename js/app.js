@@ -320,10 +320,15 @@
       return;
     }
     inspectorStale = false;
+    // A slider's arrow key applies at once and rebuilds the panel; the slider must keep the keyboard for the next one.
+    const focused = document.activeElement;
+    const sliderId = box.contains(focused) && focused.matches('input[type=range]') ? focused.id : '';
     const sel = editor.selectedPieces();
     box.innerHTML = sel.length ? selectionHtml(sel) : quiltHtml();
     for (const b of $$('[data-unlock]', box)) b.addEventListener('click', toggleLock);
     (sel.length ? bindSelection : bindQuilt)(sel);
+    const slider = sliderId && document.getElementById(sliderId);
+    if (slider) slider.focus({ preventScroll: true });
   }
 
   function quiltHtml() {
@@ -442,6 +447,7 @@
   function selectionHtml(sel) {
     const single = sel.length === 1 ? sel[0] : null;
     const shape = single && store.shapeById(single.shapeId);
+    // Null when no selected piece has a shape to draw; such a selection has no size or place to show.
     const b = editor.selectionBounds(sel);
     const fabricIds = new Set(sel.map((p) => p.fabricId || ''));
     const fabric = fabricIds.size === 1 && store.fabricById([...fabricIds][0]);
@@ -474,7 +480,7 @@
     return `
       <div class="insp-head">
         <h3>${single ? esc(shape ? shape.name : 'Piece') : `${sel.length} pieces`}</h3>
-        <p>${fmt(b.w)}″ × ${fmt(b.h)}″</p>
+        ${b ? `<p>${fmt(b.w)}″ × ${fmt(b.h)}″</p>` : ''}
         ${cut ? `<p class="insp-cut">${esc(cut)}</p>` : ''}
       </div>
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
@@ -499,8 +505,8 @@
         <h4>Size &amp; position</h4>
         <div class="row gap">
           ${field('Size', `<div class="input-unit"><input type="number" id="s-scale" value="${scale}" min="5" step="5" placeholder="mixed"><em>%</em></div>`)}
-          ${field('Left', num('s-x', fmt(b.minX), 'step="0.25"'))}
-          ${field('Top', num('s-y', fmt(b.minY), 'step="0.25"'))}
+          ${b ? field('Left', num('s-x', fmt(b.minX), 'step="0.25"')) : ''}
+          ${b ? field('Top', num('s-y', fmt(b.minY), 'step="0.25"')) : ''}
         </div>
       </section>
       <section class="insp-section">
@@ -828,7 +834,8 @@
       else if (mod && k === 'p') $('#btn-print').click();
       else if (mod) handled = false;
       else if (k === 'delete' || k === 'backspace') editor.deleteSelected();
-      else if (k === 'escape') editor.clearSelection();
+      // Held down, Escape repeats: the repeat must not clear the selection the first press kept by ending a drag.
+      else if (k === 'escape') { if (!editor.cancelDrag() && !e.repeat) editor.clearSelection(); }
       else if (k === 'l') toggleLock();
       else if (k === 'r') editor.rotateSelected(e.shiftKey ? -90 : 90);
       else if (k === 'h') editor.flipSelected('h');

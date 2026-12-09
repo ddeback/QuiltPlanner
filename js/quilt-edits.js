@@ -7,14 +7,15 @@
   // The canvas, and so the quilt, runs from 1″ to 400″ each way. Q.borders and Q.resizeDesign refuse by this range too.
   const CANVAS_SIDE = { min: 1, max: 400 };
 
-  // A change equal to the quilt as it is makes no undo step: Q.store.commit skips an unchanged snapshot.
-  // Fabrics, quilt fields, shapes and pieces land in that order and make one undo step; a change marked
-  // layout: false (fabric or print placement) is applied while the layout is locked.
+  // A change that changes nothing makes no commit, and one equal to the quilt as it is makes no undo step either:
+  // Q.store.commit skips an unchanged snapshot. Fabrics, quilt fields, shapes and pieces land in that order and make
+  // one undo step; a change marked layout: false (fabric or print placement) is applied while the layout is locked.
   function applyChange(change) {
     const { layout, fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
     const state = Q.store.state;
     if (state.locked && layout !== false) return { applied: false, reason: 'locked' };
     if (!change.ok) return { applied: false, reason: 'refused', message: change.message };
+    if (changesNothing(change, state)) return { applied: true };
     // Each sends its own 'fabrics' notice, as the pattern import does; the commit below makes the undo step.
     for (const fabric of fabrics) Q.store.addFabric(fabric, { commit: false });
     Object.assign(state.quilt, change.quilt);
@@ -25,6 +26,20 @@
     // The library redraws on 'shapes', as after deleting a shape.
     Q.store.commit(changesLibrary ? 'shapes' : 'quilt');
     return { applied: true };
+  }
+
+  // True when applying the change would leave the quilt as it is: no fabrics, quilt fields or library changes, and the
+  // piece list the quilt already holds.
+  function changesNothing(change, state) {
+    const { fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
+    return (
+      fabrics.length === 0 &&
+      Object.keys(change.quilt || {}).length === 0 &&
+      change.shapes.length === 0 &&
+      removedShapeIds.length === 0 &&
+      replacedShapes.length === 0 &&
+      change.pieces === state.pieces
+    );
   }
 
   // The library with the removed shapes taken out, each replaced shape in its old place, and the added ones at the end.
@@ -70,13 +85,14 @@
 
   // Finds a shape by its outline or makes it. shapeFor gives the first of `shapes`, or of the shapes it has made,
   // whose points match the outline type and params build; else a new shape named nameOf(points), made once
-  // and listed in `made`. `shapes` itself is left alone.
+  // and listed in `made`. A shape whose points are not an array (a damaged file's) has no outline to match and is passed
+  // over. `shapes` itself is left alone.
   function shapeMaker(shapes, uid) {
     const known = shapes.slice();
     const made = [];
     function shapeFor(type, params, nameOf) {
       const points = Q.geo.buildShape(type, params);
-      let shape = known.find((s) => samePoints(s.points, points));
+      let shape = known.find((s) => Array.isArray(s.points) && samePoints(s.points, points));
       if (!shape) {
         shape = { id: uid('shp'), name: nameOf(points), type, params, points };
         known.push(shape);

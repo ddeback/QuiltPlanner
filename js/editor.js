@@ -5,6 +5,7 @@
   const NS = 'http://www.w3.org/2000/svg';
   const EMPTY_FILL = '#e4ded3';
   const ROTATE_HANDLE_PX = 28;
+  const SEL_BOX_PAD_PX = 4;
   const FRAME_MARGIN_PX = 32; // room left around a framed selection
   const MIN_ZOOM = 1; // screen pixels per inch
   const MAX_ZOOM = 400;
@@ -17,6 +18,10 @@
 
   let stage, svg, defs, gridG, quiltRect, quiltLabel, piecesG, overlayG;
   let pieceEls = new Map();
+  // What the pieces layer shows: the piece list and look drawPieces last drew, and the ids of pieces a drag has since
+  // drawn elsewhere, whose transforms the next redraw puts back. Null until the first draw.
+  let drawn = null;
+  let redraws = 0; // render() calls, so a release can tell whether its change's notice redrew the quilt
   let drag = null;
   let spaceDown = false;
   const touches = new Map(); // active touch pointers: id -> [clientX, clientY]
@@ -57,12 +62,13 @@
     svg.addEventListener('pointerdown', onPointerDown);
     svg.addEventListener('pointermove', onPointerMove);
     svg.addEventListener('pointerup', onPointerUp);
-    svg.addEventListener('pointercancel', onPointerUp);
+    svg.addEventListener('pointercancel', onPointerCancel);
     svg.addEventListener('wheel', onWheel, { passive: false });
     svg.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    // An open modal dialog keeps Space, as it keeps the app's shortcuts: a tall dialog may scroll on it.
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && !isTyping(e)) {
+      if (e.code === 'Space' && !isTyping(e) && !document.querySelector('dialog[open]')) {
         if (!spaceDown) stage.classList.add('can-pan');
         spaceDown = true;
         e.preventDefault();
@@ -73,6 +79,14 @@
         spaceDown = false;
         stage.classList.remove('can-pan');
       }
+    });
+    // Once the window has lost focus the Space keyup and a finger's lift may never arrive. A mouse drag carries on:
+    // a lone Alt can blur the window on Windows, and onPointerMove ends a drag whose button was let go elsewhere.
+    window.addEventListener('blur', () => {
+      spaceDown = false;
+      stage.classList.remove('can-pan');
+      if (touches.size > 0) cancelDrag();
+      touches.clear();
     });
 
     // Drag & drop from the shape and fabric libraries.
@@ -111,12 +125,17 @@
       }
       for (const id of [...editor.selection]) if (!held.has(id)) editor.selection.delete(id);
       render();
-      if (drag && drag.preview) updatePieceTransforms(drag.preview);
+      if (drag && (drag.offset || drag.preview)) noteDrawnAway(drag);
+      if (drag && drag.offset) updatePieceTransforms(drag.pieces, drag.offset);
+      else if (drag && drag.preview) updatePieceTransforms(drag.preview);
     });
   }
 
+  // A focused slider keeps only the keys that move it, so every shortcut and Space-to-pan still work after one.
+  const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
   const isTyping = (e) => {
     const t = e.target;
+    if (t && t.tagName === 'INPUT' && t.type === 'range') return SLIDER_KEYS.has(e.key);
     return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
   };
 
@@ -211,9 +230,52 @@
   }
   const fmt4 = (v) => +v.toFixed(4);
 
+  // A change that only moved pieces (a move drag's release, a nudge) redraws their transforms: fill patterns are in
+  // piece space, so nothing else drawPieces draws can differ. Rebuilding every piece element would cost far more.
   function render() {
-    drawPieces(S().pieces);
+    redraws++;
+    const pieces = S().pieces;
+    const moved = movedOnly(pieces);
+    if (!moved) return drawPieces(pieces);
+    updatePieceTransforms(moved);
+    rememberDrawn(pieces, drawn.look);
+    renderOverlay();
   }
+
+  function rememberDrawn(pieces, look) {
+    drawn = { pieces, look, away: new Set(), awayOf: null };
+  }
+
+  // The pieces to redraw when `pieces` differ from the drawn list only in where pieces sit and the look is as drawn:
+  // the moved ones and the ones a drag drew elsewhere. Null when anything else differs, so a full redraw is due. An
+  // unchanged piece object counts as drawn: Q.store.removeFabric edits pieces in place, but it also changes the look.
+  function movedOnly(pieces) {
+    if (!drawn || drawn.pieces.length !== pieces.length || !sameLook(drawn.look, lookNow())) return null;
+    const moved = [];
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i], q = drawn.pieces[i];
+      if (p !== q && !sameButPlace(p, q)) return null;
+      if (p !== q || drawn.away.has(p.id)) moved.push(p);
+    }
+    return moved;
+  }
+
+  // Every piece field drawPieces reads (fillFor, Q.geo.pieceMatrix, Q.geo.fabricMatrix) except x and y.
+  const sameButPlace = (p, q) =>
+    p.id === q.id && p.shapeId === q.shapeId && p.fabricId === q.fabricId && p.fill === q.fill &&
+    p.rotation === q.rotation && p.flipX === q.flipX && p.flipY === q.flipY && p.scale === q.scale;
+
+  // Everything else drawPieces, renderGrid and fillFor draw from. The quilt's fields and the fabrics are changed in
+  // place (the quilt panel, Q.store.updateFabric), so their values are kept; the shape library is replaced on change.
+  function lookNow() {
+    const q = S().quilt;
+    return [
+      S().shapes, q.width, q.height, q.background, q.seams, q.seamColor, q.showGrid, q.gridSize,
+      ...S().fabrics.flatMap((f) => [f.id, f.kind, f.color, f.widthIn, f.imgW, f.imgH, f.dataUrl]),
+    ];
+  }
+
+  const sameLook = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
   // Draws the quilt with `pieces` in place of its own, to show a change not yet applied (a print slider being dragged).
   // The next render() draws the quilt's own pieces again.
@@ -241,6 +303,7 @@
     defs.innerHTML = patterns;
     piecesG.innerHTML = html;
     pieceEls = new Map([...piecesG.children].map((g) => [g.dataset.id, g]));
+    rememberDrawn(pieces, lookNow());
     renderGrid();
     renderOverlay();
   }
@@ -296,20 +359,55 @@
     return pts.length ? Q.geo.bounds(pts) : null;
   }
 
+  // Outlines each piece that has an outline (a piece whose shape is missing has none) and returns the bounds of all it
+  // drew, or null when it drew none. The bounds are merged piece by piece so no list of every point is kept.
+  function drawOutlines(pieces) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pieces) {
+      const pts = worldPoints(p);
+      if (!pts.length) continue;
+      const d = Q.geo.polygonPath(pts);
+      el('path', { d, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, overlayG);
+      el('path', { d, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, overlayG);
+      const b = Q.geo.bounds(pts);
+      minX = Math.min(minX, b.minX);
+      minY = Math.min(minY, b.minY);
+      maxX = Math.max(maxX, b.maxX);
+      maxY = Math.max(maxY, b.maxY);
+    }
+    return minX <= maxX ? { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY } : null;
+  }
+
+  // A move drag's outlines, built once at the drag threshold, in one group the drag shifts by its offset. Returns the
+  // box around them, shifted likewise, or null when none could be drawn.
+  function drawMoveOutlines(d) {
+    const g = el('g', { class: 'sel-move', transform: moveTransform(d.offset) }, overlayG);
+    for (const path of d.paths) {
+      el('path', { d: path, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, g);
+      el('path', { d: path, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, g);
+    }
+    return movedBounds(d);
+  }
+
+  const moveTransform = ([dx, dy]) => `translate(${dx} ${dy})`;
+
+  function movedBounds(d) {
+    if (!d.paths.length) return null;
+    const b = d.bounds;
+    const [dx, dy] = d.offset;
+    return { minX: b.minX + dx, minY: b.minY + dy, maxX: b.maxX + dx, maxY: b.maxY + dy, w: b.w, h: b.h };
+  }
+
   // Outlines the selection, or during a move or rotate drag the pieces as the drag shows them.
   function renderOverlay(extra) {
     if (!overlayG) return;
     overlayG.innerHTML = '';
     const scale = editor.view.scale;
-    const sel = drag && drag.preview ? drag.preview : selectedPieces();
-    for (const p of sel) {
-      const d = Q.geo.polygonPath(worldPoints(p));
-      el('path', { d, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, overlayG);
-      el('path', { d, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, overlayG);
-    }
-    if (sel.length) {
-      const b = selectionBounds(sel);
-      const pad = 4 / scale;
+    const b = drag && drag.offset
+      ? drawMoveOutlines(drag)
+      : drawOutlines(drag && drag.preview ? drag.preview : selectedPieces());
+    if (b) {
+      const pad = SEL_BOX_PAD_PX / scale;
       el(
         'rect',
         {
@@ -333,26 +431,55 @@
         el('path', { d: 'M-3.5 -1.5a4 4 0 1 0 4 -2.2M0.5 -6.2l0 2.6l-2.6 0', class: 'rot-icon' }, h);
       }
     }
-    if (extra && extra.snapPoint) {
-      el('circle', { cx: extra.snapPoint[0], cy: extra.snapPoint[1], r: 5 / scale, class: 'snap-dot' }, overlayG);
-    }
+    if (extra && extra.snapPoint) drawSnapDot(extra.snapPoint);
     if (extra && extra.marquee) {
       const m = extra.marquee;
       el('rect', { ...m, class: 'marquee', 'vector-effect': 'non-scaling-stroke' }, overlayG);
     }
-    if (extra && extra.angle != null) {
-      const b = selectionBounds(sel);
+    if (b && extra && extra.angle != null) {
       const t = el('text', { x: b.minX + b.w / 2, y: b.maxY + 24 / scale, 'font-size': 12 / scale, 'stroke-width': 3 / scale, class: 'angle-label' }, overlayG);
       t.textContent = `${Math.round(extra.angle)}°`;
     }
   }
 
-  function updatePieceTransforms(pieces) {
+  function drawSnapDot([x, y]) {
+    el('circle', { cx: x, cy: y, r: 5 / editor.view.scale, class: 'snap-dot' }, overlayG);
+  }
+
+  // After a move drag's first move only what moves is redrawn: the outline group's shift, the box and the snap dot.
+  // Found among the overlay's few children: the outline group holds two paths per moved piece, so no search enters it.
+  function shiftMoveOverlay(d, snapPoint) {
+    const child = (cls) => [...overlayG.children].find((n) => n.classList.contains(cls));
+    child('sel-move').setAttribute('transform', moveTransform(d.offset));
+    const b = movedBounds(d);
+    const box = child('sel-box');
+    if (b && box) {
+      const pad = SEL_BOX_PAD_PX / editor.view.scale;
+      box.setAttribute('x', b.minX - pad);
+      box.setAttribute('y', b.minY - pad);
+    }
+    const dot = child('snap-dot');
+    if (dot) dot.remove();
+    if (snapPoint) drawSnapDot(snapPoint);
+  }
+
+  // Draws each piece where the quilt has it, or moved from there by `offset` [dx, dy]: a move drag makes no new pieces.
+  function updatePieceTransforms(pieces, offset) {
+    const shift = offset && Q.M.translate(offset[0], offset[1]);
     for (const p of pieces) {
       const g = pieceEls.get(p.id);
       const shape = Q.store.shapeById(p.shapeId);
-      if (g && shape) g.setAttribute('transform', Q.M.toSvg(Q.geo.pieceMatrix(p, shape)));
+      if (!g || !shape) continue;
+      const m = Q.geo.pieceMatrix(p, shape);
+      g.setAttribute('transform', Q.M.toSvg(shift ? Q.M.multiply(shift, m) : m));
     }
+  }
+
+  // Noted once per drag, so its moves pay nothing for this: a rotate drag's previews hold the ids of its pieces.
+  function noteDrawnAway(d) {
+    if (!drawn || drawn.awayOf === d) return;
+    for (const p of d.pieces) drawn.away.add(p.id);
+    drawn.awayOf = d;
   }
 
   // ---------------------------------------------------------------- selection
@@ -420,27 +547,13 @@
       if (S().locked) {
         drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y };
       } else if (sel.length) {
-        const selIds = editor.selection;
-        const movingPts = [];
-        for (const p of sel) movingPts.push(...worldPoints(p));
-        const staticPts = [];
-        if (S().quilt.snapPieces) {
-          for (const p of S().pieces) if (!selIds.has(p.id)) staticPts.push(...worldPoints(p));
-          const q = S().quilt;
-          staticPts.push([0, 0], [q.width, 0], [0, q.height], [q.width, q.height]);
-        }
         drag = {
           mode: 'move',
           touch: isTouch,
           origin: world,
           ids: sel.map((p) => p.id),
           pieces: sel,
-          movingPts: thin(movingPts),
-          staticPts,
-          bounds: Q.geo.bounds(movingPts),
-          preview: null,
-          dx: 0,
-          dy: 0,
+          offset: null,
         };
       }
     } else if (isTouch) {
@@ -448,19 +561,37 @@
       drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y, tap: true };
     } else {
       const keep = e.shiftKey || editor.multiSelect;
-      drag = { mode: 'marquee', origin: world, base: keep ? new Set(editor.selection) : new Set() };
+      drag = {
+        mode: 'marquee',
+        origin: world,
+        base: keep ? new Set(editor.selection) : new Set(),
+        before: new Set(editor.selection),
+        outlines: null,
+        outlinesOf: null,
+      };
       if (!keep) clearSelection();
     }
     if (drag) svg.setPointerCapture(e.pointerId);
   }
 
-  // Draw pieces back where they were if a gesture is interrupted (e.g. by a second finger).
+  // Ends whatever gesture is in progress without applying it (a second finger, Escape, pointercancel, a lost button or
+  // finger): pieces are drawn back where the quilt has them, a box puts back the selection it started from, and the
+  // view stays where it is. Returns whether there was a gesture to end.
   function cancelDrag() {
-    if (!drag) return;
-    if (drag.preview) updatePieceTransforms(drag.pieces);
-    if (drag.mode === 'marquee') editor.selection = drag.base;
+    const d = drag;
+    if (!d) return false;
     drag = null;
-    renderOverlay();
+    stage.classList.remove('panning');
+    if (d.preview || d.offset) updatePieceTransforms(d.pieces);
+    if (d.mode === 'marquee') setSelection(d.before);
+    else renderOverlay();
+    return true;
+  }
+
+  // The browser took the pointer away (a touch turned into a scroll, say): nothing half-done is applied.
+  function onPointerCancel(e) {
+    touches.delete(e.pointerId);
+    cancelDrag();
   }
 
   // A move or rotate drag is outdated once the layout is locked, or once the quilt no longer holds one of its pieces as
@@ -484,16 +615,41 @@
     drag = { mode: 'pinch', dist: p.dist, scale: v.scale, anchor };
   }
 
-  // Curved shapes have many vertices; cap the number used for snapping.
-  function thin(pts) {
-    if (pts.length <= 400) return pts;
-    const step = Math.ceil(pts.length / 400);
-    return pts.filter((_, i) => i % step === 0);
+  // Done on the first move past the drag threshold, not at the press, so a click that never drags pays nothing for it.
+  function prepareMove(d) {
+    const movingPts = [];
+    const paths = [];
+    for (const p of d.pieces) {
+      const pts = worldPoints(p);
+      if (!pts.length) continue;
+      movingPts.push(...pts);
+      paths.push(Q.geo.polygonPath(pts));
+    }
+    d.movingPts = movingPts;
+    d.paths = paths;
+    d.bounds = Q.geo.bounds(movingPts);
+    d.targets = S().quilt.snapPieces ? Q.geo.snapTargets(staticCorners(d.ids)) : null;
+  }
+
+  // Every corner a moved group can snap to, in the order the snap search meets them: the other pieces' in quilt order,
+  // then the quilt's own four.
+  function staticCorners(movingIds) {
+    const moving = new Set(movingIds);
+    const q = S().quilt;
+    const corners = [];
+    for (const p of S().pieces) if (!moving.has(p.id)) corners.push(...worldPoints(p));
+    corners.push([0, 0], [q.width, 0], [0, q.height], [q.width, q.height]);
+    return corners;
   }
 
   function onPointerMove(e) {
     if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (!drag) return;
+    // A mouse button let go outside the window (after Alt-Tab) sends no pointerup, so the drag ends at the next move.
+    if (touches.size === 0 && e.buttons === 0) {
+      cancelDrag();
+      return;
+    }
     const world = clientToWorld(e);
     if (drag.mode === 'pinch') {
       if (touches.size < 2) return;
@@ -510,13 +666,17 @@
     } else if (drag.mode === 'move') {
       let dx = world[0] - drag.origin[0];
       let dy = world[1] - drag.origin[1];
-      if (!drag.preview && Math.hypot(dx, dy) * editor.view.scale < (drag.touch ? 6 : 3)) return;
+      if (!drag.movingPts) {
+        if (Math.hypot(dx, dy) * editor.view.scale < (drag.touch ? 6 : 3)) return;
+        prepareMove(drag);
+      }
       const snapped = e.altKey ? { dx, dy } : snapDelta(dx, dy, drag);
-      drag.dx = snapped.dx;
-      drag.dy = snapped.dy;
-      drag.preview = Q.quiltEdits.movePieces(drag.pieces, snapped.dx, snapped.dy);
-      updatePieceTransforms(drag.preview);
-      renderOverlay(snapped);
+      const outlined = drag.offset !== null;
+      drag.offset = [snapped.dx, snapped.dy];
+      noteDrawnAway(drag);
+      updatePieceTransforms(drag.pieces, drag.offset);
+      if (outlined) shiftMoveOverlay(drag, snapped.snapPoint);
+      else renderOverlay(snapped);
     } else if (drag.mode === 'rotate') {
       const c = drag.center;
       const a = Math.atan2(world[1] - c[1], world[0] - c[0]);
@@ -526,16 +686,22 @@
       drag.deg = deg;
       drag.preview = deg !== 0 ? Q.quiltEdits.rotatePieces(drag.pieces, c, deg) : null;
       const shown = drag.preview || drag.pieces;
+      noteDrawnAway(drag);
       updatePieceTransforms(shown);
       renderOverlay({ angle: shown.length === 1 ? Q.geo.normAngle(shown[0].rotation || 0) : deg });
     } else if (drag.mode === 'marquee') {
       const [ox, oy] = drag.origin;
       const r = { x: Math.min(ox, world[0]), y: Math.min(oy, world[1]), width: Math.abs(world[0] - ox), height: Math.abs(world[1] - oy) };
+      // Worked out on the first move, and again when the quilt's piece list is replaced (an undo mid-drag).
+      if (drag.outlinesOf !== S().pieces) {
+        drag.outlines = pieceOutlines(S().pieces);
+        drag.outlinesOf = S().pieces;
+      }
+      const box = { minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height };
       const ids = new Set(drag.base);
-      for (const p of S().pieces) if (pieceHitsRect(p, r)) ids.add(p.id);
+      for (const outline of drag.outlines) if (Q.geo.boxHits(box, outline)) ids.add(outline.id);
       editor.selection = ids;
       renderOverlay({ marquee: r });
-      drag.changedSelection = true;
     }
   }
 
@@ -552,9 +718,14 @@
     // Cleared before the release applies, so the redraw on the change's own notice shows the quilt, not the preview.
     drag = null;
     stage.classList.remove('panning');
-    if (d.preview) {
-      applyEdit(d.mode === 'move' ? Q.quiltEdits.moveBy(S(), d.ids, d.dx, d.dy) : Q.quiltEdits.rotate(S(), d.ids, d.deg));
+    if (d.offset || d.preview) {
+      const redrawsBefore = redraws;
+      applyEdit(d.offset ? Q.quiltEdits.moveBy(S(), d.ids, ...d.offset) : Q.quiltEdits.rotate(S(), d.ids, d.deg));
       Q.store.emit('selection');
+      // The change's own notice redrew the pieces and the overlay, so building the overlay again would be wasted.
+      if (redraws !== redrawsBefore) return;
+      // Refused, or it changed nothing: the pieces go back where the quilt has them.
+      updatePieceTransforms(d.pieces);
     } else if (d.mode === 'marquee') {
       setSelection(editor.selection);
     } else if (d.mode === 'pan' && d.tap && !editor.multiSelect) {
@@ -566,22 +737,8 @@
   function snapDelta(dx, dy, d) {
     const q = S().quilt;
     const thr = (d.touch ? 18 : 10) / editor.view.scale;
-    let best = null;
-    if (q.snapPieces && d.staticPts.length) {
-      let bestD = thr * thr;
-      for (const m of d.movingPts) {
-        const px = m[0] + dx, py = m[1] + dy;
-        for (const s of d.staticPts) {
-          const ex = s[0] - px, ey = s[1] - py;
-          const dd = ex * ex + ey * ey;
-          if (dd < bestD) {
-            bestD = dd;
-            best = { ex, ey, s };
-          }
-        }
-      }
-    }
-    if (best) return { dx: dx + best.ex, dy: dy + best.ey, snapPoint: best.s };
+    const best = q.snapPieces && d.targets ? Q.geo.nearestSnap(d.targets, d.movingPts, dx, dy, thr) : null;
+    if (best) return { dx: dx + best.ex, dy: dy + best.ey, snapPoint: best.point };
     if (q.snapGrid && q.snapStep > 0) {
       const st = q.snapStep;
       const mx = d.bounds.minX + dx, my = d.bounds.minY + dy;
@@ -591,14 +748,14 @@
     return { dx, dy };
   }
 
-  function pieceHitsRect(p, r) {
-    const pts = worldPoints(p);
-    const b = Q.geo.bounds(pts);
-    if (b.maxX < r.x || b.minX > r.x + r.width || b.maxY < r.y || b.minY > r.y + r.height) return false;
-    const inR = ([x, y]) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
-    if (pts.some(inR)) return true;
-    const corners = [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]];
-    return corners.some((c) => Q.geo.pointInPolygon(c, pts));
+  // The outline of each piece that has one, in quilt order: what Q.geo.boxHits reads.
+  function pieceOutlines(pieces) {
+    const outlines = [];
+    for (const p of pieces) {
+      const points = worldPoints(p);
+      if (points.length) outlines.push({ id: p.id, points, bounds: Q.geo.bounds(points) });
+    }
+    return outlines;
   }
 
   // ---------------------------------------------------------------- placement
@@ -712,6 +869,7 @@
     setSelection,
     selectAll,
     clearSelection,
+    cancelDrag,
     addPiece,
     duplicateSelected,
     copySelected,

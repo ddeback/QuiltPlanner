@@ -84,6 +84,19 @@
     return inside;
   }
 
+  // The box-select rule. `outline.bounds` must be bounds(outline.points): the early out reads it in their place. Only
+  // the outline's points and the box's corners count, so a strip the box only crosses is not hit and a box drawn in
+  // from outside a border leaves the border out. pointInPolygon counts a left or top edge in and a right or bottom edge
+  // out; selection keeps that.
+  function boxHits(box, outline) {
+    const b = outline.bounds, pts = outline.points;
+    if (b.maxX < box.minX || b.minX > box.maxX || b.maxY < box.minY || b.minY > box.maxY) return false;
+    const inBox = ([x, y]) => x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
+    if (pts.some(inBox)) return true;
+    const corners = [[box.minX, box.minY], [box.maxX, box.minY], [box.minX, box.maxY], [box.maxX, box.maxY]];
+    return corners.some((c) => pointInPolygon(c, pts));
+  }
+
   function polygonArea(points) {
     let a = 0;
     for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
@@ -97,6 +110,104 @@
     let a = 0;
     for (let i = 0, j = points.length - 1; i < points.length; j = i++) a += points[j][0] * points[i][1] - points[i][0] * points[j][1];
     return a / 2;
+  }
+
+  // ---- Snapping: the static corner nearest to any moving corner ----
+  // Static corners closer than this each way are one snap target.
+  const SNAP_MERGE = 1e-3;
+
+  // Indices of the points the merge keeps, in given order: a point is dropped when a kept point lies strictly within
+  // SNAP_MERGE of it each way. Kept points are filed in cells twice that size, so only the 3 × 3 cells around a point can
+  // hold one near it; two cells sharing a key (far apart, or past 2^31 cells) only cost extra comparisons.
+  function keptSnapIndices(points) {
+    const cellOf = (v) => Math.floor(v / (2 * SNAP_MERGE));
+    const keyOf = (cx, cy) => cx * 4194304 + cy;
+    const cells = new Map(), kept = [];
+    const isNear = (i, x, y) => Math.abs(points[i][0] - x) < SNAP_MERGE && Math.abs(points[i][1] - y) < SNAP_MERGE;
+    const hasKeptNear = (x, y, cx, cy) => {
+      for (let a = cx - 1; a <= cx + 1; a++) {
+        for (let b = cy - 1; b <= cy + 1; b++) {
+          const cell = cells.get(keyOf(a, b));
+          if (cell && cell.some((i) => isNear(i, x, y))) return true;
+        }
+      }
+      return false;
+    };
+    points.forEach(([x, y], i) => {
+      const cx = cellOf(x), cy = cellOf(y);
+      if (hasKeptNear(x, y, cx, cy)) return;
+      const key = keyOf(cx, cy), cell = cells.get(key);
+      if (cell) cell.push(i);
+      else cells.set(key, [i]);
+      kept.push(i);
+    });
+    return kept;
+  }
+
+  // The kept points sorted on one axis (0 for x, 1 for y), ties in given order.
+  function sortedSnapTargets(points, kept, axis) {
+    const order = Uint32Array.from(kept.toSorted((a, b) => points[a][axis] - points[b][axis]));
+    return { xs: Float64Array.from(order, (i) => points[i][0]), ys: Float64Array.from(order, (i) => points[i][1]), order };
+  }
+
+  // points: the static corners in the order a full scan meets them. Sorted twice, so nearestSnap can search either axis.
+  function snapTargets(points) {
+    const kept = keptSnapIndices(points);
+    return { byX: sortedSnapTargets(points, kept, 0), byY: sortedSnapTargets(points, kept, 1) };
+  }
+
+  function firstAtLeast(sorted, v) {
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sorted[mid] < v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  function firstAbove(sorted, v) {
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sorted[mid] <= v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  // The targets within r of (px, py) along x or along y, whichever holds fewer: one axis's window can take in a whole
+  // column or row of a big quilt.
+  function snapWindow({ byX, byY }, px, py, r) {
+    const xLo = firstAtLeast(byX.xs, px - r), xHi = firstAbove(byX.xs, px + r);
+    const yLo = firstAtLeast(byY.ys, py - r), yHi = firstAbove(byY.ys, py + r);
+    return xHi - xLo <= yHi - yLo ? { set: byX, lo: xLo, hi: xHi } : { set: byY, lo: yLo, hi: yHi };
+  }
+
+  // Widens the window past the best distance so float rounding cannot leave out a target at that distance.
+  const SNAP_WINDOW_SLACK = 1e-9;
+
+  // The nearest target to any moving point shifted by (dx, dy), strictly closer than limit, or null. It returns what a
+  // full scan returns (each moving point in turn against every target in given order, the first nearest found winning):
+  // an equal distance replaces the best only for the same moving point and an earlier target. ex and ey are
+  // target − (point + offset), worked out in that order, so the floats match the scan's too. Nothing beats distance 0.
+  function nearestSnap(targets, movingPoints, dx, dy, limit) {
+    let bestD = limit * limit, best = null, bestMoving = -1, bestOrder = 0;
+    for (let i = 0; i < movingPoints.length && bestD > 0; i++) {
+      const px = movingPoints[i][0] + dx, py = movingPoints[i][1] + dy;
+      const { set, lo, hi } = snapWindow(targets, px, py, Math.sqrt(bestD) + SNAP_WINDOW_SLACK);
+      for (let k = lo; k < hi; k++) {
+        const ex = set.xs[k] - px, ey = set.ys[k] - py;
+        const dd = ex * ex + ey * ey;
+        if (dd < bestD || (dd === bestD && i === bestMoving && set.order[k] < bestOrder)) {
+          bestD = dd;
+          bestMoving = i;
+          bestOrder = set.order[k];
+          best = { ex, ey, point: [set.xs[k], set.ys[k]] };
+        }
+      }
+    }
+    return best;
   }
 
   // ---- Shape generators for the basic-shape builder ----
@@ -321,6 +432,9 @@
     rotateAround,
     polygonPath,
     pointInPolygon,
+    boxHits,
+    snapTargets,
+    nearestSnap,
     polygonArea,
     signedArea,
     SHAPE_TYPES,

@@ -7,6 +7,23 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- Dragging a large group of pieces is smoother: each move takes about half the time, letting go
+  takes about 40 % less, and the group snaps on any of its corners, not only a few.
+
+### Fixed
+
+- Escape, a lost touch, or a mouse button let go outside the window now ends a drag and puts the
+  pieces back where they were, with nothing to undo. Escape partway through a selection box puts
+  the old selection back.
+- A piece whose shape is missing from the library can be selected and dragged without stopping
+  the canvas.
+- Arrow keys on a fabric's print slider keep changing the slider instead of moving the piece, and
+  every other shortcut still works after using a slider.
+- A library shape saved without its outline no longer stops a picture import.
+- A screen reader announces why a picture import was refused.
+
 ## [0.1.0] - 2026-12-07
 
 The first numbered version.

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Quilt Planner">
-  <!-- The Pages deploy writes the release's commit and date here; the Quilt panel shows it. -->
+  <!-- The Pages deploy writes the version and date here; the Quilt panel shows it. -->
   <meta name="release" content="dev">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -277,7 +277,7 @@
           <label class="check"><input type="radio" name="import-mode" value="replace" checked> Replace the current quilt</label>
           <label class="check"><input type="radio" name="import-mode" value="add"> Add to the current quilt</label>
         </section>
-        <p class="hint" id="import-summary"></p>
+        <p class="hint" id="import-summary" role="status"></p>
       </div>
     </div>
     <footer class="modal-foot">
