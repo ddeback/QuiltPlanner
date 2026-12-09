@@ -500,18 +500,35 @@
     for (const b of $$('[data-tool]', $('#inspector'))) b.addEventListener('click', () => Q.quiltTools.open(b.dataset.tool));
   }
 
-  // What the Size, Left, Top and Angle boxes show for the selection; '' where a box shows "mixed" or has no box. The
-  // template fills the boxes from this, and an emptied box is put back from it, so the two cannot disagree.
-  function shownSelectionValues(sel = editor.selectedPieces(), bounds = editor.selectionBounds(sel)) {
+  // The selection's Left, Top, Size (a percent) and Angle unrounded; NaN where a box shows "mixed" or has no box.
+  function exactSelectionValues(sel = editor.selectedPieces(), bounds = editor.selectionBounds(sel)) {
     // Resizing there and back can leave a scale such as 0.9999999999999999, so pieces compare by the percent shown.
     const percents = new Set(sel.map((p) => Math.round(Q.geo.pieceScale(p) * 100)));
     return {
-      left: bounds ? fmt(bounds.minX) : '',
-      top: bounds ? fmt(bounds.minY) : '',
-      scale: percents.size === 1 ? [...percents][0] : '',
-      angle: sel.length === 1 ? fmt(sel[0].rotation || 0) : '',
+      left: bounds ? bounds.minX : NaN,
+      top: bounds ? bounds.minY : NaN,
+      scale: percents.size === 1 ? Q.geo.pieceScale(sel[0]) * 100 : NaN,
+      angle: sel.length === 1 ? sel[0].rotation || 0 : NaN,
     };
   }
+
+  // What the Size, Left, Top and Angle boxes show for the selection; '' where a box shows "mixed" or has no box. The
+  // template fills the boxes from this, and an emptied box is put back from it, so the two cannot disagree.
+  function shownSelectionValues(sel = editor.selectedPieces(), bounds = editor.selectionBounds(sel)) {
+    const exact = exactSelectionValues(sel, bounds);
+    const shown = (value, format) => (Number.isNaN(value) ? '' : format(value));
+    return {
+      left: shown(exact.left, fmt),
+      top: shown(exact.top, fmt),
+      scale: shown(exact.scale, Math.round),
+      angle: shown(exact.angle, fmt),
+    };
+  }
+
+  // The places after the point in a number as typed; an exponent form (1e2) counts none.
+  const placesTyped = (text) => (/e/i.test(text) ? 0 : (text.split('.')[1] || '').length);
+  // True when the typed text is the value, written to the places typed: 3.125 for an edge at 3.1249618.
+  const readsAs = (text, value) => Number.isFinite(value) && +value.toFixed(Math.min(placesTyped(text), 20)) === +text;
 
   function selectionHtml(sel) {
     const single = sel.length === 1 ? sel[0] : null;
@@ -600,11 +617,15 @@
       const n = $('#' + id);
       if (n) n.addEventListener(ev, fn);
     };
-    // An emptied box has no number to apply, and 0 would move or turn the piece: it makes no edit and shows its value
-    // again. So does a number the quilt refuses (`apply` returns whether the edit was applied, and the editor has said why).
+    // An emptied box has no number to apply, and 0 would move or turn the piece: it makes no edit. After any other
+    // number the box keeps the typed text only when it reads as the selection's value. A number the quilt refused, one
+    // that changed nothing, and one brought into range (405° is 45°) all show the selection's own value: none of them
+    // is followed by a redraw that would correct the box.
     const onBox = (id, key, apply) =>
       on(id, 'change', (e) => {
-        if (e.target.value === '' || !apply(+e.target.value)) e.target.value = shownSelectionValues()[key];
+        const typed = e.target.value;
+        if (typed !== '') apply(+typed);
+        if (typed === '' || !readsAs(typed, exactSelectionValues()[key])) e.target.value = shownSelectionValues()[key];
       });
     onBox('s-angle', 'angle', editor.setRotation);
     onBox('s-scale', 'scale', (percent) => percent > 0 && editor.setScale(percent / 100));

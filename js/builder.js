@@ -94,6 +94,7 @@
     dlg.addEventListener('keydown', (e) => {
       if (tab !== 'draw' || e.target.tagName === 'INPUT') return;
       if (e.key === 'Enter') {
+        if (e.target.closest('button, select')) return; // Enter on a button or a list is that control's own
         e.preventDefault();
         closeShape();
       } else if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) {
@@ -118,6 +119,8 @@
     if (sizes) {
       basic.params = sizes;
       selectType(shape.type, true);
+      // The board holds the shape's own outline, so Draw point to point starts from it and never from an earlier drawing.
+      loadBoard(shape.points);
       setTab('basic');
     } else if (shape) {
       // Choosing Basic shape from here is the quilter's own choice to redraw the shape. A drawn shape has no type of
@@ -125,10 +128,7 @@
       const type = builtIn ? shape.type : basic.type;
       basic.params = Q.geo.shapeParams(type, builtIn ? shape.params || {} : basic.params);
       selectType(type, true);
-      const b = Q.geo.bounds(shape.points);
-      draw.board = [6, 12, 24, 48].find((s) => s >= Math.max(b.w, b.h) + 2) || 48;
-      draw.pts = shape.points.map(([x, y]) => [x + 1, y + 1]);
-      draw.closed = true;
+      loadBoard(shape.points);
       setTab('draw');
     } else {
       draw.pts = [];
@@ -141,8 +141,18 @@
     $('#draw-board').value = String(draw.board);
     $('#draw-snap').value = String(draw.snap);
     dlg.showModal();
+    // showModal moves the focus to the dialog's first control, the Basic shape tab, where Enter would leave the drawing.
+    if (tab === 'draw') $('#draw-svg').focus({ preventScroll: true });
     showActiveTile();
     renderDraw();
+  }
+
+  // The smallest board that holds the outline with a 1″ margin each side (the largest when none does), the outline on it, closed.
+  function loadBoard(points) {
+    const b = Q.geo.bounds(points);
+    draw.board = [6, 12, 24, 48].find((s) => s >= Math.max(b.w, b.h) + 2) || 48;
+    draw.pts = points.map(([x, y]) => [x + 1, y + 1]);
+    draw.closed = true;
   }
 
   // The picker is one row on a phone and keeps its place between openings, so the chosen tile can lie out of sight. A
@@ -228,10 +238,21 @@
     return Q.geo.buildShape(basic.type, basic.params);
   }
 
+  // The reach limit Save already refuses at (Q.geo.MAX_COORDINATE, 100,000″). It serves here because the browser cannot draw
+  // an outline far past it either.
+  const isDrawable = (points) => points.every(([x, y]) => Q.geo.isCoordinate(x) && Q.geo.isCoordinate(y));
+
   function renderBasic() {
     const pts = basicPoints();
     const box = $('#basic-preview');
     box.innerHTML = '';
+    if (!isDrawable(pts)) {
+      $('#basic-dims').textContent = 'That shape is too big.';
+      $('#basic-strip').textContent = '';
+      autoName();
+      validate();
+      return;
+    }
     box.append(thumb(pts, 220, 'preview'));
     const b = Q.geo.bounds(pts);
     $('#basic-dims').textContent = `${fmtIn(b.w)} wide × ${fmtIn(b.h)} tall`;
@@ -469,12 +490,14 @@
   // From the cleaned sizes, never the text as typed: a size half typed names what is drawn.
   function basicName() {
     const type = basic.type, label = Q.geo.SHAPE_TYPES[type].label;
+    const pts = basicPoints();
+    if (!isDrawable(pts)) return label;
     if (type === 'angleDiamond') {
       const { side, angle } = Q.geo.shapeParams(type, basic.params);
       return `${angle}° diamond, ${sideText(side)} sides`;
     }
     if (NAMED_BY_SIDE.includes(type)) return `${label} ${sideText(Q.geo.shapeParams(type, basic.params).side)}`;
-    const b = Q.geo.bounds(basicPoints());
+    const b = Q.geo.bounds(pts);
     return `${label} ${+b.w.toFixed(2)}×${+b.h.toFixed(2)}`;
   }
 

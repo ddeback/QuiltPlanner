@@ -830,8 +830,8 @@
     applyEdit(Q.quiltEdits.rotate(S(), [...editor.selection], deg));
   }
 
-  // This and setScale and setPosition return whether the change was applied: the side panel puts a refused number's
-  // box back as it was.
+  // This and setScale and setPosition return whether the change was applied: false when it was refused or the layout
+  // is locked.
   function setRotation(deg) {
     return applyEdit(Q.quiltEdits.setRotation(S(), [...editor.selection], deg));
   }

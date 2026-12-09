@@ -31,7 +31,7 @@ A `.quilt` file is the project file saved and opened by Quilt Designer.
 |---|---|---|---|---|
 | `app` | `string` | Yes | — | Must be `"quilt-designer"`. Files without this are refused. |
 | `version` | `integer` | Yes | — | File format version. Always `1`. |
-| `name` | `string` | Yes | `"Untitled quilt"` | Quilt name shown in the top bar, download filename, and PDF/print captions. |
+| `name` | `string` | Yes | `"Untitled quilt"` | Quilt name shown in the top bar, download filename, and PDF/print captions. A name that is not text, or holds nothing but spaces or other blank characters, opens as `"Untitled quilt"`, silently; a name that is text is kept as written, spaces and all. |
 | `quilt` | `object` | Yes | Default canvas & settings | Canvas size, grid/snapping, seam display, and cutting-guide settings. |
 | `shapes` | `array` | Yes | `[]` | Shape library entries, in display order. |
 | `fabrics` | `array` | Yes | `[]` | Fabric library entries, in display and cutting-guide order (A, B, C…). |
@@ -247,6 +247,7 @@ When opening a `.quilt` file, Quilt Designer checks the file before replacing th
   - Non-positive or non-numeric canvas/scale values fall back to defaults (`36`, `1`); non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
   - A non-numeric `gridSize` or `snapStep`, or one under `1/64″` (`0.015625`), opens as the default (`1`, `0.5`).
   - Non-hex colours on `quilt.background`, `quilt.seamColor`, and solid `fabric.color` are replaced with `#fbfaf7`, `#2b2b2b`, and `#bdbdbd` respectively. A 3-digit colour is expanded, each digit doubled as written: `#fA0` opens as `#ffAA00`.
+  - A `name` that is not text (a number, `true`, `null`, an object or an array), or holds nothing but spaces or other blank characters, opens as `"Untitled quilt"`. A `name` that is text with something in it is kept as written, not trimmed.
   - Each `fill` field (`zoom`, `rotation`, `offsetX`, `offsetY`) is read as a number, so a quoted `"2"` becomes `2`; one that does not read as a finite number is removed, so its default applies. Other fields of `fill` are kept.
   - An `image` fabric's `widthIn` that is missing or does not read as a number above `0` becomes `6`, the width the drawing already falls back to; a quoted number is read as its number. It is not removed: the schema requires it.
   - Out-of-range cutting settings are clamped or reset to defaults when the cutting guide runs.

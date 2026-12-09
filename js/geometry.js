@@ -18,8 +18,10 @@
     },
     translate: (x, y) => [1, 0, 0, 1, x, y],
     scale: (sx, sy = sx) => [sx, 0, 0, sy, 0, 0],
+    // The remainder by one turn comes first: deg * Math.PI overflows to Infinity from about 5.7e307, and the same turn is
+    // the same matrix.
     rotate(deg) {
-      const r = (deg * Math.PI) / 180;
+      const r = ((deg % 360) * Math.PI) / 180;
       const c = Math.cos(r), s = Math.sin(r);
       return [c, s, -s, c, 0, 0];
     },
@@ -57,10 +59,11 @@
   }
 
   // Rounded to 3 places, then brought into 0 ≤ angle < 360. The sum runs in whole thousandths of a degree, which are
-  // exact, so 45.12345 gives 45.123 and not 45.12299999999999.
+  // exact, so 45.12345 gives 45.123 and not 45.12299999999999. The remainder by a million turns comes first, as the same
+  // angle: deg * 1000 overflows to Infinity for a huge angle, and under a million turns the remainder is deg itself.
   function normAngle(deg) {
     const turn = 360 * 1000;
-    const thousandths = Math.round(deg * 1000);
+    const thousandths = Math.round((deg % 360e6) * 1000);
     return (((thousandths % turn) + turn) % turn) / 1000;
   }
 

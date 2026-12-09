@@ -61,9 +61,13 @@
   const cuttingSettingsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isCuttingField(k)));
   const withoutCuttingSettings = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isCuttingField(k)));
 
+  const UNTITLED = 'Untitled quilt';
+  // A quilt's name as it opens: the text given, when it is text with something in it.
+  const nameOrUntitled = (value) => (typeof value === 'string' && value.trim() !== '' ? value : UNTITLED);
+
   // ---------------- state ----------------
   const state = {
-    name: 'Untitled quilt',
+    name: UNTITLED,
     quilt: defaultQuilt(),
     shapes: [],
     fabrics: [],
@@ -675,7 +679,7 @@
     for (const f of repaired) if (!ordered.includes(f)) ordered.push(f);
     return {
       opened: {
-        name: project.name || 'Untitled quilt',
+        name: nameOrUntitled(project.name),
         quilt: repairQuilt(project.quilt, repairs),
         shapes: library.shapes,
         fabrics: ordered,
@@ -702,7 +706,7 @@
   function openBlankQuilt(keepLibrary) {
     const shapes = keepLibrary && state.shapes.length ? state.shapes : defaultShapes();
     const fabrics = keepLibrary && state.fabrics.length ? state.fabrics : defaultFabrics();
-    state.name = 'Untitled quilt';
+    state.name = UNTITLED;
     state.quilt = defaultQuilt();
     state.shapes = shapes;
     state.fabrics = fabrics;
@@ -774,7 +778,7 @@
     const pieces = repairPieces(data.pieces, repairs);
     const library = repairLibrary(pieces, data.shapes, data.fabrics, repairs);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
-    state.name = data.name || 'Untitled quilt';
+    state.name = nameOrUntitled(data.name);
     state.quilt = repairQuilt(data.quilt, repairs);
     state.shapes = library.shapes;
     state.fabrics = library.fabrics.map(repairFabric);

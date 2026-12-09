@@ -35,14 +35,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - **Opening a quilt:** a damaged file with a far-off position or size no longer freezes the page. A
   hand-edited file with a short colour such as #fff, an empty or broken entry among its pieces, or
-  an id used twice now opens as it should, or is refused with a plain message.
+  an id used twice now opens as it should, or is refused with a plain message. A file whose name is
+  not text, or is blank, opens as Untitled quilt, and no longer stops Save and export. A piece whose
+  file gives it an angle far too big is drawn, and can be turned and mirrored.
 - **Side panel:** an emptied Left, Top or Angle box no longer moves or turns the piece, and a size
-  or position too small or too big to use is refused with a message.
+  or position too small or too big to use is refused with a message. An angle far too big no longer
+  makes the piece jump to the corner. A typed number the piece does not take as typed (405° is 45°,
+  or one too close to its own to change anything) shows the piece's own value.
 - **Shape builder:** a shape too big to use, or with more than 1,000 corners, is refused with a
   message, instead of being added or saved. A lost touch no longer adds or moves a corner. Edit
   opens a shape of a kind this version does not know, or one whose outline no longer matches its
   sizes, as a drawn shape, so saving cannot redraw it. On a phone, Edit opens with the shape's tile
-  in view.
+  in view. In Draw point to point, Enter on a button or a list does what that control does, and
+  finishes the shape only from the board. Edit on a library shape shows that shape on the drawing
+  board, never an earlier drawing. A size too big to draw says so at once.
 - **Import pattern:** a lost touch on the frame puts the frame back, instead of leaving it half
   moved.
 - **Export and print:** when the picture cannot be made the message says so, and Print no longer
