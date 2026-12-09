@@ -1,0 +1,413 @@
+# The `.quilt` File Format (v1)
+
+A `.quilt` file is the project file saved and opened by Quilt Designer.
+
+## At a glance
+
+- **Plain text JSON:** Every `.quilt` file is UTF-8 JSON (`application/json`, formatted with 1-space indentation). You can inspect or edit one in any text editor.
+- **Self-contained:** Your canvas size, shape library, fabric library (including embedded fabric photos), placed pieces, layout lock, and cutting-guide settings are all stored in a single file. Sharing or backing up the `.quilt` file keeps everything together with no separate image folder.
+- **File size:** Quilts using only solid colours are a few kilobytes. Adding photo fabrics embeds each photo inline as a base64 JPEG (resized to at most 1600 px on its longest side), which makes the file larger.
+- **Finished sizes in inches:** All measurements in the file are *finished* sizes in inches (no seam allowance). The cutting guide adds your seam allowance when working out cut sizes.
+- **Machine-readable schema:** [quilt.v1.schema.json](quilt.v1.schema.json) is a Draft 2020-12 JSON Schema for editor autocomplete and automated validation.
+
+## Contents
+
+- [Top-level structure](#top-level-structure)
+- [Coordinates, units and transforms](#coordinates-units-and-transforms)
+- [Identifiers and references](#identifiers-and-references)
+- [Quilt settings (`quilt`)](#quilt-settings-quilt)
+- [Shapes (`shapes`)](#shapes-shapes)
+- [Fabrics (`fabrics`)](#fabrics-fabrics)
+- [Pieces (`pieces`) and print placement (`fill`)](#pieces-pieces-and-print-placement-fill)
+- [Validation, repair and compatibility](#validation-repair-and-compatibility)
+- [Examples](#examples)
+- [Validating files with `quilt.v1.schema.json`](#validating-files-with-quiltv1schemajson)
+
+---
+
+## Top-level structure
+
+| Field | Type | Required | Default | Purpose |
+|---|---|---|---|---|
+| `app` | `string` | Yes | — | Must be `"quilt-designer"`. Files without this are refused. |
+| `version` | `integer` | Yes | — | File format version. Always `1`. |
+| `name` | `string` | Yes | `"Untitled quilt"` | Quilt name shown in the top bar, download filename, and PDF/print captions. |
+| `quilt` | `object` | Yes | Default canvas & settings | Canvas size, grid/snapping, seam display, and cutting-guide settings. |
+| `shapes` | `array` | Yes | `[]` | Shape library entries, in display order. |
+| `fabrics` | `array` | Yes | `[]` | Fabric library entries, in display and cutting-guide order (A, B, C…). |
+| `pieces` | `array` | Yes | — | Placed pieces on the canvas, in drawing order (index `0` at the back, last item in front). |
+| `locked` | `boolean` | No | `false` | Layout lock state. When `true`, layout edits are blocked while fabric and print-placement changes still work. |
+| `$schema` | `string` | No | — | Optional JSON Schema path for editors (e.g. `"./quilt.v1.schema.json"`). Ignored on open and omitted when re-saved. |
+
+---
+
+## Coordinates, units and transforms
+
+- **Units:** Inches throughout. Quilt Designer rounds coordinates and generated shape vertices to 4 decimal places (`0.0001″`).
+- **Canvas axes:** Origin `(0, 0)` is the **top-left corner** of the canvas; `+x` goes right and `+y` goes down. Pieces may sit outside `[0, quilt.width] × [0, quilt.height]` (the cutting guide warns about them and grows the quilt box to include them for backing, binding, and batting).
+- **Shape axes:** Each shape's `points` live in shape-local inches, normalised so its bounding box starts at `(0, 0)` (`minX = 0`, `minY = 0`).
+- **Angles:** Degrees **clockwise**. Quilt Designer normalises edited piece angles to `[0, 360)` rounded to 3 decimal places, though any finite angle (such as `-90`) is accepted on open.
+
+### Placing a piece on the canvas
+
+A piece's `(x, y)` is the world position of its shape's **bounding-box centre** (not the top-left corner). For a shape with local bounding box width `w` and height `h`, each local vertex `(u, v)` maps to world coordinates in this order:
+
+1. Centre the shape at the origin: `(u - w / 2, v - h / 2)`
+2. Mirror and scale: `((u - w / 2) * flipX * scale, (v - h / 2) * flipY * scale)`
+3. Rotate clockwise by `rotation` degrees around `(0, 0)`
+4. Translate to `(x, y)`
+
+### Placing a print inside a piece
+
+For `kind: "image"` fabrics, the print repeats seamlessly across the piece. The tile size in inches is:
+
+- `tileWidth = (fabric.widthIn || 6) * (fill.zoom || 1)`
+- `tileHeight = tileWidth * (fabric.imgH / fabric.imgW)`
+
+The print follows the piece's rotation (like real cut fabric) without being mirrored or resized when the piece itself is flipped or scaled: in piece-local space, the pattern origin sits at `(w / 2, h / 2)`, undoes the piece's flip and scale (`flipX / scale`, `flipY / scale`), then applies `fill.rotation` and `(fill.offsetX, fill.offsetY)`.
+
+---
+
+## Identifiers and references
+
+- **Allowed format:** Every `id` (and every non-null `shapeId` / `fabricId`) must be 1–64 ASCII characters matching `^[A-Za-z0-9_-]{1,64}$`. Quilt Designer refuses any file with an ID outside this set.
+- **Generated IDs:** Quilt Designer prefixes generated IDs with `shp_` (shapes), `fab_` (fabrics), and `pc_` (pieces), but any string matching the pattern works.
+- **Uniqueness:** IDs must be unique within `shapes`, within `fabrics`, and within `pieces`.
+- **Missing references:**
+  - `piece.shapeId` may be `null` (or reference an ID absent from `shapes`). The piece is not drawn or counted in the cutting guide, and *Check before you cut* flags it.
+  - `piece.fabricId` may be `null` (or reference an ID absent from `fabrics`). The piece is drawn in a neutral placeholder colour (`#e4ded3`) and listed under *No fabric yet*.
+
+---
+
+## Quilt settings (`quilt`)
+
+### Canvas, appearance and snapping
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `width` | `number` (`> 0`) | `36` | Finished canvas width in inches. UI controls allow `1″`–`400″`; larger positive values in a file are preserved on open. |
+| `height` | `number` (`> 0`) | `36` | Finished canvas height in inches. Same range note as `width`. |
+| `background` | Hex colour | `"#fbfaf7"` | Canvas background (`#RGB` or `#RRGGBB`, case-insensitive). |
+| `gridSize` | `number` (`> 0`) | `1` | Grid line spacing in inches (UI minimum `0.25`; every 4th line is a major line). |
+| `snapStep` | `number` (`> 0`) | `0.5` | Snap and arrow-key nudge increment in inches (UI choices: `1`, `0.5`, `0.25`, `0.125`). |
+| `showGrid` | `boolean` | `true` | Show the grid overlay on the canvas. |
+| `snapGrid` | `boolean` | `true` | Snap dragged pieces to `snapStep`. |
+| `snapPieces` | `boolean` | `true` | Snap corners of dragged pieces to other pieces and the canvas corners. |
+| `seams` | `boolean` | `true` | Draw seam lines around pieces on screen and in prints. |
+| `seamColor` | Hex colour | `"#2b2b2b"` | Colour of the drawn seam lines (`#RGB` or `#RRGGBB`). |
+
+### Cutting guide settings
+
+Stored on the same `quilt` object (kept outside undo history, like `locked`).
+
+| Field | Type | Default | Valid values / range | Purpose |
+|---|---|---|---|---|
+| `seamAllowance` | `number` | `0.25` | `0.125`, `0.25`, `0.375`, `0.5` | Seam allowance per cut edge, in inches (⅛″, ¼″, ⅜″, or ½″). |
+| `fabricWidth` | `number` | `40` | `20`–`120` | Usable width of fabric in inches, selvedges excluded. |
+| `wastePercent` | `number` | `10` | `0`–`50` | Extra percentage added to yardage and fat-quarter counts for waste (yardage uses at least `2″` for squaring). |
+| `backingOverage` | `number` | `4` | `0`–`12` | Extra backing and batting margin added on each side of the quilt box, in inches. |
+| `bindingStripWidth` | `number` | `2.5` | `2.25`, `2.5` | Cut width of binding strips, in inches. |
+| `copies` | `integer` | `1` | `1`–`200` | Multiplies all piece counts (for single-block designs). Finishing is omitted when `copies > 1`. |
+
+---
+
+## Shapes (`shapes`)
+
+Each entry in `shapes` is an outline kept in the shape library:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | Identifier | Yes | Unique shape ID. |
+| `name` | `string` | Yes | Name shown in the shape library and cutting guide. |
+| `type` | `string` | Yes | One of the 18 built-in types below, or `"custom"`. |
+| `params` | `object \| null` | Yes (built-in) | Dimensions for the built-in `type`, or `null` when `type` is `"custom"`. |
+| `points` | `[number, number][]` | Yes | At least 3 `[x, y]` vertices in shape-local inches, normalised so `minX = 0` and `minY = 0`, with area `>= 1e-6` sq in. The polygon closes automatically from the last point back to the first. |
+
+### How `type`, `params` and `points` work together
+
+- **Drawing and export** always use `points` directly.
+- **Editing a shape** opens the *Basic shape* tab if `type` is a built-in type (pre-filled from `params`), or the *Draw point to point* tab otherwise.
+- **Cutting guide recipes** check whether rebuilding the shape from `type` and `params` produces the same vertices as `points` (within `0.001″`). If they match, the guide uses the built-in ruler cutting recipe (where available). If they differ — or for `"custom"` shapes — the guide checks whether the outline is a 4-corner right-angled rectangle (within `0.5°` and `0.002″` opposite sides) and otherwise lists it as a template piece.
+
+### Built-in shape types
+
+All lengths are positive numbers in inches (`min 0.125` in the UI); `sides` and `points` are integers from `3` to `100`. Whenever Quilt Designer builds an outline from `params` (a new shape, an edit, or a repair on open) it rounds these two to a whole number and keeps them within `3`–`100`.
+
+| `type` | `params` (with defaults) | Outline & cutting-guide recipe |
+|---|---|---|
+| `square` | `{ "size": 3 }` | 4 vertices; rectangle/square cut |
+| `rectangle` | `{ "w": 6, "h": 3 }` | 4 vertices; rectangle cut |
+| `hst` | `{ "size": 3 }` | 3 vertices (half-square triangle); square cut once on diagonal (2 per cut) |
+| `qst` | `{ "size": 6 }` | 3 vertices (quarter-square triangle, `size` is the square); square cut twice on diagonals (4 per cut) |
+| `rightTriangle` | `{ "w": 4, "h": 3 }` | 3 vertices (base `w`, height `h`); HST cut when `w ≈ h`, else template |
+| `isoTriangle` | `{ "w": 6, "h": 3 }` | 3 vertices (flying geese, base `w`, height `h`); QST cut when `w ≈ 2h`, else template |
+| `equilateral` | `{ "size": 4 }` | 3 vertices (side `size`); 60° angled strip cut |
+| `diamond` | `{ "w": 3, "h": 5 }` | 4 vertices (diagonals `w` and `h`); square cut when `w ≈ h`, 30°/45°/60° strip cut when acute angle matches a ruler angle, else template |
+| `parallelogram` | `{ "w": 4, "h": 2, "slant": 2 }` | 4 vertices; 30°/45°/60° angled strip cut when `atan2(h, slant)` matches a ruler angle (tracks left/right hand unless a rhombus), else template |
+| `trapezoid` | `{ "top": 3, "bottom": 6, "h": 1.5 }` | 4 vertices (symmetric isosceles trapezoid); template |
+| `hexagon` | `{ "side": 2 }` | 6 vertices; template |
+| `octagon` | `{ "side": 2 }` | 8 vertices; template |
+| `polygon` | `{ "sides": 5, "side": 2 }` | Regular `sides`-gon; template |
+| `kite` | `{ "w": 3, "h": 5, "cross": 1.5 }` | 4 vertices (`cross` measured from top); template |
+| `star` | `{ "points": 5, "outer": 3, "inner": 1.3 }` | `2 × points` alternating vertices; template |
+| `circle` | `{ "d": 4 }` | 72-vertex polygon approximation; template |
+| `quarterCircle` | `{ "r": 4 }` | 26 vertices (origin + 24-step quarter arc); template |
+| `drunkardsPath` | `{ "size": 4, "r": 2.5 }` | 28 vertices (`size × size` square with `min(r, size)` curved cutout); template |
+| `custom` | `null` | User-drawn or custom polygon; rectangle cut if 4 right corners, else template |
+
+---
+
+## Fabrics (`fabrics`)
+
+Each entry in `fabrics` is either a **solid colour** (`kind: "color"`) or a **print photo** (`kind: "image"`).
+
+### Common fields
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | Identifier | Yes | Unique fabric ID. |
+| `name` | `string` | Yes | Name shown in the fabric library, inspector, and cutting guide. |
+| `kind` | `"color" \| "image"` | Yes | Selects solid colour vs. embedded image. |
+| `boughtAs` | `string` | No | How the fabric is counted in the cutting guide: `"yard"`, `"fatQuarter"`, `"charm"`, `"layerCake"`, or `"jellyRoll"`. Omit for by-the-yard (default). |
+
+Precut planning sizes when `boughtAs` is set:
+- `fatQuarter`: `17½″ × 20″` usable (sold as `18″ × 21″` or `22″`; joins and waste apply)
+- `charm`: `5″ × 5″` square (42 per pack; no waste, no joins)
+- `layerCake`: `10″ × 10″` square (42 per pack; no waste, no joins)
+- `jellyRoll`: `2½″ × min(42″, fabricWidth)` strip (40 per pack; joins allowed, no waste)
+
+### Solid colour (`kind: "color"`)
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `color` | Hex colour | Yes | `#RGB` or `#RRGGBB` (case-insensitive). |
+
+### Print / photo (`kind: "image"`)
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `dataUrl` | `string` | Yes | Base64 data URL (`data:image/<type>;base64,...`). Uploaded photos are resized to `<= 1600 px` on the longest side and encoded as `image/jpeg` (quality `0.88`); built-in sample prints are `256 × 256` `image/png`. |
+| `imgW` | `integer` (`>= 0`) | Yes | Encoded image width in pixels. Write `1` or more: `0` is accepted on open only because Quilt Designer itself stores `0` for a picture several thousand times longer than it is wide, and such a print does not draw properly. |
+| `imgH` | `integer` (`>= 0`) | Yes | Encoded image height in pixels. Same note as `imgW`. |
+| `widthIn` | `number` (`> 0`) | Yes | Real-world width of fabric shown across the image, in inches (defaults to `8″` on upload; UI minimum `0.25″`; renders as `6″` if omitted). |
+
+---
+
+## Pieces (`pieces`) and print placement (`fill`)
+
+Each entry in `pieces` is one placed copy of a library shape:
+
+| Field | Type | Required | Default | Notes |
+|---|---|---|---|---|
+| `id` | Identifier | Yes | — | Unique piece ID. |
+| `shapeId` | `Identifier \| null` | Yes | — | ID from `shapes[]`, or `null`. |
+| `fabricId` | `Identifier \| null` | Yes | — | ID from `fabrics[]`, or `null` (*No fabric yet*). |
+| `x` | `number` | Yes | `0` | World X of the shape's bounding-box centre, in inches. |
+| `y` | `number` | Yes | `0` | World Y of the shape's bounding-box centre, in inches. |
+| `rotation` | `number` | Yes | `0` | Clockwise rotation in degrees about `(x, y)`. |
+| `flipX` | `-1 \| 1` | Yes | `1` | Horizontal mirror before rotation (`1` normal, `-1` mirrored). |
+| `flipY` | `-1 \| 1` | Yes | `1` | Vertical mirror before rotation (`1` normal, `-1` mirrored). |
+| `scale` | `number` (`> 0`) | Yes | `1` | Uniform size multiplier applied to the shape (UI minimum `0.05` / `5%`). |
+| `fill` | `object` | No | `{}` | Optional print-placement overrides (ignored for solid fabrics). |
+
+### Print placement (`fill`)
+
+All fields are optional; newly created pieces store `{}`.
+
+| Field | Type | Default | UI slider range | Purpose |
+|---|---|---|---|---|
+| `zoom` | `number` (`> 0`) | `1` | `0.25`–`4` (step `0.05`) | Multiplier on `fabric.widthIn`. |
+| `rotation` | `number` | `0` | `0`–`359` (step `1`) | Clockwise print rotation relative to the piece, in degrees. |
+| `offsetX` | `number` | `0` | `-12`–`12` (step `0.05`) | Horizontal print shift in inches. |
+| `offsetY` | `number` | `0` | `-12`–`12` (step `0.05`) | Vertical print shift in inches. |
+
+---
+
+## Validation, repair and compatibility
+
+When opening a `.quilt` file, Quilt Designer checks the file before replacing the open quilt:
+
+- **Refused (open quilt stays untouched):**
+  - Invalid JSON, missing or wrong `app`, non-array `pieces`, or an entry in `pieces` that is `null` or not an object.
+  - Any `id`, non-null `shapeId`, or non-null `fabricId` that does not match `^[A-Za-z0-9_-]{1,64}$`.
+- **Repaired on open, with a notice** (*"Opened with repairs: 1 shape rebuilt, 2 pictures missing (now grey)"*):
+  - **A shape without a usable outline.** `points` must be an array of at least 3 `[x, y]` pairs of unquoted finite numbers. Otherwise a built-in `type` whose `params` is an object is redrawn from its `type` and `params` (missing or unusable sizes take the type's defaults; `sides` and `points` are kept within `3`–`100`), and the repaired `params` and `points` are what the next save writes. A `"custom"` shape, an unknown `type`, or a rebuild that still gives no outline is **removed** from the library; its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them.
+  - **A fabric that cannot be shown.** A fabric whose `kind` is neither `"color"` nor `"image"`, or an `"image"` fabric with a missing or unreadable base64 `dataUrl` or an `imgW`/`imgH` that is not a finite number `>= 0`, becomes a grey solid (`#bdbdbd`). It keeps its `id` and `name`, so its pieces keep their fabric; its other fields, `boughtAs` included, are dropped.
+  - **A library that is not a list.** `shapes` or `fabrics` set to anything other than an array, `null`, or omitted opens as an empty library and counts as one entry removed. An entry in either list that is not an object is removed.
+- **Repaired on open, silently:**
+  - Quoted numbers on `quilt` sizes, grid/snap steps, cutting settings, and piece transforms (e.g. `"36"`) are converted to numbers.
+  - Non-positive or non-numeric canvas/grid/snap/scale values fall back to defaults (`36`, `1`, `0.5`, `1`); non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
+  - Non-hex colours on `quilt.background`, `quilt.seamColor`, and solid `fabric.color` are replaced with `#fbfaf7`, `#2b2b2b`, and `#bdbdbd` respectively.
+  - Out-of-range cutting settings are clamped or reset to defaults when the cutting guide runs.
+- **Forward compatibility:** Unrecognised properties on `quilt` are preserved across save/load, and an unrecognised `fabric.boughtAs` value is counted by the yard without being overwritten when you edit the fabric.
+- **Generating files:** Always emit valid JSON matching [quilt.v1.schema.json](quilt.v1.schema.json) — unquoted numbers, valid hex colours, valid `points` outlines, and complete `image` fabric fields (`dataUrl`, `imgW`, `imgH`, `widthIn`) — so files open cleanly across versions.
+
+---
+
+## Examples
+
+### Minimal empty `.quilt` file
+
+```json
+{
+ "app": "quilt-designer",
+ "version": 1,
+ "name": "Untitled quilt",
+ "quilt": {
+  "width": 36,
+  "height": 36
+ },
+ "shapes": [],
+ "fabrics": [],
+ "pieces": []
+}
+```
+
+### Quilt with built-in and custom shapes, solid and print fabrics
+
+```json
+{
+ "app": "quilt-designer",
+ "version": 1,
+ "name": "Nine-Patch Sample",
+ "quilt": {
+  "width": 12,
+  "height": 12,
+  "background": "#fbfaf7",
+  "gridSize": 1,
+  "snapStep": 0.5,
+  "showGrid": true,
+  "snapGrid": true,
+  "snapPieces": true,
+  "seams": true,
+  "seamColor": "#2b2b2b",
+  "seamAllowance": 0.25,
+  "fabricWidth": 40,
+  "wastePercent": 10,
+  "backingOverage": 4,
+  "bindingStripWidth": 2.5,
+  "copies": 1
+ },
+ "shapes": [
+  {
+   "id": "shp_sq4",
+   "name": "Square 4×4",
+   "type": "square",
+   "params": { "size": 4 },
+   "points": [[0, 0], [4, 0], [4, 4], [0, 4]]
+  },
+  {
+   "id": "shp_half_dia",
+   "name": "Half diamond",
+   "type": "custom",
+   "params": null,
+   "points": [[0, 0], [3.4641, 0], [1.7321, 1]]
+  }
+ ],
+ "fabrics": [
+  {
+   "id": "fab_cream",
+   "name": "Cream",
+   "kind": "color",
+   "color": "#f3ead8"
+  },
+  {
+   "id": "fab_navy",
+   "name": "Navy",
+   "kind": "color",
+   "color": "#22344f",
+   "boughtAs": "fatQuarter"
+  },
+  {
+   "id": "fab_dot",
+   "name": "Polka dot",
+   "kind": "image",
+   "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+   "imgW": 256,
+   "imgH": 256,
+   "widthIn": 1,
+   "boughtAs": "charm"
+  }
+ ],
+ "pieces": [
+  {
+   "id": "pc_1",
+   "shapeId": "shp_sq4",
+   "x": 2,
+   "y": 2,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fab_navy",
+   "fill": {}
+  },
+  {
+   "id": "pc_2",
+   "shapeId": "shp_sq4",
+   "x": 6,
+   "y": 2,
+   "rotation": 90,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fab_dot",
+   "fill": {
+    "zoom": 1.25,
+    "rotation": 45,
+    "offsetX": -0.5,
+    "offsetY": 0.25
+   }
+  }
+ ],
+ "locked": false
+}
+```
+
+---
+
+## Validating files with `quilt.v1.schema.json`
+
+### In VS Code
+
+Add this to your workspace or user `settings.json` to get hover descriptions, autocomplete, and live validation for every `.quilt` file:
+
+```json
+{
+  "files.associations": {
+    "*.quilt": "json"
+  },
+  "json.schemas": [
+    {
+      "fileMatch": ["*.quilt"],
+      "url": "./quilt.v1.schema.json"
+    }
+  ]
+}
+```
+
+You can also add `"$schema": "./quilt.v1.schema.json"` at the top of an individual `.quilt` file while editing it; Quilt Designer ignores the key when opening the file.
+
+### From the command line
+
+With Python (`pip install jsonschema`):
+
+```bash
+python3 -c '
+import json, sys
+from jsonschema import Draft202012Validator
+schema = json.load(open("quilt.v1.schema.json"))
+doc = json.load(open(sys.argv[1]))
+Draft202012Validator(schema).validate(doc)
+print("OK")
+' my-quilt.quilt
+```
+
+### Rules outside JSON Schema
+
+JSON Schema validates types, ranges, enums, and patterns, but cannot check a few cross-field invariants that tools generating `.quilt` files should also uphold:
+
+1. Unique `id` values within `shapes`, within `fabrics`, and within `pieces`.
+2. Non-null `piece.shapeId` and `piece.fabricId` pointing to existing entries in `shapes` and `fabrics`.
+3. Non-degenerate shape outlines (`polygonArea(points) >= 1e-6` sq in, normalised to `minX = 0, minY = 0`).
+4. For built-in shape types that use ruler cutting recipes, `points` matching the polygon built from `type` and `params` within `0.001″`.

@@ -1,0 +1,733 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:quilt-designer:file-format:v1",
+  "title": "Quilt Designer Project File (.quilt) v1",
+  "description": "JSON Schema for Quilt Designer v1 .quilt project files. All lengths are finished measurements in inches; angles are clockwise degrees; world origin (0, 0) is the top-left corner of the canvas with +x right and +y down.",
+  "type": "object",
+  "required": [
+    "app",
+    "version",
+    "name",
+    "quilt",
+    "shapes",
+    "fabrics",
+    "pieces"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editor validation. Ignored by Quilt Designer on open and omitted when re-saved."
+    },
+    "app": {
+      "const": "quilt-designer",
+      "description": "Format identifier required for Quilt Designer to recognise the file."
+    },
+    "version": {
+      "const": 1,
+      "description": "Project file format major version."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "default": "Untitled quilt",
+      "description": "Quilt name shown in the top bar, download filename, and print/PDF captions."
+    },
+    "quilt": {
+      "$ref": "#/$defs/QuiltSettings"
+    },
+    "shapes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Shape"
+      },
+      "description": "Shape library entries in display order. Each shape id must be unique within this array."
+    },
+    "fabrics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Fabric"
+      },
+      "description": "Fabric library entries in display and cutting-guide order. Each fabric id must be unique within this array."
+    },
+    "pieces": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Piece"
+      },
+      "description": "Placed pieces in drawing order (index 0 is at the back; the last item is in front). Each piece id must be unique within this array."
+    },
+    "locked": {
+      "type": "boolean",
+      "default": false,
+      "description": "Layout lock state. When true, layout edits are blocked while fabric and print-placement edits remain allowed."
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "description": "ASCII identifier (1–64 characters: letters, digits, '_' or '-'). Quilt Designer generates 'shp_*', 'fab_*', and 'pc_*'."
+    },
+    "HexColour": {
+      "type": "string",
+      "pattern": "^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$",
+      "description": "3-digit or 6-digit hex colour string (case-insensitive)."
+    },
+    "PositiveNumber": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "Point": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "description": "X coordinate in shape-local inches."
+        },
+        {
+          "type": "number",
+          "description": "Y coordinate in shape-local inches."
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "2D polygon vertex [x, y] in shape-local inches."
+    },
+    "Outline": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Point"
+      },
+      "minItems": 3,
+      "description": "Closed polygon vertices in shape-local inches, normalised so the bounding box starts at (0, 0), with polygon area at least 1e-6 sq in."
+    },
+    "QuiltSettings": {
+      "type": "object",
+      "description": "Finished canvas dimensions, editor display/snapping options, and cutting-guide settings.",
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "$ref": "#/$defs/PositiveNumber",
+          "default": 36,
+          "description": "Finished quilt top width in inches (UI range 1–400; larger positive values are preserved on open)."
+        },
+        "height": {
+          "$ref": "#/$defs/PositiveNumber",
+          "default": 36,
+          "description": "Finished quilt top height in inches (UI range 1–400; larger positive values are preserved on open)."
+        },
+        "background": {
+          "$ref": "#/$defs/HexColour",
+          "default": "#fbfaf7",
+          "description": "Canvas background colour."
+        },
+        "gridSize": {
+          "$ref": "#/$defs/PositiveNumber",
+          "default": 1,
+          "description": "Canvas grid spacing in inches (UI minimum 0.25)."
+        },
+        "snapStep": {
+          "$ref": "#/$defs/PositiveNumber",
+          "default": 0.5,
+          "description": "Grid snap and arrow-key nudge increment in inches (UI presets: 1, 0.5, 0.25, 0.125)."
+        },
+        "showGrid": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the grid is shown on the canvas."
+        },
+        "snapGrid": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether dragging snaps pieces to snapStep."
+        },
+        "snapPieces": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether dragging snaps corners to other pieces and the canvas corners."
+        },
+        "seams": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether seam lines are drawn around pieces."
+        },
+        "seamColor": {
+          "$ref": "#/$defs/HexColour",
+          "default": "#2b2b2b",
+          "description": "Colour of the drawn seam lines."
+        },
+        "seamAllowance": {
+          "type": "number",
+          "enum": [
+            0.125,
+            0.25,
+            0.375,
+            0.5
+          ],
+          "default": 0.25,
+          "description": "Seam allowance per cut edge in inches (1/8, 1/4, 3/8, or 1/2)."
+        },
+        "fabricWidth": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 120,
+          "default": 40,
+          "description": "Usable fabric width in inches, selvedges excluded."
+        },
+        "wastePercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50,
+          "default": 10,
+          "description": "Extra percentage added to yardage and fat-quarter estimates for waste."
+        },
+        "backingOverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 12,
+          "default": 4,
+          "description": "Extra backing and batting margin added on each side of the quilt box, in inches."
+        },
+        "bindingStripWidth": {
+          "type": "number",
+          "enum": [
+            2.25,
+            2.5
+          ],
+          "default": 2.5,
+          "description": "Cut width of binding strips in inches."
+        },
+        "copies": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 1,
+          "description": "Number of copies of this design being made; multiplies cutting counts (finishing is omitted when above 1)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ShapeBase": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type",
+        "points"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name shown in the shape library and cutting guide."
+        },
+        "points": {
+          "$ref": "#/$defs/Outline"
+        }
+      }
+    },
+    "Shape": {
+      "description": "A shape library entry: one of 18 built-in parametric types or a 'custom' polygon.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ShapeBase"
+        }
+      ],
+      "oneOf": [
+        {
+          "title": "Square",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "square" },
+            "params": {
+              "type": "object",
+              "required": ["size"],
+              "properties": {
+                "size": { "$ref": "#/$defs/PositiveNumber", "default": 3 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Rectangle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "rectangle" },
+            "params": {
+              "type": "object",
+              "required": ["w", "h"],
+              "properties": {
+                "w": { "$ref": "#/$defs/PositiveNumber", "default": 6 },
+                "h": { "$ref": "#/$defs/PositiveNumber", "default": 3 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Half-square triangle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "hst" },
+            "params": {
+              "type": "object",
+              "required": ["size"],
+              "properties": {
+                "size": { "$ref": "#/$defs/PositiveNumber", "default": 3 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Quarter-square triangle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "qst" },
+            "params": {
+              "type": "object",
+              "required": ["size"],
+              "properties": {
+                "size": { "$ref": "#/$defs/PositiveNumber", "default": 6 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Right triangle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "rightTriangle" },
+            "params": {
+              "type": "object",
+              "required": ["w", "h"],
+              "properties": {
+                "w": { "$ref": "#/$defs/PositiveNumber", "default": 4 },
+                "h": { "$ref": "#/$defs/PositiveNumber", "default": 3 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Flying geese / isosceles triangle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "isoTriangle" },
+            "params": {
+              "type": "object",
+              "required": ["w", "h"],
+              "properties": {
+                "w": { "$ref": "#/$defs/PositiveNumber", "default": 6 },
+                "h": { "$ref": "#/$defs/PositiveNumber", "default": 3 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Equilateral triangle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "equilateral" },
+            "params": {
+              "type": "object",
+              "required": ["size"],
+              "properties": {
+                "size": { "$ref": "#/$defs/PositiveNumber", "default": 4 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Diamond",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "diamond" },
+            "params": {
+              "type": "object",
+              "required": ["w", "h"],
+              "properties": {
+                "w": { "$ref": "#/$defs/PositiveNumber", "default": 3 },
+                "h": { "$ref": "#/$defs/PositiveNumber", "default": 5 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Parallelogram",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "parallelogram" },
+            "params": {
+              "type": "object",
+              "required": ["w", "h", "slant"],
+              "properties": {
+                "w": { "$ref": "#/$defs/PositiveNumber", "default": 4 },
+                "h": { "$ref": "#/$defs/PositiveNumber", "default": 2 },
+                "slant": { "$ref": "#/$defs/PositiveNumber", "default": 2 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Trapezoid",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "trapezoid" },
+            "params": {
+              "type": "object",
+              "required": ["top", "bottom", "h"],
+              "properties": {
+                "top": { "$ref": "#/$defs/PositiveNumber", "default": 3 },
+                "bottom": { "$ref": "#/$defs/PositiveNumber", "default": 6 },
+                "h": { "$ref": "#/$defs/PositiveNumber", "default": 1.5 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Hexagon",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "hexagon" },
+            "params": {
+              "type": "object",
+              "required": ["side"],
+              "properties": {
+                "side": { "$ref": "#/$defs/PositiveNumber", "default": 2 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Octagon",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "octagon" },
+            "params": {
+              "type": "object",
+              "required": ["side"],
+              "properties": {
+                "side": { "$ref": "#/$defs/PositiveNumber", "default": 2 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Regular polygon",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "polygon" },
+            "params": {
+              "type": "object",
+              "required": ["sides", "side"],
+              "properties": {
+                "sides": { "type": "integer", "minimum": 3, "maximum": 100, "default": 5 },
+                "side": { "$ref": "#/$defs/PositiveNumber", "default": 2 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Kite",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "kite" },
+            "params": {
+              "type": "object",
+              "required": ["w", "h", "cross"],
+              "properties": {
+                "w": { "$ref": "#/$defs/PositiveNumber", "default": 3 },
+                "h": { "$ref": "#/$defs/PositiveNumber", "default": 5 },
+                "cross": { "$ref": "#/$defs/PositiveNumber", "default": 1.5 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Star",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "star" },
+            "params": {
+              "type": "object",
+              "required": ["points", "outer", "inner"],
+              "properties": {
+                "points": { "type": "integer", "minimum": 3, "maximum": 100, "default": 5 },
+                "outer": { "$ref": "#/$defs/PositiveNumber", "default": 3 },
+                "inner": { "$ref": "#/$defs/PositiveNumber", "default": 1.3 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Circle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "circle" },
+            "params": {
+              "type": "object",
+              "required": ["d"],
+              "properties": {
+                "d": { "$ref": "#/$defs/PositiveNumber", "default": 4 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Quarter circle",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "quarterCircle" },
+            "params": {
+              "type": "object",
+              "required": ["r"],
+              "properties": {
+                "r": { "$ref": "#/$defs/PositiveNumber", "default": 4 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Drunkard's path (L piece)",
+          "required": ["params"],
+          "properties": {
+            "type": { "const": "drunkardsPath" },
+            "params": {
+              "type": "object",
+              "required": ["size", "r"],
+              "properties": {
+                "size": { "$ref": "#/$defs/PositiveNumber", "default": 4 },
+                "r": { "$ref": "#/$defs/PositiveNumber", "default": 2.5 }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "title": "Custom polygon",
+          "properties": {
+            "type": { "const": "custom" },
+            "params": { "type": "null" }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "BoughtAs": {
+      "type": "string",
+      "enum": [
+        "yard",
+        "fatQuarter",
+        "charm",
+        "layerCake",
+        "jellyRoll"
+      ],
+      "description": "How the fabric is bought for cutting-guide amounts. Omitting this field counts the fabric by the yard."
+    },
+    "ColorFabric": {
+      "title": "Solid colour fabric",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "color"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "color"
+        },
+        "color": {
+          "$ref": "#/$defs/HexColour"
+        },
+        "boughtAs": {
+          "$ref": "#/$defs/BoughtAs"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ImageFabric": {
+      "title": "Print / photo fabric",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "dataUrl",
+        "imgW",
+        "imgH",
+        "widthIn"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "image"
+        },
+        "dataUrl": {
+          "type": "string",
+          "pattern": "^data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/]+={0,2}$",
+          "description": "Base64-encoded image data URL. Uploaded photos are scaled to at most 1600 px and stored as image/jpeg; built-in sample prints are 256x256 image/png."
+        },
+        "imgW": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Encoded image width in pixels. Write 1 or more: 0 is valid only because the app stores it for a picture several thousand times longer than it is wide."
+        },
+        "imgH": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Encoded image height in pixels. Write 1 or more: 0 is valid only because the app stores it for a picture several thousand times wider than it is high."
+        },
+        "widthIn": {
+          "$ref": "#/$defs/PositiveNumber",
+          "default": 8,
+          "description": "Real-world fabric width in inches represented by the image (UI minimum 0.25; render fallback 6)."
+        },
+        "boughtAs": {
+          "$ref": "#/$defs/BoughtAs"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Fabric": {
+      "description": "A fabric library entry: either a solid colour or an embedded print image.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ColorFabric"
+        },
+        {
+          "$ref": "#/$defs/ImageFabric"
+        }
+      ]
+    },
+    "PrintPlacement": {
+      "type": "object",
+      "description": "Per-piece print placement adjustments (used only when the piece's fabric has kind 'image').",
+      "properties": {
+        "zoom": {
+          "$ref": "#/$defs/PositiveNumber",
+          "default": 1,
+          "description": "Print scale multiplier relative to fabric.widthIn (UI slider: 0.25–4)."
+        },
+        "rotation": {
+          "type": "number",
+          "default": 0,
+          "description": "Clockwise print rotation relative to the piece, in degrees (UI slider: 0–359)."
+        },
+        "offsetX": {
+          "type": "number",
+          "default": 0,
+          "description": "Horizontal print shift in inches (UI slider: -12 to 12)."
+        },
+        "offsetY": {
+          "type": "number",
+          "default": 0,
+          "description": "Vertical print shift in inches (UI slider: -12 to 12)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Piece": {
+      "type": "object",
+      "description": "One placed copy of a library shape on the canvas.",
+      "required": [
+        "id",
+        "shapeId",
+        "x",
+        "y",
+        "rotation",
+        "flipX",
+        "flipY",
+        "scale",
+        "fabricId"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "shapeId": {
+          "oneOf": [
+            { "$ref": "#/$defs/Identifier" },
+            { "type": "null" }
+          ],
+          "description": "ID of a shape in shapes[], or null."
+        },
+        "fabricId": {
+          "oneOf": [
+            { "$ref": "#/$defs/Identifier" },
+            { "type": "null" }
+          ],
+          "description": "ID of a fabric in fabrics[], or null for no fabric yet."
+        },
+        "x": {
+          "type": "number",
+          "description": "World X coordinate of the shape's bounding-box centre, in inches."
+        },
+        "y": {
+          "type": "number",
+          "description": "World Y coordinate of the shape's bounding-box centre, in inches."
+        },
+        "rotation": {
+          "type": "number",
+          "default": 0,
+          "description": "Clockwise rotation in degrees about (x, y)."
+        },
+        "flipX": {
+          "type": "integer",
+          "enum": [-1, 1],
+          "default": 1,
+          "description": "Horizontal mirror factor applied before rotation (1 normal, -1 mirrored)."
+        },
+        "flipY": {
+          "type": "integer",
+          "enum": [-1, 1],
+          "default": 1,
+          "description": "Vertical mirror factor applied before rotation (1 normal, -1 mirrored)."
+        },
+        "scale": {
+          "$ref": "#/$defs/PositiveNumber",
+          "default": 1,
+          "description": "Uniform size multiplier applied to the shape's outline."
+        },
+        "fill": {
+          "$ref": "#/$defs/PrintPlacement",
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
