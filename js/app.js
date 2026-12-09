@@ -37,6 +37,9 @@
     return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
   }
 
+  // The starting shapes an open added to the library, as the toast says it, or '' when it added none.
+  const shapesAddedNotice = (count) => (count ? `${count} new ${count === 1 ? 'shape' : 'shapes'} added to your library` : '');
+
   function confirmDialog(message, okLabel = 'OK', danger = false) {
     return new Promise((resolve) => {
       const d = document.createElement('dialog');
@@ -999,8 +1002,9 @@
     store.subscribe(refresh);
     initCatchUp();
     await store.load();
-    const repaired = repairNotice(store.lastRepairs());
-    if (repaired) toast(repaired);
+    // One toast holds both: a later toast would replace the first.
+    const started = [repairNotice(store.lastRepairs()), shapesAddedNotice(store.lastShapesAdded())].filter(Boolean).join('. ');
+    if (started) toast(started);
     Q.storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-wrap') });
     refresh('load');
   }

@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- **Shape library:** when a quilt saved in the browser before 0.4.0 opens, the new starting shapes
+  its library lacks (the 30° and 45° diamonds, the half and quarter diamonds and the half hexagon)
+  are added to the end, once, and the app says how many. A shape you already have, drawn from any
+  corner, is not added again, and one you delete afterwards stays deleted. A quilt file keeps the
+  library it holds.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

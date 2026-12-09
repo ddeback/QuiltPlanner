@@ -4,28 +4,40 @@
 
   const uid = (prefix) => prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 
+  // The starting shapes, each with the level of the starting library that first held it. A saved quilt records the
+  // level it has been brought to, so a later level's shapes are offered to it once.
+  const STARTER_LEVEL = 1;
+  const STARTER_SHAPES = [
+    ['Square', 'square', { size: 3 }, 0],
+    ['Rectangle', 'rectangle', { w: 6, h: 3 }, 0],
+    ['Half-square triangle', 'hst', { size: 3 }, 0],
+    ['Quarter-square triangle', 'qst', { size: 6 }, 0],
+    ['Flying geese', 'isoTriangle', { w: 6, h: 3 }, 0],
+    ['Equilateral triangle', 'equilateral', { size: 4 }, 0],
+    ['60° diamond', 'angleDiamond', { side: 2, angle: 60 }, 0],
+    ['45° diamond', 'angleDiamond', { side: 2, angle: 45 }, 1],
+    ['30° diamond', 'angleDiamond', { side: 2, angle: 30 }, 1],
+    ['Half diamond', 'halfDiamond', { side: 2 }, 1],
+    ['Quarter diamond', 'quarterDiamond', { side: 2 }, 1],
+    ['Hexagon', 'hexagon', { side: 2 }, 0],
+    ['Half hexagon', 'halfHexagon', { side: 2 }, 1],
+    ['Parallelogram', 'parallelogram', { w: 4, h: 2, slant: 2 }, 0],
+    ['Quarter circle', 'quarterCircle', { r: 3 }, 0],
+    ["Drunkard's path", 'drunkardsPath', { size: 3, r: 2 }, 0],
+    ['Octagon', 'octagon', { side: 1.25 }, 0],
+  ];
+
+  // Each shape made gets sizes of its own, so no two libraries share one.
+  const starterShape = ([name, type, params]) =>
+    ({ id: uid('shp'), name, type, params: { ...params }, points: Q.geo.buildShape(type, params) });
+
   function defaultShapes() {
-    const g = Q.geo;
-    const mk = (name, type, params) => ({ id: uid('shp'), name, type, params, points: g.buildShape(type, params) });
-    return [
-      mk('Square', 'square', { size: 3 }),
-      mk('Rectangle', 'rectangle', { w: 6, h: 3 }),
-      mk('Half-square triangle', 'hst', { size: 3 }),
-      mk('Quarter-square triangle', 'qst', { size: 6 }),
-      mk('Flying geese', 'isoTriangle', { w: 6, h: 3 }),
-      mk('Equilateral triangle', 'equilateral', { size: 4 }),
-      mk('60° diamond', 'angleDiamond', { side: 2, angle: 60 }),
-      mk('45° diamond', 'angleDiamond', { side: 2, angle: 45 }),
-      mk('30° diamond', 'angleDiamond', { side: 2, angle: 30 }),
-      mk('Half diamond', 'halfDiamond', { side: 2 }),
-      mk('Quarter diamond', 'quarterDiamond', { side: 2 }),
-      mk('Hexagon', 'hexagon', { side: 2 }),
-      mk('Half hexagon', 'halfHexagon', { side: 2 }),
-      mk('Parallelogram', 'parallelogram', { w: 4, h: 2, slant: 2 }),
-      mk('Quarter circle', 'quarterCircle', { r: 3 }),
-      mk("Drunkard's path", 'drunkardsPath', { size: 3, r: 2 }),
-      mk('Octagon', 'octagon', { side: 1.25 }),
-    ];
+    return STARTER_SHAPES.map(starterShape);
+  }
+
+  // The starting shapes a level after `level` added, in the starting library's order.
+  function starterShapesAfter(level) {
+    return STARTER_SHAPES.filter(([, , , shapeLevel]) => shapeLevel > level).map(starterShape);
   }
 
   const SOLIDS = [
@@ -382,6 +394,7 @@
       pieces: state.pieces,
       locked: state.locked,
       fabricOrder: state.fabrics.map((f) => f.id),
+      starterLevel: STARTER_LEVEL,
     };
     const rewriteFabrics = fabricsUnsaved;
     fabricsUnsaved = false; // a failed rewrite sets it again
@@ -593,6 +606,15 @@
     return { ...repairsAtOpen };
   }
 
+  // What the last open added to the library: only a saved quilt behind the current starting level gains shapes, and
+  // load() writes such a quilt back at the current level.
+  let shapesAddedAtOpen = 0;
+  let isLevelBehindAtOpen = false;
+
+  function lastShapesAdded() {
+    return shapesAddedAtOpen;
+  }
+
   // A library from a file or a stored record is a list, or missing or null for an empty one. Any other value reads as
   // an empty list and counts as one entry removed; an entry that is not an object is removed.
   function libraryEntries(list) {
@@ -671,13 +693,30 @@
     };
   }
 
-  // The state a stored project opens with, and what was repaired. Throws, before anything changes, when the record
-  // holds no quilt or an id cannot be read.
+  // A saved quilt's starting level: a whole number from 0 up, else 0, as for a record from before the levels.
+  function starterLevelOf(project) {
+    const level = project.starterLevel;
+    return Number.isInteger(level) && level >= 0 ? level : 0;
+  }
+
+  // The starting shapes of a level after `level` whose outline no shape in `shapes` has, from any corner and either way
+  // round. A shape whose points are not a list has no outline to match and is passed over.
+  function starterShapesLacking(shapes, level) {
+    const outlines = shapes.map((s) => s.points).filter(Array.isArray);
+    const isHeld = (starter) => outlines.some((points) => Q.geo.sameOutlineFromAnyCorner(points, starter.points));
+    return starterShapesAfter(level).filter((starter) => !isHeld(starter));
+  }
+
+  // The state a saved quilt opens with, what was repaired, how many starting shapes were added at the end of its
+  // library and whether its starting level was behind. Throws, before anything changes, when the record holds no quilt or
+  // an id cannot be read.
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
     const repairs = { ...NO_REPAIRS };
     const pieces = repairPieces(project.pieces || [], repairs);
     const library = repairLibrary(pieces, project.shapes, fabrics, repairs);
+    const level = starterLevelOf(project);
+    const added = starterShapesLacking(library.shapes, level);
     const repaired = library.fabrics.map(repairFabric);
     const byId = new Map(repaired.map((f) => [f.id, f]));
     const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
@@ -686,21 +725,25 @@
       opened: {
         name: nameOrUntitled(project.name),
         quilt: repairQuilt(project.quilt, repairs),
-        shapes: library.shapes,
+        shapes: library.shapes.concat(added),
         fabrics: ordered,
         pieces,
         locked: !!project.locked,
       },
       repairs,
+      shapesAdded: added.length,
+      isLevelBehind: level < STARTER_LEVEL,
     };
   }
 
   // Puts the stored project into the state: { ok: true }, or { ok: false, error } with the state unchanged.
   function openStoredQuilt(project, fabrics) {
     try {
-      const { opened, repairs } = storedState(project, fabrics);
+      const { opened, repairs, shapesAdded, isLevelBehind } = storedState(project, fabrics);
       Object.assign(state, opened);
       repairsAtOpen = repairs;
+      shapesAddedAtOpen = shapesAdded;
+      isLevelBehindAtOpen = isLevelBehind;
       return { ok: true };
     } catch (error) {
       return { ok: false, error };
@@ -718,11 +761,14 @@
     state.pieces = [];
     state.locked = false;
     repairsAtOpen = NO_REPAIRS;
+    shapesAddedAtOpen = 0;
+    isLevelBehindAtOpen = false;
   }
 
   // A stored quilt that cannot be read or opened opens as a blank one in memory, and nothing is written until the
   // quilter replaces the quilt or a later load opens it. A damaged record never makes load() reject. A stored quilt that
-  // opened repaired is written back at once, so the next load opens it as it is now.
+  // opened repaired, or behind the current starting level, is written back at once, so the next load opens it as it is
+  // now and adds no starting shape again.
   async function load() {
     const stored = await readStored();
     if (stored.ok && stored.project === undefined) {
@@ -736,8 +782,10 @@
         resumeWrites();
         setSaveStatus({ ok: true }); // the stored quilt is open again, so nothing is unsaved
       }
-      if (opened.ok && wasRepaired(repairsAtOpen)) {
-        fabricsUnsaved = true; // one write of the record and the library, so a failure leaves neither half repaired
+      if (opened.ok && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
+        // A repair is one write of the record and the library, so a failure leaves neither half repaired; a level that
+        // was behind, on its own, writes the record alone.
+        if (wasRepaired(repairsAtOpen)) fabricsUnsaved = true;
         saveProject();
       }
     }
@@ -790,6 +838,9 @@
     state.pieces = pieces;
     state.locked = !!data.locked;
     repairsAtOpen = repairs;
+    // A quilt file keeps its own library, and is saved at the current starting level.
+    shapesAddedAtOpen = 0;
+    isLevelBehindAtOpen = false;
     resumeWrites();
     replaceAllFabrics(state.fabrics);
     saveProject();
@@ -863,6 +914,8 @@
     saveNow,
     saveStatus,
     lastRepairs,
+    lastShapesAdded,
+    STARTER_LEVEL,
     closeDatabase,
     exportProjectFile,
     importProjectFile,

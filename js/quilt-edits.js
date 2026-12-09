@@ -120,11 +120,6 @@
   // A change holding only the given fields: the quilt, its shapes and its pieces otherwise stay as they are.
   const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], pieces: state.pieces, added: [], ...fields });
 
-  // Points within this of each other, each way, make the same outline.
-  const OUTLINE_TOLERANCE = 1e-3;
-  const samePoints = (a, b) =>
-    a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < OUTLINE_TOLERANCE && Math.abs(p[1] - b[i][1]) < OUTLINE_TOLERANCE);
-
   // Finds a shape by its outline or makes it. shapeFor gives the first of `shapes`, or of the shapes it has made,
   // whose points match the outline type and params build; else a new shape named nameOf(points), made once
   // and listed in `made`. outlineFor does the same for points given directly, matching them once normalized (the same
@@ -134,7 +129,7 @@
     const known = shapes.slice();
     const made = [];
     function findOrMake(points, makeShape) {
-      let shape = known.find((s) => Array.isArray(s.points) && samePoints(s.points, points));
+      let shape = known.find((s) => Array.isArray(s.points) && Q.geo.sameOutline(s.points, points));
       if (!shape) {
         shape = { id: uid('shp'), ...makeShape(points) };
         known.push(shape);

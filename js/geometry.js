@@ -456,6 +456,21 @@
     return same ? sizes : null;
   }
 
+  // Points within this of each other, each way, make the same outline.
+  const OUTLINE_TOLERANCE = 1e-3;
+  const sameOutline = (a, b) =>
+    a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < OUTLINE_TOLERANCE && Math.abs(p[1] - b[i][1]) < OUTLINE_TOLERANCE);
+
+  // The same outline from whichever corner either list starts and whichever way round it goes. The outline itself is not
+  // turned or mirrored: a turned or mirrored outline is another one. A list with no corners matches nothing, not even
+  // another empty one (sameOutline matches two empty lists); no stored outline has fewer than three corners.
+  function sameOutlineFromAnyCorner(a, b) {
+    if (a.length !== b.length) return false;
+    const fromCorner = (points, start) => points.slice(start).concat(points.slice(0, start));
+    const reversed = a.slice().reverse();
+    return a.some((_, start) => sameOutline(fromCorner(a, start), b) || sameOutline(fromCorner(reversed, start), b));
+  }
+
   // ---- Pieces: a placed copy of a shape ----
   // piece: { x, y } = world position of the shape's bbox centre, rotation in degrees,
   // flipX / flipY = ±1, scale = uniform size multiplier.
@@ -526,6 +541,8 @@
     buildShape,
     shapeParams,
     matchingParams,
+    sameOutline,
+    sameOutlineFromAnyCorner,
     pieceScale,
     pieceMatrix,
     pieceWorldPoints,
