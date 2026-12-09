@@ -834,7 +834,6 @@
       store.commit('quilt');
       toast(on ? 'Snapping on' : 'Snapping off');
     });
-    $('#btn-sample').addEventListener('click', addSampleQuilt);
     editor.onViewChange = (v) => {
       $('#zoom-readout').textContent = Math.round((v.scale / 96) * 100) + '%';
     };
@@ -868,23 +867,6 @@
       d.addEventListener('click', (e) => {
         if (e.target.closest('[data-close]') || e.target === d) d.close();
       });
-    }
-  }
-
-  // The empty-canvas hint's button: lays out the Tumbling Blocks sample as one undo step with nothing selected, and fits it.
-  function addSampleQuilt() {
-    // Read before applying: the change disables the button, and browsers differ in where focus goes from a disabled one.
-    const hadFocus = document.activeElement === $('#btn-sample');
-    const result = Q.quiltEdits.applyChange(Q.samples.tumblingBlocks(S(), store.uid));
-    if (result.reason === 'locked') {
-      editor.layoutLocked();
-    } else if (!result.applied) {
-      toast(result.message);
-    } else {
-      if (hadFocus) $('#stage .quilt-canvas').focus({ preventScroll: true });
-      editor.setSelection([]);
-      afterQuiltChange();
-      toast('Sample quilt added — Ctrl+Z to undo');
     }
   }
 
@@ -973,7 +955,7 @@
     editor.frameSelection();
   }
 
-  // After a border, sashing, resize or the sample quilt: show the whole quilt. The new pieces are not selected, so the quilt
+  // After a border, sashing, resize or a sample quilt: show the whole quilt. The new pieces are not selected, so the quilt
   // inspector and its tools stay in view.
   function afterQuiltChange() {
     openSheet('');
@@ -989,6 +971,7 @@
     initExport();
     Q.cuttingGuide.init({ select: selectFromGuide, swatchStyle });
     Q.quiltTools.init({ select: selectFromGuide, afterChange: afterQuiltChange });
+    Q.samplePicker.init({ afterLaid: afterQuiltChange });
     initToolbar();
     initKeyboard();
     initMobile();

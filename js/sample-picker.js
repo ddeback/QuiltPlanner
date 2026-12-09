@@ -1,0 +1,89 @@
+/* Sample quilt picker: the dialog of sample quilts, its cards, and laying the chosen sample as one undo step. */
+(function (Q) {
+  'use strict';
+
+  // After a pointer chooses a card the dialog closes under it, so the rest of a double click or double tap would land
+  // on the canvas it uncovered. Presses are stopped for this long after the choice.
+  const STRAY_PRESS_MS = 500;
+  const STRAY_PRESS_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+  // A click's detail counts the clicks or taps in a row; a keyboard press gives 0.
+  const POINTER_CLICK = 1;
+
+  let ui = null;
+
+  function cardHtml(card, index) {
+    const esc = Q.markup.esc, file = esc(card.file);
+    const picture = Q.sampleQuilts.picture(Q.sampleQuiltFiles.files[card.file]);
+    return `<li><button type="button" class="sample-card" data-sample="${file}"${index === 0 ? ' autofocus' : ''}
+        aria-labelledby="sample-name-${file}" aria-describedby="sample-facts-${file} sample-line-${file}">
+        <span class="sample-picture">${picture}</span>
+        <span class="sample-name" id="sample-name-${file}">${esc(card.name)}</span>
+        <span class="sample-facts" id="sample-facts-${file}">${esc(card.facts)}</span>
+        <span class="sample-line" id="sample-line-${file}">${esc(card.line)}</span>
+      </button></li>`;
+  }
+
+  // A click with detail 0 came from a key or a script (Ctrl+S and Ctrl+P press their buttons that way), not a pointer.
+  function stopStrayPress(e) {
+    if (e.type === 'click' && e.detail < POINTER_CLICK) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }
+
+  function endStrayPressStop() {
+    for (const type of STRAY_PRESS_EVENTS) window.removeEventListener(type, stopStrayPress, true);
+  }
+
+  function stopStrayPresses() {
+    clearTimeout(ui.strayTimer);
+    for (const type of STRAY_PRESS_EVENTS) window.addEventListener(type, stopStrayPress, true);
+    ui.strayTimer = setTimeout(endStrayPressStop, STRAY_PRESS_MS);
+  }
+
+  function open() {
+    if (Q.store.state.locked) {
+      Q.editor.layoutLocked();
+      return;
+    }
+    if (!ui.list.childElementCount) ui.list.innerHTML = Q.sampleQuilts.cards().map(cardHtml).join('');
+    ui.dialog.showModal();
+  }
+
+  function lay(file) {
+    const sample = Q.sampleQuiltFiles.files[file];
+    const result = Q.quiltEdits.applyChange(Q.sampleQuilts.changeFrom(Q.store.state, sample, Q.store.uid));
+    if (result.applied) {
+      Q.editor.setSelection([]);
+      document.querySelector('#stage .quilt-canvas').focus({ preventScroll: true });
+      ui.afterLaid();
+      Q.ui.toast(`${sample.name} added — Undo takes it back`);
+    } else if (result.reason === 'locked') {
+      Q.editor.layoutLocked();
+    } else {
+      Q.ui.toast(result.message);
+    }
+  }
+
+  // The second click of a double click or tap is not a second choice.
+  function onCardClick(e) {
+    const card = e.target.closest('.sample-card');
+    if (!card || e.detail > POINTER_CLICK) return;
+    if (e.detail === POINTER_CLICK) stopStrayPresses();
+    ui.dialog.close();
+    lay(card.dataset.sample);
+  }
+
+  // Held down, Enter and Space repeat: a repeat must not press the card the opening put the focus on.
+  function onKeydown(e) {
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+  }
+
+  function init({ afterLaid }) {
+    ui = { dialog: document.getElementById('sample-dialog'), list: document.getElementById('sample-cards'), afterLaid, strayTimer: 0 };
+    document.getElementById('btn-sample').addEventListener('click', open);
+    ui.list.addEventListener('click', onCardClick);
+    ui.dialog.addEventListener('keydown', onKeydown);
+  }
+
+  Q.samplePicker = { init };
+})((window.Q = window.Q || {}));

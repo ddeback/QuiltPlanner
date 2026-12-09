@@ -125,7 +125,7 @@
         <strong>Start your quilt</strong>
         <span class="wide-only">Pick a shape from the library on the left,<br>or use <b>Import pattern</b> to start from a picture</span>
         <span class="narrow-only">Tap <b>Shapes</b> below to add pieces,<br>or <b>⋯ → Import pattern</b> to start from a picture</span>
-        <button class="btn" id="btn-sample" disabled>Try a sample quilt</button>
+        <button class="btn" id="btn-sample" disabled>Pick a sample quilt</button>
       </div>
       <div class="float-bar">
         <button class="icon-btn" id="btn-zoom-out" data-tip="Zoom out (−)" aria-label="Zoom out (−)"><svg><use href="#i-zoom-out"/></svg></button>
@@ -521,6 +521,15 @@
     </div>
   </dialog>
 
+  <!-- Sample quilts -->
+  <dialog id="sample-dialog" class="modal modal-samples" aria-labelledby="sample-dialog-title">
+    <header class="modal-head">
+      <h2 id="sample-dialog-title">Sample quilts</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body"><ol class="sample-cards" id="sample-cards" role="list"></ol></div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div id="print-area"></div>
 
@@ -543,6 +552,9 @@
   <script src="js/resize-design.js?v=dev"></script>
   <script src="js/quilt-edits.js?v=dev"></script>
   <script src="js/quilt-tools.js?v=dev"></script>
+  <script src="js/sample-quilt-files.js?v=dev"></script>
+  <script src="js/sample-quilts.js?v=dev"></script>
+  <script src="js/sample-picker.js?v=dev"></script>
   <script src="js/app.js?v=dev"></script>
   <script>
     // Offline support once hosted (service workers don't run from file://).

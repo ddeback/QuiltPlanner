@@ -1,0 +1,814 @@
+{
+ "app": "quilt-designer",
+ "version": 1,
+ "name": "Nine Patch",
+ "quilt": {
+  "width": 36,
+  "height": 48,
+  "background": "#fbfaf7",
+  "gridSize": 1,
+  "snapStep": 0.5,
+  "showGrid": true,
+  "snapGrid": true,
+  "snapPieces": true,
+  "seams": true,
+  "seamColor": "#2b2b2b",
+  "seamAllowance": 0.25,
+  "fabricWidth": 40,
+  "wastePercent": 10,
+  "backingOverage": 4,
+  "bindingStripWidth": 2.5,
+  "copies": 1
+ },
+ "shapes": [
+  {
+   "id": "shape-square-4",
+   "name": "Square 4″",
+   "type": "square",
+   "params": {
+    "size": 4
+   },
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     4,
+     0
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     0,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "shape-square-12",
+   "name": "Square 12″",
+   "type": "square",
+   "params": {
+    "size": 12
+   },
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     12,
+     0
+    ],
+    [
+     12,
+     12
+    ],
+    [
+     0,
+     12
+    ]
+   ]
+  }
+ ],
+ "fabrics": [
+  {
+   "id": "fabric-cream",
+   "name": "Cream",
+   "kind": "color",
+   "color": "#f3ead8"
+  },
+  {
+   "id": "fabric-navy",
+   "name": "Navy",
+   "kind": "color",
+   "color": "#22344f"
+  }
+ ],
+ "pieces": [
+  {
+   "id": "piece-0001",
+   "shapeId": "shape-square-4",
+   "x": 2,
+   "y": 2,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0002",
+   "shapeId": "shape-square-4",
+   "x": 6,
+   "y": 2,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0003",
+   "shapeId": "shape-square-4",
+   "x": 10,
+   "y": 2,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0004",
+   "shapeId": "shape-square-4",
+   "x": 2,
+   "y": 6,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0005",
+   "shapeId": "shape-square-4",
+   "x": 6,
+   "y": 6,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0006",
+   "shapeId": "shape-square-4",
+   "x": 10,
+   "y": 6,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0007",
+   "shapeId": "shape-square-4",
+   "x": 2,
+   "y": 10,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0008",
+   "shapeId": "shape-square-4",
+   "x": 6,
+   "y": 10,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0009",
+   "shapeId": "shape-square-4",
+   "x": 10,
+   "y": 10,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0010",
+   "shapeId": "shape-square-12",
+   "x": 18,
+   "y": 6,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0011",
+   "shapeId": "shape-square-4",
+   "x": 26,
+   "y": 2,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0012",
+   "shapeId": "shape-square-4",
+   "x": 30,
+   "y": 2,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0013",
+   "shapeId": "shape-square-4",
+   "x": 34,
+   "y": 2,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0014",
+   "shapeId": "shape-square-4",
+   "x": 26,
+   "y": 6,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0015",
+   "shapeId": "shape-square-4",
+   "x": 30,
+   "y": 6,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0016",
+   "shapeId": "shape-square-4",
+   "x": 34,
+   "y": 6,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0017",
+   "shapeId": "shape-square-4",
+   "x": 26,
+   "y": 10,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0018",
+   "shapeId": "shape-square-4",
+   "x": 30,
+   "y": 10,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0019",
+   "shapeId": "shape-square-4",
+   "x": 34,
+   "y": 10,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0020",
+   "shapeId": "shape-square-12",
+   "x": 6,
+   "y": 18,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0021",
+   "shapeId": "shape-square-4",
+   "x": 14,
+   "y": 14,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0022",
+   "shapeId": "shape-square-4",
+   "x": 18,
+   "y": 14,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0023",
+   "shapeId": "shape-square-4",
+   "x": 22,
+   "y": 14,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0024",
+   "shapeId": "shape-square-4",
+   "x": 14,
+   "y": 18,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0025",
+   "shapeId": "shape-square-4",
+   "x": 18,
+   "y": 18,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0026",
+   "shapeId": "shape-square-4",
+   "x": 22,
+   "y": 18,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0027",
+   "shapeId": "shape-square-4",
+   "x": 14,
+   "y": 22,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0028",
+   "shapeId": "shape-square-4",
+   "x": 18,
+   "y": 22,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0029",
+   "shapeId": "shape-square-4",
+   "x": 22,
+   "y": 22,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0030",
+   "shapeId": "shape-square-12",
+   "x": 30,
+   "y": 18,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0031",
+   "shapeId": "shape-square-4",
+   "x": 2,
+   "y": 26,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0032",
+   "shapeId": "shape-square-4",
+   "x": 6,
+   "y": 26,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0033",
+   "shapeId": "shape-square-4",
+   "x": 10,
+   "y": 26,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0034",
+   "shapeId": "shape-square-4",
+   "x": 2,
+   "y": 30,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0035",
+   "shapeId": "shape-square-4",
+   "x": 6,
+   "y": 30,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0036",
+   "shapeId": "shape-square-4",
+   "x": 10,
+   "y": 30,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0037",
+   "shapeId": "shape-square-4",
+   "x": 2,
+   "y": 34,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0038",
+   "shapeId": "shape-square-4",
+   "x": 6,
+   "y": 34,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0039",
+   "shapeId": "shape-square-4",
+   "x": 10,
+   "y": 34,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0040",
+   "shapeId": "shape-square-12",
+   "x": 18,
+   "y": 30,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0041",
+   "shapeId": "shape-square-4",
+   "x": 26,
+   "y": 26,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0042",
+   "shapeId": "shape-square-4",
+   "x": 30,
+   "y": 26,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0043",
+   "shapeId": "shape-square-4",
+   "x": 34,
+   "y": 26,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0044",
+   "shapeId": "shape-square-4",
+   "x": 26,
+   "y": 30,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0045",
+   "shapeId": "shape-square-4",
+   "x": 30,
+   "y": 30,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0046",
+   "shapeId": "shape-square-4",
+   "x": 34,
+   "y": 30,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0047",
+   "shapeId": "shape-square-4",
+   "x": 26,
+   "y": 34,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0048",
+   "shapeId": "shape-square-4",
+   "x": 30,
+   "y": 34,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0049",
+   "shapeId": "shape-square-4",
+   "x": 34,
+   "y": 34,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0050",
+   "shapeId": "shape-square-12",
+   "x": 6,
+   "y": 42,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0051",
+   "shapeId": "shape-square-4",
+   "x": 14,
+   "y": 38,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0052",
+   "shapeId": "shape-square-4",
+   "x": 18,
+   "y": 38,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0053",
+   "shapeId": "shape-square-4",
+   "x": 22,
+   "y": 38,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0054",
+   "shapeId": "shape-square-4",
+   "x": 14,
+   "y": 42,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0055",
+   "shapeId": "shape-square-4",
+   "x": 18,
+   "y": 42,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0056",
+   "shapeId": "shape-square-4",
+   "x": 22,
+   "y": 42,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0057",
+   "shapeId": "shape-square-4",
+   "x": 14,
+   "y": 46,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0058",
+   "shapeId": "shape-square-4",
+   "x": 18,
+   "y": 46,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  },
+  {
+   "id": "piece-0059",
+   "shapeId": "shape-square-4",
+   "x": 22,
+   "y": 46,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-navy",
+   "fill": {}
+  },
+  {
+   "id": "piece-0060",
+   "shapeId": "shape-square-12",
+   "x": 30,
+   "y": 42,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "fabric-cream",
+   "fill": {}
+  }
+ ],
+ "locked": false
+}

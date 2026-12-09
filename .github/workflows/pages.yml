@@ -26,6 +26,117 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The page reads the sample quilts from js/sample-quilt-files.js, which scripts/sample-quilts/make.py writes
+      # from samples/. That script is not in this repository, so this step rebuilds the same two lines from the
+      # .quilt files (same JSON, same U+2028/U+2029 escapes) and stops the deploy when they are not what is committed.
+      - name: Check the sample quilts
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          SAMPLES_DIR = 'samples'
+          LISTING = 'samples/index.json'
+          SCRIPT = 'js/sample-quilt-files.js'
+          FIRST_LINE = '/* Made from samples/ by scripts/sample-quilts/make.py. Do not edit: change the .quilt files and run it again. */'
+          DATA_PREFIX = '(window.Q = window.Q || {}).sampleQuiltFiles = '
+          DATA_SUFFIX = ';'
+          # A script holds no raw line separator: the page's own tools treat U+2028 and U+2029 as line ends.
+          LINE_SEPARATOR_ESCAPES = {'\u2028': '\\u2028', '\u2029': '\\u2029'}
+
+
+          class SamplesDisagree(Exception):
+              """What is wrong, in words that name the sample."""
+
+
+          def read_bytes(path):
+              try:
+                  return pathlib.Path(path).read_bytes()
+              except OSError as error:
+                  raise SamplesDisagree(f'{path} cannot be read: {error.strerror}') from error
+
+
+          def read_json(path):
+              try:
+                  return json.loads(read_bytes(path).decode('utf-8'))
+              except ValueError as error:
+                  raise SamplesDisagree(f'{path} is not valid JSON: {error}') from error
+
+
+          def dump(value):
+              text = json.dumps(value, separators=(',', ':'), ensure_ascii=False)
+              for raw, escape in LINE_SEPARATOR_ESCAPES.items():
+                  text = text.replace(raw, escape)
+              return text
+
+
+          def folder_problems(listing):
+              listed = [entry['file'] for entry in listing]
+              present = sorted(path.stem for path in pathlib.Path(SAMPLES_DIR).glob('*.quilt'))
+              return (
+                  [f'{SAMPLES_DIR}/{slug}.quilt is listed in {LISTING} but missing' for slug in listed if slug not in present]
+                  + [f'{SAMPLES_DIR}/{slug}.quilt is not listed in {LISTING}' for slug in present if slug not in listed]
+              )
+
+
+          def expected_data():
+              """The list (each entry's file and card line, in index.json order) and every listed quilt, as make.py holds them."""
+              listing = [{'file': entry['file'], 'line': entry['line']} for entry in read_json(LISTING)]
+              problems = folder_problems(listing)
+              if problems:
+                  raise SamplesDisagree('\n'.join(problems))
+              files = {entry['file']: read_json(f"{SAMPLES_DIR}/{entry['file']}.quilt") for entry in listing}
+              return {'list': listing, 'files': files}
+
+
+          def committed_data(script):
+              """The data the script's second line holds, or None when that line is not a data line."""
+              lines = script.split('\n')
+              line = lines[1] if len(lines) > 1 else ''
+              if not (line.startswith(DATA_PREFIX) and line.endswith(DATA_SUFFIX)):
+                  return None
+              try:
+                  data = json.loads(line[len(DATA_PREFIX):-len(DATA_SUFFIX)])
+              except ValueError:
+                  return None
+              return data if isinstance(data, dict) else None
+
+
+          def first_difference(expected, script):
+              """Where the committed script first departs from the one make.py would write."""
+              committed = committed_data(script)
+              if committed is not None:
+                  # Compared as dumped, so 0 and false differ.
+                  committed_list = committed['list'] if isinstance(committed.get('list'), list) else []
+                  for want, got in zip(expected['list'], committed_list):
+                      if dump(want) != dump(got):
+                          return f"the list entry for {want['file']} differs between {LISTING} and {SCRIPT}"
+                  committed_files = committed['files'] if isinstance(committed.get('files'), dict) else {}
+                  for slug, quilt in expected['files'].items():
+                      if slug not in committed_files or dump(committed_files[slug]) != dump(quilt):
+                          return f'{slug} differs between {SAMPLES_DIR}/{slug}.quilt and {SCRIPT}'
+              return f'{SCRIPT} is not what make.py writes from {SAMPLES_DIR}/ (its first line, the list, order, spacing or line ends)'
+
+
+          def check():
+              expected = expected_data()
+              committed = read_bytes(SCRIPT)
+              wanted = f'{FIRST_LINE}\n{DATA_PREFIX}{dump(expected)}{DATA_SUFFIX}\n'
+              if committed != wanted.encode('utf-8'):
+                  problem = first_difference(expected, committed.decode('utf-8', errors='replace'))
+                  raise SamplesDisagree(f'{problem}; run scripts/sample-quilts/make.py and commit {SCRIPT}')
+              print(f'{SCRIPT} matches the {len(expected["files"])} sample quilts')
+
+
+          try:
+              check()
+          except SamplesDisagree as error:
+              for message in str(error).split('\n'):
+                  print(f'::error::{message}')
+              sys.exit(1)
+          PY
+
       # Only the app itself is published: no README, notes or repo files.
       - name: Collect the app files
         run: |

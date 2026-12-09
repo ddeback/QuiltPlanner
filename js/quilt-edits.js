@@ -10,9 +10,9 @@
 
   // A change that changes nothing makes no commit, and one equal to the quilt as it is makes no undo step either:
   // Q.store.commit skips an unchanged snapshot. A change that would put a piece or a shape out of reach, or give a shape
-  // too many corners, is refused with a message before anything is written. Fabrics, quilt fields, shapes and pieces
-  // land in that order and make one undo step; a change marked layout: false (fabric or print placement) is applied
-  // while the layout is locked.
+  // too many corners, is refused with a message before anything is written. Fabrics, the quilt's name, quilt fields,
+  // shapes and pieces land in that order and make one undo step; a change marked layout: false (fabric or print
+  // placement) is applied while the layout is locked.
   function applyChange(change) {
     const { layout, fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
     const state = Q.store.state;
@@ -23,6 +23,7 @@
     if (changesNothing(change, state)) return { applied: true };
     // Each sends its own 'fabrics' notice, as the pattern import does; the commit below makes the undo step.
     for (const fabric of fabrics) Q.store.addFabric(fabric, { commit: false });
+    if (renames(change, state)) state.name = change.name;
     Object.assign(state.quilt, change.quilt);
     const changesLibrary = removedShapeIds.length > 0 || replacedShapes.length > 0 || change.shapes.length > 0;
     if (changesLibrary) state.shapes = shapesAfter(state.shapes, { removedShapeIds, replacedShapes, added: change.shapes });
@@ -65,12 +66,16 @@
     return tooManyCorners ? 'That shape has too many corners.' : null;
   }
 
-  // True when applying the change would leave the quilt as it is: no fabrics, quilt fields or library changes, and the
-  // piece list the quilt already holds.
+  // True when the change names the quilt, in its optional `name`, something other than what it is called now.
+  const renames = (change, state) => typeof change.name === 'string' && change.name !== state.name;
+
+  // True when applying the change would leave the quilt as it is: no fabrics, name, quilt fields or library changes, and
+  // the piece list the quilt already holds.
   function changesNothing(change, state) {
     const { fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
     return (
       fabrics.length === 0 &&
+      !renames(change, state) &&
       Object.keys(change.quilt || {}).length === 0 &&
       change.shapes.length === 0 &&
       removedShapeIds.length === 0 &&

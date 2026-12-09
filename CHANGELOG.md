@@ -15,6 +15,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **Editing:** a move, paste, resize or import that would put a piece more than 100,000″ from the
   canvas, or make it bigger than 100,000%, is refused with a message.
 - **Canvas:** moving around a quilt with many pieces selected is smoother.
+- **Sample quilts:** "Try a sample quilt" is now "Pick a sample quilt": a choice of eight, from
+  plain patchwork squares to Tumbling Blocks, each with its size, piece count and a line on how hard
+  it is. A sample gives the quilt its name while it is still called Untitled quilt.
 
 ### Fixed
 

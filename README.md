@@ -36,8 +36,8 @@ files you save.
   onto the quilt.
 - **New shapes**: build one from a basic shape with exact measurements, or draw it point to
   point on a snapping grid. Shapes can be edited later.
-- **Sample quilt**: on an empty quilt, *Try a sample quilt* lays out a Tumbling Blocks quilt in three
-  colours, with real sizes for the cutting guide.
+- **Sample quilts**: on an empty quilt, *Pick a sample quilt* offers eight, from plain patchwork
+  squares to Tumbling Blocks, each with real sizes for the cutting guide.
 - **Arrange**: drag to move (snaps to the grid and to corners of other pieces), box-select,
   rotate (handle, buttons or `R`), mirror horizontally / vertically (`H` / `V`), duplicate,
   copy/paste, resize, undo/redo.
@@ -191,9 +191,10 @@ manifest.webmanifest      Web-app manifest (add to home screen)
 sw.js                     Service worker: offline cache of the app's own files
 css/styles.css            All styling
 icons/                    App icons
+samples/                  The sample quilts as .quilt files, and index.json: their order and card lines
 js/markup.js              Escapes values written into HTML and SVG markup
 js/geometry.js            Matrices, shape generators, piece transforms
-js/samples.js             Sample prints and the sample quilt
+js/samples.js             Sample prints
 js/store.js               State, undo/redo, autosave, project files
 js/storage-status.js      Save-failure banner, asks the browser to keep data, storage use
 js/editor.js              Quilt canvas: rendering, selection, drag/snap/rotate, zoom/pan
@@ -210,8 +211,15 @@ js/borders.js             Borders and sashing: works out the change that adds a 
 js/resize-design.js       Resize: works out the change to a new quilt width, and previews the sizes it makes
 js/quilt-edits.js         Works out and applies changes to pieces (fabric, print placement), shapes and canvas size
 js/quilt-tools.js         Whole-quilt dialogs (border, sashing, resize): read the typed sizes and hand over the change
+js/sample-quilt-files.js  The sample quilts' data, made from samples/ (do not edit)
+js/sample-quilts.js       Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture
+js/sample-picker.js       Sample quilt picker: the dialog, its cards, laying the chosen sample
 js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard shortcuts
 ```
+
+The page cannot read a `.quilt` file when it is opened from disk, so `js/sample-quilt-files.js` holds the
+contents of the files in `samples/`. It is made from them by a tool kept off the remote, and the deploy
+stops when the two disagree.
 
 </details>
 

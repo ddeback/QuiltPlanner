@@ -1,0 +1,14 @@
+[
+  { "file": "patchwork-squares", "line": "A good first quilt: squares only." },
+  { "file": "nine-patch", "line": "Squares only: nine make a block." },
+  { "file": "rail-fence", "line": "Strips only, and no seams to match between blocks." },
+  { "file": "log-cabin", "line": "Strips sewn round a square: nothing to match." },
+  { "file": "churn-dash", "line": "Adds triangles: two triangles make a square." },
+  { "file": "sawtooth-star", "line": "Adds flying geese: one big triangle with two small ones." },
+  { "file": "ohio-star", "line": "Harder: four triangles meet in the middle of a square." },
+  {
+    "file": "tumbling-blocks",
+    "line": "Hard, not a first quilt: three seams meet at a point.",
+    "guideNotes": ["info: 22 pieces need a template (Half diamond, Quarter diamond); the guide does not print templates"]
+  }
+]
