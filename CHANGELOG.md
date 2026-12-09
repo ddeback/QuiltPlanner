@@ -10,7 +10,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Added
 
 - New shapes in New shape → Basic shape: a diamond set by its side and angle (30°, 45° or 60°), the
-  half and the quarter of a 60° diamond, and a half hexagon.
+  half and the quarter of a 60° diamond, and a half hexagon. On a first visit the shape library
+  holds one of each: a 30°, a 45° and a 60° diamond, a half diamond, a quarter diamond and a half
+  hexagon. A library you already have is left as it is.
 - The cutting guide cuts half diamonds and half hexagons from strips, including ones already in
   your quilts.
 - New shape says which strips a strip-cut shape is cut from, and when its size is an odd one.
