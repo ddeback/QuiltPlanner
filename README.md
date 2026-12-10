@@ -87,6 +87,10 @@ files you save.
   allowance and the strips to cut, and a table shows how much of each fabric to get. Hexagons, curves and other odd shapes read *cut with a
   template*, with a picture of the outline. Backing, binding and batting are sized too. The page has
   a picture of the quilt, and **Print** puts it all on paper.
+  - **Strips drawn and shared**: each row shows its strip drawn to scale, with its cuts, any trim
+    and what is left over. When a smaller cut fits in what is left of a larger row's strips and
+    that saves a strip, the guide has you cut it there: the row says where its cuts come from, and the
+    row above says what to cut for it.
   - **Have and buy**: type what you already have of each fabric under *Have* (`1½`, `1 1/2` or
     `0.75` yd, or a number of fat quarters or precut pieces); *Buy* says what is still to get, or
     that you have enough and how much is left over, and a *To buy* list follows the table. Yards
@@ -137,8 +141,8 @@ files you save.
   once it has been opened.
 - **Handbook**: step-by-step help on the [project wiki](https://github.com/ddeback/QuiltPlanner/wiki),
   linked from Tips.
-- **Quilting words**: Tips explains 26 words the app and the cutting guide use (finished size,
-  seam allowance, fat quarter, joined, odd size, value, …); the guide's *What the words mean* opens
+- **Quilting words**: Tips explains 27 words the app and the cutting guide use (finished size,
+  seam allowance, fat quarter, joined, odd size, what is left of a strip, value, …); the guide's *What the words mean* opens
   them. They work offline.
 
 All measurements are in inches. Shape sizes are *finished* sizes (no seam allowance); the cutting

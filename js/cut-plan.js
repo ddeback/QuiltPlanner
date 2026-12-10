@@ -234,6 +234,8 @@
 
   // extraOnLongEdge: the strip's extra height lies on the long edge only, so the sewn piece stays exact and the cut is
   // never an odd size; cutLarge says the strip is cut more than 1⁄16″ over, which the guide tells the quilter.
+  // alternates: the pieces lie one way up, then the other, along the strip, so every other cut runs the other way (the
+  // guide's strip picture zigzags them); otherwise the cuts are parallel.
   function stripRecipe(shape, cut) {
     const cutW = cut.lead + cut.advance, extraOnLongEdge = !!cut.extraOnLongEdge;
     return {
@@ -242,6 +244,7 @@
       odd: !extraOnLongEdge && (overCut(cut.cutH, cut.exactH) || overCut(cut.spacing, cut.exactSpacing)),
       cutLarge: extraOnLongEdge && overCut(cut.cutH, cut.exactH),
       lead: cut.lead, advance: cut.advance, spacing: cut.spacing, exactSpacing: cut.exactSpacing, angle: cut.angle, chiral: cut.chiral,
+      alternates: !!cut.alternates,
     };
   }
 
@@ -250,7 +253,7 @@
     const exactH = (a * Math.sqrt(3)) / 2 + 3 * seam, cutH = roundUp(exactH, EIGHTH_INCH), step = cutH / Math.sqrt(3);
     return stripRecipe(shape, {
       key: 'strip|eq|' + cutH + '|' + a, name: 'triangle', finished: [a], angle: 60,
-      cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: step, advance: step, chiral: false,
+      cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: step, advance: step, chiral: false, alternates: true,
     });
   }
 
@@ -316,7 +319,7 @@
     const a = scaledSide((sideA + sideB) / 2, scale), exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
     return stripRecipe(shape, {
       key: 'strip|hdia|' + cutH + '|' + a, name: 'half diamond', finished: [a], angle: 30,
-      cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: cutH * Math.sqrt(3), advance: cutH * Math.sqrt(3), chiral: false, extraOnLongEdge: true,
+      cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: cutH * Math.sqrt(3), advance: cutH * Math.sqrt(3), chiral: false, alternates: true, extraOnLongEdge: true,
     });
   }
 
@@ -333,7 +336,7 @@
     const exactSpacing = 2 * a + 2 * seam * Math.sqrt(3), spacing = roundUp(exactSpacing, EIGHTH_INCH), lead = cutH / Math.sqrt(3);
     return stripRecipe(shape, {
       key: 'strip|hhex|' + cutH + '|' + spacing + '|' + a, name: 'half hexagon', finished: [a, 2 * a], angle: 60,
-      cutH, exactH, spacing, exactSpacing, lead, advance: spacing - lead, chiral: false,
+      cutH, exactH, spacing, exactSpacing, lead, advance: spacing - lead, chiral: false, alternates: true,
     });
   }
 

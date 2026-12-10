@@ -26,6 +26,9 @@
   // A fabric is bought by the yard unless it names a unit this version knows.
   const unitFor = (fabric) => (fabric && precutOf(fabric.boughtAs) ? fabric.boughtAs : 'yd');
 
+  // Charm and layer cake squares, which strips are cut across.
+  const isPrecutSquare = (unit) => unit === 'charm' || unit === 'layerCake';
+
   // Cuts lie side by side across the width of fabric in strips stripHeight tall.
   function stripLayout(recipe, cuts, W, stripHeight, lengthAlongStrip) {
     const perStrip = Q.cutPlan.perStrip(recipe, W, lengthAlongStrip);
@@ -126,12 +129,123 @@
     return { ...row, cuts, ...layout, tooBig: layout.tooBig || !fitsPrecut(layout, precut), unit, width, unitMiss: false };
   }
 
-  // One fabric's rows. When any row is too big for the precut, the whole fabric is planned by the yard, and the
-  // rows that did not fit say so.
-  function planFabric(rows, settings, unit) {
+  // When any row is too big for the precut, the whole fabric is planned by the yard, and the rows that did not fit say so.
+  function plannedInUnit(rows, settings, unit) {
     const planned = rows.map((r) => planRow(r, settings, unit));
     if (!precutOf(unit) || !planned.some((r) => r.tooBig)) return planned;
     return rows.map((r, i) => ({ ...planRow(r, settings), unitMiss: planned[i].tooBig }));
+  }
+
+  // Strips are shared by the yard and in fat quarters; charm squares, layer cakes and jelly rolls keep their own packing.
+  const SHARING_UNITS = ['yd', 'fatQuarter'];
+
+  // One fabric's rows, planned in the unit it is bought in, or by the yard when it falls back, with their strips shared
+  // where the unit allows. A fabric's rows are always planned in one unit.
+  function planFabric(rows, settings, unit) {
+    const planned = plannedInUnit(rows, settings, unit);
+    return planned.length && SHARING_UNITS.includes(planned[0].unit) ? shareStrips(planned) : planned;
+  }
+
+  // ---------------------------------------------------------------- strip sharing
+  // Only squares and rectangles, and squares cut into triangles, give or take; a joined row, a row too big and the
+  // binding never do.
+  const canShare = (row) => row.binding !== true && (row.recipe.kind === 'rect' || row.recipe.kind === 'square-cut') && !row.join && !row.tooBig;
+
+  // The noun a shared cut is counted by: a square cut into triangles is taken as its square. The guide words a taking
+  // row's cuts by it as well.
+  const cutName = (recipe) => (recipe.kind === 'square-cut' ? 'square' : recipe.name);
+
+  // A cut's side along its strip: the side that is not the strip's height. The guide's isWholePrecut reads it too.
+  const alongStrip = (row) => (Math.abs(row.stripHeight - row.recipe.cutH) <= EPS ? row.recipe.cutW : row.recipe.cutH);
+
+  // A row's own cuts, the ones in its own strips: all its cuts less any it took from another row's. The guide's strip
+  // picture draws them by this rule too.
+  const ownCuts = (row) => row.cuts - (row.takes ? row.takes.cuts : 0);
+  // How many of a row's own cuts its last strip holds; perStrip when it is full. Only for a row with strips.
+  const cutsInLastStrip = (row) => ownCuts(row) - (row.strips - 1) * row.perStrip;
+
+  // What is left of a row's strips past its own cuts: the width left on each full strip and how many full strips there
+  // are, and the width left on the last strip, 0 when that one is full too.
+  function stripsLeft(row) {
+    const along = alongStrip(row), inLast = cutsInLastStrip(row), isLastFull = inLast === row.perStrip;
+    return {
+      fullW: row.width - row.perStrip * along,
+      full: isLastFull ? row.strips : row.strips - 1,
+      lastW: isLastFull ? 0 : row.width - inLast * along,
+      height: row.stripHeight,
+    };
+  }
+
+  // The cuts lying `along` × `across` that a piece of strip width × height holds.
+  const holds = (width, height, along, across) => Q.cutPlan.fitsAcross(width, along) * Q.cutPlan.fitsAcross(height, across);
+
+  // Up to `wanted` cuts lying along × across taken from what is left: from the last strip first, then from as few full
+  // strips as the rest needs.
+  function takeOneWay(left, wanted, along, across) {
+    const lastHolds = left.lastW > 0 ? holds(left.lastW, left.height, along, across) : 0;
+    const perFullEnd = left.full > 0 ? holds(left.fullW, left.height, along, across) : 0;
+    const lastEnd = Math.min(wanted, lastHolds), rest = wanted - lastEnd;
+    const fullEnds = perFullEnd ? Math.min(left.full, Math.ceil(rest / perFullEnd)) : 0;
+    return { cutW: along, cutH: across, lastEnd, fullEnds, perFullEnd, cuts: lastEnd + Math.min(rest, fullEnds * perFullEnd), ends: (lastEnd ? 1 : 0) + fullEnds };
+  }
+
+  // What taker would take from what is left of giver's strips, or null when nothing fits. The cut may lie either way
+  // round, one way for the whole take: the way that takes more cuts, then the one using fewer strips, then the way the
+  // taker's cuts lie in its own strips (along it, its strips' height across).
+  function takeFrom(giver, taker) {
+    const left = stripsLeft(giver), along = alongStrip(taker);
+    const own = takeOneWay(left, taker.cuts, along, taker.stripHeight), turned = takeOneWay(left, taker.cuts, taker.stripHeight, along);
+    const isTurnedBetter = turned.cuts > own.cuts || (turned.cuts === own.cuts && turned.ends < own.ends);
+    const take = isTurnedBetter ? turned : own;
+    return take.cuts > 0 ? { ...take, left } : null;
+  }
+
+  // The taker's strips once some of its cuts come from another row's: the rest in its own strips, the same way round as
+  // before (Call C-1), so a take that helps saves a whole strip.
+  function stripsAfterTaking(taker, taken) {
+    const rest = taker.cuts - taken, strips = Math.ceil(rest / taker.perStrip);
+    return { strips, lengthUsed: strips * taker.stripHeight, usedWidth: strips === 1 ? rest * alongStrip(taker) : null };
+  }
+
+  // What a giving row tells the guide about its take. trimTo: with one row of cuts across a taller strip, what is left is
+  // cut down to the cuts' height first; with two or more rows across nothing is trimmed.
+  function givesOf(take, takerAt, takerRecipe) {
+    const { left } = take, isOneRowAcross = Q.cutPlan.fitsAcross(left.height, take.cutH) === 1;
+    return {
+      to: takerAt, name: cutName(takerRecipe), cutW: take.cutW, cutH: take.cutH, endW: left.fullW, endH: left.height,
+      lastEnd: take.lastEnd, lastEndW: left.lastW, fullEnds: take.fullEnds, perFullEnd: take.perFullEnd, cuts: take.cuts,
+      trimTo: isOneRowAcross && left.height - take.cutH > EPS ? take.cutH : null,
+    };
+  }
+
+  // Taller strips give first; then rows with more cuts; then the planned order.
+  function givingOrder(rows) {
+    return rows.map((_, i) => i).filter((i) => canShare(rows[i]))
+      .sort((a, b) => rows[b].stripHeight - rows[a].stripHeight || rows[b].cuts - rows[a].cuts || a - b);
+  }
+
+  // One fabric's planned rows, all in one unit, with smaller cuts taken from what is left of larger rows' strips where
+  // that saves the taking row a strip. New rows in the same order; the rows given are left alone. Going down the giving
+  // order, each row with strips offers what is left of them to each later row that has not taken yet, and the first
+  // whose length would fall takes as many cuts as fit. A row takes from one row and gives to one row; a row that took
+  // gives from the strips it has left. The giver gains `gives` (to: the taker's index) and no used width; the taker
+  // gains `takes` (from: the giver's index; ends: the strips it takes from) and its lowered strips.
+  function shareStrips(rows) {
+    const shared = rows.map((row) => ({ ...row }));
+    const order = givingOrder(shared);
+    order.forEach((giverAt, place) => {
+      if (shared[giverAt].strips === 0) return;
+      for (const takerAt of order.slice(place + 1)) {
+        const giver = shared[giverAt], taker = shared[takerAt];
+        const take = taker.takes ? null : takeFrom(giver, taker);
+        const after = take && stripsAfterTaking(taker, take.cuts);
+        if (!after || after.lengthUsed >= taker.lengthUsed - EPS) continue;
+        shared[takerAt] = { ...taker, ...after, takes: { from: giverAt, cuts: take.cuts, ends: take.ends } };
+        shared[giverAt] = { ...giver, usedWidth: null, gives: givesOf(take, takerAt, taker.recipe) };
+        return;
+      }
+    });
+    return shared;
   }
 
   // ---------------------------------------------------------------- amounts
@@ -224,6 +338,18 @@
     };
   }
 
+  // Whether a charm or layer cake fabric's rows, each cut from squares of its own, would take more squares than the
+  // fabric is counted in: packedPrecuts fits all its strips into the squares together, tallest first, so shorter strips
+  // fill the room taller ones leave. Only the rows of pieces count: no binding is cut from squares. A row too big for
+  // its square (only a caller of fabricAmounts can hand one in) counts its strips, as packedPrecuts does.
+  function sharesPrecuts(rows, amount) {
+    if (!isPrecutSquare(amount.unit)) return false;
+    const length = UNITS[amount.unit].length;
+    const ownSquares = rows.filter((r) => r.binding !== true)
+      .reduce((sum, r) => sum + Q.cutPlan.roundUp(r.strips / Math.max(1, Q.cutPlan.fitsAcross(length, r.stripHeight)), 1), 0);
+    return ownSquares > amount.value;
+  }
+
   // Rows arrive grouped by fabric (Q.cutPlan.rows sorts them), so consecutive rows of one fabric make one entry.
   function fabricAmounts(plannedRows, settings) {
     const groups = [];
@@ -232,7 +358,10 @@
       if (last && last.fabricId === r.fabricId) last.rows.push(r);
       else groups.push({ fabricId: r.fabricId, rows: [r] });
     }
-    return groups.map((g) => ({ ...g, amount: amountFor(g.rows, settings) }));
+    return groups.map((g) => {
+      const amount = amountFor(g.rows, settings);
+      return { ...g, amount, sharesPrecuts: sharesPrecuts(g.rows, amount) };
+    });
   }
 
   // ---------------------------------------------------------------- backing, binding, batting
@@ -360,5 +489,5 @@
     };
   }
 
-  Q.yardage = { units: UNITS, unitFor, planRow, planFabric, fabricAmounts, quiltBox, backingOptions, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
+  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, planRow, planFabric, shareStrips, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, quiltBox, backingOptions, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
 })((window.Q = window.Q || {}));

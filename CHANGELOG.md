@@ -7,6 +7,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- **Cutting guide:** each row shows its strip drawn to scale, with the cuts, what goes to the next
+  row, what is trimmed and what is left over, on screen and on paper. Quilting words in Tips says
+  what its marks mean.
+
+### Changed
+
+- **Cutting guide:** a smaller cut is taken from what is left of a larger row's strips when that
+  saves a strip, by the yard and by the fat quarter, so some fabric amounts go down; the row says
+  where its cuts come from, and the row it takes from says what to cut for it.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
