@@ -383,6 +383,11 @@
           <small class="cg-setting-msg" id="cg-binding-msg" role="alert"></small>
         </div>
         <div class="cg-setting">
+          <label class="field inline"><span>Binding fabric</span>
+            <select id="cg-binding-fabric"></select>
+          </label>
+        </div>
+        <div class="cg-setting">
           <label class="field inline"><span>Make</span>
             <input type="text" inputmode="numeric" id="cg-copies" data-setting="copies" autocomplete="off" aria-describedby="cg-copies-msg">
             <span>copies of this design</span>
@@ -391,7 +396,7 @@
         </div>
         <button class="btn primary" id="cutting-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
       </div>
-      <div id="cutting-page"></div>
+      <div id="cutting-page" tabindex="-1"></div>
     </div>
   </dialog>
 
@@ -443,7 +448,7 @@
         <p class="tool-line" id="border-line" role="status"></p>
         <button class="btn sm" type="button" id="border-show" hidden>Show</button>
       </div>
-      <p class="hint">Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length.</p>
+      <p class="hint">Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length. The corners are butted: each strip ends square against the next. To mitre them instead (a 45° seam at each corner), cut every strip as long as its side of the quilt plus twice the border's width, plus 3″, and buy for that extra length.</p>
     </div>
     <footer class="modal-foot">
       <span class="spacer"></span>

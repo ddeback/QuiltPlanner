@@ -7,36 +7,14 @@
 
   const TYPE_A_SIZE = 'Type a size such as 2.5 or 2 1/2';
   const TYPE_BLOCK_COUNTS = 'Type how many blocks the quilt has across and down';
-  const FRACTION_GLYPHS = { '⅛': 1 / 8, '¼': 1 / 4, '⅜': 3 / 8, '½': 1 / 2, '⅝': 5 / 8, '¾': 3 / 4, '⅞': 7 / 8 };
   // iOS smart punctuation can turn a typed " into ” or “ (not checked on a device).
   const UNIT = /(?:″|"|”|“|in)$/;
-  const DECIMAL = /^(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/;
-  const FRACTION = /^([0-9]+)\/([0-9]+)$/;
-  const WHOLE_AND_FRACTION = /^([0-9]+)[ -]([0-9]+)\/([0-9]+)$/;
-  const WHOLE_AND_GLYPH = /^(?:([0-9]+)[ -]?)?([⅛¼⅜½⅝¾⅞])$/;
   const COUNT = /^[0-9]+$/;
 
-  const properFraction = (top, bottom) => (+top >= 1 && +top < +bottom ? top / bottom : null);
-
-  // Each form is matched as a whole pattern, so Number() only ever sees digits and one point.
-  function inchesOf(text) {
-    if (DECIMAL.test(text)) return Number(text.replace(',', '.'));
-    let m = FRACTION.exec(text);
-    if (m) return properFraction(m[1], m[2]);
-    m = WHOLE_AND_FRACTION.exec(text);
-    if (m) {
-      const fraction = properFraction(m[2], m[3]);
-      return fraction === null ? null : Number(m[1]) + fraction;
-    }
-    m = WHOLE_AND_GLYPH.exec(text);
-    if (m) return Number(m[1] || 0) + FRACTION_GLYPHS[m[2]];
-    return null;
-  }
-
-  // Number() reads a long enough run of digits as Infinity, so a size or count must also be finite.
+  // A size is the number Q.cutPlan.readNumber reads once any inch mark is taken off, and must be above 0.
   function parseInches(raw) {
-    const value = inchesOf(String(raw).trim().replace(UNIT, '').trim());
-    return Number.isFinite(value) && value > 0 ? value : null;
+    const value = Q.cutPlan.readNumber(String(raw).trim().replace(UNIT, ''));
+    return value !== null && value > 0 ? value : null;
   }
 
   function parseCount(raw) {

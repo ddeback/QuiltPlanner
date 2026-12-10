@@ -72,11 +72,18 @@
     };
   }
 
-  // Cutting settings are saved with the project but kept out of undo history, like the layout lock.
+  // The cutting guide's fields: its settings, and its state, what the quilter chooses or notes in the guide (the binding
+  // fabric, the amounts on hand, the rows ticked as cut). Both are saved with the quilt but kept out of undo history, like
+  // the layout lock. A quilt holds a field of the guide's state only while it has something in it.
   const CUTTING_FIELDS = Q.cutPlan.settingFields.map((f) => f.field);
-  const isCuttingField = (key) => CUTTING_FIELDS.includes(key);
-  const cuttingSettingsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isCuttingField(k)));
-  const withoutCuttingSettings = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isCuttingField(k)));
+  const GUIDE_STATE_FIELDS = ['bindingFabricId', 'onHand', 'cutDone'];
+  const isGuideField = (key) => CUTTING_FIELDS.includes(key) || GUIDE_STATE_FIELDS.includes(key);
+  const guideFieldsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isGuideField(k)));
+  const withoutGuideFields = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isGuideField(k)));
+  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+  // '', null, undefined or an object with no key: nothing to keep.
+  const isEmptyGuideValue = (value) =>
+    value === '' || value === null || value === undefined || (isPlainObject(value) && Object.keys(value).length === 0);
 
   const UNTITLED = 'Untitled quilt';
   // A quilt's name as it opens: the text given, when it is text with something in it.
@@ -159,7 +166,7 @@
   // The snapshot in its two parts: the quilt's name and fields, and its pieces and libraries. Joined, they are the one
   // JSON object snapshot() has always written.
   function snapshotParts() {
-    const fields = JSON.stringify({ name: state.name, quilt: withoutCuttingSettings(state.quilt) });
+    const fields = JSON.stringify({ name: state.name, quilt: withoutGuideFields(state.quilt) });
     const piecesAndLibraries = piecesAndLibrariesPart();
     return { piecesAndLibraries, whole: `${fields.slice(0, -1)},${piecesAndLibraries.slice(1)}` };
   }
@@ -206,7 +213,7 @@
   function restore(snap) {
     const s = JSON.parse(snap);
     state.name = s.name;
-    state.quilt = { ...s.quilt, ...cuttingSettingsOf(state.quilt) };
+    state.quilt = { ...s.quilt, ...guideFieldsOf(state.quilt) };
     state.shapes = s.shapes;
     restoreFabrics(s.fabrics);
     state.pieces = s.pieces;
@@ -541,6 +548,7 @@
   // least MIN_STORED_STEP, else the default quilt's, uncounted: such a step was never usable. A cutting setting that is
   // a quoted number becomes its number; any other value is left to Q.cutPlan.settings, which replaces what it cannot
   // use. Its background and seam colour must be hex colours, else the default quilt's: they are written into markup.
+  // Each field of the guide's state it holds is cleaned by its own rule (GUIDE_STATE_REPAIRS), never counted.
   function repairQuilt(quilt, repairs) {
     const fallback = defaultQuilt();
     const repaired = { ...fallback, ...quilt };
@@ -555,7 +563,64 @@
     }
     for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
     for (const key of ['background', 'seamColor']) repaired[key] = colourOr(repaired[key], fallback[key]);
+    for (const [key, repair] of Object.entries(GUIDE_STATE_REPAIRS)) {
+      if (hasOwn(repaired, key)) putGuideField(repaired, key, repair(repaired[key]));
+    }
     return repaired;
+  }
+
+  // How a field of the guide's state opens: its rule gives the value to keep, or an empty one (undefined) to remove it.
+  // None is counted as a repair: the guide works as well without it. A binding fabric is kept when it is an id, an
+  // amount on hand when its key is one, even an id that names no fabric now, and a tick whatever row its key names, so
+  // an undo that brings the fabric or the row back finds it again.
+  const GUIDE_STATE_REPAIRS = {
+    bindingFabricId: (value) => (isId(value) ? value : undefined),
+    onHand: (value) => (isPlainObject(value) ? cleanedOnHand(value) : undefined),
+    cutDone: (value) => (isPlainObject(value) ? cleanedCutDone(value) : undefined),
+  };
+
+  // Keys that would reach an object's prototype when assigned; "__proto__" also matches the id pattern.
+  const PROTOTYPE_KEYS = ['__proto__', 'constructor', 'prototype'];
+
+  // A map of the guide's state built afresh from its own entries, in their order, keeping at most max of those that
+  // isKept(key, value) accepts, each as entryOf(value) gives it; nothing in the file reaches the map's prototype.
+  function cleanedMap(map, max, isKept, entryOf) {
+    const cleaned = {};
+    let kept = 0;
+    for (const key of Object.keys(map)) {
+      if (kept === max) break;
+      if (PROTOTYPE_KEYS.includes(key) || !isKept(key, map[key])) continue;
+      cleaned[key] = entryOf(map[key]);
+      kept += 1;
+    }
+    return cleaned;
+  }
+
+  // The amounts on hand, by Q.cutPlan.onHandRules: at most maxFabrics entries, keyed by fabric id, each { amount, unit }
+  // with an amount from 0 to maxAmount, whole in any unit but the yard.
+  const cleanedOnHand = (map) => cleanedMap(map, Q.cutPlan.onHandRules.maxFabrics, (key, entry) => isId(key) && isOnHandEntry(entry),
+    (entry) => ({ amount: entry.amount, unit: entry.unit }));
+
+  // The ticks, by Q.cutPlan.tickRules: at most maxRows entries, each a row key the guide made (never read here) with
+  // the count the row had when ticked.
+  const cleanedCutDone = (map) => cleanedMap(map, Q.cutPlan.tickRules.maxRows, isTick, (count) => count);
+
+  function isTick(key, count) {
+    const rules = Q.cutPlan.tickRules;
+    return key.length <= rules.maxKeyLength && key.includes(rules.keySeparator) && Number.isInteger(count) && count >= 1 && count <= rules.maxCount;
+  }
+
+  function isOnHandEntry(entry) {
+    if (!isPlainObject(entry) || !hasOwn(entry, 'amount') || !hasOwn(entry, 'unit')) return false;
+    const { amount, unit } = entry, rules = Q.cutPlan.onHandRules;
+    return rules.units.includes(unit) && typeof amount === 'number' && amount >= 0 && amount <= rules.maxAmount &&
+      (unit === 'yard' || Number.isInteger(amount));
+  }
+
+  // Puts a field of the guide's state on the quilt, or removes it when the value is empty.
+  function putGuideField(quilt, key, value) {
+    if (isEmptyGuideValue(value)) delete quilt[key];
+    else quilt[key] = value;
   }
 
   // A solid fabric's colour the same way, else a mid grey. A picture's width, in inches, must be a number above 0 (a
@@ -873,7 +938,15 @@
   }
 
   function setCuttingSettings(changes) {
-    for (const key of CUTTING_FIELDS) if (Object.prototype.hasOwnProperty.call(changes, key)) state.quilt[key] = changes[key];
+    for (const key of CUTTING_FIELDS) if (hasOwn(changes, key)) state.quilt[key] = changes[key];
+    saveProject();
+    emit('cutting');
+  }
+
+  // Each field of the guide's state that `changes` names is put on the quilt, or removed when its value is empty. Like
+  // the guide's settings it is saved at once and is no undo step, and it may change while the layout is locked.
+  function setGuideState(changes) {
+    for (const key of GUIDE_STATE_FIELDS) if (hasOwn(changes, key)) putGuideField(state.quilt, key, changes[key]);
     saveProject();
     emit('cutting');
   }
@@ -927,6 +1000,7 @@
     pieceOrLibraryEdits: () => pieceOrLibraryEdits,
     setLocked,
     setCuttingSettings,
+    setGuideState,
     load,
     newProject,
     saveNow,

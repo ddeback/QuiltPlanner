@@ -80,7 +80,51 @@
     return 'about ' + eighthsText(Math.max(1, n)) + '″';
   }
 
-  const formatYards = (x) => eighthsText(Math.round(x * 8)) + ' yd';
+  // A number to the nearest eighth, as a ruler reads it: 1.375 -> '1⅜'.
+  const formatEighths = (x) => eighthsText(Math.round(x * 8));
+  const formatYards = (x) => formatEighths(x) + ' yd';
+
+  // The format's rules for the amounts on hand the cutting guide keeps (quilt.onHand): at most maxFabrics entries, an
+  // amount from 0 to maxAmount, in one of units, named as a fabric's boughtAs names them (the schema's BoughtAs).
+  const ON_HAND_RULES = Object.freeze({
+    maxFabrics: 500, maxAmount: 1000, units: Object.freeze(['yard', 'fatQuarter', 'charm', 'layerCake', 'jellyRoll']),
+  });
+
+  // The format's rules for the rows the cutting guide keeps ticked as cut (quilt.cutDone): at most maxRows entries, each
+  // a row key of at most maxKeyLength characters holding keySeparator, with a count from 1 to maxCount.
+  const TICK_RULES = Object.freeze({ maxRows: 2000, maxKeyLength: 200, maxCount: 1000000, keySeparator: '|' });
+
+  // ---------------------------------------------------------------- typed numbers
+  // The forms the size boxes read: 2, 2.5, 2,5, .5, 3/4, 1 1/2, 1-1/2, 1½, ½. A fraction is a proper one.
+  const DECIMAL = /^(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/;
+  const FRACTION = /^([0-9]+)\/([0-9]+)$/;
+  const WHOLE_AND_FRACTION = /^([0-9]+)[ -]([0-9]+)\/([0-9]+)$/;
+  const WHOLE_AND_GLYPH = /^(?:([0-9]+)[ -]?)?([⅛¼⅜½⅝¾⅞])$/;
+  const FRACTION_GLYPHS = { '⅛': 1 / 8, '¼': 1 / 4, '⅜': 3 / 8, '½': 1 / 2, '⅝': 5 / 8, '¾': 3 / 4, '⅞': 7 / 8 };
+
+  const properFraction = (top, bottom) => (+top >= 1 && +top < +bottom ? top / bottom : null);
+
+  // Each form is matched as a whole pattern, so Number() only ever sees digits and one point.
+  function numberOf(text) {
+    if (DECIMAL.test(text)) return Number(text.replace(',', '.'));
+    let m = FRACTION.exec(text);
+    if (m) return properFraction(m[1], m[2]);
+    m = WHOLE_AND_FRACTION.exec(text);
+    if (m) {
+      const fraction = properFraction(m[2], m[3]);
+      return fraction === null ? null : Number(m[1]) + fraction;
+    }
+    m = WHOLE_AND_GLYPH.exec(text);
+    if (m) return Number(m[1] || 0) + FRACTION_GLYPHS[m[2]];
+    return null;
+  }
+
+  // The number typed in one of those forms, 0 included, else null. No unit is taken off: the box that reads it does
+  // that. Number() reads a long enough run of digits as Infinity, so the number must also be finite.
+  function readNumber(text) {
+    const value = numberOf(String(text).trim());
+    return Number.isFinite(value) ? value : null;
+  }
 
   const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= SAME_LENGTH;
 
@@ -414,15 +458,16 @@
   // recipe key with different hands are mirror images of each other.
   const pieceHand = (piece, recipe) => recipe.chiral && (recipe.kind === 'template' && recipe.ownReversed) !== isFlipped(piece);
 
-  // Whether the piece is cut reversed, and the recipe its row describes. The first piece of a key (in any fabric)
-  // sets the plain hand, so a quilt with one hand never says reversed; a reversed row describes that piece's
-  // cut, the one the quilter turns over. plainHands: recipe key -> { hand, recipe }.
+  // The hand the piece is cut in, whether that is the quilt's second hand (reversed), and the recipe its row describes.
+  // The first piece of a key (in any fabric) sets the plain hand, so a quilt with one hand never says reversed, even when
+  // every piece is mirrored; a reversed row describes that piece's cut, the one the quilter turns over.
+  // plainHands: recipe key -> { hand, recipe }.
   function handedness(piece, recipe, plainHands) {
-    if (!recipe.chiral) return { reversed: false, recipe };
     const hand = pieceHand(piece, recipe);
+    if (!recipe.chiral) return { hand, reversed: false, recipe };
     if (!plainHands.has(recipe.key)) plainHands.set(recipe.key, { hand, recipe });
     const plain = plainHands.get(recipe.key);
-    return hand === plain.hand ? { reversed: false, recipe } : { reversed: true, recipe: plain.recipe };
+    return hand === plain.hand ? { hand, reversed: false, recipe } : { hand, reversed: true, recipe: plain.recipe };
   }
 
   // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
@@ -450,11 +495,12 @@
         continue;
       }
       const fabricId = fabricOrder.has(piece.fabricId) ? piece.fabricId : null;
-      const { reversed, recipe: rowRecipe } = handedness(piece, recipe, plainHands);
+      // A row's pieces share one recipe key and one of its hands, so its first piece gives the row's hand.
+      const { hand, reversed, recipe: rowRecipe } = handedness(piece, recipe, plainHands);
       const groupKey = (fabricId === null ? '-' : '+' + fabricId) + '\n' + recipe.key + '\n' + reversed;
       let row = groups.get(groupKey);
       if (!row) {
-        row = { fabricId, count: 0, pieceIds: [], reversed, recipe: rowRecipe, flags: { template: rowRecipe.kind === 'template', odd: rowRecipe.odd } };
+        row = { fabricId, count: 0, pieceIds: [], hand, reversed, recipe: rowRecipe, flags: { template: rowRecipe.kind === 'template', odd: rowRecipe.odd } };
         groups.set(groupKey, row);
       }
       row.pieceIds.push(piece.id);
@@ -469,7 +515,7 @@
   }
 
   Q.cutPlan = {
-    settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatYards, cleanOutline,
+    settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
     fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, overCut, oddMargin: ODD_MARGIN, isFlipped, pieceHand, rows,
   };
 })((window.Q = window.Q || {}));

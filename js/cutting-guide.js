@@ -1,4 +1,5 @@
-/* Cutting guide: the dialog, its settings boxes, the quilt picture and printing. The page itself is built by js/cutting-page.js. */
+/* Cutting guide: the dialog, its settings boxes, the HAVE boxes' and the tick boxes' saving, Clear ticks, the page's
+ * redraws, the quilt picture and printing. The page itself is built by js/cutting-page.js. */
 (function (Q) {
   'use strict';
 
@@ -70,20 +71,49 @@
     return Q.cuttingPage.guideHtml(Q.cuttingPage.build(state), state, ui.swatchStyle, { print: true, picture });
   };
 
-  // A box being typed in keeps its text; the others show the setting in use.
+  // The setting boxes sit outside the page, so a notice shows them at once, rebuilding nothing: a box being typed in
+  // keeps its text, the others show the setting in use.
   function showSettings(settings) {
     for (const input of ui.settingInputs) {
       if (input !== document.activeElement) input.value = String(settings[settingField(input.dataset.setting).key]);
     }
   }
 
-  // Returns false, after telling the quilter, when the guide could not be built.
-  function render() {
+  // The binding fabric list is brought up to date in place: only an option whose place, label or disabled state has
+  // changed is rewritten, so the list keeps its value and the focus while the guide redraws, and its letters never go
+  // stale. It shows the saved choice, even one that cannot be chosen now (its label says why); a choice whose fabric is
+  // gone shows Not chosen. With Make over 1 there is no binding to count, so the setting is hidden.
+  function showBindingList(state, guide) {
+    const list = ui.bindingList;
+    if (!list) return; // the test page's mock dialog has none
+    const options = Q.cuttingPage.bindingOptions(state, guide);
+    options.forEach((option, i) => writeOption(list, i, option));
+    while (list.options.length > options.length) list.options[list.options.length - 1].remove();
+    const saved = state.quilt.bindingFabricId;
+    const value = options.some((o) => o.value === saved) ? saved : '';
+    if (list.value !== value) list.value = value;
+    list.closest('.cg-setting').hidden = guide.settings.copies > 1;
+  }
+
+  function writeOption(list, index, { value, label, disabled }) {
+    const option = list.options[index] || list.appendChild(document.createElement('option'));
+    if (option.getAttribute('value') !== value) option.value = value;
+    if (option.textContent !== label) option.textContent = label;
+    if (option.disabled !== disabled) option.disabled = disabled;
+  }
+
+  function onBindingFabricChange() {
+    Q.store.setGuideState({ bindingFabricId: ui.bindingList.value });
+  }
+
+  // Draws the page, and brings the binding fabric list up to date with it, from the quilt as it is now. Returns false,
+  // after telling the quilter, when the guide could not be built.
+  function drawPage() {
     try {
       const state = Q.store.state;
       ui.guide = Q.cuttingPage.build(state);
-      ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, { picture: ui.picture });
-      showSettings(ui.guide.settings);
+      ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, { picture: ui.picture, refusal: ui.refusal });
+      showBindingList(state, ui.guide);
       return true;
     } catch (err) {
       reportError(err);
@@ -91,8 +121,212 @@
     }
   }
 
-  // One picture per opening: re-renders reuse it, the next opening draws a fresh one. A picture that arrives
-  // after its opening has closed is released at once; the current one is released when the dialog closes.
+  // Opening draws the page at once, with no refusal left from the last opening.
+  function openGuide() {
+    clearSettingMessages(ui.settingInputs);
+    ui.refusal = null;
+    ui.handledBox = null;
+    ui.focusFirstTick = false;
+    showSettings(Q.cutPlan.settings(Q.store.state.quilt));
+    if (!drawPage()) return;
+    ui.dialog.showModal();
+    startPicture();
+  }
+
+  // ---------------------------------------------------------------- redraws
+  // A store notice redraws the page on the next frame, never at once. In Chromium a box left by Tab or by a click sends
+  // change after the focus has left it and before the next control has it, and a press that begins on a control the
+  // redraw then removes never becomes a click. Only the page is rebuilt, so while a press on the page is under way
+  // (pointerdown in #cutting-page to pointerup or pointercancel) the redraw waits until one task after the press ends,
+  // so that its click has run. Asks made while a redraw is waiting are that redraw; asks made during one become one more
+  // after it.
+  function askRedraw() {
+    const r = ui.redraws;
+    if (r.drawing) {
+      r.again = true;
+      return;
+    }
+    if (r.waiting) return;
+    r.waiting = true;
+    if (!r.pressing) r.frame = requestAnimationFrame(redrawWaiting);
+  }
+
+  function redrawWaiting() {
+    const r = ui.redraws;
+    r.frame = 0;
+    r.task = 0;
+    if (!r.waiting || r.pressing || !ui.dialog.open) return;
+    r.waiting = false;
+    r.drawing = true;
+    try {
+      redraw();
+    } finally {
+      r.drawing = false;
+    }
+    if (r.again) {
+      r.again = false;
+      askRedraw();
+    }
+  }
+
+  // Bound on the page alone: only a primary-button press there can lose its click to a redraw. A right-button press
+  // opens a context menu, and a press on a settings list opens its popup; either may take the release, and a popup
+  // closed with Escape sends none, so neither may hold the redraws. The settings sit outside the page, and a redraw
+  // never removes them.
+  function startPress(e) {
+    if (e.button !== 0) return;
+    const r = ui.redraws;
+    r.pressing = true;
+    cancelAnimationFrame(r.frame);
+    r.frame = 0;
+  }
+
+  // Also run on the window's blur and on a context menu, so a press whose end the page never sees cannot hold the redraws.
+  function endPress() {
+    const r = ui.redraws;
+    if (!r.pressing) return;
+    r.pressing = false;
+    if (r.waiting && !r.task) r.task = setTimeout(redrawWaiting, 0);
+  }
+
+  // When the guide closes, a waiting redraw is dropped and a press under way no longer holds the next.
+  function dropRedraws() {
+    const r = ui.redraws;
+    cancelAnimationFrame(r.frame);
+    clearTimeout(r.task);
+    Object.assign(r, { waiting: false, drawing: false, again: false, pressing: false, frame: 0, task: 0 });
+  }
+
+  // The data attributes a control in the page is known by, from one drawing of the page to the next: a HAVE box's
+  // data-have, a tick box's data-row, a Show button's data-check, Clear ticks' data-action.
+  const CONTROL_KEYS = ['have', 'row', 'check', 'action'];
+  const CONTROLS = CONTROL_KEYS.map((key) => '[data-' + key + ']').join(', ');
+
+  // The control in the page that has the focus, as a redraw puts it back: its data attributes and, for a HAVE box, its
+  // text and selection. null when the focus is not inside the page.
+  function focusedControl() {
+    const el = document.activeElement;
+    if (!el || el === ui.page || !ui.page.contains(el)) return null;
+    const keys = Object.fromEntries(CONTROL_KEYS.map((key) => [key, el.dataset[key]]));
+    const box = el.dataset.have === undefined ? null : { value: el.value, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection };
+    return { keys, box };
+  }
+
+  // Draws the page again and puts the focus back on the control that had it, found by comparing data attributes, never
+  // by a selector built from a key; after Clear ticks, on the first tick box. When that control is gone, on the page
+  // itself, never the body. Neither scrolls.
+  function redraw() {
+    const focused = focusedControl(), handled = ui.handledBox, toFirstTick = ui.focusFirstTick;
+    ui.handledBox = null;
+    ui.focusFirstTick = false;
+    if (!drawPage()) return;
+    if (toFirstTick) {
+      focusInPage(ui.page.querySelector('[data-row]'));
+      return;
+    }
+    if (!focused) return;
+    const control = [...ui.page.querySelectorAll(CONTROLS)].find((el) => CONTROL_KEYS.every((key) => el.dataset[key] === focused.keys[key]));
+    focusInPage(control);
+    if (control && focused.box) putBackBox(control, focused.box, focused.keys.have === handled);
+  }
+
+  // control: a control in the page, or none, which leaves the focus on the page itself.
+  function focusInPage(control) {
+    (control || ui.page).focus({ preventScroll: true });
+  }
+
+  // A HAVE box gets back its text and its selection: Tab selects the whole text of the box it reaches, and a caret alone
+  // would make the next key add to it. A text its own handler has just saved is not put back, so the box
+  // shows the page's text (1½ after 1 1/2), with the caret at its end.
+  function putBackBox(box, typed, handled) {
+    if (handled) {
+      box.setSelectionRange(box.value.length, box.value.length);
+      return;
+    }
+    box.value = typed.value;
+    box.setSelectionRange(typed.start, typed.end, typed.direction);
+  }
+
+  // The guide as the quilt is now, for a handler to act on. ui.guide is the page as last drawn, which stays a frame old
+  // while a redraw waits, and longer while a press holds it.
+  const guideNow = () => Q.cuttingPage.build(Q.store.state);
+
+  // ---------------------------------------------------------------- HAVE boxes
+  const haveMessageLine = () => ui.page.querySelector('.cg-have-msg');
+
+  // A HAVE box's amount is saved, in the unit the guide counts its fabric in now, or refused with why, and nothing is
+  // drawn here: the store's notice asks for the redraw, which shows the amount as the guide writes it. A refusal changes
+  // nothing in the store, so nothing is redrawn: the box goes back to the page's text, the saved amount, and its line
+  // keeps saying why through later redraws, until an amount is accepted or the guide is opened again.
+  function saveHaveBox(box) {
+    const fabric = guideNow().fabrics.find((f) => f.fabricId === box.dataset.have);
+    if (!fabric) return;
+    const typed = Q.cuttingPage.acceptOnHand(box.value, fabric.amount.unit);
+    const change = typed.ok ? Q.cuttingPage.onHandAfter(Q.store.state, { fabricId: fabric.fabricId, unit: fabric.amount.unit, amount: typed.amount }) : typed;
+    if (!change.ok) {
+      refuseHaveBox(box, change.message);
+      return;
+    }
+    ui.handledBox = box.dataset.have;
+    ui.refusal = null;
+    const line = haveMessageLine();
+    if (line) line.textContent = '';
+    Q.store.setGuideState({ onHand: change.onHand });
+  }
+
+  // The line already on the page says why, so a screen reader announces it; the box is marked as refused and shows the
+  // page's text again.
+  function refuseHaveBox(box, message) {
+    ui.refusal = { fabricId: box.dataset.have, message };
+    box.value = box.defaultValue;
+    box.setAttribute('aria-invalid', 'true');
+    box.setAttribute('aria-describedby', haveMessageLine().id);
+    haveMessageLine().textContent = message;
+  }
+
+  function onPageChange(e) {
+    if (e.target.dataset.have !== undefined) saveHaveBox(e.target);
+    else if (e.target.dataset.row !== undefined) saveTick(e.target);
+  }
+
+  // ---------------------------------------------------------------- ticks
+  // A tick saves the count its row has now, from the quilt as it is now (a redraw may still be waiting), and nothing is
+  // drawn here: the store's notice asks for the redraw, which keeps the focus on the box. A row gone since the page was
+  // drawn saves nothing, and the redraw shows the quilt as it is. A tick past the format's limit is refused and said.
+  function saveTick(box) {
+    const guide = guideNow();
+    const row = guide.fabrics.flatMap((f) => f.rows).find((r) => r.key === box.dataset.row);
+    if (!row) {
+      askRedraw();
+      return;
+    }
+    const change = Q.cuttingPage.cutDoneAfter(Q.store.state, guide, { key: row.key, count: box.checked ? row.tick.count : null });
+    if (!change.ok) {
+      box.checked = false;
+      Q.ui.toast(change.message);
+      return;
+    }
+    Q.store.setGuideState({ cutDone: change.cutDone });
+  }
+
+  // Clear ticks asks first, counting the ticks the quilt has now; on OK every tick goes, and the redraw puts the focus on
+  // the first tick box.
+  async function clearTicks() {
+    const ok = await Q.ui.confirm(Q.cuttingPage.clearTicksQuestion(guideNow()), 'Clear ticks', true);
+    if (!ok || !ui.dialog.open) return;
+    ui.focusFirstTick = true;
+    Q.store.setGuideState({ cutDone: {} });
+  }
+
+  // Ctrl+P and Print send no change event: a HAVE box still being typed in, whose text is not the page's, is saved first.
+  function saveFocusedHaveBox() {
+    const box = document.activeElement;
+    if (box && ui.page.contains(box) && box.dataset.have !== undefined && box.value !== box.defaultValue) saveHaveBox(box);
+  }
+
+  // ---------------------------------------------------------------- picture on the page
+  // One picture per opening: redraws reuse it, the next opening draws a fresh one. A picture that arrives after its
+  // opening has closed is released at once; the current one is released when the dialog closes.
   function startPicture() {
     const opening = ++ui.opening;
     ui.picture = '';
@@ -105,13 +339,22 @@
         }
         ui.picture = url;
         ui.printBtn.disabled = false;
-        if (url && ui.dialog.open) render();
+        if (url && ui.dialog.open) showPicture();
         return url;
       });
   }
 
+  // The picture goes into its own place, from the guide as it is now, and the rest of the page is left as it is, so a box
+  // being typed in keeps its focus and its text. A quilt with no pieces has no place for it.
+  function showPicture() {
+    const place = ui.page.querySelector('.cg-picture-slot');
+    if (!place) return;
+    place.innerHTML = Q.cuttingPage.pictureHtml(ui.guide, Q.store.state, ui.swatchStyle, ui.picture);
+    place.hidden = false;
+  }
+
   async function print() {
-    saveFocusedSetting();
+    saveFocusedBoxes();
     const picture = await ui.picturePending;
     fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(picture));
     // decode() rejects (EncodingError) when the image failed to load or is corrupt; print the guide without it rather than not at all.
@@ -123,7 +366,7 @@
   function onBeforePrint() {
     if (!ui.dialog.open || ui.printArea.classList.contains(PRINT_CLASS)) return;
     try {
-      saveFocusedSetting();
+      saveFocusedBoxes();
       fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(ui.picture));
     } catch (err) {
       reportError(err);
@@ -170,6 +413,11 @@
     if (ui.settingInputs.includes(input) && input.value !== settingInUse(input.dataset.setting)) saveSettingBox(input);
   }
 
+  function saveFocusedBoxes() {
+    saveFocusedSetting();
+    saveFocusedHaveBox();
+  }
+
   function clearSettingMessages(inputs) {
     for (const input of inputs) {
       input.removeAttribute('aria-invalid');
@@ -177,12 +425,17 @@
     }
   }
 
-  function onShow(e) {
-    const btn = e.target.closest('[data-check]');
-    if (!btn) return;
+  // A check's Show closes the guide and selects the check's pieces.
+  function showCheck(btn) {
     const check = ui.guide.checks[Number(btn.dataset.check)];
     ui.dialog.close();
     ui.select(check.pieceIds);
+  }
+
+  function onPageClick(e) {
+    const show = e.target.closest('[data-check]');
+    if (show) showCheck(show);
+    else if (e.target.closest('[data-action="clear-ticks"]')) clearTicks().catch(reportError);
   }
 
   // Opens Tips over the guide with its Quilting words at the top of the view. Escape closes Tips alone.
@@ -198,30 +451,40 @@
       dialog: $('cutting-dialog'), page: $('cutting-page'), printBtn: $('cutting-print'),
       printArea: $('print-area'), pageStyle: $('print-page-style'),
       settingInputs: [...document.querySelectorAll('#cutting-settings [data-setting]')],
+      bindingList: $('cg-binding-fabric'),
       guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
+      // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
+      // next redraw puts the focus on the first tick box (after Clear ticks).
+      refusal: null, handledBox: null, focusFirstTick: false,
+      redraws: { waiting: false, drawing: false, again: false, pressing: false, frame: 0, task: 0 },
     };
     for (const list of document.querySelectorAll('#cutting-settings select[data-setting]')) list.innerHTML = Q.cuttingPage.settingOptionsHtml(list.dataset.setting);
-    $('btn-cutting').addEventListener('click', () => {
-      clearSettingMessages(ui.settingInputs);
-      if (!render()) return;
-      ui.dialog.showModal();
-      startPicture();
-    });
+    $('btn-cutting').addEventListener('click', openGuide);
     ui.dialog.addEventListener('close', () => {
+      dropRedraws();
       ui.opening++;
       releasePicture(ui.picture);
       ui.picture = '';
     });
     ui.printBtn.addEventListener('click', () => print().catch(reportError));
     $('cutting-settings').addEventListener('change', onSettingChange);
+    if (ui.bindingList) ui.bindingList.addEventListener('change', onBindingFabricChange);
     // The test page's mock dialog has no such button.
     const wordsBtn = $('cg-words');
     if (wordsBtn) wordsBtn.addEventListener('click', showQuiltingWords);
-    ui.page.addEventListener('click', onShow);
+    ui.page.addEventListener('click', onPageClick);
+    ui.page.addEventListener('change', onPageChange);
+    ui.page.addEventListener('pointerdown', startPress);
+    window.addEventListener('pointerup', endPress, true);
+    window.addEventListener('pointercancel', endPress, true);
+    window.addEventListener('blur', endPress);
+    ui.dialog.addEventListener('contextmenu', endPress);
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);
     Q.store.subscribe((reason) => {
-      if (ui.dialog.open && shouldRerender(reason)) render();
+      if (!ui.dialog.open || !shouldRerender(reason)) return;
+      showSettings(Q.cutPlan.settings(Q.store.state.quilt));
+      askRedraw();
     });
   }
 

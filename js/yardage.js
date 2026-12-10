@@ -317,6 +317,28 @@
     return { strips, stripWidth, inches, yards: Q.cutPlan.roundUp(inches / INCHES_PER_YARD, EIGHTH_YARD) };
   }
 
+  // A binding is strips joined end to end, so a unit whose strips may not be joined (charm and layer cake squares)
+  // cannot carry one. The guide's binding fabric list and bindingRow both ask this.
+  function holdsBinding(unit) {
+    const precut = precutOf(unit);
+    return !precut || precut.joins;
+  }
+
+  // The binding as one more planned row of the fabric it is counted in, so that fabric's amount takes in its strips
+  // and the waste is added once to the sum. Its strips are cut across the unit's width, as a row's strips are (planRow).
+  // null in a unit that cannot carry a binding.
+  function bindingRow(box, settings, fabricId, unit) {
+    if (!holdsBinding(unit)) return null;
+    const precut = precutOf(unit);
+    const width = precut ? Math.min(precut.width, settings.width) : settings.width;
+    const { strips, stripWidth } = binding(box.w, box.h, { ...settings, width });
+    return {
+      fabricId, binding: true, count: 1, pieceIds: [], reversed: false, recipe: null, flags: { template: false, odd: false },
+      cuts: strips, strips, stripHeight: stripWidth, lengthUsed: strips * stripWidth, perStrip: null, usedWidth: null, spare: 0,
+      join: null, tooBig: false, unit, width, unitMiss: false,
+    };
+  }
+
   // Several copies may be finished differently, so the guide leaves finishing out for them.
   function finishing(state, settings) {
     if (settings.copies > 1) return null;
@@ -338,5 +360,5 @@
     };
   }
 
-  Q.yardage = { units: UNITS, unitFor, planRow, planFabric, fabricAmounts, quiltBox, backingOptions, binding, finishing, squaringInches: SQUARING_INCHES };
+  Q.yardage = { units: UNITS, unitFor, planRow, planFabric, fabricAmounts, quiltBox, backingOptions, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
 })((window.Q = window.Q || {}));

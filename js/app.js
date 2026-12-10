@@ -464,7 +464,7 @@
 
   function quiltHtml() {
     const q = S().quilt;
-    const usageRows = [...Q.cuttingPage.buyTextByFabric(S())]
+    const usageRows = [...Q.cuttingPage.neededTextByFabric(S())]
       .map(([id, buy]) => {
         const f = id && store.fabricById(id);
         const sw = f ? `<i class="mini-swatch" style="${esc(swatchStyle(f))}"></i>` : '<i class="mini-swatch empty"></i>';

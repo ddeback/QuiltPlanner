@@ -48,6 +48,7 @@ files you save.
   - **Add a border**: four strips go round the edge of the quilt, sides first, then top and bottom,
     and the quilt grows by twice the border width each way. Cut your real border strips last, to the
     length you measure through the middle of the sewn top: the cutting guide lists the drawn length.
+    The corners are butted; the dialog says how long to cut the strips to mitre them instead.
   - **Add sashing**: say how many blocks the quilt has across and down, and the dialog shows the
     block size. Strips go between the blocks, not round the outside, with squares where they cross
     if you tick *Cornerstones*. No piece may cross a block edge. Add sashing before any border.
@@ -83,10 +84,19 @@ files you save.
 - **Export**: PNG, JPEG or a one-page PDF (Letter, Legal, Tabloid, A4, A3), plus direct printing.
 - **Cutting guide**: the **Cutting guide** button (in the **More** menu on phones) lists what to
   cut from each fabric, lettered A, B, C to match a key. Each row gives the cut size with seam
-  allowance and the strips to cut, and a table shows how much of each fabric to get, with blank
-  *Have* and *Buy* boxes to fill in. Hexagons, curves and other odd shapes read *cut with a
+  allowance and the strips to cut, and a table shows how much of each fabric to get. Hexagons, curves and other odd shapes read *cut with a
   template*, with a picture of the outline. Backing, binding and batting are sized too. The page has
   a picture of the quilt, and **Print** puts it all on paper.
+  - **Have and buy**: type what you already have of each fabric under *Have* (`1½`, `1 1/2` or
+    `0.75` yd, or a number of fat quarters or precut pieces); *Buy* says what is still to get, or
+    that you have enough and how much is left over, and a *To buy* list follows the table. Yards
+    are kept to the ⅛ yd below what you type. The amounts are saved with the quilt.
+  - **Ticks**: tick each row as you cut it; *4 of 9 rows cut* shows how far you are. Ticks are
+    saved with the quilt and printed, a row whose count has changed since you ticked it says so, and
+    *Clear ticks* asks first. Laying a sample quilt clears them.
+  - **Binding fabric**: choose one of your fabrics in the guide's settings, and the binding strips
+    become a row in its section, counted in its amount (not for charm or layer cake squares, which
+    are too short).
   - **Fat quarters and precuts**: edit a fabric (the pencil) and set **Bought as** to *Fat
     quarters*, *Charm pack*, *Layer cake* or *Jelly roll*. The guide and the *Fabric needed* list
     then count it in fat quarters, 5″ charm squares, 10″ layer cake squares or 2½″ jelly roll strips

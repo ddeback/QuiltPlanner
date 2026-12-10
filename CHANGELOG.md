@@ -16,6 +16,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   opens.
 - **Tips:** Quilting words, 26 short meanings of the words the app and the cutting guide use. The
   cutting guide's *What the words mean* opens them.
+- **Cutting guide:** type what you already have of each fabric under HAVE (`1½`, `1 1/2` or `0.75`
+  yd, or a number of fat quarters or precut pieces), and BUY says what is still to get, or that you
+  have enough and how much is left over. A *To buy* list follows the supplies table, on screen and
+  on paper. Amounts are kept with the quilt.
+- **Cutting guide:** tick each row as you cut it. *4 of 9 rows cut* shows how far you are, the
+  ticks are kept with the quilt and printed, a row whose count has changed since you ticked it says
+  so, and *Clear ticks* asks before it clears them.
 
 ### Changed
 
@@ -29,6 +36,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   notice at the top of the canvas that stays until you close it, in place of a message that went
   after a few seconds. Fit keeps the quilt clear of the notice.
 - **Cutting guide:** a strip longer than your fabric is wide reads *joined*, not *pieced*.
+- **Cutting guide:** the binding can be counted in one of your fabrics (*Binding fabric* in the
+  guide's settings): its strips become a row in that fabric's section, and its amount includes them.
+- **Border:** the Border dialog, and the cutting guide when a strip is joined, say the corners are
+  butted, and how long to cut the strips to mitre them instead.
 
 ### Fixed
 

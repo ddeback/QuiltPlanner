@@ -51,6 +51,14 @@
 
   const nextStepText = (sample) => `${sample.name} added. To make it yours, select a piece, then choose a fabric in Fabrics.`;
 
+  // A sample laid starts with no ticks and no binding choice, so one laid again after the quilt was emptied does not come
+  // back ticked or with an old binding row. The amounts on hand stay: they are about the quilter's own fabrics. The
+  // guide's notice is no edit of pieces or libraries, so the sample's next-step notice stays.
+  function clearGuideChoices() {
+    const quilt = Q.store.state.quilt, holds = (key) => Object.prototype.hasOwnProperty.call(quilt, key);
+    if (holds('cutDone') || holds('bindingFabricId')) Q.store.setGuideState({ cutDone: {}, bindingFabricId: '' });
+  }
+
   function lay(file) {
     const sample = Q.sampleQuiltFiles.files[file];
     const result = Q.quiltEdits.applyChange(Q.sampleQuilts.changeFrom(Q.store.state, sample, Q.store.uid));
@@ -58,6 +66,7 @@
       Q.editor.setSelection([]);
       document.querySelector('#stage .quilt-canvas').focus({ preventScroll: true });
       Q.ui.notice(nextStepText(sample), ui.nextSteps, { untilEdit: true });
+      clearGuideChoices();
       ui.afterLaid(); // after the notice: the quilt is fitted below it
     } else if (result.reason === 'locked') {
       Q.editor.layoutLocked();

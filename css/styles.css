@@ -765,6 +765,47 @@ body.locked .piece { cursor: pointer; }
   }
 }
 
+/* ---------------------------------------------------------------- on hand and to buy */
+/* The page takes the focus only when a redraw has removed the control that had it: it is not a control to show a ring on. */
+#cutting-page:focus { outline: none; }
+.cg-have { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cg-have-box {
+  width: 4.5em; height: 26px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--panel); color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: right;
+}
+.cg-have-box:focus { border-color: var(--select); outline: none; box-shadow: 0 0 0 3px rgba(47,111,237,.15); }
+.cg-have-box[aria-invalid="true"] { border-color: var(--danger); }
+.cg-unit { color: var(--muted); font-size: 12.5px; }
+.cg-have-msg { margin: -8px 0 0; color: var(--danger); font-size: 12.5px; }
+.cg-have-msg:empty { display: none; }
+.cg-buy { padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); }
+.cg-buy h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--accent); }
+.cg-buy p { margin: 0 0 4px; color: var(--muted); font-size: 12.5px; }
+.cg-buy ul { margin: 0; padding-left: 1.2em; font-variant-numeric: tabular-nums; }
+
+@media print {
+  #print-area.cutting-guide {
+    .cg-buy { padding: 2mm 3mm; border: 0.3mm solid var(--print-rule); border-radius: 1mm; background: none; break-inside: avoid; }
+    .cg-buy h2 { font-size: 10pt; color: var(--print-ink); margin: 0 0 1.5mm; }
+    .cg-buy p { color: var(--print-muted); margin: 0 0 1mm; }
+    .cg-buy ul { margin: 0; padding-left: 4mm; }
+  }
+}
+
+/* ---------------------------------------------------------------- ticks */
+/* On screen the tick is the browser's own checkbox, not the paper's box drawn by .cg-tick above. */
+input.cg-tick { width: 16px; height: 16px; margin: 2px 0 0; border: 0; border-radius: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+/* The line heads the fabric sections, so it stands further from To buy than from the first of them. */
+.cg-progress { display: flex; align-items: baseline; gap: 12px; margin-top: 10px; }
+.cg-progress p { margin: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+@media print {
+  #print-area.cutting-guide {
+    .cg-tick { font: 700 3.4mm/4mm var(--font); text-align: center; color: var(--print-ink); }
+    .cg-progress p { color: var(--print-muted); }
+  }
+}
+
 /* ---------------------------------------------------------------- colour picker */
 .colour-picker { display: flex; flex-direction: column; gap: 10px; }
 .cp-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }

@@ -217,6 +217,51 @@
           "maximum": 200,
           "default": 1,
           "description": "Number of copies of this design being made; multiplies cutting counts (finishing is omitted when above 1)."
+        },
+        "bindingFabricId": {
+          "$ref": "#/$defs/Identifier",
+          "description": "The fabric the binding is counted in: its strips join that fabric's rows and amount in the cutting guide. Omitted when none is chosen. One that names no fabric in 'fabrics' counts as none chosen and is kept."
+        },
+        "onHand": {
+          "type": "object",
+          "maxProperties": 500,
+          "propertyNames": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "amount",
+              "unit"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "unit": {
+                "$ref": "#/$defs/BoughtAs"
+              }
+            }
+          },
+          "description": "What the quilter has of each fabric, by fabric ID, as typed under HAVE in the cutting guide: an amount in a unit named as a fabric's boughtAs names it ('yard', never 'yd'). An amount in any unit but 'yard' is a whole number. An amount counts only while its unit is the one the guide counts that fabric in. Omitted when nothing is on hand. An entry whose ID names no fabric in 'fabrics' is kept."
+        },
+        "cutDone": {
+          "type": "object",
+          "maxProperties": 2000,
+          "propertyNames": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\|"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "description": "The rows of the cutting guide ticked as cut, by row key, each with the count the row had when it was ticked (its pieces, or the binding's strips). A row shows ticked only while its count is that one. The keys are opaque: Quilt Designer makes them, and a reader must not parse them. A key no row has is kept and ignored. Omitted when no row is ticked."
         }
       },
       "additionalProperties": false
