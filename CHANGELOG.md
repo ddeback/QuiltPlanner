@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
 ### Added
 
 - **Canvas:** a black-and-white view, from the new button on the canvas, the `B` key or its pill.
@@ -196,7 +198,8 @@ The first numbered version.
 
 - Opening a `.quilt` file can no longer run script.
 
-[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ddeback/QuiltPlanner/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/ddeback/QuiltPlanner/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/ddeback/QuiltPlanner/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ddeback/QuiltPlanner/compare/v0.3.0...v0.4.0
