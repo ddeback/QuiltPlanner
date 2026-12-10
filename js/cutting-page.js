@@ -156,28 +156,39 @@
     return recipe.measures.map(([label, value, isInteger]) => label + ' ' + (isInteger ? value : F(value))).join(', ');
   }
 
+  // The finished size as the guide words it: after "finish" in a row and after "finishes" in the side panel's cut line.
+  // Not for a template: its row words its size by templateSize, and its cut line gives none.
+  function finishedText(r) {
+    if (r.kind === 'rect' || r.name === 'parallelogram') return sizes(r.finished);
+    if (r.kind === 'square-cut') return F(r.finished[0]) + (r.diagonal === 'once' ? ' on the short sides' : ' on the long side');
+    if (r.name === 'half diamond') return F(r.finished[0]) + ' on the short sides';
+    if (r.name === 'half hexagon') return F(r.finished[0]) + ' on the short sides, ' + F(r.finished[1]) + ' on the long side';
+    return F(r.finished[0]) + ' on each side';
+  }
+
+  // Between a strip's name and its finished size. A half diamond exists at 60° only, so the 60° is words; its recipe
+  // angle is the ruler line it is cut along. A parallelogram's angle is in its cutting words only.
+  function stripAngleText(r) {
+    if (r.name === 'parallelogram') return '';
+    if (r.name === 'half diamond') return ' (from a 60° diamond)';
+    return ' (' + r.angle + '°)';
+  }
+
   function cutText(row) {
     const r = row.recipe;
     if (r.kind === 'rect') {
       const cut = r.name === 'square' ? F(r.cutW) : F(r.cutW) + ' × ' + F(r.cutH);
-      return plural(row.count, r.name) + ', cut ' + cut + ' (finish ' + sizes(r.finished) + ')';
+      return plural(row.count, r.name) + ', cut ' + cut + ' (finish ' + finishedText(r) + ')';
     }
     if (r.kind === 'square-cut') {
-      const sides = r.diagonal === 'once' ? 'on the short sides' : 'on the long side';
-      return plural(row.count, 'triangle') + ' from ' + plural(row.cuts, 'square') + ' ' + F(r.cutW) + ' (finish ' + F(r.finished[0]) + ' ' + sides + ')';
+      return plural(row.count, 'triangle') + ' from ' + plural(row.cuts, 'square') + ' ' + F(r.cutW) + ' (finish ' + finishedText(r) + ')';
     }
-    if (r.kind === 'strip') {
-      if (r.name === 'parallelogram') return plural(row.count, r.name) + ', finish ' + sizes(r.finished);
-      // A half diamond exists at 60° only, so the 60° is words; its recipe angle is the ruler line it is cut along.
-      if (r.name === 'half diamond') return plural(row.count, r.name) + ' (from a 60° diamond), finish ' + F(r.finished[0]) + ' on the short sides';
-      if (r.name === 'half hexagon') return plural(row.count, r.name) + ' (' + r.angle + '°), finish ' + F(r.finished[0]) + ' on the short sides, ' + F(r.finished[1]) + ' on the long side';
-      return plural(row.count, r.name) + ' (' + r.angle + '°), finish ' + F(r.finished[0]) + ' on each side';
-    }
+    if (r.kind === 'strip') return plural(row.count, r.name) + stripAngleText(r) + ', finish ' + finishedText(r);
     return row.count + ' ' + r.name + ' ' + (row.count === 1 ? 'piece' : 'pieces') + ' (' + templateSize(r) + '): cut with a template';
   }
 
   function handText(row) {
-    if (row.join) return ', pieced';
+    if (row.join) return ', joined';
     if (!row.reversed) return '';
     return row.recipe.kind === 'template' ? ', reversed: turn the template over' : ', reversed';
   }
@@ -541,11 +552,27 @@
     return first;
   }
 
-  function cutLineText(r) {
-    if (r.kind === 'rect') return r.name === 'square' ? 'Cut ' + F(r.cutW) + ' square' : 'Cut ' + F(r.cutW) + ' × ' + F(r.cutH);
-    if (r.kind === 'square-cut') return 'Cut ' + F(r.cutW) + ' square, ' + r.diagonal + ' on the diagonal: ' + plural(r.piecesPerCut, 'triangle');
-    if (r.kind === 'strip') return 'Cut from a ' + F(r.cutH) + ' strip: see the cutting guide';
-    return 'Cut with a template: patch ' + F(r.cutW) + ' × ' + F(r.cutH) + ' with seam allowance';
+  // What to cut, the first sentence of the side panel's cut line.
+  function cutInstruction(r) {
+    if (r.kind === 'rect') return 'Cut ' + (r.name === 'square' ? F(r.cutW) + ' square' : F(r.cutW) + ' × ' + F(r.cutH)) + '.';
+    if (r.kind === 'square-cut') return 'Cut ' + F(r.cutW) + ' square, ' + r.diagonal + ' on the diagonal: ' + plural(r.piecesPerCut, 'triangle') + '.';
+    return 'Cut from a ' + F(r.cutH) + ' strip: see the cutting guide.';
+  }
+
+  // What the piece finishes, the rest of the line. An odd size, a strip cut a little large and a triangle cut large to be
+  // trimmed each say something else, since their cut is not the finished size plus its seams.
+  function finishInstruction(r, seam) {
+    const finished = finishedText(r), seams = F(seam) + ' seams';
+    if (r.odd) return 'Odd size: it is drawn ' + finished + ' and finishes a little larger than drawn.';
+    if (r.cutLarge) return 'Cut a little large: it finishes ' + finished + '; match the wide corners.';
+    if (r.trim) return 'Cut large: each finishes ' + finished + '. After sewing, trim ' + F(seam) + ' outside the seam points.';
+    if (r.kind === 'strip') return 'It finishes ' + finished + '; the strip includes the ' + seams + '.';
+    return (r.kind === 'square-cut' ? 'Each' : 'It') + ' finishes ' + finished + ' once the ' + seams + ' are sewn.';
+  }
+
+  function cutLineText(r, seam) {
+    if (r.kind === 'template') return 'Cut with a template: patch ' + F(r.cutW) + ' × ' + F(r.cutH) + ' with seam allowance';
+    return cutInstruction(r) + ' ' + finishInstruction(r, seam);
   }
 
   // The shape dialog's line under the size boxes. It is worked out for a piece at 100%: a placed piece at another scale
@@ -561,8 +588,8 @@
 
   // One line for the inspector, only when every piece is the same cut in the same hand.
   function cutLine(state, pieces) {
-    const cut = pieces.length ? selectionCut(state, pieces, Q.cutPlan.settings(state.quilt).seam) : null;
-    return cut ? cutLineText(cut.recipe) : '';
+    const seam = Q.cutPlan.settings(state.quilt).seam, cut = pieces.length ? selectionCut(state, pieces, seam) : null;
+    return cut ? cutLineText(cut.recipe, seam) : '';
   }
 
   // The amounts alone, without the checks, so the inspector stays quick on big quilts. Keyed by fabric id, '' for none.

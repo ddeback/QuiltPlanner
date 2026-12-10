@@ -37,7 +37,8 @@ files you save.
 - **New shapes**: build one from a basic shape with exact measurements, or draw it point to
   point on a snapping grid. Shapes can be edited later.
 - **Sample quilts**: on an empty quilt, *Pick a sample quilt* offers eight, from plain patchwork
-  squares to Tumbling Blocks, each with real sizes for the cutting guide.
+  squares to Tumbling Blocks, each with real sizes for the cutting guide. A sample just laid says
+  what to do next, with Fabrics and Cutting guide buttons.
 - **Arrange**: drag to move (snaps to the grid and to corners of other pieces), box-select,
   rotate (handle, buttons or `R`), mirror horizontally / vertically (`H` / `V`), duplicate,
   copy/paste, resize, undo/redo.
@@ -62,6 +63,9 @@ files you save.
   can still be selected and given fabrics, but nothing can be moved, rotated, added or deleted until
   you unlock it. The quilt's size is locked too, and the **Whole quilt** tools are hidden. The lock
   is saved with the quilt.
+- **Black & white view**: the ◐ button on the canvas (or `B`) draws the quilt in greys, to check
+  that light and dark fabrics stand apart: if the pattern fades, the fabrics are too close in
+  value. Off each time the app opens; export, print and the cutting guide keep their colours.
 
 ### Fabrics
 
@@ -109,7 +113,7 @@ files you save.
     block.
   - **Check before you cut** lists pieces with no fabric, stacked or overlapping pieces and pieces
     outside the quilt; **Show** selects them.
-  - **Inspector**: a selected piece shows its cut, and the quilt's *Fabric needed* list shows how
+  - **Inspector**: a selected piece shows its cut and what it finishes once the seams are sewn, and the quilt's *Fabric needed* list shows how
     much of each fabric to get.
   - Amounts are estimates that round up: check them before you cut.
 
@@ -123,6 +127,9 @@ files you save.
   once it has been opened.
 - **Handbook**: step-by-step help on the [project wiki](https://github.com/ddeback/QuiltPlanner/wiki),
   linked from Tips.
+- **Quilting words**: Tips explains 26 words the app and the cutting guide use (finished size,
+  seam allowance, fat quarter, joined, odd size, value, …); the guide's *What the words mean* opens
+  them. They work offline.
 
 All measurements are in inches. Shape sizes are *finished* sizes (no seam allowance); the cutting
 guide adds the seam allowance to its cut sizes.
@@ -142,6 +149,7 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 | `Ctrl` + `C` / `V` | Copy / paste |
 | `Delete` | Remove the selected pieces |
 | `L` | Lock / unlock the layout (fabrics can still be changed) |
+| `B` | Black & white view on / off |
 | Arrow keys | Nudge (hold `Shift` for 1″) |
 | `Ctrl` + `A` | Select all |
 | `Ctrl` + `Z` / `Ctrl` + `Shift` + `Z` | Undo / redo |

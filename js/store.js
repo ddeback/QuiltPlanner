@@ -152,37 +152,53 @@
     return meta;
   }
 
-  const snapshot = () =>
-    JSON.stringify({
-      name: state.name,
-      quilt: withoutCuttingSettings(state.quilt),
-      shapes: state.shapes,
-      fabrics: state.fabrics.map(withoutImage),
-      pieces: state.pieces,
-    });
+  // The snapshot's part that commit() and restore() compare on its own: the pieces and the shape and fabric libraries.
+  const piecesAndLibrariesPart = () =>
+    JSON.stringify({ shapes: state.shapes, fabrics: state.fabrics.map(withoutImage), pieces: state.pieces });
+
+  // The snapshot in its two parts: the quilt's name and fields, and its pieces and libraries. Joined, they are the one
+  // JSON object snapshot() has always written.
+  function snapshotParts() {
+    const fields = JSON.stringify({ name: state.name, quilt: withoutCuttingSettings(state.quilt) });
+    const piecesAndLibraries = piecesAndLibrariesPart();
+    return { piecesAndLibraries, whole: `${fields.slice(0, -1)},${piecesAndLibraries.slice(1)}` };
+  }
+  const snapshot = () => snapshotParts().whole;
 
   function rememberImages() {
     for (const f of state.fabrics) if (f.dataUrl) fabricImages.set(f.id, f.dataUrl);
   }
 
   let lastSnap = null;
+  let lastPiecesAndLibraries = null;
+  // Commits, undos and redos that changed the pieces, the shapes or the fabrics, since the page opened.
+  let pieceOrLibraryEdits = 0;
+
+  function notePiecesAndLibraries(piecesAndLibraries) {
+    if (piecesAndLibraries !== lastPiecesAndLibraries) pieceOrLibraryEdits += 1;
+    lastPiecesAndLibraries = piecesAndLibraries;
+  }
+
   function resetHistory() {
     history.past = [];
     history.future = [];
     fabricImages.clear();
     rememberImages();
-    lastSnap = snapshot();
+    const parts = snapshotParts();
+    lastSnap = parts.whole;
+    lastPiecesAndLibraries = parts.piecesAndLibraries;
   }
 
   // Call after any user-visible change that should be undoable.
   function commit(reason = 'change') {
-    const snap = snapshot();
-    if (snap === lastSnap) return;
+    const parts = snapshotParts();
+    if (parts.whole === lastSnap) return;
     rememberImages();
     history.past.push(lastSnap);
     if (history.past.length > history.limit) history.past.shift();
     history.future = [];
-    lastSnap = snap;
+    lastSnap = parts.whole;
+    notePiecesAndLibraries(parts.piecesAndLibraries);
     scheduleSave();
     emit(reason);
   }
@@ -195,6 +211,7 @@
     restoreFabrics(s.fabrics);
     state.pieces = s.pieces;
     lastSnap = snap;
+    notePiecesAndLibraries(piecesAndLibrariesPart());
     scheduleSave();
     emit('history');
   }
@@ -907,6 +924,7 @@
     snapshot,
     canUndo: () => history.past.length > 0,
     canRedo: () => history.future.length > 0,
+    pieceOrLibraryEdits: () => pieceOrLibraryEdits,
     setLocked,
     setCuttingSettings,
     load,

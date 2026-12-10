@@ -111,13 +111,14 @@
     },
   };
 
-  // Call after the store has loaded, so the starting fabrics are known.
+  // Call after the store has loaded, so the starting fabrics are known. The banner goes first in its container: a
+  // failed save outranks anything shown beside it.
   function init({ save, container = document.body, store = Q.store, storage = navigator.storage, memory = safeMemory } = {}) {
     const banner = document.createElement('div');
     banner.className = 'save-banner';
     banner.setAttribute('role', 'alert');
     banner.hidden = true;
-    container.append(banner);
+    container.prepend(banner);
 
     const status = () => saveStatusOf(store);
     const maybeAsk = makePersistAsker({ storage, memory, initialFabrics: store.state.fabrics });

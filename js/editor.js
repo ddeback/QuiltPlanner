@@ -24,6 +24,8 @@
   let redraws = 0; // render() calls, so a release can tell whether its change's notice redrew the quilt
   let overlayScale = null; // the zoom renderOverlay last drew at: a pan leaves the outline as it is, a zoom redraws it
   let drag = null;
+  // The black-and-white view: the canvas draws each fabric as its grey, so only how light or dark it is shows. Not saved.
+  let valueView = false;
   let spaceDown = false;
   const touches = new Map(); // active touch pointers: id -> [clientX, clientY]
   let clipboard = null;
@@ -44,6 +46,7 @@
     stage = stageEl;
     svg = el('svg', { class: 'quilt-canvas', tabindex: '0' }, stage);
     defs = el('defs', {}, svg);
+    addValueFilter(el('defs', {}, svg));
     const world = el('g', {}, svg);
     quiltRect = el('rect', { class: 'quilt-bg', x: 0, y: 0 }, world);
     gridG = el('g', { class: 'grid' }, world);
@@ -52,11 +55,10 @@
     quiltLabel = el('text', { class: 'quilt-label' }, world);
     overlayG = el('g', { class: 'overlay' }, world);
 
+    // The first sight of the stage's size fits the quilt to it, unless a fit has already run: a saved quilt can load,
+    // and a notice fit the quilt below it, before the first layout.
     new ResizeObserver(() => {
-      if (!editor._fitted && stage.clientWidth > 0) {
-        fit();
-        editor._fitted = true;
-      }
+      if (!editor._fitted) fit(); // fit() waits for a stage with a size
       updateViewBox();
     }).observe(stage);
 
@@ -67,13 +69,16 @@
     svg.addEventListener('wheel', onWheel, { passive: false });
     svg.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    // An open modal dialog keeps Space, as it keeps the app's shortcuts: a tall dialog may scroll on it.
+    noteFocusKind();
+    // An open modal dialog keeps Space, as it keeps the app's shortcuts: a tall dialog may scroll on it. So does a
+    // control Space presses, once the keyboard reached it, and a control that has already taken the key (a shape in
+    // the library adds itself).
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && !isTyping(e) && !document.querySelector('dialog[open]')) {
-        if (!spaceDown) stage.classList.add('can-pan');
-        spaceDown = true;
-        e.preventDefault();
-      }
+      if (e.code !== 'Space' || e.defaultPrevented || isTyping(e) || spacePresses(e.target)) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (!spaceDown) stage.classList.add('can-pan');
+      spaceDown = true;
+      e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
       if (e.code === 'Space') {
@@ -125,11 +130,14 @@
         fit();
       }
       for (const id of [...editor.selection]) if (!held.has(id)) editor.selection.delete(id);
-      render();
-      if (drag && (drag.offset || drag.preview)) noteDrawnAway(drag);
-      if (drag && drag.offset) updatePieceTransforms(drag.pieces, drag.offset);
-      else if (drag && drag.preview) updatePieceTransforms(drag.preview);
+      renderKeepingDrag();
     });
+  }
+
+  // Lives in a <defs> of its own, which drawPieces never empties: a print's tile names it while the view is on.
+  function addValueFilter(viewDefs) {
+    const filter = el('filter', { id: 'value-grey', 'color-interpolation-filters': 'sRGB' }, viewDefs);
+    el('feColorMatrix', { type: 'saturate', values: '0' }, filter);
   }
 
   // A focused slider keeps only the keys that move it, so every shortcut and Space-to-pan still work after one.
@@ -139,6 +147,31 @@
     if (t && t.tagName === 'INPUT' && t.type === 'range') return SLIDER_KEYS.has(e.key);
     return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
   };
+
+  // Space presses the control the keyboard reached, as Enter does, and otherwise pans the canvas, as it always has. The
+  // focus takes the kind of the input used last when it arrives: a dialog closed with the mouse hands the focus back to
+  // its opener with no key pressed, and a window back at the front refocuses the button a click left focused. Only a key
+  // that moves the focus is keyboard use. Escape, Enter, Space and the shortcuts leave the kind as it was, so the focus a
+  // dialog opened with the mouse and closed with Escape gives back stays the mouse's, and so does the focus after
+  // Alt+Tab away and back. A click on the control that has the focus makes it the mouse's, though no focus moves.
+  const SPACE_PRESSES = 'button, a[href], summary, [role=button], [role=link], [role=menuitem], [role=tab], [role=switch], [role=checkbox]';
+  const FOCUS_MOVING_KEYS = new Set(['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+  let pointerUsedLast = false;
+  let focusFromPointer = false;
+
+  function noteFocusKind() {
+    window.addEventListener('pointerdown', (e) => {
+      pointerUsedLast = true;
+      const focused = document.activeElement;
+      if (focused && focused.contains(e.target)) focusFromPointer = true;
+    }, true);
+    window.addEventListener('keydown', (e) => {
+      if (FOCUS_MOVING_KEYS.has(e.key)) pointerUsedLast = false;
+    }, true);
+    window.addEventListener('focusin', () => (focusFromPointer = pointerUsedLast), true);
+  }
+
+  const spacePresses = (target) => !focusFromPointer && target instanceof Element && target.matches(SPACE_PRESSES);
 
   // ---------------------------------------------------------------- view
   function updateViewBox() {
@@ -151,13 +184,24 @@
     if (editor.onViewChange) editor.onViewChange(editor.view);
   }
 
-  function fit() {
+  // The screen pixels fit() keeps clear at the stage's top, besides its padding: the `top` asked for. Anything else (a
+  // click on a fit button passes its event) or a `top` that leaves no room under it asks for none.
+  function topKeptClear(top, stageHeight, pad) {
+    if (typeof top !== 'number' || top <= 0) return 0;
+    return stageHeight - top - pad * 2 > 0 ? top : 0;
+  }
+
+  // Shows the whole quilt, centred. { top } keeps that many screen pixels at the stage's top clear of it, for what covers
+  // the canvas there (a notice).
+  function fit(options = {}) {
     const q = S().quilt;
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
+    editor._fitted = true;
     const pad = Math.min(64, Math.min(w, h) * 0.06);
-    const scale = Math.max(MIN_ZOOM, Math.min((w - pad * 2) / q.width, (h - pad * 2) / q.height));
-    editor.view = { scale, x: q.width / 2 - w / 2 / scale, y: q.height / 2 - h / 2 / scale };
+    const top = topKeptClear(options.top, h, pad);
+    const scale = Math.max(MIN_ZOOM, Math.min((w - pad * 2) / q.width, (h - top - pad * 2) / q.height));
+    editor.view = { scale, x: q.width / 2 - w / 2 / scale, y: q.height / 2 - (top + h) / 2 / scale };
     updateViewBox();
   }
 
@@ -214,23 +258,56 @@
     }
   }
 
+  // ---------------------------------------------------------------- the black-and-white view
+  function setValueView(on) {
+    if (!!on === valueView) return;
+    valueView = !!on;
+    renderKeepingDrag(); // the view is part of lookNow, so this is one full redraw
+    if (editor.onValueViewChange) editor.onValueViewChange(valueView);
+  }
+
+  // A colour as the black-and-white view draws it: its grey, by the colour's own values (Rec. 709 luma, as CSS
+  // grayscale() weighs them, so a library swatch matches its pieces). A colour that is not a hex colour stays as it is.
+  const HEX_COLOUR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+  function greyOf(colour) {
+    const m = HEX_COLOUR.exec(colour);
+    if (!m) return colour;
+    const hex = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const grey = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b).toString(16).padStart(2, '0');
+    return '#' + grey.repeat(3);
+  }
+
+  // A plain colour the canvas paints: the quilt's background, a solid fabric, the no-fabric fill.
+  const shownColour = (colour) => (valueView ? greyOf(colour) : colour);
+
   // ---------------------------------------------------------------- rendering
   function fillFor(piece, shape) {
     const fabric = piece.fabricId && Q.store.fabricById(piece.fabricId);
-    if (!fabric) return { fill: EMPTY_FILL };
-    if (fabric.kind === 'color') return { fill: esc(fabric.color) };
+    if (!fabric) return { fill: shownColour(EMPTY_FILL) };
+    if (fabric.kind === 'color') return { fill: esc(shownColour(fabric.color)) };
     const asset = Q.store.fabricAsset(fabric);
     const zoom = (piece.fill && piece.fill.zoom) || 1;
     const tw = (fabric.widthIn || 6) * zoom;
     const th = tw * (fabric.imgH / fabric.imgW);
     const pid = 'pf-' + esc(piece.id);
+    const grey = valueView ? ' filter="url(#value-grey)"' : '';
     const pattern =
       `<pattern id="${pid}" patternUnits="userSpaceOnUse" width="${fmt4(tw)}" height="${fmt4(th)}" ` +
       `patternTransform="${Q.M.toSvg(Q.geo.fabricMatrix(piece, shape))}">` +
-      `<image href="${fabric.dataUrl && asset ? asset.url : ''}" width="${fmt4(tw)}" height="${fmt4(th)}" preserveAspectRatio="none"/></pattern>`;
+      `<image href="${fabric.dataUrl && asset ? asset.url : ''}" width="${fmt4(tw)}" height="${fmt4(th)}" preserveAspectRatio="none"${grey}/></pattern>`;
     return { fill: `url(#${pid})`, pattern };
   }
   const fmt4 = (v) => +v.toFixed(4);
+
+  // How each piece's edge is drawn. In colour: the quilt's seam lines, or none. In the black-and-white view a 1 px line
+  // in the piece's own fill, which closes the light hairline two touching pieces would show; seam lines would read as
+  // a dark value, so they are left out.
+  function edgeStroke(q) {
+    if (valueView) return (fill) => `stroke="${fill}" stroke-width="1" vector-effect="non-scaling-stroke"`;
+    const seam = q.seams ? `stroke="${esc(q.seamColor)}" stroke-width="1" vector-effect="non-scaling-stroke"` : 'stroke="none"';
+    return () => seam;
+  }
 
   // A change that only moved pieces (a move drag's release, a nudge) redraws their transforms: fill patterns are in
   // piece space, so nothing else drawPieces draws can differ. Rebuilding every piece element would cost far more.
@@ -242,6 +319,14 @@
     updatePieceTransforms(moved);
     rememberDrawn(pieces, drawn.look);
     renderOverlay();
+  }
+
+  // Redraws the quilt, then puts a drag under way back where it shows its pieces: render() draws the quilt's own.
+  function renderKeepingDrag() {
+    render();
+    if (drag && (drag.offset || drag.preview)) noteDrawnAway(drag);
+    if (drag && drag.offset) updatePieceTransforms(drag.pieces, drag.offset);
+    else if (drag && drag.preview) updatePieceTransforms(drag.preview);
   }
 
   function rememberDrawn(pieces, look) {
@@ -274,7 +359,7 @@
   function lookNow() {
     const q = S().quilt;
     return [
-      S().shapes, q.width, q.height, q.background, q.seams, q.seamColor, q.showGrid, q.gridSize,
+      valueView, S().shapes, q.width, q.height, q.background, q.seams, q.seamColor, q.showGrid, q.gridSize,
       ...S().fabrics.flatMap((f) => [f.id, f.kind, f.color, f.widthIn, f.imgW, f.imgH, f.dataUrl]),
     ];
   }
@@ -287,14 +372,14 @@
     const q = S().quilt;
     quiltRect.setAttribute('width', q.width);
     quiltRect.setAttribute('height', q.height);
-    quiltRect.setAttribute('fill', q.background);
+    quiltRect.setAttribute('fill', shownColour(q.background));
     const edge = quiltRect.parentNode.querySelector('.quilt-edge');
     edge.setAttribute('width', q.width);
     edge.setAttribute('height', q.height);
 
     let patterns = '';
     let html = '';
-    const seam = q.seams ? `stroke="${esc(q.seamColor)}" stroke-width="1" vector-effect="non-scaling-stroke"` : 'stroke="none"';
+    const stroke = edgeStroke(q);
     for (const p of pieces) {
       const shape = Q.store.shapeById(p.shapeId);
       if (!shape) continue;
@@ -302,7 +387,7 @@
       if (f.pattern) patterns += f.pattern;
       html +=
         `<g class="piece" data-id="${esc(p.id)}" transform="${Q.M.toSvg(Q.geo.pieceMatrix(p, shape))}">` +
-        `<path d="${shapePath(shape)}" fill="${f.fill}" ${seam} stroke-linejoin="round"/></g>`;
+        `<path d="${shapePath(shape)}" fill="${f.fill}" ${stroke(f.fill)} stroke-linejoin="round"/></g>`;
     }
     defs.innerHTML = patterns;
     piecesG.innerHTML = html;
@@ -900,6 +985,10 @@
     setFill,
     layoutLocked,
     isTyping,
+    // Whether a press on the canvas is under way: a move, a turn, a box, a pan or a pinch.
+    isDragging: () => drag !== null,
+    setValueView,
+    valueView: () => valueView,
   });
   Q.editor = editor;
 })((window.Q = window.Q || {}));

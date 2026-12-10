@@ -49,14 +49,16 @@
     ui.dialog.showModal();
   }
 
+  const nextStepText = (sample) => `${sample.name} added. To make it yours, select a piece, then choose a fabric in Fabrics.`;
+
   function lay(file) {
     const sample = Q.sampleQuiltFiles.files[file];
     const result = Q.quiltEdits.applyChange(Q.sampleQuilts.changeFrom(Q.store.state, sample, Q.store.uid));
     if (result.applied) {
       Q.editor.setSelection([]);
       document.querySelector('#stage .quilt-canvas').focus({ preventScroll: true });
-      ui.afterLaid();
-      Q.ui.toast(`${sample.name} added — Undo takes it back`);
+      Q.ui.notice(nextStepText(sample), ui.nextSteps, { untilEdit: true });
+      ui.afterLaid(); // after the notice: the quilt is fitted below it
     } else if (result.reason === 'locked') {
       Q.editor.layoutLocked();
     } else {
@@ -78,8 +80,12 @@
     if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
   }
 
-  function init({ afterLaid }) {
-    ui = { dialog: document.getElementById('sample-dialog'), list: document.getElementById('sample-cards'), afterLaid, strayTimer: 0 };
+  // afterLaid() follows a laid sample; nextSteps are the actions of the notice that gives the next step.
+  function init({ afterLaid, nextSteps }) {
+    ui = {
+      dialog: document.getElementById('sample-dialog'), list: document.getElementById('sample-cards'),
+      afterLaid, nextSteps, strayTimer: 0,
+    };
     document.getElementById('btn-sample').addEventListener('click', open);
     ui.list.addEventListener('click', onCardClick);
     ui.dialog.addEventListener('keydown', onKeydown);

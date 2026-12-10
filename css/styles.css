@@ -164,7 +164,15 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
   background-repeat: repeat; transition: transform .12s, box-shadow .12s;
 }
 .fabric-item:hover .swatch { transform: translateY(-1px); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08), var(--shadow); }
-.fabric-item.active .swatch { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--select); }
+/* The selected tile's ring lies over the swatch's box but is not part of the swatch, so a filter on the swatch (the
+   black-and-white view) leaves it in colour. */
+.fabric-item.active::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; aspect-ratio: 1; border-radius: var(--radius);
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--select); pointer-events: none; transition: transform .12s;
+}
+/* The ring stands in for the swatch's own line and shadow, and rises with it on hover. */
+.fabric-item.active .swatch { box-shadow: none; }
+.fabric-item.active:hover::before { transform: translateY(-1px); }
 .fabric-item > span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .fabric-item .edit { position: absolute; top: 4px; right: 4px; background: rgba(255,255,255,.92); display: none; box-shadow: var(--shadow-sm); }
 .fabric-item:hover .edit { display: grid; }
@@ -370,14 +378,46 @@ kbd {
 
 /* ---------------------------------------------------------------- save banner & storage line */
 .save-banner {
-  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 45;
-  display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: 12px; max-width: 100%;
   padding: 10px 10px 10px 16px; border: 1px solid var(--accent); border-radius: var(--radius);
   background: var(--accent-soft); color: var(--text); font-size: 13.5px; box-shadow: var(--shadow);
 }
 .save-banner[hidden] { display: none; }
 .save-banner .btn { flex: none; }
 .storage-line, .release-line { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* ---------------------------------------------------------------- stage notes */
+/* The save banner, the pills and the notice in one column at the top of the canvas. Above the canvas and the empty
+   hint, below the top bar (2, whose More menu drops over the stage), the phone's sheets (5) and dialogs. The column
+   and the pills' row take no pointer, so the canvas around and below what shows still takes a press. */
+.stage-notes {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 1;
+  display: flex; flex-direction: column; align-items: center; width: max-content; max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+.stage-notes > .save-banner, .stage-notes > .notice, .stage-pills > * { pointer-events: auto; }
+/* A shown child below another shown one is spaced from it; an empty notice or an empty row of pills takes no space. */
+.stage-notes > :is(.save-banner:not([hidden]), .stage-pills:has(> :not([hidden])), .notice:not(.empty))
+  ~ :is(.save-banner:not([hidden]), .stage-pills:has(> :not([hidden])), .notice:not(.empty)) { margin-top: 8px; }
+.stage-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
+.stage-pills:not(:has(> :not([hidden]))) { display: none; }
+.stage-pill {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 7px 14px; border-radius: 999px;
+  font-size: 13px; font-weight: 500; text-align: left; box-shadow: var(--shadow); cursor: pointer;
+}
+.stage-pill svg { width: 14px; height: 14px; flex: none; }
+/* On a narrow stage the actions wrap below the text rather than squeeze it into a thin column; × stays at the end. */
+.notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 100%;
+  padding: 8px 8px 8px 16px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel); color: var(--text); font-size: 13.5px; box-shadow: var(--shadow);
+}
+.notice p { flex: 1 1 16em; margin: 0; min-width: 0; }
+.notice > button { flex: none; }
+#notice-close { margin-left: auto; }
+/* Empty, it stays in the page so its live region is always there to announce the next notice. */
+.notice.empty { height: 0; margin: 0; padding: 0; border: 0; box-shadow: none; }
+.notice.empty > button { display: none; }
 
 /* ---------------------------------------------------------------- toast & tooltip */
 .toast {
@@ -405,8 +445,17 @@ kbd {
 }
 #help-dialog { width: min(580px, calc(100vw - 32px)); }
 .help-handbook { margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--text); }
-.help-handbook a { color: var(--accent-hover); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
-.help-handbook a:hover { color: var(--text); }
+.help-handbook a, .help-words-more a { color: var(--accent-hover); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.help-handbook a:hover, .help-words-more a:hover { color: var(--text); }
+
+/* quilting words */
+#help-dialog h3 { margin: 22px 0 12px; font-size: 15px; font-weight: 600; }
+#help-words { scroll-margin-top: 18px; } /* the modal body's own padding, so the heading is not flush with the head's rule */
+.shortcuts.words { grid-template-columns: minmax(7rem, 9.5rem) 1fr; row-gap: 14px; line-height: 1.45; }
+.shortcuts.words dt { color: var(--text); font-weight: 600; }
+.help-words-more { margin: 0 0 4px; font-size: 13.5px; }
+.modal-head .link-btn { margin-left: auto; color: var(--accent-hover); }
+.modal-head .link-btn + .icon-btn { margin-left: 0; }
 
 /* ---------------------------------------------------------------- pattern import */
 .modal-xl { width: min(1180px, calc(100vw - 32px)); height: min(720px, calc(100vh - 32px)); }
@@ -546,7 +595,7 @@ button, .shape-item, .fabric-item { -webkit-tap-highlight-color: transparent; to
   .btn { height: 40px; }
   .btn.sm { height: 38px; }
   .toast { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 72px); }
-  .save-banner { left: 10px; right: 66px; transform: none; width: auto; max-width: none; } /* clear of the float bar */
+  .stage-notes { left: 10px; right: 66px; transform: none; width: auto; max-width: none; } /* clear of the float bar */
 
   /* dialogs go full screen (except small confirmations) */
   .modal:not(.modal-sm) { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
@@ -597,19 +646,23 @@ button, .shape-item, .fabric-item { -webkit-tap-highlight-color: transparent; to
 
 /* ---------------------------------------------------------------- layout lock */
 .icon-btn.toggle#btn-lock.on { background: var(--accent); color: #fff; }
-.locked-pill {
-  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-  display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px;
-  border: 0; border-radius: 999px; background: #26221e; color: #fff;
-  font-size: 13px; font-weight: 500; box-shadow: var(--shadow); cursor: pointer; white-space: nowrap;
-}
-.locked-pill svg { width: 14px; height: 14px; }
+.locked-pill { border: 0; background: #26221e; color: #fff; }
 .locked-pill:hover { background: #3a342e; }
 body.locked .sel-bar .layout-action { display: none; }
 body.locked .shape-library { opacity: .5; }
 body.locked .piece { cursor: pointer; }
 .locked-note p { display: flex; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .locked-note p svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------------------------------------------------------------- black-and-white view */
+/* The canvas draws its own greys (js/editor.js); here the side panel's and the fabric library's swatches follow it.
+   The cutting guide's swatches (in its dialog and on paper) and every dialog keep their colour. */
+.value-view :is(#fabric-library .swatch, #inspector .current-fabric .swatch, #inspector .mini-swatch) { filter: grayscale(1); }
+/* The hover's brightening would lift a piece's grey, in the view that is there to judge it. */
+.value-view .piece:hover path { filter: none; }
+.icon-btn.toggle#btn-value.on { background: var(--text); color: #fff; }
+.value-pill { border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.value-pill:hover { background: var(--panel-2); }
 
 /* ---------------------------------------------------------------- cutting guide */
 .cutting-body { background: var(--panel-2); }

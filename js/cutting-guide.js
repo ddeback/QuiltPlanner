@@ -185,6 +185,12 @@
     ui.select(check.pieceIds);
   }
 
+  // Opens Tips over the guide with its Quilting words at the top of the view. Escape closes Tips alone.
+  function showQuiltingWords() {
+    document.getElementById('help-dialog').showModal();
+    document.getElementById('help-words').scrollIntoView({ block: 'start' });
+  }
+
   function init({ select, swatchStyle }) {
     const $ = (id) => document.getElementById(id);
     ui = {
@@ -208,6 +214,9 @@
     });
     ui.printBtn.addEventListener('click', () => print().catch(reportError));
     $('cutting-settings').addEventListener('change', onSettingChange);
+    // The test page's mock dialog has no such button.
+    const wordsBtn = $('cg-words');
+    if (wordsBtn) wordsBtn.addEventListener('click', showQuiltingWords);
     ui.page.addEventListener('click', onShow);
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);

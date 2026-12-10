@@ -7,6 +7,34 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- **Canvas:** a black-and-white view, from the new button on the canvas, the `B` key or its pill.
+  The quilt is drawn in greys, so you can see how light or dark each fabric is: if the pattern
+  fades, its fabrics are too close in value. Swatches in the fabric library and the side panel turn
+  grey too; the cutting guide, export and print keep their colours. It is off each time the app
+  opens.
+- **Tips:** Quilting words, 26 short meanings of the words the app and the cutting guide use. The
+  cutting guide's *What the words mean* opens them.
+
+### Changed
+
+- **Sample quilts:** a sample just laid says what to do next (select a piece, then choose a fabric
+  in Fabrics), with Fabrics and Cutting guide buttons, until your first change. The quilt is fitted
+  below it.
+- **Side panel:** a selected piece's cut line says what it finishes once the seams are sewn, or
+  that an odd size finishes a little larger than drawn, or that a triangle cut large is trimmed after
+  sewing.
+- **Opening a quilt:** a repair on opening, and new starting shapes added at start-up, are told in a
+  notice at the top of the canvas that stays until you close it, in place of a message that went
+  after a few seconds. Fit keeps the quilt clear of the notice.
+- **Cutting guide:** a strip longer than your fabric is wide reads *joined*, not *pieced*.
+
+### Fixed
+
+- **Keyboard:** Space presses a button reached with the keyboard, as Enter does; after a mouse
+  click, Space still pans. Space on a shape in the library adds it without also starting to pan.
+
 ## [0.4.2] - 2026-12-09
 
 ### Added

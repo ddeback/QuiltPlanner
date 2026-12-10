@@ -23,7 +23,72 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
   }
 
-  // What an open repaired, as the toast says it, or '' when it repaired nothing.
+  // A notice stays at the top of the canvas until the quilter dismisses it or presses one of its actions, another
+  // notice replaces it, or another quilt opens. One shown with untilEdit also closes at the first edit of the pieces,
+  // shapes or fabrics, which the store counts, and at any undo or redo; a rename, the grid, snapping, the lock, the
+  // selection and the guide's settings leave it showing.
+  let editsAtNotice = null; // the store's count of piece and library edits when an untilEdit notice showed, or null
+  const focusCanvas = () => $('#stage .quilt-canvas').focus({ preventScroll: true });
+
+  // A pill hides itself when pressed; a focus on it goes to the canvas, as a closing notice's does.
+  function showPill(pill, shown) {
+    if (!shown && document.activeElement === pill) focusCanvas();
+    pill.hidden = !shown;
+  }
+
+  function notice(text, actions = [], { untilEdit = false } = {}) {
+    const box = $('#notice');
+    removeNoticeActions();
+    $('#notice-text').textContent = text;
+    const close = $('#notice-close');
+    for (const action of actions) close.before(noticeAction(action));
+    editsAtNotice = untilEdit ? store.pieceOrLibraryEdits() : null;
+    box.classList.remove('empty');
+  }
+
+  // The canvas takes the focus before the action runs, so a dialog the action opens gives it back to the canvas.
+  function noticeAction({ label, run }) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn sm';
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      dismissNotice();
+      run();
+    });
+    return b;
+  }
+
+  function dismissNotice() {
+    focusCanvas();
+    closeNotice();
+  }
+
+  // A notice can close or be replaced under the focus (an undo pressed on one of its buttons, another quilt opening):
+  // a focus on a button that goes, or that the empty notice hides, moves to the canvas, not to the page.
+  function removeNoticeActions() {
+    const actions = $$('#notice .btn');
+    if (actions.includes(document.activeElement)) focusCanvas();
+    for (const b of actions) b.remove();
+  }
+
+  function closeNotice() {
+    if (document.activeElement === $('#notice-close')) focusCanvas();
+    removeNoticeActions();
+    $('#notice').classList.add('empty');
+    $('#notice-text').textContent = '';
+    editsAtNotice = null;
+  }
+
+  function initNotice() {
+    $('#notice-close').addEventListener('click', dismissNotice);
+    store.subscribe((reason) => {
+      const edited = editsAtNotice !== null && (reason === 'history' || store.pieceOrLibraryEdits() !== editsAtNotice);
+      if (reason === 'load' || edited) closeNotice();
+    });
+  }
+
+  // What an open repaired, as the notice says it, or '' when it repaired nothing.
   function repairNotice(repairs) {
     const count = (n, one, many) => n && `${n} ${n === 1 ? one : many}`;
     const parts = [
@@ -37,8 +102,15 @@
     return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
   }
 
-  // The starting shapes an open added to the library, as the toast says it, or '' when it added none.
+  // The starting shapes an open added to the library, as the notice says it, or '' when it added none.
   const shapesAddedNotice = (count) => (count ? `${count} new ${count === 1 ? 'shape' : 'shapes'} added to your library` : '');
+
+  // A notice about what opening a quilt did. The open fits the quilt to the whole stage; this fits it again below the
+  // notice.
+  function noticeAfterOpen(text) {
+    notice(text);
+    fitBelowNotes();
+  }
 
   function confirmDialog(message, okLabel = 'OK', danger = false) {
     return new Promise((resolve) => {
@@ -61,7 +133,7 @@
     });
   }
 
-  Q.ui = { toast, confirm: confirmDialog };
+  Q.ui = { toast, notice, closeNotice, confirm: confirmDialog };
 
   // Tooltips from data-tip: on mouse hover, and on keyboard focus. A control's name comes from its aria-label or its own text, never from the tooltip.
   function initTooltips() {
@@ -819,7 +891,9 @@
       }
       try {
         store.importProjectFile(await file.text());
-        toast(repairNotice(store.lastRepairs()) || `Opened “${S().name}”`);
+        const repaired = repairNotice(store.lastRepairs());
+        if (repaired) noticeAfterOpen(repaired);
+        else toast(`Opened “${S().name}”`);
       } catch (err) {
         toast(err.message || 'Could not open that file');
       }
@@ -832,9 +906,17 @@
         toast('Print failed: ' + err.message);
       }
     });
-    $('#btn-help').addEventListener('click', () => $('#help-dialog').showModal());
+    $('#btn-help').addEventListener('click', () => {
+      const tips = $('#help-dialog');
+      tips.showModal();
+      // A closed dialog keeps its scroll, and the cutting guide's button leaves Tips scrolled to the quilting words.
+      tips.querySelector('.modal-body').scrollTop = 0;
+    });
     $('#btn-lock').addEventListener('click', toggleLock);
     $('#locked-pill').addEventListener('click', toggleLock);
+    $('#btn-value').addEventListener('click', toggleValueView);
+    $('#value-pill').addEventListener('click', toggleValueView);
+    editor.onValueViewChange = followValueView;
 
     const name = $('#project-name');
     name.addEventListener('change', () => {
@@ -845,8 +927,8 @@
 
     $('#btn-zoom-in').addEventListener('click', editor.zoomIn);
     $('#btn-zoom-out').addEventListener('click', editor.zoomOut);
-    $('#btn-fit').addEventListener('click', editor.fit);
-    $('#zoom-readout').addEventListener('click', editor.fit);
+    $('#btn-fit').addEventListener('click', fitBelowNotes);
+    $('#zoom-readout').addEventListener('click', fitBelowNotes);
     $('#btn-grid').addEventListener('click', () => {
       S().quilt.showGrid = !S().quilt.showGrid;
       store.commit('quilt');
@@ -909,8 +991,27 @@
     // aria-pressed says the state.
     btn.dataset.tip = locked ? 'Unlock the layout (L)' : "Lock the layout so pieces can't be moved (L)";
     $('use', btn).setAttribute('href', locked ? '#i-lock' : '#i-unlock');
-    $('#locked-pill').hidden = !locked;
+    showPill($('#locked-pill'), locked);
     document.body.classList.toggle('locked', locked);
+  }
+
+  // The black-and-white view's state is the editor's; the controls follow it, whichever way it was turned.
+  function toggleValueView() {
+    editor.setValueView(!editor.valueView());
+  }
+
+  let valueViewExplained = false; // the first turn on since the page loaded says what to look for
+  function followValueView(on) {
+    const btn = $('#btn-value');
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on);
+    showPill($('#value-pill'), on);
+    // The swatches of the side panel and the fabric library turn grey by CSS.
+    document.body.classList.toggle('value-view', on);
+    if (on && !valueViewExplained) {
+      valueViewExplained = true;
+      toast('Black & white: if the pattern fades, the fabrics are too close in value');
+    }
   }
 
   // ---------------------------------------------------------------- keyboard
@@ -935,12 +1036,14 @@
       // Held down, Escape repeats: the repeat must not clear the selection the first press kept by ending a drag.
       else if (k === 'escape') { if (!editor.cancelDrag() && !e.repeat) editor.clearSelection(); }
       else if (k === 'l') toggleLock();
+      // Held down, B would flicker the view on and off; and the view never changes under a drag.
+      else if (k === 'b') { if (!e.repeat && !editor.isDragging()) toggleValueView(); }
       else if (k === 'r') editor.rotateSelected(e.shiftKey ? -90 : 90);
       else if (k === 'h') editor.flipSelected('h');
       else if (k === 'v') editor.flipSelected('v');
       else if (k === '+' || k === '=') editor.zoomIn();
       else if (k === '-' || k === '_') editor.zoomOut();
-      else if (k === '0') editor.fit();
+      else if (k === '0') fitBelowNotes();
       else if (k.startsWith('arrow')) {
         const step = e.shiftKey ? 1 : q.snapStep || 0.25;
         const d = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] }[k];
@@ -979,12 +1082,41 @@
     editor.frameSelection();
   }
 
-  // After a border, sashing, resize or a sample quilt: show the whole quilt. The new pieces are not selected, so the quilt
-  // inspector and its tools stay in view.
+  // After a border, sashing or resize: show the whole quilt. The new pieces are not selected, so the quilt inspector and
+  // its tools stay in view.
   function afterQuiltChange() {
     openSheet('');
     editor.fit();
   }
+
+  // The gap kept between the stage's notes (save banner, pills, notice) and the quilt fitted under them.
+  const NOTES_GAP = 8;
+
+  // Screen pixels from the stage's top to the bottom of the notes, and the gap; none while the notes show nothing.
+  function notesClearance() {
+    const notes = $('.stage-notes').getBoundingClientRect();
+    if (!notes.height) return 0;
+    return notes.bottom - $('#stage').getBoundingClientRect().top + NOTES_GAP;
+  }
+
+  // Shows the whole quilt below what the notes show, so no notice, pill or banner covers it: the Fit button, the zoom
+  // readout and the 0 key, a laid sample under the notice that gives the next step, and an opened quilt under the notice
+  // about the open.
+  function fitBelowNotes() {
+    editor.fit({ top: notesClearance() });
+  }
+
+  function afterSampleLaid() {
+    openSheet('');
+    fitBelowNotes();
+  }
+
+  // What a quilter does next to make a sample quilt their own, as the notice offers it: the Fabrics tab (the Fabrics
+  // sheet on a phone), as a click on it does, and the cutting guide, as a click on its button does.
+  const sampleNextSteps = [
+    { label: 'Fabrics', run: () => setSideTab('fabrics') },
+    { label: 'Cutting guide', run: () => $('#btn-cutting').click() },
+  ];
 
   async function boot() {
     initTooltips();
@@ -995,17 +1127,19 @@
     initExport();
     Q.cuttingGuide.init({ select: selectFromGuide, swatchStyle });
     Q.quiltTools.init({ select: selectFromGuide, afterChange: afterQuiltChange });
-    Q.samplePicker.init({ afterLaid: afterQuiltChange });
+    Q.samplePicker.init({ afterLaid: afterSampleLaid, nextSteps: sampleNextSteps });
     initToolbar();
     initKeyboard();
     initMobile();
     store.subscribe(refresh);
     initCatchUp();
+    initNotice();
     await store.load();
-    // One toast holds both: a later toast would replace the first.
+    Q.storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-notes') });
+    // One notice holds both: a later notice would replace the first. Shown after the load, whose 'load' closes notices,
+    // and after the save banner, so the quilt is fitted below both.
     const started = [repairNotice(store.lastRepairs()), shapesAddedNotice(store.lastShapesAdded())].filter(Boolean).join('. ');
-    if (started) toast(started);
-    Q.storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-wrap') });
+    if (started) noticeAfterOpen(started);
     refresh('load');
   }
 
