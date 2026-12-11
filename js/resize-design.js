@@ -27,18 +27,31 @@
     };
   }
 
+  const sizeText = (width, height) => Q.cutPlan.formatInches(width) + ' × ' + Q.cutPlan.formatInches(height);
+
+  // The first definition over the side the repair on open keeps a linked block to, or undefined: the open would drop it
+  // and unlink its pieces.
+  function tooBigDefinition(definitions) {
+    const side = Q.blocks.LIMITS.side;
+    return definitions.find((definition) => definition.width > side || definition.height > side);
+  }
+
+  // Every piece, and every linked block's definition with them, so placed blocks stay linked.
   function resize(state, newWidth) {
     if (!isSide(newWidth)) return refusal('New width: ' + sideRange());
     const factor = newWidth / state.quilt.width;
     if (Math.abs(factor - 1) <= SAME_WIDTH) return refusal('The quilt is already that wide');
     const height = Q.geo.round(state.quilt.height * factor);
-    if (!isSide(height)) {
-      const size = Q.cutPlan.formatInches(newWidth) + ' × ' + Q.cutPlan.formatInches(height);
-      return refusal('That would make the quilt ' + size + ': each side must be ' + sideRange());
+    if (!isSide(height)) return refusal('That would make the quilt ' + sizeText(newWidth, height) + ': each side must be ' + sideRange());
+    const blocks = state.quilt.blocks && Q.blocks.scaledDefinitions(state.quilt.blocks, factor);
+    const tooBig = blocks && tooBigDefinition(blocks);
+    if (tooBig) {
+      return refusal('That would make a linked block ' + sizeText(tooBig.width, tooBig.height) + ': the limit is ' +
+        Q.blocks.LIMITS.side + '″ each way');
     }
     return {
       ok: true,
-      quilt: { width: Q.geo.round(newWidth), height },
+      quilt: { width: Q.geo.round(newWidth), height, ...(blocks ? { blocks } : {}) },
       shapes: [],
       pieces: state.pieces.map((piece) => resizedPiece(piece, factor)),
       added: [],

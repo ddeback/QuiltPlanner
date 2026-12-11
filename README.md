@@ -42,6 +42,10 @@ files you save.
 - **Arrange**: drag to move (snaps to the grid and to corners of other pieces), box-select,
   rotate (handle, buttons or `R`), mirror horizontally / vertically (`H` / `V`), duplicate,
   copy/paste, resize, undo/redo.
+- **Linked blocks**: select the pieces of one block and choose *Repeat as a block* in the side
+  panel to lay it as many blocks across and down as you say. The blocks stay linked: a fabric chosen
+  for a piece of one changes it in all. A click selects a whole block and a second click one piece;
+  *Unlink* frees blocks to change on their own.
 - **Border, sashing and resize**: with nothing selected, the Quilt panel has three tools under
   **Whole quilt**. The sizes you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all
   work. Each change is one undo step.
@@ -238,6 +242,7 @@ js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
+js/blocks.js              Linked blocks: definitions, placements, and the repair on open
 js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
 js/cutting-page.js        Cutting guide page: the guide's rows, wording and HTML, the inspector's cut and amount lines, the setting lists and refusal messages

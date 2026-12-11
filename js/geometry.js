@@ -547,6 +547,16 @@
   const MAX_OUTLINE_POINTS = 1000;
   const isCoordinate = (n) => Number.isFinite(n) && Math.abs(n) <= MAX_COORDINATE;
 
+  // The file format's Identifier (the schema's $defs.Identifier), the one rule every id in a quilt file is read by: ids
+  // are written into markup and looked up by, so one that is not plain letters, digits, _ or - is never used. The names
+  // that would reach an object's prototype when used as a key, which the Identifier also allows. A plain object: not
+  // null and not a list.
+  const IDENTIFIER = /^[A-Za-z0-9_-]{1,64}$/;
+  const isIdentifier = (id) => typeof id === 'string' && IDENTIFIER.test(id);
+  const PROTOTYPE_NAMES = ['__proto__', 'constructor', 'prototype'];
+  const isPrototypeName = (key) => PROTOTYPE_NAMES.includes(key);
+  const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
   // The value of a size with choices: a number, or a string that reads as one, kept when listed; anything else is the
   // default. A list or true never counts, though Number([45]) is 45 and Number(true) is 1.
   function listedChoice(prm, raw) {
@@ -578,7 +588,6 @@
 
   // As close, by distance, as a built corner must come to the stored one for the shape still to be its type.
   const SAME_CORNER = 0.001;
-  const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const isPair = (point) => Array.isArray(point) && point.length === 2 && typeof point[0] === 'number' && typeof point[1] === 'number';
 
   // The shape's cleaned sizes when they build its stored points corner for corner (the same count, order and starting
@@ -678,6 +687,10 @@
     MAX_PIECE_SCALE,
     MAX_OUTLINE_POINTS,
     isCoordinate,
+    IDENTIFIER,
+    isIdentifier,
+    isPrototypeName,
+    isPlainObject,
     buildShape,
     shapeParams,
     matchingParams,

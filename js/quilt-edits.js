@@ -1,7 +1,7 @@
 /* Quilt edits: works out a change to the quilt and applies it to the store.
  * Working out a change leaves the quilt it is given alone. Applying one checks the layout lock, refuses a change that
- * would put a piece or a shape out of reach or give a shape too many corners (with a message), makes one undo step and
- * sends the redraw notice. Nothing here toasts or touches the selection. */
+ * would put a piece or a shape out of reach, give a shape too many corners or pull a linked block apart (with a
+ * message), makes one undo step and sends the redraw notice. Nothing here toasts or touches the selection. */
 (function (Q) {
   'use strict';
 
@@ -9,22 +9,24 @@
   const CANVAS_SIDE = { min: 1, max: 400 };
 
   // A change that changes nothing makes no commit, and one equal to the quilt as it is makes no undo step either:
-  // Q.store.commit skips an unchanged snapshot. A change that would put a piece or a shape out of reach, or give a shape
-  // too many corners, is refused with a message before anything is written. Fabrics, the quilt's name, quilt fields,
-  // shapes and pieces land in that order and make one undo step; a change marked layout: false (fabric or print
-  // placement) is applied while the layout is locked.
-  function applyChange(change) {
-    const { layout, fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
+  // Q.store.commit skips an unchanged snapshot. A change that would put a piece or a shape out of reach, give a shape
+  // too many corners, or pull a linked block apart is refused with a message before anything is written; linked blocks'
+  // definitions no piece is laid from any more are dropped. Fabrics, the quilt's name, quilt fields, shapes and pieces
+  // land in that order and make one undo step; a change marked layout: false (fabric or print placement) is applied
+  // while the layout is locked.
+  function applyChange(proposed) {
     const state = Q.store.state;
-    if (state.locked && layout !== false) return { applied: false, reason: 'locked' };
-    if (!change.ok) return { applied: false, reason: 'refused', message: change.message };
-    const reachMessage = reachRefusal(change, state);
-    if (reachMessage) return { applied: false, reason: 'refused', message: reachMessage };
+    if (state.locked && proposed.layout !== false) return { applied: false, reason: 'locked' };
+    if (!proposed.ok) return { applied: false, reason: 'refused', message: proposed.message };
+    const message = reachRefusal(proposed, state) || Q.blocks.blockRefusal(proposed, state);
+    if (message) return { applied: false, reason: 'refused', message };
+    const change = Q.blocks.withBlocksPruned(proposed, state);
     if (changesNothing(change, state)) return { applied: true };
+    const { fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
     // Each sends its own 'fabrics' notice, as the pattern import does; the commit below makes the undo step.
     for (const fabric of fabrics) Q.store.addFabric(fabric, { commit: false });
     if (renames(change, state)) state.name = change.name;
-    Object.assign(state.quilt, change.quilt);
+    setQuiltFields(state.quilt, change.quilt);
     const changesLibrary = removedShapeIds.length > 0 || replacedShapes.length > 0 || change.shapes.length > 0;
     if (changesLibrary) state.shapes = shapesAfter(state.shapes, { removedShapeIds, replacedShapes, added: change.shapes });
     // Assigned, never emptied and refilled: a canvas-size change hands back the same array.
@@ -64,6 +66,15 @@
     if (!change.shapes.every(isShapeInReach) || !replacedShapes.every(isShapeInReach)) return 'That shape is too big.';
     const tooManyCorners = change.shapes.some(hasTooManyCorners) || replacedShapes.some(hasTooManyCorners);
     return tooManyCorners ? 'That shape has too many corners.' : null;
+  }
+
+  // The change's quilt fields laid over the quilt; a field given as undefined is taken off, so a quilt whose last linked
+  // block has gone keeps no blocks key.
+  function setQuiltFields(quilt, fields = {}) {
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) delete quilt[key];
+      else quilt[key] = value;
+    }
   }
 
   // True when the change names the quilt, in its optional `name`, something other than what it is called now.
@@ -117,7 +128,8 @@
     };
   }
 
-  // A change holding only the given fields: the quilt, its shapes and its pieces otherwise stay as they are.
+  // A change holding only the given fields: the quilt, its shapes and its pieces otherwise stay as they are. Q.blocks
+  // works out its changes with it too.
   const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], pieces: state.pieces, added: [], ...fields });
 
   // Finds a shape by its outline or makes it. shapeFor gives the first of `shapes`, or of the shapes it has made,
@@ -151,10 +163,17 @@
   // The id goes first, as in the library, so saving a shape unchanged makes no undo step.
   const replaceShape = (state, shapeId, data) => changeWith(state, { replacedShapes: [{ id: shapeId, ...data }] });
 
-  // Pure: takes the shape out of the library and every piece cut from it off the quilt.
+  // Pure: takes the shape out of the library, every piece cut from it off the quilt, and every part cut from it out of the
+  // linked blocks' definitions, so their other parts stay linked; a definition left with no part is dropped. The quilt
+  // field is given only when a definition held the shape.
   function removeShape(state, shapeId) {
     const pieces = state.pieces.filter((p) => p.shapeId !== shapeId);
-    return changeWith(state, { pieces: pieces.length === state.pieces.length ? state.pieces : pieces, removedShapeIds: [shapeId] });
+    const blocks = Q.blocks.withoutShapeParts(state.quilt.blocks, shapeId);
+    return changeWith(state, {
+      quilt: blocks === state.quilt.blocks ? {} : { blocks },
+      pieces: pieces.length === state.pieces.length ? state.pieces : pieces,
+      removedShapeIds: [shapeId],
+    });
   }
 
   // A test for "this piece is one of `ids`". The ids become a Set once: searching the array for every piece makes
@@ -217,8 +236,10 @@
     return changeWith(state, { pieces: state.pieces.concat(pieces), added: pieces.map((p) => p.id) });
   }
 
-  // A deep copy of each piece, with a new id.
-  const copiesOf = (pieces, uid) => pieces.map((p) => ({ ...JSON.parse(JSON.stringify(p)), id: uid('pc') }));
+  // A deep copy of each piece, with a new id, for the quilt in `state`: the copies of a whole linked block become a new
+  // placed block, and every other copy of a linked piece a plain piece (Q.blocks.relinkedCopies).
+  const copiesOf = (state, pieces, uid) =>
+    Q.blocks.relinkedCopies(state, pieces.map((p) => ({ ...JSON.parse(JSON.stringify(p)), id: uid('pc') })));
 
   // Pure: a new piece of the shape, placed by `place`. A shape the library does not hold adds nothing.
   function addPiece(state, shapeId, place, uid) {
@@ -227,16 +248,16 @@
     return addGroup(state, [piece], place);
   }
 
-  // Pure: a copy of each given piece, the copies placed after the originals.
+  // Pure: a copy of each given piece, as copiesOf copies them, the copies placed after the originals.
   // place needs no centre: copies that have a box are of originals that have one, so afterIds always places them.
-  const duplicate = (state, ids, uid) => addGroup(state, copiesOf(state.pieces.filter(isOneOf(ids)), uid), { afterIds: ids });
+  const duplicate = (state, ids, uid) => addGroup(state, copiesOf(state, state.pieces.filter(isOneOf(ids)), uid), { afterIds: ids });
 
-  // Pure: a copy of each clipboard piece whose shape the library still holds, placed by `place`. No clipboard (null),
-  // or none left, adds nothing.
+  // Pure: a copy of each clipboard piece whose shape the library still holds, as copiesOf copies them, placed by `place`.
+  // No clipboard (null), or none left, adds nothing.
   function paste(state, clipboard, place, uid) {
     const shapeIds = new Set(state.shapes.map((s) => s.id));
     const kept = (clipboard || []).filter((p) => shapeIds.has(p.shapeId));
-    return addGroup(state, copiesOf(kept, uid), place);
+    return addGroup(state, copiesOf(state, kept, uid), place);
   }
 
   // Pure: the quilt without the given pieces; the others keep their order.
@@ -339,18 +360,24 @@
     return changeWith(state, { pieces: pieces.every((p, i) => p === state.pieces[i]) ? state.pieces : pieces });
   }
 
-  // As editPieces, each given piece through `edit`. Not a layout edit: fabric and print placement still change while
-  // the layout is locked.
-  const editFabricOf = (state, ids, edit) => ({ ...editPieces(state, ids, (given) => given.map(edit)), layout: false });
+  // As editPieces, each piece through `edit`: the given pieces, and for each given piece in a linked block the pieces
+  // laid as the same part of every placed block of its definition. A part's fabric and print placement are the same in
+  // every placed block, so one placed block cannot carry its own. Not a layout edit: fabric and print placement still
+  // change while the layout is locked.
+  const editFabricOf = (state, ids, edit) =>
+    ({ ...editPieces(state, Q.blocks.partSiblings(state, ids), (given) => given.map(edit)), layout: false });
 
-  // Pure: each given piece in this fabric; null takes the fabric off. A fabric the library does not hold changes
-  // nothing: a drop from another page can carry any id, and a stored one the open check refuses stops the quilt opening.
+  // Pure: each given piece, and the same part of every placed block it is linked in, in this fabric; null takes the
+  // fabric off. A fabric the library does not hold changes nothing: a drop from another page can carry any id, and a
+  // stored one the open check refuses stops the quilt opening.
   function assignFabric(state, ids, fabricId) {
     const held = fabricId === null || state.fabrics.some((f) => f.id === fabricId);
     return editFabricOf(state, held ? ids : [], (p) => (p.fabricId === fabricId ? p : { ...p, fabricId }));
   }
 
-  // Pure: each given piece's print placement with `changes` laid over it. A piece from an old file with none starts empty.
+  // Pure: the print placement of each given piece, and of the same part of every placed block it is linked in, with
+  // `changes` laid over it: a key not in `changes` stays as each piece has it. A piece from an old file with none starts
+  // empty.
   function setFill(state, ids, changes) {
     const keys = Object.keys(changes);
     const holdsChanges = (p) => p.fill && keys.every((k) => p.fill[k] === changes[k]);
@@ -358,7 +385,8 @@
   }
 
   Q.quiltEdits = {
-    // Applying a change, and the canvas
+    // Working out and applying a change, and the canvas
+    changeWith,
     applyChange,
     canvasSize,
     canvasSide: CANVAS_SIDE,

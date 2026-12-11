@@ -1,5 +1,6 @@
-/* Quilt tools: the whole-quilt dialogs (add a border, add sashing, resize). They ask the questions,
- * read the typed sizes and hand the change to Q.quiltEdits. */
+/* Quilt tools: the whole-quilt dialogs (add a border, add sashing, resize, and Repeat as a block, which lays the selected
+ * pieces across the quilt as linked blocks). They ask the questions, read the typed answers and hand the change to
+ * Q.quiltEdits. */
 (function (Q) {
   'use strict';
 
@@ -102,17 +103,54 @@
     return plainLine(`${blocks}. Cut sashing ${Q.cutPlan.formatInches(cut)} wide. The quilt becomes ${sizeText(change.quilt.width, change.quilt.height)}.`);
   }
 
+  // The Repeat dialog's typed answers, read for Q.blocks.repeat: a count that cannot be read is null, the name as typed.
+  const repeatAnswers = (form) => ({ name: form.name, across: Q.cutPlan.readNumber(form.across), down: Q.cutPlan.readNumber(form.down) });
+
+  // Pieces covering this many square inches less than their block's rectangle leave gaps between the blocks.
+  const GAP_AREA = 0.01;
+
+  // The square inches the given pieces cover, as the quilt checks count it; a piece the library cannot draw covers none.
+  function coveredArea(state, pieceIds) {
+    const given = new Set(pieceIds);
+    const items = Q.quiltChecks.readable({ ...state, pieces: state.pieces.filter((piece) => given.has(piece.id)) });
+    return items.reduce((sum, it) => sum + Q.geo.polygonArea(it.shape.points) * it.scale * it.scale, 0);
+  }
+
+  // The line is worked out from the change Repeat would make: its new definition is the last in its quilt.blocks, and it
+  // gives the quilt's width or height only when that changes.
+  function repeatLine(state, pieceIds, form) {
+    const change = Q.blocks.repeat(state, pieceIds, repeatAnswers(form), lineUid);
+    if (!change.ok) return refusalLine(change.message);
+    const { blocks, width = state.quilt.width, height = state.quilt.height } = change.quilt;
+    const definition = blocks[blocks.length - 1], count = change.placedCount;
+    const block = sizeText(definition.width, definition.height);
+    const laid = count === 1 ? `1 block, ${block}.` : `${count} blocks, each ${block}.`;
+    const isResized = width !== state.quilt.width || height !== state.quilt.height;
+    const quilt = ` The quilt ${isResized ? 'becomes' : 'stays'} ${sizeText(width, height)}.`;
+    const hasGaps = definition.width * definition.height - coveredArea(state, pieceIds) > GAP_AREA;
+    const gaps = hasGaps ? ` These pieces do not fill their ${block} rectangle, so the blocks will have gaps between them.` : '';
+    return plainLine(laid + quilt + gaps);
+  }
+
   const borderText = (state, raw) => borderLine(state, raw).text;
   const resizeText = (state, raw) => resizeLine(state, raw).text;
   const sashingText = (state, form) => sashingLine(state, form).text;
+  const repeatText = (state, pieceIds, form) => repeatLine(state, pieceIds, form).text;
 
-  const DONE = { border: 'Border added', resize: 'Quilt resized', sashing: 'Sashing added' };
+  // What each tool did, from the change it applied.
+  const DONE = {
+    border: () => 'Border added',
+    resize: () => 'Quilt resized',
+    sashing: () => 'Sashing added',
+    // The placed blocks laid, not the pieces added.
+    repeat: ({ placedCount }) => `Repeated as ${placedCount} linked ${placedCount === 1 ? 'block' : 'blocks'}`,
+  };
 
   // A change that lowers "Snap every" says so: a setting the quilter chose has moved, and one undo puts both back.
   function doneText(tool, change) {
-    const step = change.quilt.snapStep;
-    if (step === undefined) return `${DONE[tool]} — Ctrl+Z to undo`;
-    return `${DONE[tool]}. "Snap every" is now ${Q.cutPlan.formatInches(step)} so pieces stay on the grid — Ctrl+Z undoes both`;
+    const done = DONE[tool](change), step = change.quilt.snapStep;
+    if (step === undefined) return `${done} — Ctrl+Z to undo`;
+    return `${done}. "Snap every" is now ${Q.cutPlan.formatInches(step)} so pieces stay on the grid — Ctrl+Z undoes both`;
   }
 
   // ---------------------------------------------------------------- dialogs
@@ -134,7 +172,10 @@
   // The cornerstone fabric list shows only while Cornerstones is ticked.
   const showCornerFabric = () => { el('sashing-corner-field').hidden = !el('sashing-cornerstones').checked; };
 
-  // Each dialog: what it starts with, its live line and the change it applies, all read from its boxes.
+  const repeatForm = () => ({ name: el('repeat-name').value, across: el('repeat-across').value, down: el('repeat-down').value });
+
+  // Each dialog: what it starts with, its live line and the change it applies, all read from its boxes. start is given
+  // the quilt and the options open was given; only Repeat reads them.
   const TOOLS = {
     border: {
       start(state) {
@@ -164,6 +205,17 @@
       },
       line: (state) => resizeLine(state, el('resize-width').value),
       change: (state) => Q.resizeDesign.resize(state, parseInches(el('resize-width').value)),
+    },
+    // The selection to repeat is kept in ui.repeatIds while the dialog is open: ui.pieceIds is the live line's.
+    repeat: {
+      start(state, { pieceIds }) {
+        ui.repeatIds = pieceIds;
+        el('repeat-across').value = '';
+        el('repeat-down').value = '';
+        el('repeat-name').value = Q.blocks.nextBlockName(state.quilt);
+      },
+      line: (state) => repeatLine(state, ui.repeatIds, repeatForm()),
+      change: (state) => Q.blocks.repeat(state, ui.repeatIds, repeatAnswers(repeatForm()), Q.store.uid),
     },
   };
 
@@ -205,7 +257,7 @@
     if (result.applied) {
       part(tool, 'dialog').close();
       if (Q.ui) Q.ui.toast(doneText(tool, change));
-      ui.afterChange(change);
+      ui.afterChange(change, ui.opener);
     } else if (result.reason === 'locked') {
       if (Q.editor) Q.editor.layoutLocked();
     } else {
@@ -213,12 +265,15 @@
     }
   }
 
-  function open(tool) {
+  // options: what the tool needs beyond the quilt; Repeat's is { pieceIds }, the pieces to repeat. Every tool is a layout
+  // edit, so none opens while the layout is locked.
+  function open(tool, options) {
     if (Q.store.state.locked) return;
     const dialog = part(tool, 'dialog');
     ui.tool = tool;
     ui.typed = false;
-    TOOLS[tool].start(Q.store.state);
+    ui.opener = document.activeElement;
+    TOOLS[tool].start(Q.store.state, options);
     refreshLine();
     dialog.showModal();
     const box = dialog.querySelector(BOX);
@@ -235,7 +290,11 @@
       e.preventDefault();
       apply();
     });
-    dialog.addEventListener('close', () => clearTimeout(ui.timer));
+    // Repeat's selection is let go with its dialog: the next opening is given its own.
+    dialog.addEventListener('close', () => {
+      clearTimeout(ui.timer);
+      ui.repeatIds = null;
+    });
     part(tool, 'go').addEventListener('click', apply);
     if (show) {
       show.addEventListener('click', () => {
@@ -254,12 +313,13 @@
     });
   }
 
-  // select(pieceIds) shows pieces as the cutting guide's Show does; afterChange(change) follows an applied change.
+  // select(pieceIds) shows pieces as the cutting guide's Show does; afterChange(change, opener) follows an applied change,
+  // opener being the control that had the focus when the dialog opened, which the change may have taken off the page.
   function init({ select, afterChange }) {
-    ui = { select, afterChange, tool: null, typed: false, timer: 0, pieceIds: null };
+    ui = { select, afterChange, tool: null, typed: false, timer: 0, pieceIds: null, repeatIds: null, opener: null };
     for (const tool of Object.keys(TOOLS)) bindDialog(tool);
     bindCornerstones();
   }
 
-  Q.quiltTools = { parseInches, parseCount, borderText, resizeText, sashingText, doneText, open, init };
+  Q.quiltTools = { parseInches, parseCount, borderText, resizeText, sashingText, repeatText, doneText, open, init };
 })((window.Q = window.Q || {}));

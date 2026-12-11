@@ -197,5 +197,13 @@
     };
   }
 
-  Q.borders = { addBorder, addSashing, piecesBox };
+  Q.borders = {
+    addBorder,
+    addSashing,
+    piecesBox,
+    // The limits Repeat (Q.blocks) shares with Sashing, so the two tools refuse alike.
+    tooBig,
+    MAX_BLOCKS,
+    MAX_NEW_PIECES,
+  };
 })((window.Q = window.Q || {}));

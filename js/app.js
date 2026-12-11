@@ -98,6 +98,7 @@
       count(repairs.fabricsRemoved, 'fabric removed', 'fabrics removed'),
       count(repairs.sidesReduced, 'quilt side reduced to 1,000″', 'quilt sides reduced to 1,000″'),
       count(repairs.piecesPutBack, 'piece put back', 'pieces put back'),
+      count(repairs.blockPiecesUnlinked, 'piece unlinked from its block', 'pieces unlinked from their blocks'),
     ].filter(Boolean);
     return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
   }
@@ -460,6 +461,7 @@
     (sel.length ? bindSelection : bindQuilt)(sel);
     const slider = sliderId && document.getElementById(sliderId);
     if (slider) slider.focus({ preventScroll: true });
+    refocusBlockSection(focused);
   }
 
   function quiltHtml() {
@@ -643,6 +645,7 @@
         ${cut ? `<p class="insp-cut">${esc(cut)}</p>` : ''}
       </div>
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
+      ${blockSectionHtml(blockNote(sel))}
       ${S().locked ? lockedNote() : `<section class="insp-section">
         <h4>Rotate</h4>
         <div class="btn-row">
@@ -685,6 +688,121 @@
       </section>`;
   }
 
+  // ---------------------------------------------------------------- the side panel's Block section
+  // What the selection holds of linked blocks, and the buttons that act on them (design section 1.9). Repeat as a block
+  // and Unlink are layout edits, hidden while the layout is locked as Rotate is; the Select buttons only select. Unlink
+  // alone changes the quilt as it is pressed (Repeat opens its dialog first), so the focus is never sent to it.
+  const REPEAT_LINE = 'Repeat these pieces across the quilt as linked blocks: a fabric changed in one block changes in all.';
+  const MIXED_LINE = 'This selection holds linked blocks and other pieces. Unlink the blocks to repeat them all as a new block.';
+  const REPEAT_BUTTON = { id: 's-repeat', label: 'Repeat as a block', isLayoutEdit: true };
+  const UNLINK_BUTTON = { id: 's-unlink', label: 'Unlink', isLayoutEdit: true, editsWhenPressed: true };
+  const selectAllButton = (definition, placedCount) =>
+    ({ id: 's-select-all-blocks', label: `Select all ${placedCount}`, data: { definition: definition.id } });
+  const selectItsBlockButton = (block) =>
+    ({ id: 's-select-its-block', label: 'Select its block', data: { definition: block.definition.id, placed: block.placedId } });
+
+  // The placed blocks the selection touches, split into those it holds whole and those it holds in part, and how many
+  // selected pieces are in none. placedCountOf(definition) is how many placed blocks the definition has.
+  function linkedSelection(sel) {
+    const byDefinition = new Map(); // definition id -> placed id -> placed block
+    for (const block of Q.blocks.placedBlocks(S()).values()) {
+      if (!byDefinition.has(block.definition.id)) byDefinition.set(block.definition.id, new Map());
+      byDefinition.get(block.definition.id).set(block.placedId, block);
+    }
+    const selectedCount = new Map(); // placed block -> how many of its pieces are selected
+    let plain = 0;
+    for (const piece of sel) {
+      const link = piece.block, placed = link && byDefinition.get(link.id);
+      const block = placed && placed.get(link.placed);
+      if (block) selectedCount.set(block, (selectedCount.get(block) || 0) + 1);
+      else plain++;
+    }
+    const touched = [...selectedCount.keys()];
+    return {
+      whole: touched.filter((block) => selectedCount.get(block) === block.pieces.length),
+      partial: touched.filter((block) => selectedCount.get(block) < block.pieces.length),
+      plain,
+      placedCountOf: (definition) => byDefinition.get(definition.id).size,
+    };
+  }
+
+  function wholeBlocksNote(definition, count, placedCount) {
+    const name = definition.name;
+    if (placedCount === 1) return { line: `${name} · its only linked block.`, buttons: [UNLINK_BUTTON] };
+    return {
+      line: `${name} · ${count} of ${placedCount} linked blocks. A fabric chosen here changes in all ${placedCount}.`,
+      buttons: count < placedCount ? [selectAllButton(definition, placedCount), UNLINK_BUTTON] : [UNLINK_BUTTON],
+    };
+  }
+
+  function partOfBlockNote(block, count, placedCount) {
+    const pieces = count === 1 ? 'One piece' : `${count} pieces`, name = block.definition.name;
+    const line = placedCount === 1
+      ? `${pieces} of ${name}, its only linked block.`
+      : `${pieces} of ${name}, linked in ${placedCount} blocks. A fabric chosen here changes ${count === 1 ? 'this piece' : 'these pieces'} in all ${placedCount}.`;
+    return { line, buttons: [selectItsBlockButton(block)] };
+  }
+
+  // Unlink acts on whole placed blocks only, so a selection holding none is offered no button.
+  const piecesOfBlocksNote = (count) => ({
+    line: count === 1 ? 'Pieces of 1 linked block. Select the whole block to unlink it.' : `Pieces of ${count} linked blocks. Select a whole block to unlink it.`,
+    buttons: [],
+  });
+
+  // The Block section's { line, buttons }, or null when it has nothing to say. Only a selection holding a linked piece
+  // asks for the placed blocks, so a quilt of plain pieces redraws its panel as it did before linked blocks. Repeat is
+  // offered by its own rule, and only while it can apply: the layout unlocked.
+  function blockNote(sel) {
+    const linked = sel.some((piece) => piece.block) ? linkedSelection(sel) : null;
+    if (!linked || (!linked.whole.length && !linked.partial.length)) {
+      return !S().locked && Q.blocks.hasRepeatablePiece(S(), sel) ? { line: REPEAT_LINE, buttons: [REPEAT_BUTTON] } : null;
+    }
+    const { whole, partial, plain, placedCountOf } = linked;
+    if (whole.length) {
+      const { definition } = whole[0];
+      const isOneDefinitionOnly = !partial.length && !plain && whole.every((block) => block.definition === definition);
+      return isOneDefinitionOnly ? wholeBlocksNote(definition, whole.length, placedCountOf(definition)) : { line: MIXED_LINE, buttons: [UNLINK_BUTTON] };
+    }
+    if (partial.length === 1 && !plain) return partOfBlockNote(partial[0], sel.length, placedCountOf(partial[0].definition));
+    return piecesOfBlocksNote(partial.length);
+  }
+
+  function blockSectionHtml(note) {
+    if (!note) return '';
+    const buttons = S().locked ? note.buttons.filter((button) => !button.isLayoutEdit) : note.buttons;
+    const dataHtml = (data = {}) => Object.entries(data).map(([key, value]) => ` data-${key}="${esc(value)}"`).join('');
+    const editsHtml = (button) => (button.editsWhenPressed ? ' data-edits-when-pressed' : '');
+    const buttonHtml = (button) => `<button class="btn sm" id="${button.id}"${editsHtml(button)}${dataHtml(button.data)}>${esc(button.label)}</button>`;
+    return `<section class="insp-section block-section">
+        <h4 tabindex="-1">Block</h4>
+        <p class="block-line">${esc(note.line)}</p>
+        ${buttons.length ? `<div class="block-actions">${buttons.map(buttonHtml).join('')}</div>` : ''}
+      </section>`;
+  }
+
+  // The Block section's buttons rebuild the side panel (Unlink and the Select buttons at once, Repeat once applied), which
+  // takes the pressed button off the page. So a keyboard user carries on in the section, the focus goes to the button
+  // with its id in the new panel, else to the section's first button, else to its heading; never to a button that
+  // changes the quilt as it is pressed, which the next Enter would press.
+  function refocusBlockSection(pressed) {
+    if (!pressed || pressed.isConnected || !pressed.closest('.block-section')) return;
+    const section = $('#inspector .block-section');
+    if (!section) return;
+    const buttons = $$('button:not([data-edits-when-pressed])', section);
+    const target = buttons.find((button) => button.id === pressed.id) || buttons[0] || $('h4', section);
+    target.focus({ preventScroll: true });
+  }
+
+  // The ids of the linked pieces whose link passes the test, in drawing order.
+  const linkedPieceIds = (isWanted) => S().pieces.filter((piece) => piece.block && isWanted(piece.block)).map((piece) => piece.id);
+
+  // A layout edit: the apply step refuses it while the layout is locked, as it does the canvas size.
+  function unlinkBlocks(ids) {
+    const result = Q.quiltEdits.applyChange(Q.blocks.unlink(S(), ids));
+    if (result.reason === 'locked') editor.layoutLocked();
+    else if (!result.applied) toast(result.message);
+  }
+
   function bindSelection(sel) {
     for (const b of $$('[data-rot]')) b.addEventListener('click', () => editor.rotateSelected(+b.dataset.rot));
     for (const b of $$('[data-flip]')) b.addEventListener('click', () => editor.flipSelected(b.dataset.flip));
@@ -720,8 +838,19 @@
     });
     on('s-reset-fill', 'click', () => editor.setFill({ zoom: 1, rotation: 0, offsetX: 0, offsetY: 0 }));
 
-    // Sliders preview live and apply (one undo step) on release.
     const ids = sel.map((p) => p.id);
+    on('s-repeat', 'click', () => Q.quiltTools.open('repeat', { pieceIds: ids }));
+    on('s-unlink', 'click', () => unlinkBlocks(ids));
+    on('s-select-all-blocks', 'click', (e) => {
+      const { definition } = e.currentTarget.dataset;
+      editor.setSelection(linkedPieceIds((link) => link.id === definition));
+    });
+    on('s-select-its-block', 'click', (e) => {
+      const { definition, placed } = e.currentTarget.dataset;
+      editor.setSelection(linkedPieceIds((link) => link.id === definition && link.placed === placed));
+    });
+
+    // Sliders preview live and apply (one undo step) on release.
     const slider = (id, key, label) => {
       const input = $('#' + id);
       if (!input) return;
@@ -1082,11 +1211,13 @@
     editor.frameSelection();
   }
 
-  // After a border, sashing or resize: show the whole quilt. The new pieces are not selected, so the quilt inspector and
-  // its tools stay in view.
-  function afterQuiltChange() {
+  // After a border, sashing, resize or Repeat: show the whole quilt. The new pieces are not selected, so the side panel
+  // keeps what it showed: the quilt and its tools, or after Repeat the first placed block. opener: the control that
+  // opened the dialog; Repeat's, in the Block section, has gone with the panel's rebuild.
+  function afterQuiltChange(change, opener) {
     openSheet('');
     editor.fit();
+    refocusBlockSection(opener);
   }
 
   // The gap kept between the stage's notes (save banner, pills, notice) and the quilt fitted under them.

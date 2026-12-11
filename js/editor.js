@@ -29,6 +29,9 @@
   let spaceDown = false;
   const touches = new Map(); // active touch pointers: id -> [clientX, clientY]
   let clipboard = null;
+  // The quilt's placed blocks by linked piece id, and the piece list and definitions they were worked out from: a press,
+  // every move of a box drag and every overlay drawing read them, and Q.blocks.placedBlocks reads every piece.
+  let linked = null;
 
   const S = () => Q.store.state;
   const fmt = (v) => +v.toFixed(2);
@@ -469,15 +472,67 @@
     return minX <= maxX ? { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY } : null;
   }
 
-  // A move drag's outlines, built once at the drag threshold, in one group the drag shifts by its offset. Returns the
-  // box around them, shifted likewise, or null when none could be drawn.
+  // The pieces' outlines and their placed blocks' outlines, as drawOutlines returns.
+  function drawShownOutlines(shown) {
+    const b = drawOutlines(shown);
+    drawBlockOutlines(shown, overlayG);
+    return b;
+  }
+
+  // A move drag's outlines, built once at the drag threshold, in one group the drag shifts by its offset, with the
+  // outline of each placed block the drag carries whole. Returns the box around the pieces, shifted likewise, or null
+  // when none could be drawn.
   function drawMoveOutlines(d) {
     const g = el('g', { class: 'sel-move', transform: moveTransform(d.offset) }, overlayG);
     for (const path of d.paths) {
       el('path', { d: path, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, g);
       el('path', { d: path, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, g);
     }
+    drawBlockOutlines(d.pieces, g);
     return movedBounds(d);
+  }
+
+  // The dashed outline of each placed block a shown piece belongs to. A block shown whole is drawn into `wholeParent`
+  // where its shown pieces put it, so a move drag's group carries it and a rotate drag's preview turns it. A block only
+  // partly shown is drawn where the quilt has it: one piece dragged out of it leaves its rectangle in place. Never given
+  // the class sel-box, which shiftMoveOverlay finds by class.
+  function drawBlockOutlines(shown, wholeParent) {
+    for (const { definition, piece, isWhole } of blocksShown(shown)) {
+      const corners = blockCorners(definition, piece);
+      if (!corners) continue;
+      el('path', { d: Q.geo.polygonPath(corners), class: 'block-outline', 'vector-effect': 'non-scaling-stroke' }, isWhole ? wholeParent : overlayG);
+    }
+  }
+
+  // Each placed block a shown piece belongs to: its definition, whether every piece of it is shown, and the piece to
+  // read its place from: its first piece, as shown when the block is shown whole, else as the quilt has it. Plain
+  // pieces alone cost one pass over them.
+  function blocksShown(shown) {
+    if (!shown.some((p) => p.block)) return [];
+    const placedOf = placedBlockById();
+    const counts = new Map(), firsts = new Map();
+    for (const p of shown) {
+      const placed = placedOf.get(p.id);
+      if (!placed) continue;
+      counts.set(placed, (counts.get(placed) || 0) + 1);
+      if (p.id === placed.pieces[0].id) firsts.set(placed, p);
+    }
+    return [...counts].map(([placed, count]) => {
+      const isWhole = count === placed.pieces.length;
+      return { definition: placed.definition, piece: isWhole ? firsts.get(placed) : placed.pieces[0], isWhole };
+    });
+  }
+
+  // The four corners of the definition's rectangle where the placed block that `piece` is part of lies. Mirroring a
+  // rectangle about its middle gives the same rectangle, so only the placement's middle and angle count. Null when the
+  // piece is linked as a part the definition lacks, which leaves no place to read: the open and the edits never leave
+  // such a link, but a placed block keeps the piece for isIntact to refuse.
+  function blockCorners(definition, piece) {
+    const part = definition.parts.find((p) => p.id === piece.block.part);
+    if (!part) return null;
+    const { x, y, rotation } = Q.blocks.placementOf(definition, part, piece);
+    const w = definition.width / 2, h = definition.height / 2;
+    return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([dx, dy]) => Q.geo.rotateAround([x + dx, y + dy], [x, y], rotation));
   }
 
   const moveTransform = ([dx, dy]) => `translate(${dx} ${dy})`;
@@ -489,14 +544,14 @@
     return { minX: b.minX + dx, minY: b.minY + dy, maxX: b.maxX + dx, maxY: b.maxY + dy, w: b.w, h: b.h };
   }
 
-  // Outlines the selection, or during a move or rotate drag the pieces as the drag shows them.
+  // Outlines the selection and its placed blocks, or during a move or rotate drag the pieces as the drag shows them.
   function renderOverlay(extra) {
     if (!overlayG) return;
     overlayG.innerHTML = '';
     const scale = editor.view.scale;
     const b = drag && drag.offset
       ? drawMoveOutlines(drag)
-      : drawOutlines(drag && drag.preview ? drag.preview : selectedPieces());
+      : drawShownOutlines(drag && drag.preview ? drag.preview : selectedPieces());
     if (b) {
       const pad = SEL_BOX_PAD_PX / scale;
       el(
@@ -589,6 +644,71 @@
     if (editor.selection.size) setSelection([]);
   }
 
+  // ---------------------------------------------------------------- linked blocks
+  // Each linked piece's placed block ({ definition, placedId, pieces }), by piece id. Worked out again only when the
+  // quilt holds another piece list or other definitions: every edit replaces the list.
+  function placedBlockById() {
+    const s = S();
+    if (!linked || linked.pieces !== s.pieces || linked.definitions !== s.quilt.blocks) {
+      const byId = new Map();
+      if (s.quilt.blocks) {
+        for (const placed of Q.blocks.placedBlocks(s).values()) for (const p of placed.pieces) byId.set(p.id, placed);
+      }
+      linked = { pieces: s.pieces, definitions: s.quilt.blocks, byId };
+    }
+    return linked.byId;
+  }
+
+  // The placed block the piece is part of, or null for a plain piece; a plain piece leaves the placed blocks unread.
+  function placedBlockOf(id) {
+    const piece = S().pieces.find((p) => p.id === id);
+    return (piece && piece.block && placedBlockById().get(id)) || null;
+  }
+
+  const isSelectionExactly = (pieces) => editor.selection.size === pieces.length && pieces.every((p) => editor.selection.has(p.id));
+
+  // The ids a press on the piece stands for: a piece of a placed block stands for its whole block.
+  const idsPressed = (id, block) => (block ? block.pieces.map((p) => p.id) : [id]);
+
+  // Selects as a plain press on a piece does: a press on a selected piece keeps the selection, ready to drag; any other
+  // selects the piece, or its whole placed block. Returns the pressed piece's id when the selection is exactly its
+  // placed block, so that the press, if it ends as a click, selects that one piece; else null.
+  function selectOnPress(id) {
+    const block = placedBlockOf(id);
+    if (block && isSelectionExactly(block.pieces)) return id;
+    if (!editor.selection.has(id)) setSelection(idsPressed(id, block));
+    return null;
+  }
+
+  // An adding press (Shift, Ctrl, a tap in multi-select) takes the piece, or its whole placed block, away from the
+  // selection when the piece is selected, else adds it.
+  function toggleOnPress(id) {
+    const next = new Set(editor.selection);
+    const isTakenAway = next.has(id);
+    for (const i of idsPressed(id, placedBlockOf(id))) isTakenAway ? next.delete(i) : next.add(i);
+    setSelection(next);
+  }
+
+  // The box drag's selection: what it started from, every piece whose outline the box touches, and every piece of a
+  // placed block one of those belongs to.
+  function boxedSelection(base, box, outlines) {
+    const ids = new Set(base);
+    const placedOf = placedBlockById(), taken = new Set();
+    for (const outline of outlines) {
+      if (!Q.geo.boxHits(box, outline)) continue;
+      const placed = placedOf.get(outline.id);
+      if (!placed) ids.add(outline.id);
+      else if (!taken.has(placed)) {
+        taken.add(placed);
+        for (const p of placed.pieces) ids.add(p.id);
+      }
+    }
+    return ids;
+  }
+
+  // How far, in screen pixels, a press must move to become a drag: a finger is less steady than a mouse.
+  const dragThreshold = (isTouch) => (isTouch ? 6 : 3);
+
   // ---------------------------------------------------------------- pointer interaction
   function onPointerDown(e) {
     svg.focus({ preventScroll: true });
@@ -627,17 +747,14 @@
       };
     } else if (target.closest('.piece')) {
       const id = target.closest('.piece').dataset.id;
-      const additive = e.shiftKey || e.ctrlKey || e.metaKey || editor.multiSelect;
-      if (additive) {
-        const next = new Set(editor.selection);
-        next.has(id) ? next.delete(id) : next.add(id);
-        setSelection(next);
-      } else if (!editor.selection.has(id)) {
-        setSelection([id]);
-      }
+      const isAdding = e.shiftKey || e.ctrlKey || e.metaKey || editor.multiSelect;
+      if (isAdding) toggleOnPress(id);
+      const single = isAdding ? null : selectOnPress(id);
       const sel = selectedPieces();
+      // Either drag keeps `single` until the pointer passes the drag threshold, so a second click on a placed block
+      // selects one piece while the layout is locked too, for a fabric to follow that part.
       if (S().locked) {
-        drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y };
+        drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y, touch: isTouch, single };
       } else if (sel.some(hasOutline)) {
         // A piece with no outline (its shape is missing) is not drawn, so a drag of only those has nothing to follow
         // and nothing to measure for a snap.
@@ -648,6 +765,7 @@
           ids: sel.map((p) => p.id),
           pieces: sel,
           offset: null,
+          single,
         };
       }
     } else if (isTouch) {
@@ -753,7 +871,9 @@
       editor.view = { scale, x: drag.anchor[0] - (p.mid[0] - r.left) / scale, y: drag.anchor[1] - (p.mid[1] - r.top) / scale };
       updateViewBox();
     } else if (drag.mode === 'pan') {
-      if (drag.tap && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) drag.tap = false;
+      const moved = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+      if (drag.tap && moved > 6) drag.tap = false;
+      if (drag.single && moved >= dragThreshold(drag.touch)) drag.single = null;
       editor.view.x = drag.vx - (e.clientX - drag.sx) / editor.view.scale;
       editor.view.y = drag.vy - (e.clientY - drag.sy) / editor.view.scale;
       updateViewBox();
@@ -761,7 +881,8 @@
       let dx = world[0] - drag.origin[0];
       let dy = world[1] - drag.origin[1];
       if (!drag.movingPts) {
-        if (Math.hypot(dx, dy) * editor.view.scale < (drag.touch ? 6 : 3)) return;
+        if (Math.hypot(dx, dy) * editor.view.scale < dragThreshold(drag.touch)) return;
+        drag.single = null;
         prepareMove(drag);
       }
       const snapped = e.altKey ? { dx, dy } : snapDelta(dx, dy, drag);
@@ -792,9 +913,7 @@
         drag.outlinesOf = S().pieces;
       }
       const box = { minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height };
-      const ids = new Set(drag.base);
-      for (const outline of drag.outlines) if (Q.geo.boxHits(box, outline)) ids.add(outline.id);
-      editor.selection = ids;
+      editor.selection = boxedSelection(drag.base, box, drag.outlines);
       renderOverlay({ marquee: r });
     }
   }
@@ -820,6 +939,9 @@
       if (redraws !== redrawsBefore) return;
       // Refused, or it changed nothing: the pieces go back where the quilt has them.
       updatePieceTransforms(d.pieces);
+    } else if (d.single) {
+      // A click on a piece of the placed block that was the whole selection.
+      setSelection([d.single]);
     } else if (d.mode === 'marquee') {
       setSelection(editor.selection);
     } else if (d.mode === 'pan' && d.tap && !editor.multiSelect) {

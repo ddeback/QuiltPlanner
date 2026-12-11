@@ -19,6 +19,7 @@ const CORE = [
   'js/geometry.js',
   'js/samples.js',
   'js/cut-plan.js',
+  'js/blocks.js',
   'js/store.js',
   'js/storage-status.js',
   'js/editor.js',

@@ -537,6 +537,34 @@
     </footer>
   </dialog>
 
+  <!-- Repeat as a block: the counts come first, since the dialog focuses its first box -->
+  <dialog id="repeat-dialog" class="modal modal-sm">
+    <header class="modal-head">
+      <h2>Repeat as a block</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body stack">
+      <div class="row gap">
+        <label class="field"><span>Blocks across</span>
+          <input type="text" inputmode="numeric" id="repeat-across" autocomplete="off" aria-describedby="repeat-line">
+        </label>
+        <label class="field"><span>Blocks down</span>
+          <input type="text" inputmode="numeric" id="repeat-down" autocomplete="off" aria-describedby="repeat-line">
+        </label>
+      </div>
+      <label class="field"><span>Block name</span>
+        <input type="text" id="repeat-name" autocomplete="off" aria-describedby="repeat-line">
+      </label>
+      <p class="tool-line" id="repeat-line" role="status"></p>
+      <p class="hint">The selected pieces become the first block. The others are laid to its right and below it, linked: a fabric changed in one block changes in all. To change one block on its own, select it and choose Unlink.</p>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="repeat-go">Repeat</button>
+    </footer>
+  </dialog>
+
   <!-- Shortcuts -->
   <dialog id="help-dialog" class="modal">
     <header class="modal-head">
@@ -565,6 +593,7 @@
         <dt>Binding</dt><dd>The narrow strip sewn round the edge to finish it.</dd>
         <dt>Butted corners</dt><dd>Border corners where each strip ends square against the next. The cutting guide counts borders this way.</dd>
         <dt>Mitred corners</dt><dd>Border corners joined with a 45° seam, like a picture frame. They take more fabric than butted corners.</dd>
+        <dt>Linked block</dt><dd>A block laid many times from one drawing: a fabric chosen for a piece of one changes that piece in all. Unlink a block to change it on its own.</dd>
         <dt>cut with a template</dt><dd>The guide has no ruler cut for this shape. Print templates prints it at full size: cut round the solid line. The row gives the size of patch it fits.</dd>
         <dt>cut large and trim after sewing</dt><dd>A triangle cut from a square made a little big on purpose, because its size is not on the ruler. Sew it in, then trim ¼″ outside the seam points. The finished and exact sizes in the row are marked <em>about</em>.</dd>
         <dt>cut a little large</dt><dd>A half diamond whose strip was rounded up to the ruler. Match the wide corners; the extra is on the long edge.</dd>
@@ -622,6 +651,7 @@
   <script src="js/geometry.js?v=dev"></script>
   <script src="js/samples.js?v=dev"></script>
   <script src="js/cut-plan.js?v=dev"></script>
+  <script src="js/blocks.js?v=dev"></script>
   <script src="js/store.js?v=dev"></script>
   <script src="js/storage-status.js?v=dev"></script>
   <script src="js/editor.js?v=dev"></script>

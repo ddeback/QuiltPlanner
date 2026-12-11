@@ -3,6 +3,9 @@
   'use strict';
 
   const uid = (prefix) => prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+  // The format's id rule, the names that would reach an object's prototype, and what a plain object is, as Q.geo keeps
+  // them for every file the app reads.
+  const { isIdentifier, isPrototypeName, isPlainObject } = Q.geo;
 
   // The starting shapes, each with the level of the starting library that first held it. A saved quilt records the
   // level it has been brought to, so a later level's shapes are offered to it once.
@@ -575,14 +578,11 @@
   // an undo that brings the fabric or the row back finds it again. A sewing choice is kept for the kinds and values the
   // rules list, and not when it is a kind's default.
   const GUIDE_STATE_REPAIRS = {
-    bindingFabricId: (value) => (isId(value) ? value : undefined),
+    bindingFabricId: (value) => (isIdentifier(value) ? value : undefined),
     onHand: (value) => (isPlainObject(value) ? cleanedOnHand(value) : undefined),
     cutDone: (value) => (isPlainObject(value) ? cleanedCutDone(value) : undefined),
     sewing: (value) => cleanedSewing(value),
   };
-
-  // Keys that would reach an object's prototype when assigned; "__proto__" also matches the id pattern.
-  const PROTOTYPE_KEYS = ['__proto__', 'constructor', 'prototype'];
 
   // A map of the guide's state built afresh from its own entries, in their order, keeping at most max of those that
   // isKept(key, value) accepts, each as entryOf(value) gives it; nothing in the file reaches the map's prototype.
@@ -591,7 +591,7 @@
     let kept = 0;
     for (const key of Object.keys(map)) {
       if (kept === max) break;
-      if (PROTOTYPE_KEYS.includes(key) || !isKept(key, map[key])) continue;
+      if (isPrototypeName(key) || !isKept(key, map[key])) continue;
       cleaned[key] = entryOf(map[key]);
       kept += 1;
     }
@@ -600,7 +600,7 @@
 
   // The amounts on hand, by Q.cutPlan.onHandRules: at most maxFabrics entries, keyed by fabric id, each { amount, unit }
   // with an amount from 0 to maxAmount, whole in any unit but the yard.
-  const cleanedOnHand = (map) => cleanedMap(map, Q.cutPlan.onHandRules.maxFabrics, (key, entry) => isId(key) && isOnHandEntry(entry),
+  const cleanedOnHand = (map) => cleanedMap(map, Q.cutPlan.onHandRules.maxFabrics, (key, entry) => isIdentifier(key) && isOnHandEntry(entry),
     (entry) => ({ amount: entry.amount, unit: entry.unit }));
 
   // The ticks, by Q.cutPlan.tickRules: at most maxRows entries, each a row key the guide made (never read here) with
@@ -646,11 +646,9 @@
     return fabric;
   }
 
-  // Ids are written into markup and looked up by, so one that is not plain letters, digits, _ or - is refused rather
-  // than remapped. A piece may have no fabric, and one without a shape is left out of the drawing.
-  const ID = /^[A-Za-z0-9_-]{1,64}$/;
-  const isId = (id) => typeof id === 'string' && ID.test(id);
-  const isIdOrNone = (id) => id === null || id === undefined || isId(id);
+  // An id that is not an Identifier is refused rather than remapped. A piece may have no fabric, and one without a shape
+  // is left out of the drawing.
+  const isIdOrNone = (id) => id === null || id === undefined || isIdentifier(id);
   const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
 
   // A shape or fabric the drawing cannot use is repaired rather than refused. An outline is 3 to
@@ -666,7 +664,6 @@
     points.length >= MIN_OUTLINE_POINTS &&
     points.length <= Q.geo.MAX_OUTLINE_POINTS &&
     points.every(isPoint);
-  const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(Q.geo.SHAPE_TYPES, type);
 
   const isSize = (n) => Number.isFinite(n) && n >= 0;
@@ -692,6 +689,7 @@
     fabricsRemoved: 0,
     sidesReduced: 0,
     piecesPutBack: 0,
+    blockPiecesUnlinked: 0,
   };
   let repairsAtOpen = NO_REPAIRS;
   const wasRepaired = (repairs) => Object.values(repairs).some((count) => count > 0);
@@ -774,9 +772,9 @@
     const shapeEntries = libraryEntries(shapes);
     const fabricEntries = libraryEntries(fabrics);
     const readable =
-      pieces.every((p) => isId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId)) &&
-      shapeEntries.entries.every((s) => isId(s.id)) &&
-      fabricEntries.entries.every((f) => isId(f.id));
+      pieces.every((p) => isIdentifier(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId)) &&
+      shapeEntries.entries.every((s) => isIdentifier(s.id)) &&
+      fabricEntries.entries.every((f) => isIdentifier(f.id));
     if (!readable) throw new Error(UNREADABLE_ID);
     const fabricsKept = firstOfEachId(fabricEntries.entries);
     repairs.shapesRemoved += shapeEntries.removed;
@@ -801,16 +799,25 @@
     return starterShapesAfter(level).filter((starter) => !isHeld(starter));
   }
 
+  // The quilt and pieces an open keeps, from the quilt as stored and the pieces repairPieces gave: the quilt repaired,
+  // then its linked blocks checked against the pieces and the library the quilt opens with (shapes). Last of the
+  // repairs, as a link needs its piece, its shape and the quilt's definitions repaired first. { quilt, pieces }.
+  function repairedLayout(quilt, pieces, shapes, repairs) {
+    return Q.blocks.repairBlocks(repairQuilt(quilt, repairs), pieces, shapes, repairs);
+  }
+
   // The state a saved quilt opens with, what was repaired, how many starting shapes were added at the end of its
   // library and whether its starting level was behind. Throws, before anything changes, when the record holds no quilt or
   // an id cannot be read.
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
     const repairs = { ...NO_REPAIRS };
-    const pieces = repairPieces(project.pieces || [], repairs);
-    const library = repairLibrary(pieces, project.shapes, fabrics, repairs);
+    const storedPieces = repairPieces(project.pieces || [], repairs);
+    const library = repairLibrary(storedPieces, project.shapes, fabrics, repairs);
     const level = starterLevelOf(project);
     const added = starterShapesLacking(library.shapes, level);
+    const shapes = library.shapes.concat(added);
+    const { quilt, pieces } = repairedLayout(project.quilt, storedPieces, shapes, repairs);
     const repaired = library.fabrics.map(repairFabric);
     const byId = new Map(repaired.map((f) => [f.id, f]));
     const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
@@ -818,8 +825,8 @@
     return {
       opened: {
         name: nameOrUntitled(project.name),
-        quilt: repairQuilt(project.quilt, repairs),
-        shapes: library.shapes.concat(added),
+        quilt,
+        shapes,
         fabrics: ordered,
         pieces,
         locked: !!project.locked,
@@ -922,11 +929,12 @@
     // Before any state changes, so a piece that is not an object, or an id that cannot be read, leaves the open quilt alone.
     if (!data.pieces.every(isPlainObject)) throw new Error(UNREADABLE_ID);
     const repairs = { ...NO_REPAIRS };
-    const pieces = repairPieces(data.pieces, repairs);
-    const library = repairLibrary(pieces, data.shapes, data.fabrics, repairs);
+    const filePieces = repairPieces(data.pieces, repairs);
+    const library = repairLibrary(filePieces, data.shapes, data.fabrics, repairs);
+    const { quilt, pieces } = repairedLayout(data.quilt, filePieces, library.shapes, repairs);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     state.name = nameOrUntitled(data.name);
-    state.quilt = repairQuilt(data.quilt, repairs);
+    state.quilt = quilt;
     state.shapes = library.shapes;
     state.fabrics = library.fabrics.map(repairFabric);
     state.pieces = pieces;

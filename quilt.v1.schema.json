@@ -67,7 +67,7 @@
     "Identifier": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,64}$",
-      "description": "ASCII identifier (1–64 characters: letters, digits, '_' or '-'). Quilt Designer generates 'shp_*', 'fab_*', and 'pc_*'."
+      "description": "ASCII identifier (1–64 characters: letters, digits, '_' or '-'). Quilt Designer generates 'shp_*', 'fab_*', 'pc_*' and 'blk_*'."
     },
     "HexColour": {
       "type": "string",
@@ -288,6 +288,15 @@
             }
           },
           "description": "How the cutting guide makes triangles: cut from squares, or sewn first (two at a time, eight at a time, four at a time, stitch and flip), with squares cut exact or to trim to size. Quilt Designer writes only choices that are not the default (the first of each list), and omits the object when it is empty."
+        },
+        "blocks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "description": "Linked blocks: each definition holds one block's drawing once, and its placed blocks are the pieces linked to it ('block' on a piece). Omitted when the quilt has none, never an empty list. A definition no piece links to is removed on open."
         }
       },
       "additionalProperties": false
@@ -871,6 +880,126 @@
         "fill": {
           "$ref": "#/$defs/PrintPlacement",
           "default": {}
+        },
+        "block": {
+          "type": "object",
+          "required": [
+            "id",
+            "placed",
+            "part"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "placed": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "part": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "additionalProperties": false,
+          "description": "The piece's link, when it is part of a linked block: the definition in quilt.blocks ('id'), the placed block it belongs to ('placed', Quilt Designer writes b1, b2 and so on; '__proto__', 'constructor' and 'prototype' are refused on open), and the definition's part it is ('part'). Omitted for a piece that is not linked."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Block": {
+      "type": "object",
+      "description": "A linked block's definition: its rectangle and its parts, measured from the block's top-left corner. Fabric and print placement stay on each piece. An id of '__proto__', 'constructor' or 'prototype' is refused on open.",
+      "required": [
+        "id",
+        "name",
+        "width",
+        "height",
+        "parts"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "\\S",
+          "description": "The block's name, kept as written."
+        },
+        "width": {
+          "$ref": "#/$defs/PositiveNumber",
+          "maximum": 1000,
+          "description": "The block's width in inches."
+        },
+        "height": {
+          "$ref": "#/$defs/PositiveNumber",
+          "maximum": 1000,
+          "description": "The block's height in inches."
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5000,
+          "items": {
+            "$ref": "#/$defs/BlockPart"
+          },
+          "description": "The block's pieces, p1, p2 and so on in drawing order. Each id is used once in a definition."
+        }
+      },
+      "additionalProperties": false
+    },
+    "BlockPart": {
+      "type": "object",
+      "description": "One piece of a linked block's drawing, laid as a piece is, with (x, y) its shape's bounding-box centre from the block's top-left corner.",
+      "required": [
+        "id",
+        "shapeId",
+        "x",
+        "y",
+        "rotation",
+        "flipX",
+        "flipY",
+        "scale"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "shapeId": {
+          "$ref": "#/$defs/Identifier",
+          "description": "ID of a shape in shapes[]; a definition with a part on a shape the file does not hold is dropped on open."
+        },
+        "x": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "y": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "rotation": {
+          "type": "number",
+          "description": "Clockwise rotation in degrees about (x, y)."
+        },
+        "flipX": {
+          "type": "integer",
+          "enum": [
+            -1,
+            1
+          ]
+        },
+        "flipY": {
+          "type": "integer",
+          "enum": [
+            -1,
+            1
+          ]
+        },
+        "scale": {
+          "$ref": "#/$defs/PositiveNumber",
+          "maximum": 1000
         }
       },
       "additionalProperties": false

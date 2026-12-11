@@ -654,6 +654,15 @@ body.locked .piece { cursor: pointer; }
 .locked-note p { display: flex; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .locked-note p svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
+/* ---------------------------------------------------------------- linked blocks */
+/* The side panel's Block section: its line reads as the lock note's does, and its one or two buttons share the row. */
+.block-line { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.block-actions { display: flex; gap: 6px; }
+.block-actions .btn { flex: 1; }
+/* The canvas's dashed rectangle round a selected piece's placed block, in the selection colour, which the black-and-white
+   view leaves alone. Never .sel-box: a move drag finds the selection box by that class. */
+.block-outline { fill: none; stroke: var(--select); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+
 /* ---------------------------------------------------------------- black-and-white view */
 /* The canvas draws its own greys (js/editor.js); here the side panel's and the fabric library's swatches follow it.
    The cutting guide's swatches (in its dialog and on paper) and every dialog keep their colour. */
