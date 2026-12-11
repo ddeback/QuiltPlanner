@@ -388,6 +388,31 @@
           </label>
         </div>
         <div class="cg-setting">
+          <label class="field inline"><span>Triangles</span>
+            <select id="cg-triangles" data-sewing="triangles">
+              <option value="cut">Cut from squares</option>
+              <option value="sew">Sew first</option>
+              <option value="sewAndTrim">Sew first, trim to size</option>
+            </select>
+          </label>
+        </div>
+        <div class="cg-setting">
+          <label class="field inline"><span>Triangle squares</span>
+            <select id="cg-triangle-squares" data-sewing="triangleSquares">
+              <option value="twoAtATime">Two at a time</option>
+              <option value="eightAtATime">Eight at a time</option>
+            </select>
+          </label>
+        </div>
+        <div class="cg-setting">
+          <label class="field inline"><span>Flying geese</span>
+            <select id="cg-flying-geese" data-sewing="flyingGeese">
+              <option value="fourAtATime">Four at a time</option>
+              <option value="stitchAndFlip">Stitch and flip</option>
+            </select>
+          </label>
+        </div>
+        <div class="cg-setting">
           <label class="field inline"><span>Make</span>
             <input type="text" inputmode="numeric" id="cg-copies" data-setting="copies" autocomplete="off" aria-describedby="cg-copies-msg">
             <span>copies of this design</span>
@@ -544,9 +569,15 @@
         <dt>cut a little large</dt><dd>A half diamond whose strip was rounded up to the ruler. Match the wide corners; the extra is on the long edge.</dd>
         <dt>reversed</dt><dd>The mirror image of the first row of this shape, usually the row above. For a template, turn it over; for a strip, the row says which way to lean the cut.</dd>
         <dt>odd size</dt><dd>The exact cut is not on the ruler, so the piece is cut slightly large and finishes a little larger than drawn. To avoid it, use Resize the quilt, or sew that seam a thread wider.</dd>
-        <dt>spare</dt><dd>Extra triangles left over from the last square cut on the diagonal.</dd>
+        <dt>spare</dt><dd>What one more square makes beyond what the quilt needs: extra triangles from the last square cut on the diagonal, or extra triangle squares, hourglass squares or flying geese from the last one sewn first.</dd>
         <dt>joined</dt><dd>Longer than your fabric is wide, so it is sewn together from shorter lengths.</dd>
         <dt>what is left of a strip</dt><dd>The part of a strip past its own row's cuts. When a smaller cut fits there and that saves a strip, the guide has you cut it there, and the row above says what to cut for it. In a row's strip picture, shaded cuts are for the row below, a thin shaded band is trimmed off, and slanted lines are left over.</dd>
+        <dt>Sew first</dt><dd>Sewing two squares (or a square and a rectangle) together before cutting, so a triangle's stretchy bias edge is sewn before it is cut. Choose it under Triangles in the cutting guide; the guide cuts first unless you do.</dd>
+        <dt>triangle square</dt><dd>A square of two triangles in two fabrics. Sewing first makes two from two squares, or eight from two larger squares.</dd>
+        <dt>hourglass square</dt><dd>A square of four triangles meeting in the middle, in two fabrics or three. Sewing first makes two from two squares, or four from four squares when it has three fabrics.</dd>
+        <dt>flying goose</dt><dd>A rectangle twice as wide as it is tall: a large triangle with a small side triangle at each end.</dd>
+        <dt>stitch and flip</dt><dd>Sewing a small square across a corner on its diagonal, trimming beyond the seam, and pressing it back into a triangle.</dd>
+        <dt>trim to size</dt><dd>Squares for sewing first cut a little bigger than they need to be, then trimmed after sewing to the size the guide gives. Easier to make exact.</dd>
         <dt>Check before you cut</dt><dd>Things the guide found that you should look at first.</dd>
         <dt>Value</dt><dd>How light or dark a fabric is, whatever its colour. If a pattern fades in the black-and-white view, its fabrics are too close in value.</dd>
       </dl>

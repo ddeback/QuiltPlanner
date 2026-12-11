@@ -89,9 +89,12 @@
     return { join, stripHeight, strips, lengthUsed: strips * stripHeight };
   }
 
+  // A square cut on the diagonal, before sewing (a triangle's) or after (a sewn square's), cannot be joined from strips.
+  const isCutOnTheDiagonal = (recipe) => recipe.kind === 'square-cut' || (!!recipe.sewn && recipe.sewn.cutAfter);
+
   function isTooBig(recipe, W) {
     if (recipe.kind === 'strip') return Q.cutPlan.perStrip(recipe, W, recipe.cutW) < 1;
-    if (recipe.kind === 'square-cut') return !fitsWidth(recipe.cutW, W);
+    if (isCutOnTheDiagonal(recipe)) return !fitsWidth(recipe.cutW, W);
     if (recipe.kind === 'template') return !fitsWidth(recipe.cutW, W) && !fitsWidth(recipe.cutH, W);
     return false;
   }

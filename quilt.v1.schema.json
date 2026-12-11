@@ -262,6 +262,32 @@
             "maximum": 1000000
           },
           "description": "The rows of the cutting guide ticked as cut, by row key, each with the count the row had when it was ticked (its pieces, or the binding's strips). A row shows ticked only while its count is that one. The keys are opaque: Quilt Designer makes them, and a reader must not parse them. A key no row has is kept and ignored. Omitted when no row is ticked."
+        },
+        "sewing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "triangles": {
+              "enum": [
+                "cut",
+                "sew",
+                "sewAndTrim"
+              ]
+            },
+            "triangleSquares": {
+              "enum": [
+                "twoAtATime",
+                "eightAtATime"
+              ]
+            },
+            "flyingGeese": {
+              "enum": [
+                "fourAtATime",
+                "stitchAndFlip"
+              ]
+            }
+          },
+          "description": "How the cutting guide makes triangles: cut from squares, or sewn first (two at a time, eight at a time, four at a time, stitch and flip), with squares cut exact or to trim to size. Quilt Designer writes only choices that are not the default (the first of each list), and omits the object when it is empty."
         }
       },
       "additionalProperties": false

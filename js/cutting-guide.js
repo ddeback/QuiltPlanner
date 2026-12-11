@@ -106,14 +106,48 @@
     Q.store.setGuideState({ bindingFabricId: ui.bindingList.value });
   }
 
-  // Draws the page, and brings the binding fabric list up to date with it, from the quilt as it is now. Returns false,
-  // after telling the quilter, when the guide could not be built.
+  // The sewing lists, each by the kind it makes the choice of (the list's data-sewing, a key of Q.cutPlan.sewingRules) and
+  // when its setting is shown, from the guide as it is drawn now. The kind is the one name a list is found, bound and
+  // brought up to date by. The Triangles list shows when the quilt has a triangle to sew first, and also while its choice
+  // is not cut first (the default), so it can be put back after the last triangle is gone. A list of a kind of set shows
+  // while the quilt is sewn first and holds sets of that kind, so it never asks about what the quilt has none of.
+  const isSewnFirst = (guide) => !Q.cutPlan.isCuttingFirst(guide.sewing.choice);
+  const holdsSewnSets = (guide, set) => isSewnFirst(guide) && guide.sewing.groups.some((g) => g.set === set);
+  const SEWING_LISTS = [
+    { kind: 'triangles', isShown: (guide) => guide.sewing.offered || isSewnFirst(guide) },
+    { kind: 'triangleSquares', isShown: (guide) => holdsSewnSets(guide, 'triangleSquares') },
+    { kind: 'flyingGeese', isShown: (guide) => holdsSewnSets(guide, 'geese') },
+  ];
+
+  // Each sewing list is brought up to date in place, as the binding fabric list is: it sits outside the page the redraw
+  // rebuilds, so it keeps its focus. It shows the saved choice of its kind, and its setting is
+  // hidden when the guide has nothing to ask it about; a list that has the focus as it is hidden hands it to the page,
+  // where a hidden control would leave it on nothing.
+  function showSewingLists(guide) {
+    for (const { kind, list, isShown } of ui.sewingLists) {
+      const choice = guide.sewing.choice[kind];
+      if (list.value !== choice) list.value = choice;
+      const hidden = !isShown(guide);
+      if (hidden && list === document.activeElement) focusInPage();
+      list.closest('.cg-setting').hidden = hidden;
+    }
+  }
+
+  // A sewing list's new value joins the choices the quilt holds; the store drops those at their default.
+  function onSewingChange(e) {
+    const list = e.currentTarget;
+    Q.store.setGuideState({ sewing: { ...Q.cutPlan.sewingOf(Q.store.state.quilt), [list.dataset.sewing]: list.value } });
+  }
+
+  // Draws the page, and brings the binding fabric and sewing lists up to date with it, from the quilt as it is now.
+  // Returns false, after telling the quilter, when the guide could not be built.
   function drawPage() {
     try {
       const state = Q.store.state;
       ui.guide = Q.cuttingPage.build(state);
       ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, { picture: ui.picture, refusal: ui.refusal });
       showBindingList(state, ui.guide);
+      showSewingLists(ui.guide);
       return true;
     } catch (err) {
       reportError(err);
@@ -198,8 +232,8 @@
   }
 
   // The data attributes a control in the page is known by, from one drawing of the page to the next: a HAVE box's
-  // data-have, a tick box's data-row, a Show button's data-check, Clear ticks' data-action.
-  const CONTROL_KEYS = ['have', 'row', 'check', 'action'];
+  // data-have, a tick box's data-row, a Show button's data-check, Clear ticks' data-action, a Sew first button's data-see.
+  const CONTROL_KEYS = ['have', 'row', 'check', 'action', 'see'];
   const CONTROLS = CONTROL_KEYS.map((key) => '[data-' + key + ']').join(', ');
 
   // The control in the page that has the focus, as a redraw puts it back: its data attributes and, for a HAVE box, its
@@ -432,9 +466,19 @@
     ui.select(check.pieceIds);
   }
 
+  // Sew first in a sewn row's detail brings its section to the top of the view and puts the focus on the section's
+  // heading, so the keyboard carries on from there. The page is not drawn again.
+  function showSewFirst() {
+    const section = ui.page.querySelector('.cg-sew');
+    if (!section) return;
+    section.scrollIntoView({ block: 'start' });
+    section.querySelector('h2').focus({ preventScroll: true });
+  }
+
   function onPageClick(e) {
     const show = e.target.closest('[data-check]');
     if (show) showCheck(show);
+    else if (e.target.closest('[data-see]')) showSewFirst();
     else if (e.target.closest('[data-action="clear-ticks"]')) clearTicks().catch(reportError);
   }
 
@@ -442,6 +486,14 @@
   function showQuiltingWords() {
     document.getElementById('help-dialog').showModal();
     document.getElementById('help-words').scrollIntoView({ block: 'start' });
+  }
+
+  // The sewing lists the page has, each found by its kind: the test page's mock dialog has none.
+  function sewingListsOf() {
+    return SEWING_LISTS.flatMap(({ kind, isShown }) => {
+      const list = document.querySelector('#cutting-settings select[data-sewing="' + kind + '"]');
+      return list ? [{ kind, list, isShown }] : [];
+    });
   }
 
   function init({ select, swatchStyle }) {
@@ -452,6 +504,7 @@
       printArea: $('print-area'), pageStyle: $('print-page-style'),
       settingInputs: [...document.querySelectorAll('#cutting-settings [data-setting]')],
       bindingList: $('cg-binding-fabric'),
+      sewingLists: sewingListsOf(),
       guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
       // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
       // next redraw puts the focus on the first tick box (after Clear ticks).
@@ -469,6 +522,7 @@
     ui.printBtn.addEventListener('click', () => print().catch(reportError));
     $('cutting-settings').addEventListener('change', onSettingChange);
     if (ui.bindingList) ui.bindingList.addEventListener('change', onBindingFabricChange);
+    for (const { list } of ui.sewingLists) list.addEventListener('change', onSewingChange);
     // The test page's mock dialog has no such button.
     const wordsBtn = $('cg-words');
     if (wordsBtn) wordsBtn.addEventListener('click', showQuiltingWords);

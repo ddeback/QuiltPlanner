@@ -12,12 +12,23 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **Cutting guide:** each row shows its strip drawn to scale, with the cuts, what goes to the next
   row, what is trimmed and what is left over, on screen and on paper. Quilting words in Tips says
   what its marks mean.
+- **Cutting guide:** a Triangles setting, Sew first, with a Sew first section that says how:
+  triangle squares two or eight at a time, hourglass squares of two or three fabrics, flying geese
+  four at a time or stitch and flip, and corners sewn on; and Sew first, trim to size. The guide
+  says when sewing first changes an amount, and which triangles are still cut from squares.
+- **Side panel:** a piece sewn first says what it is sewn from.
+- **Tips:** six quilting words for sewing first, and `spare` covers what sewing first makes too.
 
 ### Changed
 
 - **Cutting guide:** a smaller cut is taken from what is left of a larger row's strips when that
   saves a strip, by the yard and by the fat quarter, so some fabric amounts go down; the row says
   where its cuts come from, and the row it takes from says what to cut for it.
+
+### Fixed
+
+- **Cutting guide:** a fabric whose name begins with its letter (`F Multi`) is no longer printed
+  with the letter twice.
 
 ## [0.5.0] - 2026-12-09
 

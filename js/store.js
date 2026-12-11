@@ -76,7 +76,7 @@
   // fabric, the amounts on hand, the rows ticked as cut). Both are saved with the quilt but kept out of undo history, like
   // the layout lock. A quilt holds a field of the guide's state only while it has something in it.
   const CUTTING_FIELDS = Q.cutPlan.settingFields.map((f) => f.field);
-  const GUIDE_STATE_FIELDS = ['bindingFabricId', 'onHand', 'cutDone'];
+  const GUIDE_STATE_FIELDS = ['bindingFabricId', 'onHand', 'cutDone', 'sewing'];
   const isGuideField = (key) => CUTTING_FIELDS.includes(key) || GUIDE_STATE_FIELDS.includes(key);
   const guideFieldsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isGuideField(k)));
   const withoutGuideFields = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isGuideField(k)));
@@ -572,11 +572,13 @@
   // How a field of the guide's state opens: its rule gives the value to keep, or an empty one (undefined) to remove it.
   // None is counted as a repair: the guide works as well without it. A binding fabric is kept when it is an id, an
   // amount on hand when its key is one, even an id that names no fabric now, and a tick whatever row its key names, so
-  // an undo that brings the fabric or the row back finds it again.
+  // an undo that brings the fabric or the row back finds it again. A sewing choice is kept for the kinds and values the
+  // rules list, and not when it is a kind's default.
   const GUIDE_STATE_REPAIRS = {
     bindingFabricId: (value) => (isId(value) ? value : undefined),
     onHand: (value) => (isPlainObject(value) ? cleanedOnHand(value) : undefined),
     cutDone: (value) => (isPlainObject(value) ? cleanedCutDone(value) : undefined),
+    sewing: (value) => cleanedSewing(value),
   };
 
   // Keys that would reach an object's prototype when assigned; "__proto__" also matches the id pattern.
@@ -604,6 +606,16 @@
   // The ticks, by Q.cutPlan.tickRules: at most maxRows entries, each a row key the guide made (never read here) with
   // the count the row had when ticked.
   const cleanedCutDone = (map) => cleanedMap(map, Q.cutPlan.tickRules.maxRows, isTick, (count) => count);
+
+  // The sewing choice, by Q.cutPlan.sewingRules: a new object holding, in the rules' order, each kind the quilt holds as an
+  // entry of its own with a value of that kind other than its default (the first), so a key the file names that is no
+  // kind (__proto__ among them) never reaches the result; none held, or no object, is undefined. It is cleaned the same
+  // way when the quilt is opened and when a choice is written.
+  function cleanedSewing(sewing) {
+    if (!isPlainObject(sewing)) return undefined;
+    const chosen = Object.entries(Q.cutPlan.sewingRules).filter(([kind, [, ...others]]) => hasOwn(sewing, kind) && others.includes(sewing[kind]));
+    return Object.fromEntries(chosen.map(([kind]) => [kind, sewing[kind]]));
+  }
 
   function isTick(key, count) {
     const rules = Q.cutPlan.tickRules;
@@ -943,10 +955,14 @@
     emit('cutting');
   }
 
+  // What a write puts on the quilt for a field of the guide's state: the sewing choice as it is cleaned on open, the
+  // other fields as given.
+  const guideValueWritten = (key, value) => (key === 'sewing' ? cleanedSewing(value) : value);
+
   // Each field of the guide's state that `changes` names is put on the quilt, or removed when its value is empty. Like
   // the guide's settings it is saved at once and is no undo step, and it may change while the layout is locked.
   function setGuideState(changes) {
-    for (const key of GUIDE_STATE_FIELDS) if (hasOwn(changes, key)) putGuideField(state.quilt, key, changes[key]);
+    for (const key of GUIDE_STATE_FIELDS) if (hasOwn(changes, key)) putGuideField(state.quilt, key, guideValueWritten(key, changes[key]));
     saveProject();
     emit('cutting');
   }

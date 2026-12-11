@@ -827,6 +827,31 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   }
 }
 
+/* ---------------------------------------------------------------- sew first */
+/* After the fabric sections, framed like To buy: its lines, then one block per set of pairs, each with numbered steps. */
+.cg-sew { margin-top: 14px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); }
+.cg-sew h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.cg-sew > p { margin: 0 0 4px; color: var(--muted); font-size: 12.5px; }
+.cg-sew-group { margin-top: 10px; }
+.cg-sew-group h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cg-sew-group ol { margin: 0 0 4px; padding-left: 1.4em; font-size: 13px; }
+.cg-sew-group p { margin: 0; color: var(--muted); font-size: 12.5px; }
+/* Sew first in a sewn row's detail, on screen only: a button that reads as a link in the line. Paper prints the words plain. */
+.cg-see { border: 0; padding: 0; background: none; font: inherit; color: var(--accent-hover); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cg-see:hover { color: var(--text); }
+
+@media print {
+  #print-area.cutting-guide {
+    .cg-sew { margin-top: 4mm; padding: 2mm 3mm; border: 0.3mm solid var(--print-rule); border-radius: 1mm; background: none; }
+    .cg-sew h2 { font-size: 10pt; color: var(--print-ink); margin: 0 0 1.5mm; }
+    .cg-sew > p,
+    .cg-sew-group p { color: var(--print-muted); margin: 0 0 1mm; }
+    .cg-sew-group { margin-top: 2.5mm; break-inside: avoid; }
+    .cg-sew-group h3 { font-size: 10pt; margin: 0 0 1mm; }
+    .cg-sew-group ol { font-size: 10pt; margin: 0 0 1mm; padding-left: 5mm; }
+  }
+}
+
 /* ---------------------------------------------------------------- colour picker */
 .colour-picker { display: flex; flex-direction: column; gap: 10px; }
 .cp-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }

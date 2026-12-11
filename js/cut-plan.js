@@ -94,6 +94,31 @@
   // a row key of at most maxKeyLength characters holding keySeparator, with a count from 1 to maxCount.
   const TICK_RULES = Object.freeze({ maxRows: 2000, maxKeyLength: 200, maxCount: 1000000, keySeparator: '|' });
 
+  // The format's rules for the sewing choice the cutting guide keeps (quilt.sewing): the kinds of triangle it makes, each
+  // with its values in the order its list offers them, the first being the kind's default.
+  const SEWING_RULES = Object.freeze({
+    triangles: Object.freeze(['cut', 'sew', 'sewAndTrim']),
+    triangleSquares: Object.freeze(['twoAtATime', 'eightAtATime']),
+    flyingGeese: Object.freeze(['fourAtATime', 'stitchAndFlip']),
+  });
+
+  // The entry an object holds as its own, else undefined: an inherited one, and a property of something that is no
+  // object, are not read.
+  const ownEntry = (object, key) => (object !== null && typeof object === 'object' && Object.prototype.hasOwnProperty.call(object, key) ? object[key] : undefined);
+
+  // How the quilt makes triangles: a value for every kind of SEWING_RULES. A kind the quilt does not hold, or holds as a
+  // value outside its list, reads as its default.
+  function sewingOf(quilt) {
+    const saved = ownEntry(quilt, 'sewing');
+    return Object.fromEntries(Object.entries(SEWING_RULES).map(([kind, values]) => {
+      const choice = ownEntry(saved, kind);
+      return [kind, values.includes(choice) ? choice : values[0]];
+    }));
+  }
+
+  // Whether a sewing choice (sewingOf's) cuts every triangle from a square, whatever the kinds' choices.
+  const isCuttingFirst = (choice) => choice.triangles === SEWING_RULES.triangles[0];
+
   // ---------------------------------------------------------------- typed numbers
   // The forms the size boxes read: 2, 2.5, 2,5, .5, 3/4, 1 1/2, 1-1/2, 1½, ½. A fraction is a proper one.
   const DECIMAL = /^(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/;
@@ -211,6 +236,9 @@
   // The least a square cut large is made bigger than the exact one: under 1⁄16″ is too little to trim, and the guide
   // would say "cut large and trim" beside a cut equal to the exact size.
   const LEAST_TRIM = 0.0625;
+  // The least each square sewn first and cut to trim to size (D1-5) has to trim: a rule of its own, since LEAST_TRIM
+  // leaves no extra at all at some seams.
+  const TRIM_MARGIN = 0.125;
 
   function squareCutRecipe(shape, a, diagonal, seam) {
     const exact = a + SQUARE_CUTS[diagonal].extra * seam, trim = !isMultiple(a, EIGHTH_INCH);
@@ -487,11 +515,33 @@
     };
   }
 
-  function rows(state, settings) {
-    const fabricOrder = new Map(state.fabrics.map((f, i) => [f.id, i]));
+  // Each fabric's place in the library, by id.
+  const fabricOrderOf = (state) => new Map(state.fabrics.map((f, i) => [f.id, i]));
+  // Fabric ids in library order, by their places (fabricOrderOf's).
+  const inLibraryOrder = (fabricOrder, fabricIds) => fabricIds.slice().sort((a, b) => fabricOrder.get(a) - fabricOrder.get(b));
+
+  // The guide's rows: { rows, missing }. sewing, a sewing choice (Q.cutPlan.sewingOf's, or part of one), is optional; absent
+  // or cutting first, every piece is cut by its recipe. Sewing first, the pieces of the sets a way of sewing makes leave
+  // their rows for rows of squares sewn first (sewnRows), and the result also carries sewn: { sets, stillCut }.
+  function rows(state, settings, sewing) {
+    const choice = sewingOf({ sewing });
+    if (isCuttingFirst(choice)) {
+      const cut = cutRows(state, settings, null);
+      return { rows: sortedRows(state, cut.rows), missing: cut.missing };
+    }
+    const sewn = sewnRows(state, settings, choice);
+    const cut = cutRows(state, settings, sewn.pieceIds);
+    return { rows: sortedRows(state, [...cut.rows, ...sewn.rows]), missing: cut.missing, sewn: { sets: sewn.sets, stillCut: sewn.stillCut } };
+  }
+
+  // Each piece not in sewnPieceIds (a Set, or null for none) by its recipe: rows of one fabric, recipe key and hand,
+  // counted times Make, and the pieces with no recipe.
+  function cutRows(state, settings, sewnPieceIds) {
+    const fabricOrder = fabricOrderOf(state);
     const recipeOf = recipeLookup(state, settings.seam);
     const groups = new Map(), plainHands = new Map(), missing = [];
     for (const piece of state.pieces) {
+      if (sewnPieceIds && sewnPieceIds.has(piece.id)) continue;
       const recipe = recipeOf(piece);
       if (!recipe) {
         missing.push(piece.id);
@@ -510,15 +560,721 @@
     }
     const list = [...groups.values()];
     for (const row of list) row.count = row.pieceIds.length * settings.copies;
+    return { rows: list, missing };
+  }
+
+  // A fabric's rows together, in library order (no fabric last), each fabric's largest cut first.
+  function sortedRows(state, list) {
+    const fabricOrder = fabricOrderOf(state);
     const order = (row) => (row.fabricId === null ? state.fabrics.length : fabricOrder.get(row.fabricId));
     const byKey = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    list.sort((a, b) => order(a) - order(b) || b.recipe.cutW - a.recipe.cutW || b.recipe.cutH - a.recipe.cutH ||
+    return list.sort((a, b) => order(a) - order(b) || b.recipe.cutW - a.recipe.cutW || b.recipe.cutH - a.recipe.cutH ||
       byKey(a.recipe.key, b.recipe.key) || a.reversed - b.reversed);
-    return { rows: list, missing };
+  }
+
+  // ---------------------------------------------------------------- what is sewn first
+  // Sets of pieces a quilter can sew before cutting them apart, found from the drawing: triangle squares, hourglass
+  // squares (of two fabrics, or three), flying geese, and corners sewn on. A triangle here is a piece cut from a square
+  // on the diagonal, on the ruler (a triangle to trim is cut first, always).
+
+  // Two points this close are one point: a quilter's hand placement lands within it, and a triangle ⅛″ off does not.
+  const REACH = 1 / 16;
+  // Points are filed on a grid of this step, so a point within REACH of another lies in its cell or a neighbour.
+  const FILING_STEP = EIGHTH_INCH;
+  const ROUND_THE_TURN = 4;
+
+  const midpoint = (edge) => [(edge[0][0] + edge[1][0]) / 2, (edge[0][1] + edge[1][1]) / 2];
+  const meets = (a, b) => dist(a, b) <= REACH;
+  const sameEdge = (e, f) => (meets(e[0], f[0]) && meets(e[1], f[1])) || (meets(e[0], f[1]) && meets(e[1], f[0]));
+  // Positive when p lies left of the line along edge, negative when right, 0 on it.
+  const sideOf = (edge, p) => cross([edge[1][0] - edge[0][0], edge[1][1] - edge[0][1]], [p[0] - edge[0][0], p[1] - edge[0][1]]);
+  const onOppositeSides = (edge, p, q) => sideOf(edge, p) * sideOf(edge, q) < 0;
+  const edgesOf = (pts) => pts.map((p, i) => [p, pts[(i + 1) % pts.length]]);
+
+  // Items filed by a point; around(point) gives every item filed within REACH of it (and a few further).
+  function pointFile() {
+    const cells = new Map();
+    const cellOf = (point) => [Math.round(point[0] / FILING_STEP), Math.round(point[1] / FILING_STEP)];
+    return {
+      add(point, item) {
+        const [i, j] = cellOf(point), key = i + ',' + j;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(item);
+      },
+      around(point) {
+        const [i, j] = cellOf(point), found = [];
+        for (let di = -1; di <= 1; di++) {
+          for (let dj = -1; dj <= 1; dj++) {
+            const items = cells.get(i + di + ',' + (j + dj));
+            if (items) found.push(...items);
+          }
+        }
+        return found;
+      },
+    };
+  }
+
+  // A triangle as placed: its long edge, its corner (the point opposite), its short edges and the fabric it is cut from
+  // (null when it has none in the library). pts are its three world points.
+  function placedTriangle(piece, recipe, pts, fabricId) {
+    const edges = edgesOf(pts), longest = [0, 1, 2].reduce((best, i) => (dist(...edges[i]) > dist(...edges[best]) ? i : best), 0);
+    return { piece, recipe, fabricId, pts, long: edges[longest], corner: pts[(longest + 2) % 3], short: [edges[(longest + 1) % 3], edges[(longest + 2) % 3]] };
+  }
+
+  // The triangle's point that is not on edge, one of its own.
+  const pointOff = (triangle, edge) => triangle.pts.find((p) => p !== edge[0] && p !== edge[1]);
+
+  // Two triangles that share a short edge, each on its own side of it, or null.
+  const shareShortEdge = (t, u) => t.short.some((e) => u.short.some((f) => sameEdge(e, f) && onOppositeSides(e, pointOff(t, e), pointOff(u, f))));
+
+  // Four triangles round one point, in order of the angle from it to each one's long-edge midpoint, when each shares a
+  // short edge with the next and the fourth with the first; else null. The angle, not a test of quadrants: an upright
+  // hourglass has its long-edge midpoints on the axes, where a sign meets ±1e-16 noise.
+  function roundThePoint(four, point) {
+    const angle = (t) => { const m = midpoint(t.long); return Math.atan2(m[1] - point[1], m[0] - point[0]); };
+    const turn = four.slice().sort((a, b) => angle(a) - angle(b));
+    return turn.every((t, i) => shareShortEdge(t, turn[(i + 1) % turn.length])) ? turn : null;
+  }
+
+  // What four fabrics round a point make: A, B, A, B an hourglass; A, B, A, C a three-fabric hourglass, A shared; else null.
+  function hourglassFabrics(f) {
+    if (f.some((id) => id === null)) return null;
+    if (f[0] === f[2] && f[1] === f[3] && f[0] !== f[1]) return { pair: [f[0], f[1]] };
+    for (const at of [0, 1]) {
+      const shared = f[at], others = [f[at + 1], f[(at + 3) % 4]];
+      if (f[at + 2] === shared && others[0] !== others[1] && !others.includes(shared)) return { shared, others };
+    }
+    return null;
+  }
+
+  // The rectangle a base and its corner triangles fill, as rectRecipe words a size, or null when they fill none: every
+  // corner of the rectangle a point of the base or a triangle's right angle, every point of the base on its sides, and
+  // the areas adding up. The rectangle is measured along a corner triangle's legs, so a quilt turned on point still fits.
+  function filledRectangle(base, corners) {
+    const leg = corners[0].short[0], along = unit(leg[1][0] - leg[0][0], leg[1][1] - leg[0][1]), across = [-along[1], along[0]];
+    const inFrame = (p) => [dot(p, along), dot(p, across)];
+    const basePoints = base.pts.map(inFrame), rightAngles = corners.map((t) => inFrame(t.corner));
+    const box = Q.geo.bounds(basePoints.concat(rightAngles));
+    const onX = (x) => Math.abs(x - box.minX) <= REACH || Math.abs(x - box.maxX) <= REACH;
+    const onY = (y) => Math.abs(y - box.minY) <= REACH || Math.abs(y - box.maxY) <= REACH;
+    const boxCorners = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
+    const area = Q.geo.polygonArea(base.pts) + corners.reduce((sum, t) => sum + dist(...t.short[0]) ** 2 / 2, 0);
+    const fills = rightAngles.every(([x, y]) => onX(x) && onY(y)) && basePoints.every(([x, y]) => onX(x) || onY(y)) &&
+      boxCorners.every((c) => basePoints.some((p) => meets(p, c)) || rightAngles.some((p) => meets(p, c))) &&
+      Math.abs(box.w * box.h - area) <= (box.w + box.h) * REACH;
+    if (!fills) return null;
+    const big = snapEighth(Math.max(box.w, box.h)), small = snapEighth(Math.min(box.w, box.h));
+    return big - small <= SAME_LENGTH ? [big] : [big, small];
+  }
+
+  // The quilt's pieces as the search sees them: its triangles cut from squares, and the other pieces with a fabric in
+  // the library (bases a corner can be sewn on). Each with its world points and its fabric (null when none in the library).
+  function placedPieces(state, settings, fabricOrder) {
+    const recipeOf = recipeLookup(state, settings.seam);
+    const shapes = new Map(state.shapes.map((s) => [s.id, s]));
+    const triangles = [], bases = [];
+    for (const piece of state.pieces) {
+      const recipe = recipeOf(piece);
+      if (!recipe) continue;
+      const fabricId = fabricOrder.has(piece.fabricId) ? piece.fabricId : null;
+      const pts = Q.geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
+      if (recipe.kind === 'square-cut') triangles.push(placedTriangle(piece, recipe, pts, fabricId));
+      else if (fabricId !== null) bases.push({ piece, fabricId, pts });
+    }
+    return { triangles, bases };
+  }
+
+  // What the passes share: the triangles they may sew (none to trim), halves and quarters, the ones already taken, and
+  // the half-square triangles filed by their long edges' midpoints.
+  function sewingSearch(triangles, fabricOrder) {
+    const sewable = triangles.filter((t) => !t.recipe.trim);
+    const taken = new Set();
+    const isFree = (t) => !taken.has(t), freeWithFabric = (t) => isFree(t) && t.fabricId !== null;
+    const halves = sewable.filter((t) => t.recipe.diagonal === 'once');
+    const byLongEdge = pointFile();
+    halves.forEach((t) => byLongEdge.add(midpoint(t.long), t));
+    // A free half-square triangle with a fabric whose long edge is edge, and that fits accepts.
+    const halfOn = (edge, fits) => byLongEdge.around(midpoint(edge)).find((o) => freeWithFabric(o) && sameEdge(o.long, edge) && fits(o));
+    return {
+      halves, quarters: sewable.filter((t) => t.recipe.diagonal === 'twice'), taken, isFree, freeWithFabric, halfOn,
+      take: (list) => list.forEach((t) => taken.add(t)),
+      inLibraryOrder: (fabricIds) => inLibraryOrder(fabricOrder, fabricIds),
+      // halfOn's triangle, on the side of edge away from point.
+      halfAcross: (edge, point, fits) => halfOn(edge, (o) => fits(o) && onOppositeSides(edge, o.corner, point)),
+    };
+  }
+
+  const pieceIdsOf = (triangles) => triangles.map((t) => t.piece.id);
+
+  // 1. Hourglass squares: four quarter-square triangles of one recipe key round one point, of two fabrics alternating
+  // or of three with the opposite two alike.
+  function hourglassSets(search) {
+    const hourglasses = [], threeFabricHourglasses = [];
+    const byCorner = pointFile();
+    search.quarters.forEach((t) => byCorner.add(t.corner, t));
+    for (const t of search.quarters) {
+      if (!search.isFree(t)) continue;
+      const four = byCorner.around(t.corner).filter((o) => search.isFree(o) && o.recipe.key === t.recipe.key && meets(o.corner, t.corner));
+      const turn = four.length === ROUND_THE_TURN ? roundThePoint(four, t.corner) : null;
+      const fabrics = turn && hourglassFabrics(turn.map((o) => o.fabricId));
+      if (!fabrics) continue;
+      const set = { pieceIds: pieceIdsOf(turn), finished: t.recipe.finished.slice() };
+      if (fabrics.pair) hourglasses.push({ ...set, fabricIds: search.inLibraryOrder(fabrics.pair) });
+      else threeFabricHourglasses.push({ ...set, sharedFabricId: fabrics.shared, fabricIds: search.inLibraryOrder(fabrics.others) });
+      search.take(turn);
+    }
+    return { hourglasses, threeFabricHourglasses };
+  }
+
+  // 2. Triangle squares: two half-square triangles of one recipe key and two fabrics on one long edge, each on its own
+  // side of it. The pieces are named in the order of their fabrics.
+  function triangleSquareSets(search) {
+    const sets = [];
+    for (const t of search.halves) {
+      if (!search.freeWithFabric(t)) continue;
+      const partner = search.halfAcross(t.long, t.corner, (o) => o !== t && o.recipe.key === t.recipe.key && o.fabricId !== t.fabricId);
+      if (!partner) continue;
+      const pair = search.inLibraryOrder([t.fabricId, partner.fabricId]).map((id) => (id === t.fabricId ? t : partner));
+      sets.push({ pieceIds: pieceIdsOf(pair), fabricIds: pair.map((o) => o.fabricId), finished: t.recipe.finished.slice() });
+      search.take(pair);
+    }
+    return sets;
+  }
+
+  // 3. Flying geese: a quarter-square triangle (the goose) whose short edges are the long edges of two half-square
+  // triangles half its size, beyond it, both in one fabric that is not the goose's.
+  function gooseSets(search) {
+    const sets = [];
+    for (const goose of search.quarters) {
+      if (!search.freeWithFabric(goose)) continue;
+      const w = goose.recipe.finished[0], h = w / 2;
+      const sides = goose.short.map((edge) => search.halfAcross(edge, pointOff(goose, edge), (o) => Math.abs(o.recipe.finished[0] - h) <= SAME_LENGTH));
+      if (!sides[0] || !sides[1] || sides[0] === sides[1]) continue;
+      const sideFabricId = sides[0].fabricId;
+      if (sides[1].fabricId !== sideFabricId || sideFabricId === goose.fabricId) continue;
+      sets.push({ goose: goose.piece.id, sides: pieceIdsOf(sides), gooseFabricId: goose.fabricId, sideFabricId, finished: [w, h] });
+      search.take([goose, ...sides]);
+    }
+    return sets;
+  }
+
+  // 4. Corners sewn on: a base with half-square triangles of one other fabric and one leg on its edges, outside it,
+  // the whole a rectangle with their right angles at its corners.
+  function cornerSets(search, bases) {
+    const sets = [];
+    for (const base of bases) {
+      const inward = Math.sign(Q.geo.signedArea(base.pts));
+      // On the side of the edge away from the base's inside.
+      const outside = (edge) => (o) => sideOf(edge, o.corner) * inward < 0;
+      const corners = [...new Set(edgesOf(base.pts).map((edge) => search.halfOn(edge, outside(edge))).filter(Boolean))];
+      if (!corners.length) continue;
+      const { fabricId, recipe } = corners[0];
+      const alike = corners.every((t) => t.fabricId === fabricId && Math.abs(t.recipe.finished[0] - recipe.finished[0]) <= SAME_LENGTH);
+      const finished = alike && fabricId !== base.fabricId ? filledRectangle(base, corners) : null;
+      if (!finished) continue;
+      sets.push({
+        base: base.piece.id, baseFabricId: base.fabricId, finished,
+        corners: corners.map((t) => ({ pieceId: t.piece.id, fabricId: t.fabricId, leg: t.recipe.finished[0] })),
+      });
+      search.take(corners);
+    }
+    return sets;
+  }
+
+  // Every triangle in no set, under the first reason that applies: to trim, no fabric, or no partner to sew it with.
+  function stillCutOf(triangles, taken) {
+    const stillCut = { meetNone: [], noFabric: [], toTrim: [] };
+    for (const t of triangles) {
+      if (taken.has(t)) continue;
+      const reason = t.recipe.trim ? 'toTrim' : t.fabricId === null ? 'noFabric' : 'meetNone';
+      stillCut[reason].push(t.piece.id);
+    }
+    return stillCut;
+  }
+
+  // The four passes in the design's order; each takes pieces for its sets, so no set takes a piece another has.
+  function findSewnSets(state, settings) {
+    const fabricOrder = fabricOrderOf(state);
+    const { triangles, bases } = placedPieces(state, settings, fabricOrder);
+    const search = sewingSearch(triangles, fabricOrder);
+    const { hourglasses, threeFabricHourglasses } = hourglassSets(search);
+    const triangleSquares = triangleSquareSets(search);
+    const geese = gooseSets(search);
+    const corners = cornerSets(search, bases);
+    return { triangleSquares, hourglasses, threeFabricHourglasses, geese, corners, stillCut: stillCutOf(triangles, search.taken) };
+  }
+
+  // A shape's radius: the largest distance from its box's middle to a point of it. A piece turns about that middle, its
+  // (x, y), so its points lie within its shape's radius times its scale of there, wherever the shape's points start.
+  function shapeRadius(shape) {
+    const b = Q.geo.shapeBounds(shape), middle = [b.w / 2, b.h / 2];
+    return Math.max(...shape.points.map((p) => dist(p, middle)));
+  }
+
+  // The pieces near the selected ones (ids): every piece that could be in a set with one of them, or with a partner of
+  // theirs. r is the largest piece radius in the quilt: each shape a piece uses, at the largest scale a piece gives it,
+  // so the side panel stays quick on a big quilt with no radius worked out per piece.
+  function piecesNear(state, ids) {
+    const shapes = new Map(state.shapes.map((s) => [s.id, s])), wanted = new Set(ids), boxes = [], largestScaleOf = new Map();
+    for (const p of state.pieces) {
+      const shape = shapes.get(p.shapeId);
+      if (!shape) continue;
+      const scale = Q.geo.pieceScale(p);
+      if (!(largestScaleOf.get(p.shapeId) >= scale)) largestScaleOf.set(p.shapeId, scale);
+      if (wanted.has(p.id)) boxes.push(Q.geo.bounds(Q.geo.pieceWorldPoints(p, shape)));
+    }
+    if (!boxes.length) return [];
+    let r = 0;
+    for (const [shapeId, scale] of largestScaleOf) r = Math.max(r, shapeRadius(shapes.get(shapeId)) * scale);
+    const reach = 2 * (2 * r + REACH);
+    const box = Q.geo.bounds(boxes.flatMap((b) => [[b.minX, b.minY], [b.maxX, b.maxY]]));
+    return state.pieces.filter((p) => shapes.has(p.shapeId) &&
+      p.x >= box.minX - reach && p.x <= box.maxX + reach && p.y >= box.minY - reach && p.y <= box.maxY + reach);
+  }
+
+  // What the finder keeps of the last quilt it was asked about: the side panel asks on every render, and checking the
+  // input costs far less than a search. Every edit makes new piece objects, except removing a fabric, which changes the
+  // fabric ids. The one piece of state this module keeps; callers never change what it returns. Each answer goes when the
+  // input changes, or when its choice or selection does: answer, the whole quilt's sets; gathered, those sets gathered
+  // under the last choice asked (gatheredSets); whole, how each of their pieces is sewn under the last choice asked;
+  // near, how the last selection asked is sewn, under its choice (sewnPieces).
+  let kept = null;
+  const sewingInput = (state, settings) =>
+    ({ pieces: state.pieces.slice(), shapes: state.shapes, fabricIds: state.fabrics.map((f) => f.id), seam: settings.seam });
+  const isSameSewingInput = (input, state, settings) => input.shapes === state.shapes && input.seam === settings.seam &&
+    input.pieces.length === state.pieces.length && input.fabricIds.length === state.fabrics.length &&
+    input.fabricIds.every((id, i) => id === state.fabrics[i].id) && input.pieces.every((p, i) => p === state.pieces[i]);
+
+  // What is kept for this input: the last one's, or nothing yet when the input is new.
+  function keptFor(state, settings) {
+    if (!kept || !isSameSewingInput(kept.input, state, settings)) {
+      kept = { input: sewingInput(state, settings), answer: null, gathered: null, whole: null, near: null };
+    }
+    return kept;
+  }
+
+  // What is kept for this input, with the whole quilt's sets found.
+  function keptSearch(state, settings) {
+    const record = keptFor(state, settings);
+    if (!record.answer) record.answer = findSewnSets(state, settings);
+    return record;
+  }
+
+  // What can be sewn first: { triangleSquares, hourglasses, threeFabricHourglasses, geese, corners, stillCut }, fabric
+  // pairs named in library order. options.near: piece ids; the sets are then found only among the pieces near them,
+  // and that answer is not kept.
+  function sewnSets(state, settings, options) {
+    if (options && options.near) return findSewnSets({ ...state, pieces: piecesNear(state, options.near) }, settings);
+    return keptSearch(state, settings).answer;
+  }
+
+  // ---------------------------------------------------------------- sizes for sewing first
+  // Each way of sewing a kind of set: made, what one sewing gives; cutAfter, whether the sewn squares are cut on the
+  // diagonal after sewing; n, for a way that does, the pieces its square is cut into along each side before its diagonals
+  // (each square it makes gets TRIM_MARGIN to trim, so its cut takes n of them under trim to size); parts, each cut's
+  // fabric of the set (of), pieces per sewing and fabric (count, or 'corners' for a corners set's own number) and exact
+  // size before rounding (exact); trimTo and centre, functions or null.
+  // Every function takes sewnCut's args. A new way is one more entry here; sewnCut reads them all alike.
+  // Ways whose sets carry sizes of their own beyond the finished size add cutArgsOf(set), the rest of sewnCut's args read
+  // from a set: sets of one tally share them. A part may add: gathered, when sets of one tally may differ in its fabric (one
+  // Sew first block serves them all); finished(cutArgs), its row's finished size when not the set's; corners(tally), what
+  // its row's pieces have sewn on (recipe.sewn.corners); onBases, when its row says the bases it is sewn on (sewn.bases);
+  // partners, how its fabric's row names the set's other fabrics (PART_PARTNERS, 'each' when not given).
+  const squareOf = (side) => [side, side];
+  // A set's finished sides: one for a square, both for a rectangle.
+  const sidesOf = (finished) => (finished.length === 1 ? squareOf(finished[0]) : finished);
+  const finishedPlusSeams = ({ finished, seam }) => squareOf(finished[0] + 2 * seam);
+  const rectanglePlusSeams = ({ finished, seam }) => sidesOf(finished).map((side) => side + 2 * seam);
+  // Halfway across the trimmed width: where an hourglass's seams cross, and where a goose's point lies.
+  const halfTrimmedWidth = ({ finished, seam }) => (finished[0] + 2 * seam) / 2;
+  // The side of the square cutting first cuts once on the diagonal for triangles whose short sides finish side, before
+  // it is rounded: the square that makes two triangle squares, and a goose's side triangles' square.
+  const onceCutSide = (side, seam) => side + SQUARE_CUTS.once.extra * seam;
+  // The square cutting first cuts twice on the diagonal for triangles whose long side finishes finished[0]: the square
+  // that makes two hourglass squares (two sewings take √2 seam allowances each), and a goose's square.
+  const twiceCutSquare = ({ finished, seam }) => squareOf(finished[0] + SQUARE_CUTS.twice.extra * seam);
+  const SEWN_WAYS = {
+    triangleSquares: {
+      // Two squares, one of each fabric, sewn a seam allowance either side of a diagonal and cut apart on it.
+      twoAtATime: {
+        made: 2, cutAfter: true, n: 1,
+        parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(onceCutSide(finished[0], seam)) } },
+        trimTo: finishedPlusSeams, centre: null,
+      },
+      // Two large squares, one of each fabric, sewn either side of both diagonals, cut in half across and down and then on
+      // both diagonals: four two-at-a-time squares in one, each cut apart on its own diagonal. Its size is rounded as a
+      // whole, so it can be an eighth less than twice the two-at-a-time cut. Cut in half both ways first, it takes two
+      // margins to trim, one for each two-at-a-time square across it.
+      eightAtATime: {
+        made: 8, cutAfter: true, n: 2,
+        parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(2 * onceCutSide(finished[0], seam)) } },
+        trimTo: finishedPlusSeams, centre: null,
+      },
+    },
+    hourglasses: {
+      // Two squares sewn into two triangle squares, which are sewn together and cut apart again across the seam.
+      twoAtATime: {
+        made: 2, cutAfter: true, n: 1,
+        parts: { square: { of: 'each', count: 1, exact: twiceCutSquare } },
+        trimTo: finishedPlusSeams, centre: halfTrimmedWidth,
+      },
+    },
+    threeFabricHourglasses: {
+      // Two pairs, the shared fabric with each other one, sewn into triangle squares; one of each pair sewn together and
+      // cut apart across the seam gives two hourglass squares alike, so there is no hand to count. Each fabric's row is
+      // sewn with the other two together.
+      twoAtATime: {
+        made: 4, cutAfter: true, n: 1,
+        parts: {
+          shared: { of: 'shared', count: 2, partners: 'together', exact: twiceCutSquare },
+          other: { of: 'others', count: 1, partners: 'together', exact: twiceCutSquare },
+        },
+        trimTo: finishedPlusSeams, centre: halfTrimmedWidth,
+      },
+    },
+    geese: {
+      // A large square of the goose's fabric with four small squares of the sides', sewn and cut on the diagonal twice:
+      // the large square is the goose's square cut twice, each small one a side triangle's square cut once.
+      fourAtATime: {
+        made: 4, cutAfter: true, n: 1,
+        parts: {
+          goose: { of: 'goose', count: 1, exact: twiceCutSquare },
+          side: { of: 'side', count: 4, exact: ({ finished, seam }) => squareOf(onceCutSide(finished[1], seam)) },
+        },
+        trimTo: rectanglePlusSeams, centre: halfTrimmedWidth,
+      },
+      // A rectangle of the goose's fabric with a square of the sides' sewn across each end on its diagonal, trimmed past
+      // the seam and pressed open: cut to the goose's size, nothing cut after sewing.
+      stitchAndFlip: {
+        made: 1, cutAfter: false,
+        parts: {
+          goose: { of: 'goose', count: 1, exact: rectanglePlusSeams },
+          side: { of: 'side', count: 2, exact: ({ finished, seam }) => squareOf(finished[1] + 2 * seam) },
+        },
+        trimTo: null, centre: null,
+      },
+    },
+    corners: {
+      // A square per corner, sewn across a corner of the base on its diagonal, trimmed past the seam and pressed open, one
+      // corner at a time. The steps never depend on the base's fabric, so one tally gathers bases of every fabric.
+      stitchAndFlip: {
+        made: 1, cutAfter: false,
+        cutArgsOf: (set) => ({ corners: set.corners.length, leg: set.corners[0].leg }),
+        parts: {
+          base: {
+            of: 'base', count: 1, gathered: true, exact: rectanglePlusSeams,
+            corners: (tally) => ({ count: tally.cutArgs.corners, leg: tally.cutArgs.leg, fabricId: tally.parts.corner.fabricId }),
+          },
+          corner: { of: 'corner', count: 'corners', onBases: true, exact: ({ leg, seam }) => squareOf(leg + 2 * seam), finished: ({ leg }) => [leg] },
+        },
+        trimTo: null, centre: null,
+      },
+    },
+  };
+
+  // The cuts for sewing a set one way: { made, parts, trimTo, trimmed, centre }, each part { cutW, cutH, count }.
+  // args: { set, way, finished, seam, trim, corners, leg }. A part is cut to the next ⅛″; with trim, a way that cuts on
+  // the diagonal after sewing (its n) cuts it larger, to the next ¼″ past n margins, and its squares are trimmed to
+  // trimTo after sewing (trimmed). Stitch and flip and corners are cut exact whatever trim says.
+  function sewnCut(args) {
+    const way = SEWN_WAYS[args.set] && SEWN_WAYS[args.set][args.way];
+    if (!way) throw new Error('No way of sewing ' + args.set + ' called ' + args.way);
+    const trimmed = Boolean(args.trim && way.n);
+    const cut = trimmed ? (exact) => roundUp(exact + way.n * TRIM_MARGIN, TRIM_STEP) : (exact) => roundUp(exact, EIGHTH_INCH);
+    const parts = Object.fromEntries(Object.entries(way.parts).map(([name, part]) => {
+      const [w, h] = part.exact(args);
+      return [name, { cutW: cut(w), cutH: cut(h), count: part.count === 'corners' ? args.corners : part.count }];
+    }));
+    return { made: way.made, parts, trimTo: way.trimTo ? way.trimTo(args) : null, trimmed, centre: way.centre ? way.centre(args) : null };
+  }
+
+  // ---------------------------------------------------------------- rows sewn first
+  // The Triangles choice that cuts the squares sewn first larger, to trim after sewing.
+  const TRIM_TO_SIZE = SEWING_RULES.triangles[2];
+
+  // How each kind of set is made: by the choice of the sewing list named, or always one way (D1-4).
+  const KIND_WAYS = {
+    triangleSquares: { choice: 'triangleSquares' },
+    hourglasses: { always: 'twoAtATime' },
+    threeFabricHourglasses: { always: 'twoAtATime' },
+    geese: { choice: 'flyingGeese' },
+    corners: { always: 'stitchAndFlip' },
+  };
+
+  // The way a kind of set is sewn under sewing (a whole choice, as sewingOf gives it), or null while SEWN_WAYS has no way
+  // for the kind, whose sets then stay in their cut-first rows. A chosen way with no entry yet reads as the kind's default.
+  function wayOf(kind, sewing) {
+    const ways = ownEntry(SEWN_WAYS, kind), rule = ownEntry(KIND_WAYS, kind);
+    if (!ways || !rule) return null;
+    if (rule.always) return ownEntry(ways, rule.always) ? rule.always : null;
+    const chosen = sewing[rule.choice], way = ownEntry(ways, chosen) ? chosen : SEWING_RULES[rule.choice][0];
+    return ownEntry(ways, way) ? way : null;
+  }
+
+  // The fabrics of a set that a part is cut from, by the part's `of` (SEWN_WAYS): each fabric of a pair, the one fabric
+  // of its place in the set, or a three-fabric hourglass's shared fabric or each of its other two.
+  const PART_FABRICS = {
+    each: (set) => set.fabricIds,
+    shared: (set) => [set.sharedFabricId],
+    others: (set) => set.fabricIds,
+    goose: (set) => [set.gooseFabricId],
+    side: (set) => [set.sideFabricId],
+    base: (set) => [set.baseFabricId],
+    corner: (set) => [set.corners[0].fabricId],
+  };
+
+  // Every piece of a set, whatever its kind: a pair's or an hourglass's, a goose and its sides, a base and its corners.
+  const piecesOfSet = (set) => set.pieceIds || (set.goose ? [set.goose, ...set.sides] : [set.base, ...set.corners.map((c) => c.pieceId)]);
+
+  // The fabrics the given parts of a set (or of several sets) are cut from, each once, in the parts' order. Asked once per
+  // set of the whole quilt when the side panel shows a big selection, so it builds no list on the way.
+  function fabricsOfParts(parts, sets) {
+    const fabricIds = new Set();
+    for (const set of sets) {
+      for (const part of parts) for (const fabricId of PART_FABRICS[part.of](set)) fabricIds.add(fabricId);
+    }
+    return [...fabricIds];
+  }
+
+  // The found sets of each kind that has a way of sewing, gathered one tally per kind, way, finished size, the rest of
+  // the sizes the way reads from a set (cutArgsOf), and the fabrics of its parts not gathered. Within a tally, groups
+  // hold its sets by all their fabrics, with their pieces: one group unless a part is gathered. A tally's fabricIds: those
+  // its sets share, in the parts' order, then those of its gathered parts, in library order.
+  function gatheredSets(found, sewing, fabricOrder) {
+    const tallies = new Map();
+    for (const kind of Object.keys(SEWN_WAYS)) {
+      const way = wayOf(kind, sewing);
+      if (!way) continue;
+      const entry = SEWN_WAYS[kind][way], parts = Object.values(entry.parts);
+      const shared = parts.filter((part) => !part.gathered), gathered = parts.filter((part) => part.gathered);
+      for (const set of found[kind]) {
+        const cutArgs = entry.cutArgsOf ? entry.cutArgsOf(set) : {}, fabricIds = fabricsOfParts(shared, [set]);
+        const key = [kind, way, set.finished.join('x'), ...fabricIds, entry.cutArgsOf ? JSON.stringify(cutArgs) : ''].join('\n');
+        if (!tallies.has(key)) tallies.set(key, { set: kind, way, finished: set.finished.slice(), cutArgs, fabricIds, sets: [], groups: new Map() });
+        const tally = tallies.get(key), own = gathered.length ? fabricsOfParts(gathered, [set]) : [], groupKey = own.join('\n');
+        if (!tally.groups.has(groupKey)) tally.groups.set(groupKey, { fabricIds: [...fabricIds, ...own], sets: [] });
+        tally.sets.push(set);
+        tally.groups.get(groupKey).sets.push(set);
+      }
+    }
+    return [...tallies.values()].map((tally) => {
+      const groups = [...tally.groups.values()].map((group) => ({ ...group, pieceIds: group.sets.flatMap(piecesOfSet) }));
+      const gatheredIds = [...new Set(groups.flatMap((group) => group.fabricIds.slice(tally.fabricIds.length)))];
+      return { ...tally, fabricIds: [...tally.fabricIds, ...inLibraryOrder(fabricOrder, gatheredIds)], groups };
+    });
+  }
+
+  // Sets sewn made at a time, Make multiplied first: how many are needed, the sewings that make them, what those make
+  // and what is made beyond the need (spare).
+  function sewingCounts(setCount, copies, made) {
+    const needed = setCount * copies, sewings = Math.ceil(needed / made);
+    return { needed, sewings, made: sewings * made, spare: sewings * made - needed };
+  }
+
+  // A tally's cuts, as sewnCut gives them under the seam allowance and the Triangles choice.
+  const tallyCut = ({ set, way, finished, cutArgs }, settings, sewing) =>
+    sewnCut({ set, way, finished, seam: settings.seam, trim: sewing.triangles === TRIM_TO_SIZE, ...cutArgs });
+
+  // One tally sewn, counted by sewingCounts. Each part as sewnCut cuts it, with its fabric (null when its sets' fabrics
+  // for it are more than one: a pair's each, or a gathered part's of several sets).
+  function sewnTally(gathered, settings, sewing) {
+    const { set, way, finished, cutArgs, fabricIds, sets, groups } = gathered, cut = tallyCut(gathered, settings, sewing);
+    const { needed, sewings, made, spare } = sewingCounts(sets.length, settings.copies, cut.made);
+    const parts = Object.fromEntries(Object.entries(SEWN_WAYS[set][way].parts).map(([name, part]) => {
+      const from = fabricsOfParts([part], groups.map((group) => group.sets[0]));
+      return [name, { fabricId: from.length === 1 ? from[0] : null, ...cut.parts[name] }];
+    }));
+    return { set, way, finished, cutArgs, fabricIds, pieceIds: groups.flatMap((group) => group.pieceIds), needed, sewings, made, spare, parts,
+      trimTo: cut.trimTo, trimmed: cut.trimmed, centre: cut.centre };
+  }
+
+  // A sewn part's recipe: a plain square or rectangle to Q.yardage, its key naming the kind, way, part, cut and finished
+  // size, and for a part with something sewn on it, what is sewn on (so a base with other corners is another row).
+  function sewnRecipe(tally, name) {
+    const part = SEWN_WAYS[tally.set][tally.way].parts[name], { cutW, cutH } = tally.parts[name];
+    const finished = part.finished ? part.finished(tally.cutArgs) : tally.finished, corners = part.corners ? part.corners(tally) : null;
+    const sewnOn = corners ? [corners.count, corners.leg, corners.fabricId] : [];
+    return {
+      kind: 'rect', name: cutW === cutH ? 'square' : 'rectangle', key: ['sewn', tally.set, tally.way, name, cutW + 'x' + cutH, finished.join('x'), ...sewnOn].join('|'),
+      cutW, cutH, piecesPerCut: 1, finished, odd: false,
+      sewn: { set: tally.set, way: tally.way, part: name, trimTo: tally.trimTo, trimmed: tally.trimmed, centre: tally.centre,
+        cutAfter: SEWN_WAYS[tally.set][tally.way].cutAfter, corners },
+    };
+  }
+
+  // The bases of a tally a row's pieces are sewn on, by shape: a set of one finished side is a square.
+  const basesOf = (tally, count) => (tally.finished.length === 1 ? { squares: count, rectangles: 0 } : { squares: 0, rectangles: count });
+
+  // The partners a part's fabric is sewn with, from its set's other fabrics in the set's order, by the part's `partners`
+  // (SEWN_WAYS): each other fabric apart, or the other two together, as a three-fabric hourglass's fabric is sewn (its
+  // shared fabric's row with the other two; another's with the shared fabric, then the remaining one, never re-sorted).
+  const PART_PARTNERS = {
+    each: (others) => others.map((id) => [id]),
+    together: (others) => [others],
+  };
+
+  // A partner's fabrics as its row names them: fabricId, and withFabricId when the partner is two fabrics.
+  const partnerFabrics = ([fabricId, withFabricId]) => (withFabricId === undefined ? { fabricId } : { fabricId, withFabricId });
+
+  // A partner told apart from another by its fabrics, in their order.
+  const partnerKey = (partner) => partner.fabricId + '\n' + (partner.withFabricId === undefined ? '' : partner.withFabricId);
+
+  // What one fabric's row of a tally's part is sewn with: each partner of the groups it serves (the tally's groups, as
+  // gatheredSets gives them), counted over the groups that share it, as { partner, pieceIds, bases } (bases only for a
+  // part sewn on bases). Sewings are counted per partner, so two kinds of set are never added together.
+  function rowPartners(tally, name, fabricId, { groups, settings, fabricOf }) {
+    const way = SEWN_WAYS[tally.set][tally.way], part = way.parts[name], partnersOf = PART_PARTNERS[part.partners || 'each'];
+    const served = new Map();
+    for (const group of groups) {
+      if (!PART_FABRICS[part.of](group.sets[0]).includes(fabricId)) continue;
+      for (const partner of partnersOf(group.fabricIds.filter((id) => id !== fabricId)).map(partnerFabrics)) {
+        const key = partnerKey(partner);
+        if (!served.has(key)) served.set(key, { partner, groups: [] });
+        served.get(key).groups.push(group);
+      }
+    }
+    return [...served.values()].map(({ partner, groups: partnerGroups }) => {
+      const counts = sewingCounts(partnerGroups.reduce((n, group) => n + group.sets.length, 0), settings.copies, way.made);
+      const pieceIds = partnerGroups.length === 1 ? partnerGroups[0].pieceIds : partnerGroups.flatMap((group) => group.pieceIds);
+      return {
+        partner: { ...partner, squares: counts.sewings * tally.parts[name].count, made: counts.made, needed: counts.needed, spare: counts.spare },
+        pieceIds: pieceIds.filter((id) => fabricOf.get(id) === fabricId),
+        bases: part.onBases ? basesOf(tally, counts.needed) : null,
+      };
+    });
+  }
+
+  const PARTNER_COUNTS = ['squares', 'made', 'needed', 'spare'];
+
+  // rowPartners' entries with one per partner: a row of corners serves several blocks, and a base fabric can be in more
+  // than one (a square with four corners, another with one), so its counts, pieces and bases are summed.
+  function partnersByFabrics(partners) {
+    const byFabrics = new Map();
+    for (const { partner, pieceIds, bases } of partners) {
+      const key = partnerKey(partner), kept = byFabrics.get(key);
+      if (!kept) {
+        byFabrics.set(key, { partner: { ...partner }, pieceIds, bases: bases && { ...bases } });
+        continue;
+      }
+      for (const field of PARTNER_COUNTS) kept.partner[field] += partner[field];
+      kept.pieceIds = kept.pieceIds.concat(pieceIds);
+      if (bases) for (const shape of Object.keys(bases)) kept.bases[shape] += bases[shape];
+    }
+    return [...byFabrics.values()];
+  }
+
+  // A fabric's row of one part and cut, one entry per partner, listed by its fabric's place in the library, then its
+  // second fabric's; its pieces partner by partner, and its counts the partners' sums; a part sewn on bases (its partners
+  // carry bases) also says how many of each shape.
+  // row: { fabricId, recipe, partners: [rowPartners'] }.
+  function sewnRow({ fabricId, recipe, partners }, fabricOrder) {
+    const place = (id) => (id === undefined ? -1 : fabricOrder.get(id));
+    const sorted = partnersByFabrics(partners).sort((a, b) => place(a.partner.fabricId) - place(b.partner.fabricId) ||
+      place(a.partner.withFabricId) - place(b.partner.withFabricId));
+    const sum = (field) => sorted.reduce((n, p) => n + p.partner[field], 0);
+    const sewn = { set: recipe.sewn.set, way: recipe.sewn.way, part: recipe.sewn.part, made: sum('made'), needed: sum('needed'), spare: sum('spare'), partners: sorted.map((p) => p.partner) };
+    const bases = (shape) => sorted.reduce((n, p) => n + p.bases[shape], 0);
+    return {
+      fabricId, count: sum('squares'), pieceIds: sorted.flatMap((p) => p.pieceIds), hand: false, reversed: false, recipe, flags: { template: false, odd: false },
+      sewn: sorted[0].bases ? { ...sewn, bases: { squares: bases('squares'), rectangles: bases('rectangles') } } : sewn,
+    };
+  }
+
+  // The rows of the sets sewn first: each tally's parts cut from the fabrics their `of` names, one row per fabric, part
+  // and cut, each naming the fabrics it is sewn with. Also the tallies (sets), the triangles still cut and every piece sewn first.
+  function sewnRows(state, settings, sewing) {
+    const found = sewnSets(state, settings);
+    const fabricOrder = fabricOrderOf(state);
+    const fabricOf = new Map(state.pieces.map((p) => [p.id, p.fabricId]));
+    const rowsByKey = new Map();
+    const sets = wholeQuiltGathered(state, settings, sewing).map((gathered) => {
+      const tally = sewnTally(gathered, settings, sewing);
+      for (const [name, part] of Object.entries(SEWN_WAYS[tally.set][tally.way].parts)) {
+        const recipe = sewnRecipe(tally, name);
+        for (const fabricId of fabricsOfParts([part], gathered.groups.map((group) => group.sets[0]))) {
+          const key = fabricId + '\n' + recipe.key;
+          if (!rowsByKey.has(key)) rowsByKey.set(key, { fabricId, recipe, partners: [] });
+          rowsByKey.get(key).partners.push(...rowPartners(tally, name, fabricId, { groups: gathered.groups, settings, fabricOf }));
+        }
+      }
+      return tally;
+    });
+    const rows = [...rowsByKey.values()].map((row) => sewnRow(row, fabricOrder));
+    return { rows, sets, stillCut: found.stillCut, pieceIds: new Set(sets.flatMap((tally) => tally.pieceIds)) };
+  }
+
+  // Past this share of a quilt's pieces, the side panel takes the whole quilt's sets (sewnSets' kept answer) rather than
+  // search near a selection: a near search over most of the quilt costs about what the whole search does and is kept for
+  // its own selection only, so each big selection would pay it, where the whole quilt is searched once per edit. Both
+  // give the selection the same sets.
+  const MOST_OF_THE_QUILT = 1 / 2;
+
+  // How each piece of the gathered tallies' sets that wanted accepts is sewn: a Map from its id to { set, way, finished,
+  // fabricIds, cut } (see sewnPieces).
+  function sewnAsByPiece(tallies, settings, sewing, wanted) {
+    const byPiece = new Map();
+    for (const tally of tallies) {
+      const cut = tallyCut(tally, settings, sewing);
+      for (const group of tally.groups) {
+        const sewnAs = { set: tally.set, way: tally.way, finished: tally.finished, fabricIds: group.fabricIds, cut };
+        for (const id of group.pieceIds) if (wanted(id)) byPiece.set(id, sewnAs);
+      }
+    }
+    return byPiece;
+  }
+
+  const isSameSewing = (a, b) => Object.keys(SEWING_RULES).every((kind) => a[kind] === b[kind]);
+  // A kept answer that holds for sewing (a whole choice): one kept under the same choice.
+  const isKeptUnder = (entry, sewing) => entry !== null && isSameSewing(entry.sewing, sewing);
+  const isSameSelection = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+  // The whole quilt's sets gathered under sewing, kept with them under the last choice asked: the guide and the side
+  // panel's amounts ask with nothing changed at every render.
+  function wholeQuiltGathered(state, settings, sewing) {
+    const record = keptSearch(state, settings);
+    if (!isKeptUnder(record.gathered, sewing)) {
+      record.gathered = { sewing: { ...sewing }, tallies: gatheredSets(record.answer, sewing, fabricOrderOf(state)) };
+    }
+    return record.gathered.tallies;
+  }
+
+  // sewnAsByPiece for every piece of the whole quilt, kept under the last choice asked: a big selection asks at every
+  // side panel render.
+  function wholeQuiltSewnAs(state, settings, sewing) {
+    const tallies = wholeQuiltGathered(state, settings, sewing), record = keptFor(state, settings);
+    if (!isKeptUnder(record.whole, sewing)) record.whole = { sewing: { ...sewing }, byPiece: sewnAsByPiece(tallies, settings, sewing, () => true) };
+    return record.whole.byPiece;
+  }
+
+  // sewnAsByPiece for the selected pieces (ids) from a search among the pieces near them (near), or the whole quilt's
+  // when those are most of it. Only the sets holding a selected piece are gathered.
+  function selectionSewnAs(state, settings, sewing, ids, near) {
+    if (near.length > state.pieces.length * MOST_OF_THE_QUILT) return wholeQuiltSewnAs(state, settings, sewing);
+    const wanted = new Set(ids), isWanted = (id) => wanted.has(id), found = findSewnSets({ ...state, pieces: near }, settings);
+    const held = Object.fromEntries(Object.keys(SEWN_WAYS).map((kind) => [kind, found[kind].filter((set) => piecesOfSet(set).some(isWanted))]));
+    return sewnAsByPiece(gatheredSets(held, sewing, fabricOrderOf(state)), settings, sewing, isWanted);
+  }
+
+  // How the given pieces (ids) are sewn first under sewing (a whole choice, as sewingOf gives it): a Map from each one in
+  // a set to { set, way, finished, fabricIds, cut }, its fabrics by part as a Sew first block names them and its cut as
+  // sewnCut gives it; a piece in no set has no entry. The sets are those found among the pieces near the selection, or,
+  // when the selection or the pieces near it are most of the quilt, the whole quilt's, and then the Map is the whole
+  // quilt's, kept, and holds other pieces too. The sets holding a piece are gathered as the guide gathers them, so pieces
+  // whose sets are of one kind, way, size and fabrics map to one object. The answer is kept until the quilt, the choice
+  // or the selection changes, so a render with nothing edited looks it up. Callers never change what it returns.
+  function sewnPieces(state, settings, sewing, ids) {
+    if (ids.length > state.pieces.length * MOST_OF_THE_QUILT) return wholeQuiltSewnAs(state, settings, sewing);
+    const record = keptFor(state, settings);
+    if (isKeptUnder(record.near, sewing) && isSameSelection(record.near.ids, ids)) return record.near.byPiece;
+    const byPiece = selectionSewnAs(state, settings, sewing, ids, piecesNear(state, ids));
+    record.near = { sewing: { ...sewing }, ids: ids.slice(), byPiece };
+    return byPiece;
   }
 
   Q.cutPlan = {
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
     fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, overCut, oddMargin: ODD_MARGIN, isFlipped, pieceHand, rows,
+    sewnSets, sewnCut, sewnPieces,
+    sewingRules: SEWING_RULES, sewingOf, isCuttingFirst,
   };
 })((window.Q = window.Q || {}));
