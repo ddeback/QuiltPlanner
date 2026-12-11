@@ -555,6 +555,14 @@
       <label class="field"><span>Block name</span>
         <input type="text" id="repeat-name" autocomplete="off" aria-describedby="repeat-line">
       </label>
+      <label class="field"><span>Layout</span>
+        <select id="repeat-layout" aria-describedby="repeat-line">
+          <option value="straight">Straight</option>
+          <option value="turned">Turned (pinwheel)</option>
+          <option value="alternate">Alternate with plain blocks</option>
+        </select>
+      </label>
+      <label class="field" id="repeat-plain-field" hidden><span>Plain block fabric</span><select id="repeat-plain-fabric"></select></label>
       <p class="tool-line" id="repeat-line" role="status"></p>
       <p class="hint">The selected pieces become the first block. The others are laid to its right and below it, linked: a fabric changed in one block changes in all. To change one block on its own, select it and choose Unlink.</p>
     </div>

@@ -9,18 +9,21 @@
   const CANVAS_SIDE = { min: 1, max: 400 };
 
   // A change that changes nothing makes no commit, and one equal to the quilt as it is makes no undo step either:
-  // Q.store.commit skips an unchanged snapshot. A change that would put a piece or a shape out of reach, give a shape
-  // too many corners, or pull a linked block apart is refused with a message before anything is written; linked blocks'
-  // definitions no piece is laid from any more are dropped. Fabrics, the quilt's name, quilt fields, shapes and pieces
-  // land in that order and make one undo step; a change marked layout: false (fabric or print placement) is applied
-  // while the layout is locked.
+  // Q.store.commit skips an unchanged snapshot. A change to some pieces of one linked block is first made in every
+  // linked block of its kind (Q.blocks.followParts), and is what the checks then look at. A change that would put a piece
+  // or a shape out of reach, give a shape too many corners, or pull a linked block apart is refused with a message
+  // before anything is written; linked blocks' definitions no piece is laid from any more are dropped. Fabrics, the
+  // quilt's name, quilt fields, shapes and pieces land in that order and make one undo step; a change marked
+  // layout: false (fabric or print placement) is applied while the layout is locked.
   function applyChange(proposed) {
     const state = Q.store.state;
     if (state.locked && proposed.layout !== false) return { applied: false, reason: 'locked' };
     if (!proposed.ok) return { applied: false, reason: 'refused', message: proposed.message };
-    const message = reachRefusal(proposed, state) || Q.blocks.blockRefusal(proposed, state);
+    const followed = Q.blocks.followParts(proposed, state);
+    if (!followed.ok) return { applied: false, reason: 'refused', message: followed.message };
+    const message = reachRefusal(followed, state) || Q.blocks.blockRefusal(followed, state);
     if (message) return { applied: false, reason: 'refused', message };
-    const change = Q.blocks.withBlocksPruned(proposed, state);
+    const change = Q.blocks.withBlocksPruned(followed, state);
     if (changesNothing(change, state)) return { applied: true };
     const { fabrics = [], removedShapeIds = [], replacedShapes = [] } = change;
     // Each sends its own 'fabrics' notice, as the pattern import does; the commit below makes the undo step.
@@ -280,7 +283,10 @@
   // A change putting edit(given) in the given pieces' places: `given` is the pieces among `ids`, in quilt order, and
   // edit gives them back changed, in that order, or null for no change. None given changes nothing. A change that
   // alters nothing sends no store notice, so nothing holding pieces can be told of new ones: an edited piece that
-  // is unchanged stays the given object, and when none changes the piece list stays.
+  // is unchanged stays the given object, and when none changes the piece list stays. A change that alters pieces carries
+  // the ids it was given as `givenIds`, so Q.blocks.followParts can tell a whole linked block given an Angle or Size
+  // from part of one, whichever of its pieces already had it; applyChange neither applies nor saves them. (Not
+  // `pieceIds`: on a refusal that names the pieces its Show button selects.)
   function editPieces(state, ids, edit) {
     const isGiven = isOneOf(ids);
     const given = state.pieces.filter(isGiven);
@@ -289,7 +295,7 @@
     const kept = edited.map((p, i) => (p === given[i] || isUnchanged(p, given[i]) ? given[i] : p));
     if (kept.every((p, i) => p === given[i])) return changeWith(state, {});
     let next = 0;
-    return changeWith(state, { pieces: state.pieces.map((p) => (isGiven(p) ? kept[next++] : p)) });
+    return changeWith(state, { pieces: state.pieces.map((p) => (isGiven(p) ? kept[next++] : p)), givenIds: ids });
   }
 
   // As editPieces, edit also given the box around the given pieces. Pieces with no box (the library holds none of

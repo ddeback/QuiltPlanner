@@ -15,12 +15,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   big to print. Tips' `cut with a template` names it.
 - **Blocks:** select the pieces of one block and choose *Repeat as a block*: it is laid as many
   blocks across and down as you say, linked, so a fabric chosen for a piece of one block changes it
-  in every block. A click selects a whole block and a second click one piece; *Unlink* frees blocks
-  to change on their own. An older version opens such a quilt and shows every piece.
+  in every block. Blocks can be laid straight, turned (pinwheel) or alternating with plain blocks in
+  a fabric you choose. A click selects a whole block and a second click one piece; a piece moved,
+  turned, mirrored, resized or deleted in one block changes the same way in every block. *Unlink*
+  frees blocks to change on their own. An older version opens such a quilt and shows every piece.
 - **Tips:** Linked block among the Quilting words.
 
 ### Changed
 
+- **Sashing:** starts with the number of blocks across and down when the quilt is a grid of linked
+  blocks, straight, turned or alternating with plain blocks.
 - **Cutting guide:** a template's patch size follows its cutting line. A point sharper than about
   29° is cut flat one seam allowance beyond its tip, so a few sharp shapes (a tall thin triangle, a
   star with narrow points, a Drunkard's Path whose curve reaches the corners) fit a smaller patch.

@@ -80,6 +80,7 @@
     return { rectanglePiece, squarePiece, made };
   }
 
+  // The fabric id when the quilt holds that fabric, else null (Choose later).
   const knownFabric = (state, fabricId) => (state.fabrics.some((f) => f.id === fabricId) ? fabricId : null);
 
   // Side strips the quilt's height go on first, then top and bottom strips the full new width.
@@ -205,5 +206,8 @@
     tooBig,
     MAX_BLOCKS,
     MAX_NEW_PIECES,
+    // Repeat's plain blocks are made and named as a border's strips are, and take their fabric as the strips do.
+    rectangleMaker,
+    knownFabric,
   };
 })((window.Q = window.Q || {}));

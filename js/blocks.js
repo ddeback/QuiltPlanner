@@ -69,6 +69,22 @@
   const groupKey = (link) => link.id + '|' + link.placed;
   // Each part's id to its place in the definition's order.
   const partIndex = (definition) => new Map(definition.parts.map((part, i) => [part.id, i]));
+  // Each part's id to the part.
+  const partsById = (definition) => new Map(definition.parts.map((part) => [part.id, part]));
+
+  // The part with this id in the definition with this id among `definitions` (a Map by id), or undefined. A definition's
+  // parts are indexed the first time one of them is asked for: a quilt may hold 500 definitions of 5,000 parts.
+  function partFinder(definitions) {
+    const indexed = new Map();
+    return (definitionId, partId) => {
+      if (!indexed.has(definitionId)) {
+        const definition = definitions.get(definitionId);
+        indexed.set(definitionId, definition ? partsById(definition) : null);
+      }
+      const parts = indexed.get(definitionId);
+      return parts ? parts.get(partId) : undefined;
+    };
+  }
 
   // Two angles in degrees, compared round the circle: 0.001 and 359.999 are 0.002 apart.
   function areAnglesNear(a, b) {
@@ -185,10 +201,76 @@
     return state.pieces.filter((piece) => given.has(piece.id) || (piece.block && isLinkedPart(piece.block))).map((piece) => piece.id);
   }
 
+  // ---------------------------------------------------------------- the quilt as a grid of blocks
+  // Sashing starts with the blocks' counts when the quilt is a grid of one definition's cells (design call D3-20): it
+  // then moves each cell's pieces rigidly, so every link stays. Q.quiltChecks loads after this file, so it is read when
+  // the grid is worked out.
+
+  // The whole number a count of blocks is within NEAR, or 0 when there is none from 1 up.
+  function wholeCount(count) {
+    const whole = Math.round(count);
+    return whole >= 1 && Math.abs(count - whole) <= NEAR ? whole : 0;
+  }
+
+  // The index of the grid line a length from the quilt's edge lies on, within NEAR, among the `count` lines from 0 that
+  // start a cell `size` long; -1 when it lies on none of them.
+  function gridLine(length, size, count) {
+    const line = Math.round(length / size);
+    return line >= 0 && line < count && Math.abs(length - line * size) <= NEAR ? line : -1;
+  }
+
+  // True when a placed block at this placement covers its cell, its mirror whatever it is: turned a quarter turn, or a
+  // half one, and square when turned on its side. Turned by any other angle it reaches into the cells round it.
+  function coversItsCell(definition, { rotation }) {
+    const quarters = Math.round(rotation / 90);
+    if (!areAnglesNear(rotation, quarters * 90)) return false;
+    return quarters % 2 === 0 || isSquare({ w: definition.width, h: definition.height });
+  }
+
+  // { across, down } when the quilt is exactly a grid of one definition's cells, each its width by its height from the
+  // quilt's top left, else null. Every cell holds exactly one of: a whole placed block of the definition, whatever its
+  // turn or mirror, covering the cell with its centre at the cell's centre; or one plain piece whose box is the cell
+  // (Alternate's plain blocks). Every piece is in one such cell, and at least one cell holds a placed block. Every
+  // length is compared within NEAR, and the counts too.
+  function blocksGrid(state) {
+    const placed = [...placedBlocks(state).values()];
+    if (!placed.length) return null;
+    const { definition } = placed[0], { width, height } = definition;
+    const across = wholeCount(state.quilt.width / width), down = wholeCount(state.quilt.height / height);
+    if (!across || !down) return null;
+    // Each cell, numbered row by row, takes one thing; false for a cell off the grid or already taken.
+    const taken = new Set();
+    const take = (col, row) => {
+      const cell = row * across + col;
+      if (col < 0 || row < 0 || taken.has(cell)) return false;
+      taken.add(cell);
+      return true;
+    };
+    const inBlocks = new Set();
+    for (const { definition: its, pieces } of placed) {
+      if (its !== definition || !isIntact(definition, pieces)) return null;
+      // Intact, so the pieces come one per part, in part order.
+      const placement = placementOf(definition, definition.parts[0], pieces[0]);
+      const col = gridLine(placement.x - width / 2, width, across), row = gridLine(placement.y - height / 2, height, down);
+      if (!coversItsCell(definition, placement) || !take(col, row)) return null;
+      for (const piece of pieces) inBlocks.add(piece);
+    }
+    const plain = state.pieces.filter((piece) => !inBlocks.has(piece));
+    // A piece with no outline to read has no box, so it is in no cell.
+    const items = Q.quiltChecks.readable({ shapes: state.shapes, pieces: plain });
+    if (items.length !== plain.length) return null;
+    for (const { box } of items) {
+      const col = gridLine(box.minX, width, across), row = gridLine(box.minY, height, down);
+      const isCell = col === gridLine(box.maxX - width, width, across) && row === gridLine(box.maxY - height, height, down);
+      if (!isCell || !take(col, row)) return null;
+    }
+    return taken.size === across * down ? { across, down } : null;
+  }
+
   // ---------------------------------------------------------------- edits
-  // Repeat and Unlink work out a change with Q.quiltEdits.changeWith, for Q.quiltEdits.applyChange to apply; blockRefusal
-  // and withBlocksPruned are two of the steps applyChange takes. Q.borders, Q.quiltChecks and Q.quiltEdits load after this
-  // file, so they are read when a change is worked out.
+  // Repeat and Unlink work out a change with Q.quiltEdits.changeWith, for Q.quiltEdits.applyChange to apply; followParts,
+  // blockRefusal and withBlocksPruned are three of the steps applyChange takes. Q.borders, Q.quiltChecks and
+  // Q.quiltEdits load after this file, so they are read when a change is worked out.
 
   const refusal = (message) => ({ ok: false, message });
   const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -239,17 +321,51 @@
       : { left, top, width: Math.max(width, right), height: Math.max(height, bottom) };
   }
 
+  // The layouts Repeat lays (design section 1.6); any other is laid straight. Turned spins the blocks as a pinwheel in
+  // each two by two, by PINWHEEL_TURNS[row % 2][col % 2]; Alternate puts a plain block, one rectangle piece the block's
+  // size, where row + col is odd.
+  const LAYOUTS = ['straight', 'turned', 'alternate'];
+  const PINWHEEL_TURNS = [[0, 90], [270, 180]];
+  const PLAIN_BLOCK_WORD = 'Plain';
+  const layoutOf = (answers) => (LAYOUTS.includes(answers.layout) ? answers.layout : 'straight');
+
+  // The grid's cells, row by row, each { row, col, isPlain, rotation }: a plain block's, or a placed block's and its
+  // turn. The first is always a placed block, unturned: the selection's own.
+  function cellsOf(layout, { across, down }) {
+    const cells = [];
+    for (let row = 0; row < down; row++) {
+      for (let col = 0; col < across; col++) {
+        const isPlain = layout === 'alternate' && (row + col) % 2 === 1;
+        const rotation = layout === 'turned' ? PINWHEEL_TURNS[row % 2][col % 2] : 0;
+        cells.push({ row, col, isPlain, rotation });
+      }
+    }
+    return cells;
+  }
+
+  // Square, for a layout that turns blocks: width and height within NEAR, since a box measured round turned pieces
+  // carries float noise.
+  const isSquare = (box) => Math.abs(box.w - box.h) <= NEAR;
+
+  // The refusal of a block the layout cannot lay: Turned needs a square one, as turning a rectangle would overlap.
+  function blockShapeRefusal(layout, box) {
+    if (layout !== 'turned' || isSquare(box)) return null;
+    const f = Q.cutPlan.formatInches;
+    return refusal(`Turned blocks must be square: this block is ${f(box.w)} × ${f(box.h)}`);
+  }
+
   // Refusals 5 to 9 of the Repeat dialog, once the block is measured: its size, which the repair on open keeps to,
   // Sashing's limits on the quilt's size and the pieces one change adds, the cap on definitions, and a selection holding
-  // a linked piece. { selected, blockPieces, box, grid }: the selection, the pieces that become the block, its box and
-  // the grid.
-  function layoutRefusal(state, { selected, blockPieces, box, grid }, { across, down }) {
+  // a linked piece. { selected, blockPieces, box, grid, cells }: the selection, the pieces that become the block, its
+  // box, the grid and its cells. The pieces added are every placed block's but the first's, and the plain blocks.
+  function layoutRefusal(state, { selected, blockPieces, box, grid, cells }) {
     const f = Q.cutPlan.formatInches;
     if (box.w > LIMITS.side || box.h > LIMITS.side)
       return refusal(`A linked block is at most ${LIMITS.side}″ each way: these pieces span ${f(box.w)} × ${f(box.h)}`);
     const tooBig = Q.borders.tooBig(grid.width, grid.height);
     if (tooBig) return tooBig;
-    const newPieces = (across * down - 1) * blockPieces.length;
+    const plainCount = cells.filter((cell) => cell.isPlain).length, placedCount = cells.length - plainCount;
+    const newPieces = (placedCount - 1) * blockPieces.length + plainCount;
     if (newPieces > Q.borders.MAX_NEW_PIECES) return refusal(`That would add ${newPieces} pieces: use fewer blocks`);
     if (definitionsOf(state.quilt).length >= LIMITS.definitions)
       return refusal(`A quilt holds at most ${LIMITS.definitions} different linked blocks: unlink some first`);
@@ -273,53 +389,69 @@
   const NOTHING_TO_REPEAT = 'These pieces have a missing or unreadable shape, so there is no block to repeat';
 
   // The given pieces, in drawing order, become a definition and its first placed block, and the grid's other cells are
-  // laid from it: a change, or { ok: false, message }. answers: { name, across, down }, the counts numbers or null, the
-  // name as typed (trimmed here; blank is the next Block number).
+  // laid from it as the layout says: a change, or { ok: false, message }. answers: { name, across, down, layout,
+  // plainFabricId }, the counts numbers or null, the name as typed (trimmed here; blank is the next Block number), the
+  // layout one of LAYOUTS, and the plain blocks' fabric an id or null for Choose later.
   // Only the selected pieces with an outline the quilt checks can read become the block: a piece on a shape the library
   // lacks, or whose outline cannot be read, is never drawn or measured, and the open drops a definition with a part on
   // a missing shape. Such pieces stay where they are, plain. The block is the whole quilt (Call D3-7) only when the
   // selection holds every piece of the quilt: a piece left out may still be drawn (a flat shape is a line a click
-  // selects), and a quilt never shrinks round a partial selection. Refusal 10 is checked before refusals 5 to 9 because,
-  // without a readable piece, there is no block to measure.
+  // selects), and a quilt never shrinks round a partial selection. The layout's refusal of the block's shape comes right
+  // after the answers' (design section 1.9), whenever there is a block to measure. Refusal 10 is checked before
+  // refusals 5 to 9 because, without a readable piece, there is no block to measure.
   function repeat(state, ids, answers, uid) {
     const { across, down } = answers;
     const typedName = typeof answers.name === 'string' ? answers.name.trim() : '';
     const answered = answersRefusal(typedName, across, down);
     if (answered) return refusal(answered);
+    const layout = layoutOf(answers);
     const given = new Set(ids);
     const selected = state.pieces.filter((piece) => given.has(piece.id));
     const readable = readableShapeIds(state, selected);
     const blockPieces = selected.filter((piece) => readable.has(piece.shapeId));
+    const box = blockPieces.length ? Q.borders.piecesBox({ ...state, pieces: blockPieces }) : null;
+    const misshapen = box && blockShapeRefusal(layout, box);
+    if (misshapen) return misshapen;
     if (blockPieces.length > LIMITS.parts) return refusal(`A linked block holds at most ${LIMITS.parts} pieces: select fewer`);
     if (!blockPieces.length) return refusal(NOTHING_TO_REPEAT);
-    const box = Q.borders.piecesBox({ ...state, pieces: blockPieces });
     const grid = gridOf(state, box, selected.length === state.pieces.length, answers);
-    const refused = layoutRefusal(state, { selected, blockPieces, box, grid }, answers);
+    const cells = cellsOf(layout, answers);
+    const refused = layoutRefusal(state, { selected, blockPieces, box, grid, cells });
     if (refused) return refused;
     const definition = definitionFrom(blockPieces, box, { id: uid('blk'), name: typedName || nextBlockName(state.quilt) });
-    return repeatedChange(state, { blockPieces, box, grid, definition, across, down }, uid);
+    return repeatedChange(state, { blockPieces, box, grid, definition, cells, plainFabricId: answers.plainFabricId }, uid);
   }
 
   // A piece with nothing shared with it, its print placement included, as Duplicate copies.
   const deepCopy = (piece) => JSON.parse(JSON.stringify(piece));
 
   // The change Repeat makes: the block's pieces moved to the grid's corner and linked as its first placed block, the
-  // other cells' pieces added after every old piece, block by block, row by row, each in part order, each with the
-  // fabric and print placement of its part's piece.
-  function repeatedChange(state, { blockPieces, box, grid, definition, across, down }, uid) {
-    const placedIds = newPlacedIds(state, across * down);
+  // other cells' pieces added after every old piece, cell by cell, row by row. A placed block's pieces come in part
+  // order, each with the fabric and print placement of its part's piece, turned as its cell says; a plain block is one
+  // rectangle piece the block's size, in the plain fabric, on a shape Q.borders.rectangleMaker finds or makes. Placed
+  // ids go to the placed blocks only, in the same order.
+  function repeatedChange(state, { blockPieces, box, grid, definition, cells, plainFabricId }, uid) {
+    const blockCells = cells.filter((cell) => !cell.isPlain), plainCount = cells.length - blockCells.length;
+    const placedIds = newPlacedIds(state, blockCells.length);
+    const placedIdOf = new Map(blockCells.map((cell, i) => [cell, placedIds[i]]));
     const linkAs = (placed, i) => ({ id: definition.id, placed, part: definition.parts[i].id });
     const moved = Q.quiltEdits.movePieces(blockPieces, grid.left - box.minX, grid.top - box.minY);
     const firstBlock = new Map(blockPieces.map((piece, i) => [piece, { ...moved[i], block: linkAs(placedIds[0], i) }]));
+    const plainBlocks = plainCount ? Q.borders.rectangleMaker(state, uid) : null;
+    const plainSize = { w: Q.geo.round(box.w), h: Q.geo.round(box.h) };
+    const plainFabric = Q.borders.knownFabric(state, plainFabricId);
     const laid = [];
-    for (let row = 0; row < down; row++) {
-      for (let col = 0; col < across; col++) {
-        if (row === 0 && col === 0) continue;
-        const placement = { x: grid.left + (col + 0.5) * box.w, y: grid.top + (row + 0.5) * box.h, rotation: 0, flipX: 1, flipY: 1 };
-        const placed = placedIds[row * across + col];
-        definition.parts.forEach((part, i) =>
-          laid.push({ ...deepCopy(blockPieces[i]), ...lay(definition, part, placement), id: uid('pc'), block: linkAs(placed, i) }));
+    for (const cell of cells.slice(1)) {
+      const { row, col } = cell;
+      if (cell.isPlain) {
+        const cellBox = { left: grid.left + col * box.w, top: grid.top + row * box.h, ...plainSize };
+        laid.push(plainBlocks.rectanglePiece(PLAIN_BLOCK_WORD, cellBox, plainFabric));
+        continue;
       }
+      const placement = { x: grid.left + (col + 0.5) * box.w, y: grid.top + (row + 0.5) * box.h, rotation: cell.rotation, flipX: 1, flipY: 1 };
+      const placed = placedIdOf.get(cell);
+      definition.parts.forEach((part, i) =>
+        laid.push({ ...deepCopy(blockPieces[i]), ...lay(definition, part, placement), id: uid('pc'), block: linkAs(placed, i) }));
     }
     const { width, height } = state.quilt;
     return Q.quiltEdits.changeWith(state, {
@@ -328,9 +460,11 @@
         ...(grid.width === width ? {} : { width: grid.width }),
         ...(grid.height === height ? {} : { height: grid.height }),
       },
+      shapes: plainBlocks ? plainBlocks.made : [],
       pieces: state.pieces.map((piece) => firstBlock.get(piece) || piece).concat(laid),
       added: laid.map((piece) => piece.id),
-      placedCount: across * down,
+      placedCount: blockCells.length,
+      plainCount,
     });
   }
 
@@ -375,13 +509,23 @@
     return Boolean(definition) && isIntact(definition, pieces);
   }
 
+  // A test for "the change was given this piece": one of the ids its edit was given, when it carries them as givenIds
+  // (Q.quiltEdits' editPieces does), so a given piece the edit left as it was still counts; else a piece the change
+  // replaced or removed, a piece it leaves alone being the same object.
+  function givenPieceTest(change) {
+    const ids = change.givenIds && new Set(change.givenIds);
+    if (ids) return (piece) => ids.has(piece.id);
+    const kept = new Set(change.pieces);
+    return (piece) => !kept.has(piece);
+  }
+
   // null, or the message refusing a change that would leave a placed block that was intact neither intact nor gone.
   // A change marked layout: false chooses a fabric or a print placement, which no block holds, so it is not looked at.
   // Otherwise only placed blocks holding a piece the change replaced or removed are, a piece being the same object
   // when the change leaves it alone, so a change to plain pieces costs one pass. A touched block the change leaves
-  // intact or takes away passes whatever it was before, so only the others are looked at as they were. A block whose
-  // every piece the change replaced was given a new size or angle whole; else the change took some of its pieces and
-  // not the rest.
+  // intact or takes away passes whatever it was before, so only the others are looked at as they were. A block every
+  // piece of which the change was given (givenPieceTest) was given a new size or angle whole, even when some of its
+  // pieces already had it; else the change took some of its pieces and not the rest.
   function blockRefusal(change, state) {
     if (change.layout === false || change.pieces === state.pieces) return null;
     const kept = new Set(change.pieces), touched = new Set();
@@ -395,7 +539,8 @@
     const definitionsBefore = definitionsById(state.quilt.blocks);
     const broken = [...piecesOfPlacedBlocks(state.pieces, notWhole).values()].filter((pieces) => isWholeBlock(definitionsBefore, pieces));
     if (!broken.length) return null;
-    return broken.every((pieces) => pieces.every((piece) => !kept.has(piece))) ? RESHAPED : PULLED_APART;
+    const isGiven = givenPieceTest(change);
+    return broken.every((pieces) => pieces.every(isGiven)) ? RESHAPED : PULLED_APART;
   }
 
   // The change with the definitions no piece of its links to taken out of its quilt.blocks; a list left empty becomes
@@ -408,6 +553,185 @@
     const placed = definitions.filter((definition) => linked.has(definition.id));
     if (placed.length && placed.length === definitions.length) return change;
     return { ...change, quilt: { ...change.quilt, blocks: placed.length ? placed : undefined } };
+  }
+
+  // ---------------------------------------------------------------- edits that follow (design section 1.6)
+  // A move, turn, mirror, Angle, Size or Delete of some but not all pieces of one placed block is made in every placed
+  // block of its definition: the edited pieces are read back into their parts, and every placed block is laid again.
+
+  const ONE_BLOCK_AT_A_TIME = "Change one block's pieces at a time: the change is made in every linked block";
+
+  // True when `after` gives the piece a new shape, place, turn, mirror or size, read as Q.geo reads them. A new fabric
+  // or print placement is not a new pose.
+  const hasNewPose = (after, before) =>
+    after.shapeId !== before.shapeId || after.x !== before.x || after.y !== before.y ||
+    angleOf(after) !== angleOf(before) || flipOf(after.flipX) !== flipOf(before.flipX) ||
+    flipOf(after.flipY) !== flipOf(before.flipY) || Q.geo.pieceScale(after) !== Q.geo.pieceScale(before);
+
+  // Every placed block of the quilt the change was given a piece of (givenPieceTest), by '<definition id>|<placed id>':
+  // { definition, size, given }, how many pieces it holds and how many of them were given. One pass over the quilt's
+  // pieces, each linked piece keyed once.
+  function givenBlocks(state, isGiven) {
+    const definitions = definitionsById(state.quilt.blocks), blocks = new Map();
+    for (const piece of state.pieces) {
+      const link = piece.block, definition = link && definitions.get(link.id);
+      if (!definition) continue;
+      const key = groupKey(link);
+      let block = blocks.get(key);
+      if (!block) blocks.set(key, (block = { definition, size: 0, given: 0 }));
+      block.size += 1;
+      if (isGiven(piece)) block.given += 1;
+    }
+    for (const [key, block] of blocks) if (!block.given) blocks.delete(key);
+    return blocks;
+  }
+
+  // How the change touches the `unsettled` placed blocks (keys of `given`, givenBlocks' answer), each looked at piece by
+  // piece: a given piece is touched when the change removes it or gives it a new pose. { touched, partly, blocksTouched }:
+  //   touched: each touched piece as the quilt holds it to the piece the change puts in its place, null when removed;
+  //   partly: by key, { definition, pieces } as the quilt holds them, for each intact placed block some but not all of
+  //     whose pieces are touched (one not intact has no placement to read, and is left to blockRefusal);
+  //   blocksTouched: by definition id, how many of its placed blocks are touched, in part or whole, the placed blocks
+  //     given whole and not unsettled among them.
+  function touchedBlocks(change, state, given, unsettled, isGiven) {
+    const blocksTouched = new Map(), touched = new Map(), partly = new Map();
+    const count = (definition) => blocksTouched.set(definition.id, (blocksTouched.get(definition.id) || 0) + 1);
+    for (const [key, { definition }] of given) if (!unsettled.has(key)) count(definition);
+    const blocks = piecesOfPlacedBlocks(state.pieces, unsettled), wanted = new Set();
+    for (const pieces of blocks.values()) for (const piece of pieces) if (isGiven(piece)) wanted.add(piece.id);
+    // A given piece's replacement has its id; one the change leaves alone is itself.
+    const afterOf = new Map();
+    for (const piece of change.pieces) if (wanted.has(piece.id)) afterOf.set(piece.id, piece);
+    for (const [key, pieces] of blocks) {
+      const hits = pieces.filter((piece) => isGiven(piece) && (!afterOf.has(piece.id) || hasNewPose(afterOf.get(piece.id), piece)));
+      if (!hits.length) continue;
+      const { definition } = given.get(key);
+      count(definition);
+      if (hits.length === pieces.length || !isIntact(definition, pieces)) continue;
+      for (const piece of hits) touched.set(piece, afterOf.get(piece.id) || null);
+      partly.set(key, { definition, pieces });
+    }
+    return { touched, partly, blocksTouched };
+  }
+
+  // The part a piece is when laid at this placement: lay read backwards, the placement known. Its id is the part's.
+  function partFromPiece(definition, part, piece, { x, y, rotation, flipX, flipY }) {
+    const [dx, dy] = Q.geo.rotateAround([piece.x - x, piece.y - y], [0, 0], -rotation);
+    return {
+      id: part.id,
+      shapeId: piece.shapeId,
+      x: Q.geo.round(flipX * dx + definition.width / 2),
+      y: Q.geo.round(flipY * dy + definition.height / 2),
+      rotation: Q.geo.normAngle(flipX * flipY * (angleOf(piece) - rotation)),
+      flipX: flipOf(piece.flipX) * flipX,
+      flipY: flipOf(piece.flipY) * flipY,
+      scale: Q.geo.pieceScale(piece),
+    };
+  }
+
+  // True when the part's outline, laid in its block's own frame, lies within the block's rectangle to within NEAR: its
+  // centre alone is not enough, as a 3″ square moved 1″ past the edge keeps its centre inside. A part on a shape the
+  // library lacks is never drawn, so it has nothing to leave the rectangle with.
+  function isInsideBlock(definition, part, shapes) {
+    const shape = shapes.find((s) => s.id === part.shapeId);
+    if (!shape) return true;
+    const box = Q.geo.bounds(Q.geo.pieceWorldPoints(part, shape));
+    return box.minX >= -NEAR && box.minY >= -NEAR && box.maxX <= definition.width + NEAR && box.maxY <= definition.height + NEAR;
+  }
+
+  // The definition as the followed placed block's touched pieces leave it: an edited piece's part takes its new pose in
+  // the block's frame, and a removed piece's part is dropped. `pieces` is the placed block as the quilt holds it, intact,
+  // with fewer than all of its pieces touched, so the placement is read from one the change leaves alone and at least
+  // one part is kept. { definition, placement }, or the refusal of a part that would leave the block's rectangle.
+  function followedDefinition(definition, pieces, touched, shapes) {
+    const partById = partsById(definition);
+    const still = pieces.find((piece) => !touched.has(piece));
+    const placement = placementOf(definition, partById.get(still.block.part), still);
+    const edited = new Map();
+    for (const piece of pieces) {
+      if (!touched.has(piece)) continue;
+      const after = touched.get(piece), part = partById.get(piece.block.part);
+      edited.set(part.id, after && partFromPiece(definition, part, after, placement));
+    }
+    for (const part of edited.values()) {
+      if (part && !isInsideBlock(definition, part, shapes)) {
+        const f = Q.cutPlan.formatInches;
+        return refusal(`Pieces of a linked block stay inside its ${f(definition.width)} × ${f(definition.height)} rectangle`);
+      }
+    }
+    const parts = definition.parts.filter((part) => edited.get(part.id) !== null).map((part) => edited.get(part.id) || part);
+    return { definition: { ...definition, parts }, placement };
+  }
+
+  // The pieces with every placed block of the followed definitions laid again from its definition as followed, at
+  // `placements` (by '<definition id>|<placed id>'), each piece keeping its id, fabric, print placement and link. A piece
+  // whose part was dropped goes; a piece that already lies as laid stays the same object, so the canvas redraws only
+  // the pieces that moved.
+  function laidAgain(pieces, followed, placements) {
+    const partOf = partFinder(followed), result = [];
+    for (const piece of pieces) {
+      const link = piece.block, placement = link && followed.has(link.id) && placements.get(groupKey(link));
+      if (!placement) {
+        result.push(piece);
+        continue;
+      }
+      const part = partOf(link.id, link.part);
+      if (!part) continue;
+      const laid = lay(followed.get(link.id), part, placement);
+      result.push(liesExactlyAs(piece, laid) ? piece : { ...piece, ...laid });
+    }
+    return result;
+  }
+
+  // True when the piece holds exactly the pose `laid` gives it.
+  const liesExactlyAs = (piece, laid) => Object.keys(laid).every((key) => piece[key] === laid[key]);
+
+  // Each placed block of the definitions' placement, by '<definition id>|<placed id>', read from its first piece in
+  // drawing order whose part the definition (as the quilt holds it) has; `known` comes first, as it is.
+  function placementsOf(state, definitions, known) {
+    const placements = new Map(known), partOf = partFinder(definitions);
+    for (const piece of state.pieces) {
+      const link = piece.block;
+      if (!link || !definitions.has(link.id)) continue;
+      const key = groupKey(link), part = partOf(link.id, link.part);
+      if (part && !placements.has(key)) placements.set(key, placementOf(definitions.get(link.id), part, piece));
+    }
+    return placements;
+  }
+
+  // The change as applyChange applies it: with a change to some but not all pieces of one placed block made in every
+  // placed block of its definition, the definition rewritten in its quilt.blocks. Given back as it is when it chooses a
+  // fabric or print placement (layout: false), when it rewrites the definitions itself (its quilt has a blocks key:
+  // Repeat, Resize the quilt, removing a shape), when it touches no linked piece, or when every placed block it touches
+  // is touched whole: those are blockRefusal's. Both checks that cost nothing come before any piece is compared.
+  // Whole or part is read from the pieces the change was given (givenPieceTest): with the ids its edit was given, a
+  // placed block given whole is touched whole, whatever the edit did to each of its pieces, and is settled in one pass
+  // with no pose compared; without them, the poses decide. { ok: false, message } when another placed block of a
+  // followed definition is touched too (laying it again would undo its own change), or when an edited part would leave
+  // its block's rectangle.
+  function followParts(change, state) {
+    if (!change.ok || change.layout === false || hasOwn(change.quilt || {}, 'blocks')) return change;
+    if (change.pieces === state.pieces) return change;
+    const isGiven = givenPieceTest(change), given = givenBlocks(state, isGiven), unsettled = new Set();
+    for (const [key, block] of given) if (!change.givenIds || block.given < block.size) unsettled.add(key);
+    if (!unsettled.size) return change;
+    const { touched, partly, blocksTouched } = touchedBlocks(change, state, given, unsettled, isGiven);
+    if (!partly.size) return change;
+    const followed = new Map(), known = new Map();
+    for (const [key, { definition, pieces }] of partly) {
+      if (blocksTouched.get(definition.id) > 1) return refusal(ONE_BLOCK_AT_A_TIME);
+      const result = followedDefinition(definition, pieces, touched, state.shapes);
+      if (!result.definition) return result;
+      followed.set(definition.id, result.definition);
+      known.set(key, result.placement);
+    }
+    const before = definitionsById(state.quilt.blocks);
+    const placements = placementsOf(state, new Map([...followed.keys()].map((id) => [id, before.get(id)])), known);
+    return {
+      ...change,
+      pieces: laidAgain(change.pieces, followed, placements),
+      quilt: { ...change.quilt, blocks: state.quilt.blocks.map((definition) => followed.get(definition.id) || definition) },
+    };
   }
 
   // ---------------------------------------------------------------- copies, shapes and sizes
@@ -514,15 +838,11 @@
   // placed block in drawing order: '<definition id>|<placed id>' to { definition, placedId, members }, each member
   // { piece, part }. Every other piece with a block field of its own is unlinked: fates maps it to null.
   function linkedGroups(pieces, definitions, fates) {
-    const partsOf = new Map(), groups = new Map();
-    const partOf = (definition, partId) => {
-      if (!partsOf.has(definition)) partsOf.set(definition, new Map(definition.parts.map((part) => [part.id, part])));
-      return partsOf.get(definition).get(partId);
-    };
+    const partOf = partFinder(definitions), groups = new Map();
     for (const piece of pieces) {
       if (!hasOwn(piece, 'block')) continue;
       const link = piece.block, definition = isLink(link) ? definitions.get(link.id) : undefined;
-      const part = definition && partOf(definition, link.part);
+      const part = definition && partOf(link.id, link.part);
       if (!part || part.shapeId !== piece.shapeId) {
         fates.set(piece, null);
         continue;
@@ -643,12 +963,14 @@
     isIntact,
     nextPlacedId,
     partSiblings,
+    blocksGrid,
     nextBlockName,
     hasRepeatablePiece,
     repeat,
     unlink,
     blockRefusal,
     withBlocksPruned,
+    followParts,
     relinkedCopies,
     withoutShapeParts,
     scaledDefinitions,

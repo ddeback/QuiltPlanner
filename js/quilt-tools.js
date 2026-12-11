@@ -103,8 +103,12 @@
     return plainLine(`${blocks}. Cut sashing ${Q.cutPlan.formatInches(cut)} wide. The quilt becomes ${sizeText(change.quilt.width, change.quilt.height)}.`);
   }
 
-  // The Repeat dialog's typed answers, read for Q.blocks.repeat: a count that cannot be read is null, the name as typed.
-  const repeatAnswers = (form) => ({ name: form.name, across: Q.cutPlan.readNumber(form.across), down: Q.cutPlan.readNumber(form.down) });
+  // The Repeat dialog's answers, read for Q.blocks.repeat: a count that cannot be read is null, the name as typed, the
+  // layout as chosen, and the plain blocks' fabric null for Choose later.
+  const repeatAnswers = (form) => ({
+    name: form.name, across: Q.cutPlan.readNumber(form.across), down: Q.cutPlan.readNumber(form.down),
+    layout: form.layout, plainFabricId: form.plainFabricId || null,
+  });
 
   // Pieces covering this many square inches less than their block's rectangle leave gaps between the blocks.
   const GAP_AREA = 0.01;
@@ -116,15 +120,25 @@
     return items.reduce((sum, it) => sum + Q.geo.polygonArea(it.shape.points) * it.scale * it.scale, 0);
   }
 
+  // "1 block", "5 blocks", "1 plain block", "4 plain blocks".
+  const countText = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+  // What Repeat lays: the placed blocks, and the plain blocks between them when there are any, each count in its own
+  // number.
+  function laidText({ placedCount, plainCount }, block) {
+    if (plainCount) return `${countText(placedCount, 'block')} and ${countText(plainCount, 'plain block')}, each ${block}.`;
+    return placedCount === 1 ? `1 block, ${block}.` : `${placedCount} blocks, each ${block}.`;
+  }
+
   // The line is worked out from the change Repeat would make: its new definition is the last in its quilt.blocks, and it
   // gives the quilt's width or height only when that changes.
   function repeatLine(state, pieceIds, form) {
     const change = Q.blocks.repeat(state, pieceIds, repeatAnswers(form), lineUid);
     if (!change.ok) return refusalLine(change.message);
     const { blocks, width = state.quilt.width, height = state.quilt.height } = change.quilt;
-    const definition = blocks[blocks.length - 1], count = change.placedCount;
+    const definition = blocks[blocks.length - 1];
     const block = sizeText(definition.width, definition.height);
-    const laid = count === 1 ? `1 block, ${block}.` : `${count} blocks, each ${block}.`;
+    const laid = laidText(change, block);
     const isResized = width !== state.quilt.width || height !== state.quilt.height;
     const quilt = ` The quilt ${isResized ? 'becomes' : 'stays'} ${sizeText(width, height)}.`;
     const hasGaps = definition.width * definition.height - coveredArea(state, pieceIds) > GAP_AREA;
@@ -172,7 +186,13 @@
   // The cornerstone fabric list shows only while Cornerstones is ticked.
   const showCornerFabric = () => { el('sashing-corner-field').hidden = !el('sashing-cornerstones').checked; };
 
-  const repeatForm = () => ({ name: el('repeat-name').value, across: el('repeat-across').value, down: el('repeat-down').value });
+  const repeatForm = () => ({
+    name: el('repeat-name').value, across: el('repeat-across').value, down: el('repeat-down').value,
+    layout: el('repeat-layout').value, plainFabricId: el('repeat-plain-fabric').value,
+  });
+
+  // The plain block fabric list shows only while the layout is Alternate with plain blocks.
+  const showPlainFabric = () => { el('repeat-plain-field').hidden = el('repeat-layout').value !== 'alternate'; };
 
   // Each dialog: what it starts with, its live line and the change it applies, all read from its boxes. start is given
   // the quilt and the options open was given; only Repeat reads them.
@@ -186,10 +206,12 @@
       change: (state) => Q.borders.addBorder(state,
         { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null }, Q.store.uid),
     },
+    // The counts start at the blocks' when the quilt is a grid of linked blocks, and empty otherwise.
     sashing: {
       start(state) {
-        el('sashing-cols').value = '';
-        el('sashing-rows').value = '';
+        const grid = Q.blocks.blocksGrid(state);
+        el('sashing-cols').value = grid ? String(grid.across) : '';
+        el('sashing-rows').value = grid ? String(grid.down) : '';
         el('sashing-width').value = '2';
         el('sashing-cornerstones').checked = false;
         showCornerFabric();
@@ -213,6 +235,9 @@
         el('repeat-across').value = '';
         el('repeat-down').value = '';
         el('repeat-name').value = Q.blocks.nextBlockName(state.quilt);
+        el('repeat-layout').value = 'straight';
+        fillFabricChoices(el('repeat-plain-fabric'), state.fabrics);
+        showPlainFabric();
       },
       line: (state) => repeatLine(state, ui.repeatIds, repeatForm()),
       change: (state) => Q.blocks.repeat(state, ui.repeatIds, repeatAnswers(repeatForm()), Q.store.uid),
@@ -313,12 +338,23 @@
     });
   }
 
+  // The Repeat dialog's lists fire change, not the input the boxes fire (bindDialog), so choosing in one works the line
+  // out again at once; like Cornerstones, a refusal it brings keeps the plain colour until a box has been typed in.
+  function bindRepeatLists() {
+    el('repeat-layout').addEventListener('change', () => {
+      showPlainFabric();
+      refreshLine();
+    });
+    el('repeat-plain-fabric').addEventListener('change', refreshLine);
+  }
+
   // select(pieceIds) shows pieces as the cutting guide's Show does; afterChange(change, opener) follows an applied change,
   // opener being the control that had the focus when the dialog opened, which the change may have taken off the page.
   function init({ select, afterChange }) {
     ui = { select, afterChange, tool: null, typed: false, timer: 0, pieceIds: null, repeatIds: null, opener: null };
     for (const tool of Object.keys(TOOLS)) bindDialog(tool);
     bindCornerstones();
+    bindRepeatLists();
   }
 
   Q.quiltTools = { parseInches, parseCount, borderText, resizeText, sashingText, repeatText, doneText, open, init };
