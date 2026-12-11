@@ -7,6 +7,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- **Blocks:** the side panel, the Repeat dialog and Tips now say that a change to a piece of one
+  linked block (its fabric, a move, turn, mirror, size or delete) changes that piece in every block,
+  not only its fabric. On point, the Repeat dialog describes the blocks set on point instead of
+  laid to the right and below.
+
+### Fixed
+
+- Undo and redo no longer move pieces while the layout is locked: they go through fabric and print
+  changes as before, and a step that would change the layout is refused with a message to unlock it.
+- The Edit and Remove buttons in the shape and fabric libraries can be reached from the keyboard.
+  Enter on one does only that button's job, and the focus stays in the library after a change.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

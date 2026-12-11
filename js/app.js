@@ -186,9 +186,46 @@
     }).observe(document.body, { childList: true, subtree: true });
   }
 
+  // ---------------------------------------------------------------- shape and fabric libraries
+  // Where the focus is in a library: the place of the row or tile that holds it (-1 when the focus is elsewhere), and
+  // whether it shows as keyboard focus, which shows the row's buttons too.
+  function libraryFocus(lib) {
+    const index = [...lib.children].findIndex((item) => item.contains(document.activeElement));
+    return { index, isVisible: index >= 0 && document.activeElement.matches(':focus-visible') };
+  }
+
+  // A library redrawn under the focus gives it back by place: to the row or tile now at that index, else the last one
+  // (a Remove of the last), else the library's own add button when it is empty. It shows as keyboard focus only if it
+  // did, so a row clicked with the mouse does not keep its buttons showing.
+  function refocusLibrary(lib, { index, isVisible }, addButton) {
+    if (index < 0) return;
+    const items = lib.children;
+    (items[Math.min(index, items.length - 1)] || addButton).focus({ preventScroll: true, focusVisible: isVisible });
+  }
+
+  // The focus is nowhere a quilter can use: on the page itself, or still on a control of a dialog that has closed (the
+  // browser moves it off only at the next redraw).
+  function isFocusLost() {
+    const focused = document.activeElement;
+    return !focused || focused === document.body || !!focused.closest('dialog:not([open])');
+  }
+
+  // A dialog opened from a library row's or tile's button cannot give the focus back to it on closing: the button shows
+  // only while its row has the focus or the pointer. Taken before the dialog opens, this gives a focus that closing left
+  // nowhere back to the library by place.
+  function libraryFocusKeeper(lib, addButton) {
+    const focus = libraryFocus(lib);
+    return () => {
+      if (isFocusLost()) refocusLibrary(lib, focus, addButton);
+    };
+  }
+
+  const shapeLibraryFocusKeeper = () => libraryFocusKeeper($('#shape-library'), $('#btn-new-shape'));
+
   // ---------------------------------------------------------------- shape library
   function renderShapeLibrary() {
     const lib = $('#shape-library');
+    const focus = libraryFocus(lib);
     lib.innerHTML = '';
     for (const shape of S().shapes) {
       const b = Q.geo.bounds(shape.points);
@@ -212,12 +249,13 @@
       item.addEventListener('click', (e) => {
         const act = e.target.closest('[data-act]');
         if (act && editor.layoutLocked()) return;
-        if (act && act.dataset.act === 'edit') return Q.builder.open(shape);
+        if (act && act.dataset.act === 'edit') return editShape(shape);
         if (act && act.dataset.act === 'delete') return deleteShape(shape);
         editor.addPiece(shape.id);
       });
+      // A key on one of the row's buttons does only that button's job.
       item.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target === item && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           editor.addPiece(shape.id);
         }
@@ -228,15 +266,24 @@
       });
       lib.append(item);
     }
+    refocusLibrary(lib, focus, $('#btn-new-shape'));
+  }
+
+  function editShape(shape) {
+    $('#shape-dialog').addEventListener('close', shapeLibraryFocusKeeper(), { once: true });
+    Q.builder.open(shape);
   }
 
   async function deleteShape(shape) {
+    const giveFocusBack = shapeLibraryFocusKeeper();
     const used = S().pieces.filter((p) => p.shapeId === shape.id).length;
     const msg = used
       ? `Remove “${shape.name}” from the library? ${used} piece${used > 1 ? 's' : ''} using it will also be removed from the quilt.`
       : `Remove “${shape.name}” from the library?`;
-    if (!(await confirmDialog(msg, 'Remove', true))) return;
-    if (Q.quiltEdits.applyChange(Q.quiltEdits.removeShape(S(), shape.id)).applied) toast('Shape removed — Ctrl+Z to undo');
+    if ((await confirmDialog(msg, 'Remove', true)) && Q.quiltEdits.applyChange(Q.quiltEdits.removeShape(S(), shape.id)).applied) {
+      toast('Shape removed — Ctrl+Z to undo');
+    }
+    giveFocusBack();
   }
 
   // ---------------------------------------------------------------- fabric library
@@ -256,6 +303,7 @@
     fabricsStale = false;
     const lib = $('#fabric-library');
     const selFabrics = new Set(editor.selectedPieces().map((p) => p.fabricId));
+    const focus = libraryFocus(lib);
     lib.innerHTML = '';
     for (const f of S().fabrics) {
       const item = document.createElement('div');
@@ -271,7 +319,7 @@
         if (!editor.applyFabric(f.id)) toast('Select one or more pieces first, then click a fabric');
       });
       item.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') editor.applyFabric(f.id) || toast('Select one or more pieces first');
+        if (e.target === item && e.key === 'Enter') editor.applyFabric(f.id) || toast('Select one or more pieces first');
       });
       item.addEventListener('dragstart', (e) => {
         e.dataTransfer.setData('application/x-quilt-fabric', f.id);
@@ -279,6 +327,7 @@
       });
       lib.append(item);
     }
+    refocusLibrary(lib, focus, $('#btn-add-solid'));
   }
 
   function loadImageFile(file) {
@@ -327,8 +376,10 @@
   // ---------------------------------------------------------------- fabric dialog
   let fabricEditing = null;
   let fabricPicker = null;
+  let giveFabricFocusBack = () => {};
   function openFabricDialog(f) {
     fabricEditing = f || null;
+    giveFabricFocusBack = libraryFocusKeeper($('#fabric-library'), $('#btn-add-solid'));
     const d = $('#fabric-dialog');
     const isColor = !f || f.kind === 'color';
     $('#fabric-dialog-title').textContent = f ? 'Edit fabric' : 'New solid fabric';
@@ -368,6 +419,7 @@
 
   function initFabricDialog() {
     const d = $('#fabric-dialog');
+    d.addEventListener('close', () => giveFabricFocusBack());
     fabricPicker = Q.colourPicker.mount($('#fabric-colour-picker'), '#7a9e9f', updateFabricPreview);
     $('#fabric-width').addEventListener('input', updateFabricPreview);
     $('#fabric-bought-as').addEventListener('change', updatePackHint);
@@ -396,6 +448,7 @@
       d.close();
       const msg = used ? `Delete “${f.name}”? ${used} piece${used > 1 ? 's' : ''} will lose this fabric.` : `Delete “${f.name}”?`;
       if (await confirmDialog(msg, 'Delete', true)) store.removeFabric(f.id);
+      giveFabricFocusBack();
     });
   }
 
@@ -692,7 +745,7 @@
   // What the selection holds of linked blocks, and the buttons that act on them (design section 1.9). Repeat as a block
   // and Unlink are layout edits, hidden while the layout is locked as Rotate is; the Select buttons only select. Unlink
   // alone changes the quilt as it is pressed (Repeat opens its dialog first), so the focus is never sent to it.
-  const REPEAT_LINE = 'Repeat these pieces across the quilt as linked blocks: a fabric changed in one block changes in all.';
+  const REPEAT_LINE = 'Repeat these pieces across the quilt as linked blocks: a change to a piece in one block changes it in all.';
   const MIXED_LINE = 'This selection holds linked blocks and other pieces. Unlink the blocks to repeat them all as a new block.';
   const REPEAT_BUTTON = { id: 's-repeat', label: 'Repeat as a block', isLayoutEdit: true };
   const UNLINK_BUTTON = { id: 's-unlink', label: 'Unlink', isLayoutEdit: true, editsWhenPressed: true };
@@ -736,10 +789,10 @@
   }
 
   function partOfBlockNote(block, count, placedCount) {
-    const pieces = count === 1 ? 'One piece' : `${count} pieces`, name = block.definition.name;
+    const pieces = count === 1 ? 'One piece' : `${count} pieces`, them = count === 1 ? 'it' : 'them', name = block.definition.name;
     const line = placedCount === 1
       ? `${pieces} of ${name}, its only linked block.`
-      : `${pieces} of ${name}, linked in ${placedCount} blocks. A fabric chosen here changes ${count === 1 ? 'this piece' : 'these pieces'} in all ${placedCount}.`;
+      : `${pieces} of ${name}, linked in ${placedCount} blocks. A change to ${them} here (fabric, move, turn, mirror, size or delete) changes ${them} in all ${placedCount}.`;
     return { line, buttons: [selectItsBlockButton(block)] };
   }
 
@@ -987,10 +1040,20 @@
     });
   }
 
+  // ---------------------------------------------------------------- undo and redo
+  // A step that would change a locked layout is refused by the store; the buttons stay enabled and the toast says why.
+  function undoStep() {
+    if (store.undo().reason === 'locked') toast('The layout is locked — unlock it to undo moving pieces');
+  }
+
+  function redoStep() {
+    if (store.redo().reason === 'locked') toast('The layout is locked — unlock it to redo moving pieces');
+  }
+
   // ---------------------------------------------------------------- toolbar & files
   function initToolbar() {
-    $('#btn-undo').addEventListener('click', () => store.undo());
-    $('#btn-redo').addEventListener('click', () => store.redo());
+    $('#btn-undo').addEventListener('click', undoStep);
+    $('#btn-redo').addEventListener('click', redoStep);
     $('#btn-new').addEventListener('click', async () => {
       // A saved quilt that could not be read left the default libraries in memory, so a new quilt replaces its own too.
       const question =
@@ -1151,8 +1214,8 @@
       const k = e.key.toLowerCase();
       const q = S().quilt;
       let handled = true;
-      if (mod && k === 'z' && !e.shiftKey) store.undo();
-      else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) store.redo();
+      if (mod && k === 'z' && !e.shiftKey) undoStep();
+      else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redoStep();
       else if (mod && k === 'd') editor.duplicateSelected();
       else if (mod && k === 'c') editor.copySelected();
       else if (mod && k === 'x') editor.cutSelected();

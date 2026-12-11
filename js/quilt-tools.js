@@ -211,13 +211,14 @@
   });
 
   // On point has one arrangement of its own, with setting triangles and no layout to choose (design call D3-13): it
-  // shows the setting triangles' fabric and the on-point hint in place of Layout. The plain block fabric list shows only
-  // while the layout shown is Alternate with plain blocks.
+  // shows the setting triangles' fabric and the on-point hint in place of Layout and the straight grid's hint. The plain
+  // block fabric list shows only while the layout shown is Alternate with plain blocks.
   function showRepeatChoices() {
     const isOnPoint = el('repeat-setting').value === 'onPoint';
     el('repeat-layout-field').hidden = isOnPoint;
     el('repeat-plain-field').hidden = isOnPoint || el('repeat-layout').value !== 'alternate';
     el('repeat-triangle-field').hidden = !isOnPoint;
+    el('repeat-grid-hint').hidden = isOnPoint;
     el('repeat-on-point-hint').hidden = !isOnPoint;
   }
 

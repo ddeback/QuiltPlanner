@@ -153,8 +153,15 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
 .shape-item .meta { display: flex; flex-direction: column; min-width: 0; }
 .shape-item strong { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shape-item span { color: var(--muted); font-size: 12px; }
-.item-actions { position: absolute; right: 6px; display: none; gap: 2px; background: var(--panel-2); border-radius: 6px; }
-.shape-item:hover .item-actions { display: flex; }
+/* Hidden by opacity, not display, so Tab still reaches them; shown on hover and on keyboard focus, so a row clicked with
+   the mouse, which keeps the focus, does not keep them showing once the pointer leaves. */
+.item-actions {
+  position: absolute; right: 6px; display: flex; gap: 2px; background: var(--panel-2); border-radius: 6px;
+  opacity: 0; pointer-events: none;
+}
+.shape-item:hover .item-actions, .shape-item:focus-visible .item-actions, .shape-item:has(:focus-visible) .item-actions {
+  opacity: 1; pointer-events: auto;
+}
 
 /* fabric library */
 .fabric-library { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; }
@@ -174,8 +181,11 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
 .fabric-item.active .swatch { box-shadow: none; }
 .fabric-item.active:hover::before { transform: translateY(-1px); }
 .fabric-item > span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-.fabric-item .edit { position: absolute; top: 4px; right: 4px; background: rgba(255,255,255,.92); display: none; box-shadow: var(--shadow-sm); }
-.fabric-item:hover .edit { display: grid; }
+.fabric-item .edit {
+  position: absolute; top: 4px; right: 4px; background: rgba(255,255,255,.92); display: grid; box-shadow: var(--shadow-sm);
+  opacity: 0; pointer-events: none;
+}
+.fabric-item:hover .edit, .fabric-item:focus-visible .edit, .fabric-item:has(:focus-visible) .edit { opacity: 1; pointer-events: auto; }
 
 /* ---------------------------------------------------------------- stage */
 .stage-wrap { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
@@ -503,8 +513,8 @@ button, .shape-item, .fabric-item { -webkit-tap-highlight-color: transparent; to
 
 /* No hover on touch screens: keep hover-only controls visible. */
 @media (hover: none) {
-  .shape-item .item-actions { display: flex; position: static; margin-left: auto; background: none; }
-  .fabric-item .edit { display: grid; }
+  .shape-item .item-actions { position: static; margin-left: auto; background: none; opacity: 1; pointer-events: auto; }
+  .fabric-item .edit { opacity: 1; pointer-events: auto; }
   .piece:hover path { filter: none; }
 }
 

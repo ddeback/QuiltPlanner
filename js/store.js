@@ -245,19 +245,32 @@
     }
   }
 
-  function undo() {
-    if (!history.past.length) return false;
-    history.future.push(lastSnap);
-    restore(history.past.pop());
-    return true;
+  // The part of a snapshot the layout lock guards: the pieces in order without their fabric and print placement, the
+  // quilt's size and linked blocks, and the shapes the pieces use (name, type, sizes and outline). A shape no piece uses
+  // is not layout.
+  function layoutOf(snap) {
+    const { quilt, shapes, pieces } = JSON.parse(snap);
+    const library = new Map(shapes.map((s) => [s.id, s]));
+    const used = new Map(pieces.map((p) => [p.shapeId, library.get(p.shapeId) ?? null]));
+    const placed = pieces.map(({ fabricId, fill, ...p }) => p);
+    return JSON.stringify({ pieces: placed, width: quilt.width, height: quilt.height, blocks: quilt.blocks, shapes: [...used] });
   }
 
-  function redo() {
-    if (!history.future.length) return false;
-    history.past.push(lastSnap);
-    restore(history.future.pop());
-    return true;
+  // While the layout is locked, a step that would change it is refused.
+  const isLockedStep = (snap) => state.locked && layoutOf(snap) !== layoutOf(lastSnap);
+
+  // Undo and redo answer as Q.quiltEdits.applyChange does: { applied: true }, or { applied: false, reason } with the
+  // reason 'empty' (no step to take) or 'locked' (the step would change a locked layout; nothing changes).
+  function stepTo(from, to) {
+    if (!from.length) return { applied: false, reason: 'empty' };
+    if (isLockedStep(from[from.length - 1])) return { applied: false, reason: 'locked' };
+    to.push(lastSnap);
+    restore(from.pop());
+    return { applied: true };
   }
+
+  const undo = () => stepTo(history.past, history.future);
+  const redo = () => stepTo(history.future, history.past);
 
   // ---------------- persistence ----------------
   // A page may set QUILT_STORE_OPTIONS = { dbName, indexedDB } before this file loads; the test page
