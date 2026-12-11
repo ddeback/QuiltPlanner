@@ -12,14 +12,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **Cutting guide:** Print templates prints every template piece at full size: its cutting and
   sewing lines, a grain arrow, and a 1″ test square on each page to measure first. A reversed piece
   says to cut it with the template turned over, and the guide's check says which templates are too
-  big to print. Tips' `cut with a template` names it.
+  big to print. In a linked block set on point the arrow follows the block, so its pieces are cut on
+  the grain as for an ordinary block. Tips' `cut with a template` names it.
 - **Blocks:** select the pieces of one block and choose *Repeat as a block*: it is laid as many
   blocks across and down as you say, linked, so a fabric chosen for a piece of one block changes it
   in every block. Blocks can be laid straight, turned (pinwheel) or alternating with plain blocks in
-  a fabric you choose. A click selects a whole block and a second click one piece; a piece moved,
-  turned, mirrored, resized or deleted in one block changes the same way in every block. *Unlink*
-  frees blocks to change on their own. An older version opens such a quilt and shows every piece.
-- **Tips:** Linked block among the Quilting words.
+  a fabric you choose, and square blocks can be set on point, with side and corner setting
+  triangles, most of which the guide cuts a little large, to trim after sewing. A click selects a
+  whole block and a second click one piece; a piece moved, turned, mirrored, resized or deleted in
+  one block changes the same way in every block. *Unlink* frees blocks to change on their own. An
+  older version opens such a quilt and shows every piece.
+- **Tips:** Linked block, On point and Setting triangle among the Quilting words.
 
 ### Changed
 

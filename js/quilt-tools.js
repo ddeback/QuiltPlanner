@@ -104,10 +104,10 @@
   }
 
   // The Repeat dialog's answers, read for Q.blocks.repeat: a count that cannot be read is null, the name as typed, the
-  // layout as chosen, and the plain blocks' fabric null for Choose later.
+  // setting and layout as chosen, and the plain blocks' and setting triangles' fabrics null for Choose later.
   const repeatAnswers = (form) => ({
     name: form.name, across: Q.cutPlan.readNumber(form.across), down: Q.cutPlan.readNumber(form.down),
-    layout: form.layout, plainFabricId: form.plainFabricId || null,
+    setting: form.setting, layout: form.layout, plainFabricId: form.plainFabricId || null, triangleFabricId: form.triangleFabricId || null,
   });
 
   // Pieces covering this many square inches less than their block's rectangle leave gaps between the blocks.
@@ -123,12 +123,29 @@
   // "1 block", "5 blocks", "1 plain block", "4 plain blocks".
   const countText = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
-  // What Repeat lays: the placed blocks, and the plain blocks between them when there are any, each count in its own
-  // number.
-  function laidText({ placedCount, plainCount }, block) {
+  // Only On point lays setting triangles, and it always lays the four corners.
+  const isSetOnPoint = (change) => change.cornerCount > 0;
+
+  // The placed blocks and their size, set as `set` says when it says anything: "1 block, 9″ × 9″", "12 blocks set on
+  // point, each 6″ × 6″".
+  const placedText = (placedCount, block, set = '') =>
+    (placedCount === 1 ? `1 block${set}, ${block}` : `${placedCount} blocks${set}, each ${block}`);
+
+  // What Repeat lays: the placed blocks, with the plain blocks between them or the setting triangles round them when
+  // there are any, each count in its own number. A 1 × 1 on point has no side triangle, so no side count.
+  function laidText(change, block) {
+    const { placedCount, plainCount, sideCount, cornerCount } = change;
+    if (isSetOnPoint(change)) {
+      const sides = sideCount ? `${sideCount} side and ` : '';
+      return `${placedText(placedCount, block, ' set on point')}, with ${sides}${cornerCount} corner setting triangles.`;
+    }
     if (plainCount) return `${countText(placedCount, 'block')} and ${countText(plainCount, 'plain block')}, each ${block}.`;
-    return placedCount === 1 ? `1 block, ${block}.` : `${placedCount} blocks, each ${block}.`;
+    return `${placedText(placedCount, block)}.`;
   }
+
+  // On point the quilt's sides are a whole number of block diagonals, never on the ruler, so its size is "about" once
+  // for both: "about 25½″ × 25½″".
+  const aboutSizeText = (w, h) => `about ${Q.cutPlan.formatEighths(w)}″ × ${Q.cutPlan.formatEighths(h)}″`;
 
   // The line is worked out from the change Repeat would make: its new definition is the last in its quilt.blocks, and it
   // gives the quilt's width or height only when that changes.
@@ -140,7 +157,8 @@
     const block = sizeText(definition.width, definition.height);
     const laid = laidText(change, block);
     const isResized = width !== state.quilt.width || height !== state.quilt.height;
-    const quilt = ` The quilt ${isResized ? 'becomes' : 'stays'} ${sizeText(width, height)}.`;
+    const size = isSetOnPoint(change) ? aboutSizeText(width, height) : sizeText(width, height);
+    const quilt = ` The quilt ${isResized ? 'becomes' : 'stays'} ${size}.`;
     const hasGaps = definition.width * definition.height - coveredArea(state, pieceIds) > GAP_AREA;
     const gaps = hasGaps ? ` These pieces do not fill their ${block} rectangle, so the blocks will have gaps between them.` : '';
     return plainLine(laid + quilt + gaps);
@@ -188,11 +206,20 @@
 
   const repeatForm = () => ({
     name: el('repeat-name').value, across: el('repeat-across').value, down: el('repeat-down').value,
-    layout: el('repeat-layout').value, plainFabricId: el('repeat-plain-fabric').value,
+    setting: el('repeat-setting').value, layout: el('repeat-layout').value,
+    plainFabricId: el('repeat-plain-fabric').value, triangleFabricId: el('repeat-triangle-fabric').value,
   });
 
-  // The plain block fabric list shows only while the layout is Alternate with plain blocks.
-  const showPlainFabric = () => { el('repeat-plain-field').hidden = el('repeat-layout').value !== 'alternate'; };
+  // On point has one arrangement of its own, with setting triangles and no layout to choose (design call D3-13): it
+  // shows the setting triangles' fabric and the on-point hint in place of Layout. The plain block fabric list shows only
+  // while the layout shown is Alternate with plain blocks.
+  function showRepeatChoices() {
+    const isOnPoint = el('repeat-setting').value === 'onPoint';
+    el('repeat-layout-field').hidden = isOnPoint;
+    el('repeat-plain-field').hidden = isOnPoint || el('repeat-layout').value !== 'alternate';
+    el('repeat-triangle-field').hidden = !isOnPoint;
+    el('repeat-on-point-hint').hidden = !isOnPoint;
+  }
 
   // Each dialog: what it starts with, its live line and the change it applies, all read from its boxes. start is given
   // the quilt and the options open was given; only Repeat reads them.
@@ -235,9 +262,11 @@
         el('repeat-across').value = '';
         el('repeat-down').value = '';
         el('repeat-name').value = Q.blocks.nextBlockName(state.quilt);
+        el('repeat-setting').value = 'straight';
         el('repeat-layout').value = 'straight';
         fillFabricChoices(el('repeat-plain-fabric'), state.fabrics);
-        showPlainFabric();
+        fillFabricChoices(el('repeat-triangle-fabric'), state.fabrics);
+        showRepeatChoices();
       },
       line: (state) => repeatLine(state, ui.repeatIds, repeatForm()),
       change: (state) => Q.blocks.repeat(state, ui.repeatIds, repeatAnswers(repeatForm()), Q.store.uid),
@@ -340,12 +369,15 @@
 
   // The Repeat dialog's lists fire change, not the input the boxes fire (bindDialog), so choosing in one works the line
   // out again at once; like Cornerstones, a refusal it brings keeps the plain colour until a box has been typed in.
+  // Setting and Layout also show or hide the lists that go with them.
   function bindRepeatLists() {
-    el('repeat-layout').addEventListener('change', () => {
-      showPlainFabric();
-      refreshLine();
-    });
-    el('repeat-plain-fabric').addEventListener('change', refreshLine);
+    for (const id of ['repeat-setting', 'repeat-layout']) {
+      el(id).addEventListener('change', () => {
+        showRepeatChoices();
+        refreshLine();
+      });
+    }
+    for (const id of ['repeat-plain-fabric', 'repeat-triangle-fabric']) el(id).addEventListener('change', refreshLine);
   }
 
   // select(pieceIds) shows pieces as the cutting guide's Show does; afterChange(change, opener) follows an applied change,

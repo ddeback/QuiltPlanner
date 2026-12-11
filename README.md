@@ -44,8 +44,10 @@ files you save.
   copy/paste, resize, undo/redo.
 - **Linked blocks**: select the pieces of one block and choose *Repeat as a block* in the side
   panel to lay it as many blocks across and down as you say. The blocks stay linked: a fabric chosen
-  for a piece of one changes it in all. A click selects a whole block and a second click one piece;
-  *Unlink* frees blocks to change on their own.
+  for a piece of one changes it in all. Blocks can be laid straight, turned as a pinwheel,
+  alternating with plain blocks, or on point with setting triangles. A click selects a whole block
+  and a second click one piece, and a change to that piece is made in every block; *Unlink* frees
+  blocks to change on their own.
 - **Border, sashing and resize**: with nothing selected, the Quilt panel has three tools under
   **Whole quilt**. The sizes you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all
   work. Each change is one undo step.

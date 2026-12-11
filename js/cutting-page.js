@@ -1651,7 +1651,7 @@
   function templates(guide, state) {
     const templateRows = templateRowsByKey(guide.fabrics.flatMap((f) => f.rows)), seam = guide.settings.seam;
     const letters = new Map(guide.fabrics.map((f) => [f.fabricId, f.letter]));
-    const placed = placedPieces(state);
+    const placed = placedPieces(state), turnOf = Q.blocks.blockTurnOf(state);
     const drawings = templateDrawings(templateRows, placed, seam);
     return [...templateRows].map(([key, keyRows]) => {
       const recipe = drawnRow(keyRows).recipe, drawing = drawings.get(key);
@@ -1659,7 +1659,7 @@
         key, name: recipe.name, size: templateSize(recipe), ...drawing,
         plain: countsByLetter(keyRows.filter((row) => !row.reversed), letters),
         turned: countsByLetter(keyRows.filter((row) => row.reversed), letters),
-        grain: templateGrain(keyRows, placed, drawing.outline),
+        grain: templateGrain(keyRows, placed, drawing.outline, turnOf),
       };
       return { ...entry, captionLines: templateCaption(entry, seam).length };
     });
@@ -1669,8 +1669,10 @@
   // The arrow of the template drawn with outline (its sewing line, in drawing coordinates) for the pieces of keyRows:
   // { angle, at, length }, the angle in degrees from the template's up–down, 0 up to 90; or { none: 'angles' } when no one
   // arrow lies on the straight grain of every piece, or { none: 'room' } when it does not fit inside the sewing line.
-  function templateGrain(keyRows, placed, outline) {
-    const angle = sharedGrainAngle(keyRows, placed);
+  // turnOf(piece) is the turn of the piece's placed block (Q.blocks.blockTurnOf): a linked piece is read in its block's
+  // own frame, since a block is sewn with its pieces' grain along its own sides, however it is set (design call D3-21).
+  function templateGrain(keyRows, placed, outline, turnOf) {
+    const angle = sharedGrainAngle(keyRows, placed, turnOf);
     if (angle === null) return { none: 'angles' };
     return grainArrow(outline, angle) || { none: 'room' };
   }
@@ -1679,13 +1681,13 @@
   // round the 90° circle; else null. Null too when a piece's shape cannot be laid on the drawn shape, and when an achiral
   // shape's pieces come in both hands but its mirror line is not at a multiple of 45° to its up–down: its other hand, cut
   // face up, is the outline turned by other than a quarter turn, so no one arrow lies on the grain of both.
-  function sharedGrainAngle(keyRows, placed) {
+  function sharedGrainAngle(keyRows, placed, turnOf) {
     const drawn = drawnPiece(keyRows, placed), chiral = drawnRow(keyRows).recipe.chiral;
-    const poses = drawnShapePoses(drawn, keyRows.flatMap((row) => row.pieceIds).map((id) => placed.get(id)));
+    const poses = drawnShapePoses(drawn, keyRows.flatMap((row) => row.pieceIds).map((id) => placed.get(id)), turnOf);
     if (!poses) return null;
     const drawnFlipped = isFlipped(drawn.piece);
     const angleOf = (pose) => grainAngle(pose, chiral, drawnFlipped);
-    const angle = angleOf(poseOf(drawn.piece, AS_DRAWN));
+    const angle = angleOf(poseOf(drawn.piece, AS_DRAWN, turnOf(drawn.piece)));
     if (!poses.every((pose) => apartRoundNinety(angleOf(pose), angle) <= SAME_GRAIN)) return null;
     if (!chiral && inBothHands(poses) && !hasSquareMirrorLine(drawn.shape)) return null;
     return angle;
@@ -1715,8 +1717,9 @@
   const AS_DRAWN = { alpha: 0, mirrored: false };
 
   // Each of pieces ({ piece, shape }) read as a piece of the drawn shape, by the fit of its shape's outline (outlineFit,
-  // once a shape): [{ rotation, flipX, flipY }]; null when a shape has no fit, a key shared by rounding alone.
-  function drawnShapePoses(drawn, pieces) {
+  // once a shape), in its placed block's frame (turnOf, as templateGrain takes it): [{ rotation, flipX, flipY }]; null
+  // when a shape has no fit, a key shared by rounding alone.
+  function drawnShapePoses(drawn, pieces, turnOf) {
     const drawnOutline = scaledOutline(drawn.piece, drawn.shape);
     const fits = new Map([[drawn.shape.id, AS_DRAWN]]);
     const poses = [];
@@ -1724,16 +1727,18 @@
       if (!fits.has(shape.id)) fits.set(shape.id, outlineFit(drawnOutline, scaledOutline(piece, shape)));
       const fit = fits.get(shape.id);
       if (!fit) return null;
-      poses.push(poseOf(piece, fit));
+      poses.push(poseOf(piece, fit, turnOf(piece)));
     }
     return poses;
   }
 
   // A piece read as a piece of the drawn shape, whose outline its own shape's is after the fit: turned flipX · flipY · α
-  // more (a flip turns the other way), and turned over again across when the fit mirrors.
-  function poseOf(piece, fit) {
+  // more (a flip turns the other way), and turned over again across when the fit mirrors. turn, its placed block's,
+  // is taken off its rotation; its flips are read as they are, since a placed block's mirror is already in them and a
+  // template's other hand is counted from the piece's own (design call D3-21).
+  function poseOf(piece, fit, turn = 0) {
     const flipX = Q.cutPlan.flipSign(piece.flipX), flipY = Q.cutPlan.flipSign(piece.flipY);
-    return { rotation: Q.geo.normAngle((piece.rotation || 0) + flipX * flipY * fit.alpha), flipX: fit.mirrored ? -flipX : flipX, flipY };
+    return { rotation: Q.geo.normAngle((piece.rotation || 0) - turn + flipX * flipY * fit.alpha), flipX: fit.mirrored ? -flipX : flipX, flipY };
   }
 
   // The rigid map that lays the drawn outline on another (each clean, at its piece's scale): { alpha, mirrored }, a

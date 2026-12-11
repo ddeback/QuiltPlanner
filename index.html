@@ -555,7 +555,13 @@
       <label class="field"><span>Block name</span>
         <input type="text" id="repeat-name" autocomplete="off" aria-describedby="repeat-line">
       </label>
-      <label class="field"><span>Layout</span>
+      <label class="field"><span>Setting</span>
+        <select id="repeat-setting" aria-describedby="repeat-line">
+          <option value="straight">Straight</option>
+          <option value="onPoint">On point</option>
+        </select>
+      </label>
+      <label class="field" id="repeat-layout-field"><span>Layout</span>
         <select id="repeat-layout" aria-describedby="repeat-line">
           <option value="straight">Straight</option>
           <option value="turned">Turned (pinwheel)</option>
@@ -563,8 +569,10 @@
         </select>
       </label>
       <label class="field" id="repeat-plain-field" hidden><span>Plain block fabric</span><select id="repeat-plain-fabric"></select></label>
+      <label class="field" id="repeat-triangle-field" hidden><span>Setting triangle fabric</span><select id="repeat-triangle-fabric"></select></label>
       <p class="tool-line" id="repeat-line" role="status"></p>
       <p class="hint">The selected pieces become the first block. The others are laid to its right and below it, linked: a fabric changed in one block changes in all. To change one block on its own, select it and choose Unlink.</p>
+      <p class="hint" id="repeat-on-point-hint" hidden>On point, the quilt's sides are not whole inches, so the blocks snap to each other's corners rather than to the grid. The guide cuts most setting triangles a little large: trim them after sewing.</p>
     </div>
     <footer class="modal-foot">
       <span class="spacer"></span>
@@ -602,6 +610,8 @@
         <dt>Butted corners</dt><dd>Border corners where each strip ends square against the next. The cutting guide counts borders this way.</dd>
         <dt>Mitred corners</dt><dd>Border corners joined with a 45° seam, like a picture frame. They take more fabric than butted corners.</dd>
         <dt>Linked block</dt><dd>A block laid many times from one drawing: a fabric chosen for a piece of one changes that piece in all. Unlink a block to change it on its own.</dd>
+        <dt>On point</dt><dd>Blocks turned so their corners point up, down and to the sides, with setting triangles filling the edges.</dd>
+        <dt>Setting triangle</dt><dd>A triangle that fills the edge of an on-point quilt. The side ones are cut from a square twice on the diagonal, the corner ones once, so the straight grain lies along the quilt's edge.</dd>
         <dt>cut with a template</dt><dd>The guide has no ruler cut for this shape. Print templates prints it at full size: cut round the solid line. The row gives the size of patch it fits.</dd>
         <dt>cut large and trim after sewing</dt><dd>A triangle cut from a square made a little big on purpose, because its size is not on the ruler. Sew it in, then trim ¼″ outside the seam points. The finished and exact sizes in the row are marked <em>about</em>.</dd>
         <dt>cut a little large</dt><dd>A half diamond whose strip was rounded up to the ruler. Match the wide corners; the extra is on the long edge.</dd>
