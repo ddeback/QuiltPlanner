@@ -41,19 +41,27 @@
   }
 
   // ---------------------------------------------------------------- printing
-  const PRINT_CLASS = 'cutting-guide';
+  // The print area's class says what the guide has put in it; the picture print (Q.exporter.print) uses it with neither.
+  const GUIDE_PRINT = 'cutting-guide';
+  const TEMPLATES_PRINT = 'templates';
+  const PRINT_KINDS = [GUIDE_PRINT, TEMPLATES_PRINT];
   const PAGE_RULE = '@page { size: portrait; margin: 12mm; }';
 
-  function fillPrintArea(area, styleEl, html) {
+  // kind: GUIDE_PRINT or TEMPLATES_PRINT. The other kind's class goes, so a stale one cannot linger.
+  function fillPrintArea(area, styleEl, html, kind = GUIDE_PRINT) {
     area.innerHTML = html;
-    area.classList.add(PRINT_CLASS);
+    area.classList.remove(...PRINT_KINDS);
+    area.classList.add(kind);
     styleEl.textContent = PAGE_RULE;
   }
 
   function clearPrintArea(area) {
     area.innerHTML = '';
-    area.classList.remove(PRINT_CLASS);
+    area.classList.remove(...PRINT_KINDS);
   }
+
+  // Whether the print area holds either of the guide's kinds of print: the guide or its templates.
+  const holdsPrintKind = (area) => PRINT_KINDS.some((kind) => area.classList.contains(kind));
 
   // ---------------------------------------------------------------- dialog
   let ui = null;
@@ -139,8 +147,19 @@
     Q.store.setGuideState({ sewing: { ...Q.cutPlan.sewingOf(Q.store.state.quilt), [list.dataset.sewing]: list.value } });
   }
 
-  // Draws the page, and brings the binding fabric and sewing lists up to date with it, from the quilt as it is now.
-  // Returns false, after telling the quilter, when the guide could not be built.
+  // Print templates shows while at least one template prints, as the guide's whys say: the ones its template check reads.
+  // It sits outside the page, so it keeps the focus, as the lists do; a button that has the focus as it is hidden hands
+  // it to the page.
+  function showTemplatesButton(guide) {
+    const button = ui.templatesBtn;
+    if (!button) return; // the test page's mock dialog has none until its helper adds it
+    const hidden = ![...guide.templateWhys.values()].some((why) => !why);
+    if (hidden && button === document.activeElement) focusInPage();
+    button.hidden = hidden;
+  }
+
+  // Draws the page, and brings the binding fabric and sewing lists and Print templates up to date with it, from the quilt
+  // as it is now. Returns false, after telling the quilter, when the guide could not be built.
   function drawPage() {
     try {
       const state = Q.store.state;
@@ -148,6 +167,7 @@
       ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, { picture: ui.picture, refusal: ui.refusal });
       showBindingList(state, ui.guide);
       showSewingLists(ui.guide);
+      showTemplatesButton(ui.guide);
       return true;
     } catch (err) {
       reportError(err);
@@ -396,9 +416,21 @@
     window.print();
   }
 
-  // Ctrl+P while the guide is open prints the guide, not the hidden picture-print area.
+  // The templates are built from the quilt as it is now. When none prints (the quilt has changed since the button showed)
+  // nothing is printed, rather than an empty page.
+  async function printTemplates() {
+    saveFocusedBoxes();
+    const state = Q.store.state;
+    const html = Q.cuttingPage.templatesHtml(Q.cuttingPage.build(state), state);
+    if (!html) return;
+    fillPrintArea(ui.printArea, ui.pageStyle, html, TEMPLATES_PRINT);
+    window.print();
+  }
+
+  // Ctrl+P while the guide is open prints the guide, not the hidden picture-print area. What Print or Print templates has
+  // put in the print area stays: their own window.print() sends this too.
   function onBeforePrint() {
-    if (!ui.dialog.open || ui.printArea.classList.contains(PRINT_CLASS)) return;
+    if (!ui.dialog.open || holdsPrintKind(ui.printArea)) return;
     try {
       saveFocusedBoxes();
       fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(ui.picture));
@@ -408,7 +440,7 @@
   }
 
   function onAfterPrint() {
-    if (ui.printArea.classList.contains(PRINT_CLASS)) clearPrintArea(ui.printArea);
+    if (holdsPrintKind(ui.printArea)) clearPrintArea(ui.printArea);
   }
 
   // The message sits beside the box's label, not inside it, so it is not read as part of the box's name.
@@ -500,7 +532,7 @@
     const $ = (id) => document.getElementById(id);
     ui = {
       select, swatchStyle,
-      dialog: $('cutting-dialog'), page: $('cutting-page'), printBtn: $('cutting-print'),
+      dialog: $('cutting-dialog'), page: $('cutting-page'), printBtn: $('cutting-print'), templatesBtn: $('cutting-templates'),
       printArea: $('print-area'), pageStyle: $('print-page-style'),
       settingInputs: [...document.querySelectorAll('#cutting-settings [data-setting]')],
       bindingList: $('cg-binding-fabric'),
@@ -520,6 +552,8 @@
       ui.picture = '';
     });
     ui.printBtn.addEventListener('click', () => print().catch(reportError));
+    // The test page's mock dialog has none until its helper adds it.
+    if (ui.templatesBtn) ui.templatesBtn.addEventListener('click', () => printTemplates().catch(reportError));
     $('cutting-settings').addEventListener('change', onSettingChange);
     if (ui.bindingList) ui.bindingList.addEventListener('change', onBindingFabricChange);
     for (const { list } of ui.sewingLists) list.addEventListener('change', onSewingChange);
@@ -542,5 +576,5 @@
     });
   }
 
-  Q.cuttingGuide = { checkSettingBox, pictureDpi, pictureUrl, releasePicture, drawPicture, shouldRerender, fillPrintArea, clearPrintArea, print, init };
+  Q.cuttingGuide = { checkSettingBox, pictureDpi, pictureUrl, releasePicture, drawPicture, shouldRerender, fillPrintArea, clearPrintArea, print, printTemplates, init };
 })((window.Q = window.Q || {}));

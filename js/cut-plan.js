@@ -385,24 +385,16 @@
   };
 
   // ---------------------------------------------------------------- templates
-  // Where the cutting line passes each convex corner: the mitre point, or two points across a blunted tip.
-  // Reflex corners lie inside the box grown by one seam, so they are skipped.
-  function seamCorners(pts, seam) {
-    const sgn = Math.sign(Q.geo.signedArea(pts)), out = [];
-    pts.forEach((p, i) => {
-      const [d1, d2] = edgesAt(pts, i), turn = cross(d1, d2);
-      if (turn * sgn < 0 || (turn === 0 && dot(d1, d2) >= 0)) return;
-      const n1 = [sgn * d1[1], -sgn * d1[0]], n2 = [sgn * d2[1], -sgn * d2[0]];
-      const k = 1 + dot(n1, n2), sx = n1[0] + n2[0], sy = n1[1] + n2[1];
-      if (k >= 0.03) {
-        out.push([p[0] + (seam * sx) / k, p[1] + (seam * sy) / k]);
-        return;
-      }
-      // A point sharper than about 14° would put the mitre far out; the quilter trims it blunt instead.
-      const len = Math.hypot(sx, sy), t = len < 1e-12 ? d1 : [sx / len, sy / len], u = [-t[1], t[0]];
-      out.push([p[0] + seam * (t[0] + u[0]), p[1] + seam * (t[1] + u[1])], [p[0] + seam * (t[0] - u[0]), p[1] + seam * (t[1] - u[1])]);
-    });
-    return out;
+  // The patch a template piece is cut from holds its cutting line. Where the seam allowance overlaps itself there is no
+  // cutting line, and the patch is the outline's box grown on every side by the furthest a mitred point reaches.
+  function patchSize(pts, seam) {
+    const cutting = Q.geo.offsetOutline(pts, seam);
+    if (cutting) {
+      const { w, h } = Q.geo.bounds(cutting.points);
+      return { w, h };
+    }
+    const b = Q.geo.bounds(pts), grown = 2 * Q.geo.OFFSET_MITRE_LIMIT * seam;
+    return { w: b.w + grown, h: b.h + grown };
   }
 
   // Each vertex as [length of the edge leaving it, turn there in degrees], walked anticlockwise.
@@ -455,9 +447,8 @@
 
   // pts: the clean outline, scaled.
   function templateRecipe(shape, pts, params, scale, seam) {
-    const b = Q.geo.bounds(pts);
-    const box = Q.geo.bounds(seamCorners(pts, seam).concat([[b.minX - seam, b.minY - seam], [b.maxX + seam, b.maxY + seam]]));
-    const exactW = snapEighth(Math.max(box.w, box.h)), exactH = snapEighth(Math.min(box.w, box.h));
+    const b = Q.geo.bounds(pts), patch = patchSize(pts, seam);
+    const exactW = snapEighth(Math.max(patch.w, patch.h)), exactH = snapEighth(Math.min(patch.w, patch.h));
     const walk = outlineWalk(pts), mirrorWalk = outlineWalk(pts.map(([x, y]) => [-x, y]));
     const S = smallestRotation(walk), Sm = smallestRotation(mirrorWalk);
     const chiral = !sameWalkRotated(walk, mirrorWalk);
@@ -483,8 +474,9 @@
       templateRecipe(shape, pts, params, scale, seam);
   }
 
-  const flipOf = (v) => (isNumber(v) ? v : 1);
-  const isFlipped = (piece) => flipOf(piece.flipX) * flipOf(piece.flipY) < 0;
+  // The sign of a flip, -1 or 1, by the rule the store cleans a flip with (js/store.js repairPiece): below 0 is -1, else 1.
+  const flipSign = (flip) => (flip < 0 ? -1 : 1);
+  const isFlipped = (piece) => flipSign(piece.flipX) * flipSign(piece.flipY) < 0;
   // Which hand of its cut a piece is: always false for a cut that is its own mirror image. Two pieces of one
   // recipe key with different hands are mirror images of each other.
   const pieceHand = (piece, recipe) => recipe.chiral && (recipe.kind === 'template' && recipe.ownReversed) !== isFlipped(piece);
@@ -1273,7 +1265,7 @@
 
   Q.cutPlan = {
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
-    fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, overCut, oddMargin: ODD_MARGIN, isFlipped, pieceHand, rows,
+    fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
     sewnSets, sewnCut, sewnPieces,
     sewingRules: SEWING_RULES, sewingOf, isCuttingFirst,
   };

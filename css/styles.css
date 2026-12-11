@@ -852,6 +852,45 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   }
 }
 
+/* ---------------------------------------------------------------- templates */
+/* On screen the guide's two print buttons sit together on the right: Print templates, when it shows, takes the push
+ * #cutting-print has on its own. */
+#cutting-templates:not([hidden]) { margin-left: auto; }
+#cutting-templates:not([hidden]) + #cutting-print { margin-left: 0; }
+
+/* Printed only (Q.cuttingPage.templatesHtml), every length in inches with the module's page sizes: a page of 7.25in × 9.75in
+ * fits Letter and A4 inside the 12 mm margins, so the print is never scaled and the 1in square measures 1in. Overrides the
+ * picture print's rules above (centred text, the p and h1 fonts). An SVG drawing's user unit is an inch.
+ * A line is centred on its path, so a cutting line along the edge of its drawing's box paints half its 0.01in width
+ * outside the box: the drawing does not clip, and a page clips 1px beyond its own box. Chromium clips each printed page
+ * at its left edge, and lays a drawing and a clip on whole pixels, so a page sits 1px in from that edge: half a line
+ * (0.48px) would be rounded away. The page and its clip still fit A4's 7.32in. */
+@media print {
+  #print-area.templates {
+    text-align: left; color: #000; font: 9pt/0.16in var(--font);
+
+    & h1,
+    & p { font: inherit; color: inherit; margin: 0; }
+    & svg { display: block; }
+    .tpl-page { position: relative; width: 7.25in; height: 9.75in; margin-left: 1px; overflow: clip; overflow-clip-margin: 1px; break-after: page; }
+    .tpl-page:last-child { break-after: auto; }
+    .tpl-head { position: relative; height: 1.25in; }
+    .tpl-square { position: absolute; left: 0; top: 0; }
+    .tpl-square rect { fill: none; stroke: #000; stroke-width: 0.01; }
+    .tpl-square text { font-size: 0.16px; fill: #000; text-anchor: middle; dominant-baseline: central; }
+    .tpl-lines { position: absolute; left: 1.2in; right: 0; top: 0; }
+    .tpl-body { position: absolute; top: 1.25in; left: 0; width: 7.25in; height: 8.5in; }
+    .tpl { position: absolute; }
+    .tpl-shape { overflow: visible; }
+    .tpl-lines span,
+    .tpl-caption span { display: block; height: 0.16in; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tpl-caption { padding-top: 0.08in; font-size: 8pt; }
+    .tpl-cut { fill: none; stroke: #000; stroke-width: 0.01; }
+    .tpl-sew { fill: none; stroke: #555; stroke-width: 0.01; stroke-dasharray: 0.08 0.05; }
+    .tpl-grain { fill: none; stroke: #000; stroke-width: 0.01; }
+  }
+}
+
 /* ---------------------------------------------------------------- colour picker */
 .colour-picker { display: flex; flex-direction: column; gap: 10px; }
 .cp-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }

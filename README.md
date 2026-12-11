@@ -87,6 +87,10 @@ files you save.
   allowance and the strips to cut, and a table shows how much of each fabric to get. Hexagons, curves and other odd shapes read *cut with a
   template*, with a picture of the outline. Backing, binding and batting are sized too. The page has
   a picture of the quilt, and **Print** puts it all on paper.
+  - **Templates**: **Print templates** prints each template piece at full size, with its solid
+    cutting line, dashed sewing line, a grain arrow and a 1″ square on every page to measure before
+    cutting (print with Scale and Margins at Default). A reversed piece is cut with the template
+    turned over.
   - **Strips drawn and shared**: each row shows its strip drawn to scale, with its cuts, any trim
     and what is left over. When a smaller cut fits in what is left of a larger row's strips and
     that saves a strip, the guide has you cut it there: the row says where its cuts come from, and the

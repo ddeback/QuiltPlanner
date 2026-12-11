@@ -115,6 +115,144 @@
     return a / 2;
   }
 
+  // ---- The cutting line: an outline moved out by the seam allowance ----
+  // A point whose mitre would reach further than this many seam allowances from it is cut flat. It is SVG's default
+  // mitre limit, which keeps the mitre on every point of 28.955° or more.
+  const OFFSET_MITRE_LIMIT = 4;
+  // Cross products, lengths and gaps this small count as none.
+  const OFFSET_SLACK = 1e-9;
+
+  const plus = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const times = (a, k) => [a[0] * k, a[1] * k];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const unit = (a) => times(a, 1 / Math.hypot(a[0], a[1]));
+
+  // Where two lines { p, u } that are not parallel cross.
+  const lineCrossing = (a, b) => plus(a.p, times(a.u, cross(minus(b.p, a.p), b.u) / cross(a.u, b.u)));
+
+  // Each edge as its line { p, u }, its outward normal, and its line moved out along that normal by distance.
+  // sign: the sign of the outline's signed area, which says which side is out.
+  function offsetEdges(points, distance, sign) {
+    return points.map((p, i) => {
+      const u = unit(minus(points[(i + 1) % points.length], p)), normal = [sign * u[1], -sign * u[0]];
+      return { line: { p, u }, normal, offset: { p: plus(p, times(normal, distance)), u } };
+    });
+  }
+
+  // A corner of the cutting line at one point.
+  const cornerAt = (p) => ({ points: [p], enter: p, leave: p, isFlat: false });
+
+  // Straight on, the corner has no point: a's offset ends where b's begins. Facing, the offsets have crossed or meet
+  // when b's lies no further out than a's.
+  function parallelCorner(a, b) {
+    if (dot(a.line.u, b.line.u) > 0) return { points: [], enter: b.offset.p, leave: b.offset.p, isFlat: false };
+    return { isFacing: true, isCrossed: dot(minus(b.offset.p, a.offset.p), a.normal) <= OFFSET_SLACK };
+  }
+
+  // An outward point keeps its mitre while that lies within the limit of the corner, measured along the bisector.
+  // Sharper, it is cut flat, square to the bisector and one distance beyond the corner, where the two offsets cross the flat.
+  function outwardCorner(a, b, mitre, distance) {
+    const apex = lineCrossing(a.line, b.line), bisector = unit(minus(a.line.u, b.line.u));
+    if (dot(minus(mitre, apex), bisector) <= OFFSET_MITRE_LIMIT * distance + OFFSET_SLACK) return cornerAt(mitre);
+    const onFlat = (line) => plus(line.p, times(line.u, (distance - dot(minus(line.p, apex), bisector)) / dot(line.u, bisector)));
+    const enter = onFlat(a.offset), leave = onFlat(b.offset);
+    return { points: [enter, leave], enter, leave, isFlat: true };
+  }
+
+  // How the cutting line passes the corner between edge a and the edge b after it: { points, enter, leave, isFlat },
+  // where a's offset ends at enter and b's begins at leave; or, for two edges that run opposite ways,
+  // { isFacing, isCrossed }. An inward corner is where the two offsets cross.
+  function offsetCorner(a, b, distance, sign) {
+    const turn = cross(a.line.u, b.line.u);
+    if (Math.abs(turn) < OFFSET_SLACK) return parallelCorner(a, b);
+    const mitre = lineCrossing(a.offset, b.offset);
+    return turn * sign < 0 ? cornerAt(mitre) : outwardCorner(a, b, mitre, distance);
+  }
+
+  const offsetCorners = (edges, distance, sign) =>
+    edges.map((edge, i) => offsetCorner(edges[(i + edges.length - 1) % edges.length], edge, distance, sign));
+
+  // The clean-up's next step, the facing rule and the backwards rule in their order:
+  // - the first facing pair: { isSlit: true } when its offsets have not crossed (a slit cut into the shape, which no
+  //   cutting line can follow), else { drop } that pair;
+  // - else { drop } the first edge whose offset runs backwards between its two corners or has no length;
+  // - else { drop: [] }: the offset is clean.
+  function cleanUpStep(edges, corners) {
+    const n = edges.length, facing = corners.findIndex((c) => c.isFacing);
+    if (facing >= 0) return corners[facing].isCrossed ? { drop: [(facing + n - 1) % n, facing] } : { isSlit: true };
+    const shrunk = edges.findIndex((edge, i) => dot(minus(corners[(i + 1) % n].enter, corners[i].leave), edge.line.u) <= OFFSET_SLACK);
+    return { drop: shrunk >= 0 ? [shrunk] : [] };
+  }
+
+  // The corners of the offset edges once the clean-up has dropped every edge it drops, the corners worked out again
+  // after each drop. Null on a slit, or when fewer than three edges are left.
+  function cleanedCorners(edges, distance, sign) {
+    let kept = edges;
+    while (kept.length >= 3) {
+      const corners = offsetCorners(kept, distance, sign), step = cleanUpStep(kept, corners);
+      if (step.isSlit) return null;
+      if (!step.drop.length) return corners;
+      kept = kept.filter((_, i) => !step.drop.includes(i));
+    }
+    return null;
+  }
+
+  // A page may set QUILT_GEOMETRY_OPTIONS = { onEdgesMeet } before this file loads: the test page counts with it how
+  // often the simple-polygon test compares two edges in full (edgesMeet). The app sets nothing.
+  const onEdgesMeet = (window.QUILT_GEOMETRY_OPTIONS || {}).onEdgesMeet || (() => {});
+
+  // Each edge of a polygon by its ends, with its box grown by OFFSET_SLACK: the box a point on the edge lies in.
+  function polygonEdges(points) {
+    return points.map(([ax, ay], i) => {
+      const [bx, by] = points[(i + 1) % points.length];
+      return {
+        ax, ay, bx, by,
+        minX: Math.min(ax, bx) - OFFSET_SLACK, maxX: Math.max(ax, bx) + OFFSET_SLACK,
+        minY: Math.min(ay, by) - OFFSET_SLACK, maxY: Math.max(ay, by) + OFFSET_SLACK,
+      };
+    });
+  }
+
+  const boxesMeet = (s, t) => s.minX <= t.maxX && t.minX <= s.maxX && s.minY <= t.maxY && t.minY <= s.maxY;
+  // Which side of the line through edge e the point x, y lies: positive on its left, negative on its right.
+  const sideOfEdge = (e, x, y) => (e.bx - e.ax) * (y - e.ay) - (e.by - e.ay) * (x - e.ax);
+  const isOpposite = (u, v) => (u > OFFSET_SLACK && v < -OFFSET_SLACK) || (u < -OFFSET_SLACK && v > OFFSET_SLACK);
+  // side: the point's side of e, already worked out.
+  const isOnEdge = (e, side, x, y) => Math.abs(side) <= OFFSET_SLACK && x >= e.minX && x <= e.maxX && y >= e.minY && y <= e.maxY;
+
+  // Whether two edges cross, touch or overlap: each straddles the other's line, or an end of one lies on the other.
+  function edgesMeet(s, t) {
+    onEdgesMeet();
+    const tA = sideOfEdge(s, t.ax, t.ay), tB = sideOfEdge(s, t.bx, t.by), sA = sideOfEdge(t, s.ax, s.ay), sB = sideOfEdge(t, s.bx, s.by);
+    return (isOpposite(tA, tB) && isOpposite(sA, sB)) ||
+      isOnEdge(s, tA, t.ax, t.ay) || isOnEdge(s, tB, t.bx, t.by) || isOnEdge(t, sA, s.ax, s.ay) || isOnEdge(t, sB, s.bx, s.by);
+  }
+
+  // Three corners or more, and no two edges that do not share a corner cross, touch or overlap. Two edges whose boxes
+  // do not meet cannot meet, so only the few pairs whose boxes do are compared in full.
+  function isSimplePolygon(points) {
+    const n = points.length, edges = polygonEdges(points);
+    if (n < 3) return false;
+    for (let i = 0; i < n; i++) {
+      // The last edge shares the first edge's first corner.
+      for (let j = i + 2; j < (i === 0 ? n - 1 : n); j++) if (boxesMeet(edges[i], edges[j]) && edgesMeet(edges[i], edges[j])) return false;
+    }
+    return true;
+  }
+
+  // The cutting line: a clean outline (as Q.cutPlan.cleanOutline gives it) moved out by distance, above 0, as
+  // { points, flats }: its corners in the outline's own direction, starting where the first edge it keeps starts, and
+  // how many points it cut flat. Null when the moved outline overlaps itself.
+  function offsetOutline(points, distance) {
+    const sign = Math.sign(signedArea(points));
+    const corners = cleanedCorners(offsetEdges(points, distance, sign), distance, sign);
+    if (!corners) return null;
+    const cutting = corners.flatMap((c) => c.points);
+    return isSimplePolygon(cutting) ? { points: cutting, flats: corners.filter((c) => c.isFlat).length } : null;
+  }
+
   // ---- Snapping: the static corner nearest to any moving corner ----
   // Static corners closer than this each way are one snap target.
   const SNAP_MERGE = 1e-3;
@@ -531,6 +669,8 @@
     nearestSnap,
     polygonArea,
     signedArea,
+    offsetOutline,
+    OFFSET_MITRE_LIMIT,
     SHAPE_TYPES,
     MIN_SHAPE_COUNT,
     MAX_SHAPE_COUNT,

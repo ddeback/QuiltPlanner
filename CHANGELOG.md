@@ -7,6 +7,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- **Cutting guide:** Print templates prints every template piece at full size: its cutting and
+  sewing lines, a grain arrow, and a 1″ test square on each page to measure first. A reversed piece
+  says to cut it with the template turned over, and the guide's check says which templates are too
+  big to print. Tips' `cut with a template` names it.
+
+### Changed
+
+- **Cutting guide:** a template's patch size follows its cutting line. A point sharper than about
+  29° is cut flat one seam allowance beyond its tip, so a few sharp shapes (a tall thin triangle, a
+  star with narrow points, a Drunkard's Path whose curve reaches the corners) fit a smaller patch.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added
