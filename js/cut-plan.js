@@ -98,7 +98,7 @@
   // with its values in the order its list offers them, the first being the kind's default.
   const SEWING_RULES = Object.freeze({
     triangles: Object.freeze(['cut', 'sew', 'sewAndTrim']),
-    triangleSquares: Object.freeze(['twoAtATime', 'eightAtATime']),
+    triangleSquares: Object.freeze(['twoAtATime', 'eightAtATime', 'oneAtATime']),
     flyingGeese: Object.freeze(['fourAtATime', 'stitchAndFlip']),
   });
 
@@ -862,8 +862,9 @@
 
   // ---------------------------------------------------------------- sizes for sewing first
   // Each way of sewing a kind of set: made, what one sewing gives; cutAfter, whether the sewn squares are cut on the
-  // diagonal after sewing; n, for a way that does, the pieces its square is cut into along each side before its diagonals
-  // (each square it makes gets TRIM_MARGIN to trim, so its cut takes n of them under trim to size); parts, each cut's
+  // diagonal after sewing; n, for a way whose sewn pieces are trimmed to size, how many TRIM_MARGINs its cut takes under
+  // trim to size: the pieces its square is cut into along each side before any diagonal (2 for eight at a time, cut in
+  // half across and down first; 1 for the rest, one at a time included); parts, each cut's
   // fabric of the set (of), pieces per sewing and fabric (count, or 'corners' for a corners set's own number) and exact
   // size before rounding (exact); trimTo and centre, functions or null.
   // Every function takes sewnCut's args. A new way is one more entry here; sewnCut reads them all alike.
@@ -900,6 +901,14 @@
       eightAtATime: {
         made: 8, cutAfter: true, n: 2,
         parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(2 * onceCutSide(finished[0], seam)) } },
+        trimTo: finishedPlusSeams, centre: null,
+      },
+      // Two squares of the triangle square's size, one of each fabric, sewn on the diagonal as stitch and flip sews; both
+      // are cut a seam allowance past the seam and the top one pressed open over it. Nothing is cut after sewing, but
+      // under trim to size the squares are cut larger and the triangle square trimmed, as the source advises beginners.
+      oneAtATime: {
+        made: 1, cutAfter: false, n: 1,
+        parts: { square: { of: 'each', count: 1, exact: finishedPlusSeams } },
         trimTo: finishedPlusSeams, centre: null,
       },
     },
@@ -965,9 +974,9 @@
   };
 
   // The cuts for sewing a set one way: { made, parts, trimTo, trimmed, centre }, each part { cutW, cutH, count }.
-  // args: { set, way, finished, seam, trim, corners, leg }. A part is cut to the next ⅛″; with trim, a way that cuts on
-  // the diagonal after sewing (its n) cuts it larger, to the next ¼″ past n margins, and its squares are trimmed to
-  // trimTo after sewing (trimmed). Stitch and flip and corners are cut exact whatever trim says.
+  // args: { set, way, finished, seam, trim, corners, leg }. A part is cut to the next ⅛″; with trim, a way with n cuts it
+  // larger, to the next ¼″ past n margins, and its squares are trimmed to trimTo after sewing (trimmed), whether or not
+  // it cuts on the diagonal after sewing. Stitch and flip and corners have no n, so they are cut exact whatever trim says.
   function sewnCut(args) {
     const way = SEWN_WAYS[args.set] && SEWN_WAYS[args.set][args.way];
     if (!way) throw new Error('No way of sewing ' + args.set + ' called ' + args.way);

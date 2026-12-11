@@ -1300,11 +1300,16 @@
     return 'Put each ' + fabricWords(g.fabrics[0]) + ' ' + square + ' on ' + withArticle(fabricWords(g.fabrics[1])) + ' ' + square + ', right sides together.';
   }
 
-  // What the last cut of a way that cuts after sewing gives, pressed open ("2 triangle squares"): each at its size with its
-  // seam allowance; or, cut to trim to size, each trimmed to that size with the ruler placed as placing says.
-  function pressedOpenText(g, made, placing) {
+  // How the words after a count of made things name them: "it" for one, "each" for more.
+  const itOrEach = (count) => (count === 1 ? 'it' : 'each');
+
+  // What the last step of a way gives, pressed open (count, and made as count says it: "2 triangle squares", "1 triangle
+  // square"): each, or the one, at its size with its seam allowance; or, cut to trim to size, trimmed to that size with
+  // the ruler placed as placing says.
+  function pressedOpenText(g, count, made, placing) {
     const size = trimmedSize(g.trimTo);
-    return made + (g.trimmed ? '. Trim each to ' + size + ', ' + placing + '.' : ', each ' + size + ' with its seam allowance.');
+    if (g.trimmed) return count + ' ' + made + '. Trim ' + itOrEach(count) + ' to ' + size + ', ' + placing + '.';
+    return count + ' ' + made + ', ' + (count === 1 ? '' : 'each ') + size + ' with its seam allowance.';
   }
 
   // Where the ruler goes to trim a triangle square, an hourglass square and a flying goose.
@@ -1314,7 +1319,7 @@
 
   // The last step of an hourglass of two fabrics or three: two triangle squares sewn across their seam and cut apart.
   const hourglassLastStep = (g, seam) => 'Draw a line from corner to corner across the seam, sew ' + F(seam) +
-    ' from it on both sides, cut on the line and press open: ' + pressedOpenText(g, '2 hourglass squares', hourglassPlacing(g));
+    ' from it on both sides, cut on the line and press open: ' + pressedOpenText(g, 2, 'hourglass squares', hourglassPlacing(g));
 
   // A flying geese block's heading: how many, the goose's fabric with the sides', which way.
   const geeseHeading = (g, way) => geeseText(g.needed) + ', ' + fabricWords(g.fabrics[0]) + ' with side triangles of ' + fabricWords(g.fabrics[1]) +
@@ -1347,7 +1352,7 @@
           pairOfSquaresStep(g),
           'Draw a line from corner to corner on the back of the lighter square.',
           'Sew ' + F(seam) + ' from the line on both sides.',
-          'Cut on the line and press open: ' + pressedOpenText(g, '2 triangle squares', TRIANGLE_SQUARE_PLACING),
+          'Cut on the line and press open: ' + pressedOpenText(g, 2, 'triangle squares', TRIANGLE_SQUARE_PLACING),
         ],
         closing: (g) => madeText(g, 'pair', 'triangle square'),
       },
@@ -1357,7 +1362,19 @@
           pairOfSquaresStep(g),
           'Draw both lines from corner to corner on the back of the lighter square.',
           'Sew ' + F(seam) + ' from both lines on both sides.',
-          'Cut the square in half across and down, then on both lines, and press open: ' + pressedOpenText(g, '8 triangle squares', TRIANGLE_SQUARE_PLACING),
+          'Cut the square in half across and down, then on both lines, and press open: ' + pressedOpenText(g, 8, 'triangle squares', TRIANGLE_SQUARE_PLACING),
+        ],
+        closing: (g) => madeText(g, 'pair', 'triangle square'),
+      },
+      // Sewn on the line, as stitch and flip is, but its own words: two squares of one size have no single corner to trim,
+      // so step 3 cuts through both on one side of the seam (either works) and presses the top square open over it.
+      oneAtATime: {
+        heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'one at a time'),
+        steps: (g, seam) => [
+          pairOfSquaresStep(g),
+          'Draw a line from corner to corner on the back of the lighter square, and sew on the line.',
+          'Cut through both squares ' + F(seam) + ' from the seam, on either side, and throw away the two triangles you cut off. Press the top square open over the seam: ' +
+            pressedOpenText(g, 1, 'triangle square', TRIANGLE_SQUARE_PLACING),
         ],
         closing: (g) => madeText(g, 'pair', 'triangle square'),
       },
@@ -1409,7 +1426,7 @@
             'Draw a line from corner to corner across both small squares, sew ' + F(seam) + ' from the line on both sides, and cut on the line.',
             'Press the small triangles open. Put ' + withArticle(side) + ' ' + small + ' on the corner of each large triangle, right sides together.',
             'Draw a line on it from the corner of the large triangle to the point between the two small triangles, sew ' + F(seam) +
-              ' from the line on both sides, cut on the line and press open: ' + pressedOpenText(g, '4 flying geese', goosePlacing(g, seam)),
+              ' from the line on both sides, cut on the line and press open: ' + pressedOpenText(g, 4, 'flying geese', goosePlacing(g, seam)),
           ];
         },
         closing: (g) => madeText(g, 'large square', 'flying goose', 'flying geese'),
@@ -2027,11 +2044,11 @@
   };
 
   // The side panel's line for pieces sewn first alike (sewnAs, one of Q.cutPlan.sewnPieces' answers): what one sewing
-  // starts from and makes, what each is trimmed to when cut to trim to size, and what finishes at what size. Names
+  // starts from and makes, what each (or the one) is trimmed to when cut to trim to size, and what finishes at what size. Names
   // without letters, as the panel has no letters.
   function sewnCutLine(sewnAs, state, seam) {
     const names = new Map(state.fabrics.map((f) => [f.id, f.name])), cut = sewnAs.cut, words = SEWN_LINES[sewnAs.set];
-    const trim = cut.trimmed ? '; trim each to ' + trimmedSize(cut.trimTo) : '';
+    const trim = cut.trimmed ? '; trim ' + itOrEach(cut.made) + ' to ' + trimmedSize(cut.trimTo) : '';
     return 'Sewn first: ' + words.makes(cut, sewnAs.fabricIds.map((id) => names.get(id))) + trim + '. ' +
       words.finishing(cut) + ' finishes ' + sizes(sewnAs.finished) + ' once the ' + F(seam) + ' seams are sewn.';
   }

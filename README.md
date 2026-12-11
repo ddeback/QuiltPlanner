@@ -102,7 +102,7 @@ files you save.
     that saves a strip, the guide has you cut it there: the row says where its cuts come from, and the
     row above says what to cut for it.
   - **Sew first**: set *Triangles* to *Sew first* and the guide cuts squares to sew into triangle
-    squares (two or eight at a time), hourglass squares, flying geese (four at a time, or stitch and
+    squares (two, eight or one at a time), hourglass squares, flying geese (four at a time, or stitch and
     flip) and corners, instead of cutting each triangle; a *Sew first* section says how, step by
     step, and *see Sew first* in a sewn row takes you there. *Sew first, trim to size* cuts a little
     larger and has you trim each one. The guide says when sewing first changes an amount and which

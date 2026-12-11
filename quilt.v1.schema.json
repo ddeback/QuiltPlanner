@@ -277,7 +277,8 @@
             "triangleSquares": {
               "enum": [
                 "twoAtATime",
-                "eightAtATime"
+                "eightAtATime",
+                "oneAtATime"
               ]
             },
             "flyingGeese": {
@@ -287,7 +288,7 @@
               ]
             }
           },
-          "description": "How the cutting guide makes triangles: cut from squares, or sewn first (two at a time, eight at a time, four at a time, stitch and flip), with squares cut exact or to trim to size. Quilt Designer writes only choices that are not the default (the first of each list), and omits the object when it is empty."
+          "description": "How the cutting guide makes triangles: cut from squares, or sewn first (two at a time, eight at a time, one at a time, four at a time, stitch and flip), with squares cut exact or to trim to size. Quilt Designer writes only choices that are not the default (the first of each list), and omits the object when it is empty."
         },
         "blocks": {
           "type": "array",

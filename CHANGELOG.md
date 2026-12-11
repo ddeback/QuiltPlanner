@@ -22,6 +22,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   whole block and a second click one piece; a piece moved, turned, mirrored, resized or deleted in
   one block changes the same way in every block. *Unlink* frees blocks to change on their own. An
   older version opens such a quilt and shows every piece.
+- **Sew first:** One at a time for triangle squares: a square of each fabric cut to the finished
+  size plus two seam allowances, sewn on the diagonal and trimmed, for a few triangle squares or a
+  print that must point one way. With trim to size the squares are cut a little larger.
 - **Tips:** Linked block, On point and Setting triangle among the Quilting words.
 
 ### Changed
