@@ -8,7 +8,7 @@
 
 [Quick start](#quick-start) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Saving](#saving-your-work) · [Develop](#development) · [Host it](#hosting)
 
-<img src=".github/screenshot.png" width="860" alt="Quilt Designer with an Ohio Star and Churn Dash quilt on the canvas, the shape library on the left and the quilt's settings on the right">
+<img src=".github/screenshot.png" width="860" alt="Quilt Designer with an Ohio Star quilt on the canvas, with sashing, cornerstones and a border, the shape library on the left and the quilt's settings on the right">
 
 </div>
 
@@ -168,7 +168,7 @@ files you save.
   once it has been opened.
 - **Handbook**: step-by-step help on the [project wiki](https://github.com/ddeback/QuiltPlanner/wiki),
   linked from Tips.
-- **Quilting words**: Tips explains 27 words the app and the cutting guide use (finished size,
+- **Quilting words**: Tips explains 36 words the app and the cutting guide use (finished size,
   seam allowance, fat quarter, joined, odd size, what is left of a strip, value, …); the guide's *What the words mean* opens
   them. They work offline.
 
@@ -204,7 +204,7 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
   is stored and whether the browser has promised to keep it.
 - **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
   computer. A quilt saved by this version opens in this version or later, and quilts saved by older
-  versions open here too.
+  versions open here too. [QUILT_FORMAT.md](QUILT_FORMAT.md) describes what a `.quilt` file holds.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
   instead.
 - **If your saved quilt can't be read** when the app starts, you get a blank quilt and a banner.
