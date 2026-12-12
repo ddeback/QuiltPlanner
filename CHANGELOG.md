@@ -11,21 +11,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - **Change:** a border, the sashing and a grid of linked blocks can be changed after they are laid.
   Select a piece of one and choose *Change border*, *Change sashing* or *Change blocks* in the side
-  panel, or choose it from the list under Whole quilt in the Quilt panel, which names each border,
-  the sashing and each grid of blocks. The dialog that laid it opens filled in: a border changes its
-  width and fabric, the sashing its width, fabric and cornerstones, and a grid of blocks how many go
-  across and down, its Setting and Layout, and the fabric of its plain blocks and setting triangles.
-  *Remove this border* and *Remove sashing* take them away. The line says what the quilt becomes
-  before Apply, and each change is one undo step. While the layout is locked, Change still opens, for
-  the fabrics only.
-- **Unlink:** *Change blocks* unlinks a whole grid of blocks, *Change sashing* the sashing with its
-  grid, and *Change border* a border with every border inside it. Each asks first, saying what will
-  become plain pieces, and nothing moves. The side panel's *Unlink* frees the selected blocks as
-  before, and with a whole grid selected it unlinks the whole grid; blocks freed from a grid that
-  stays keep their place in it, and move with it when the whole grid moves.
-- **Blocks:** a whole grid of blocks moves as one: select a piece of it, choose *Select the whole
-  grid* in the side panel, and drag. Dragged past the quilt's right or bottom edge, it makes the quilt
-  bigger.
+  panel, or choose it from the list under Whole quilt in the Quilt panel, which names each border, the
+  sashing and each grid of blocks. The dialog that laid it opens filled in: a border changes its width
+  and fabric, the sashing its width and fabric and its cornerstones and their fabric, and a grid of
+  blocks how many go across and down, its Setting and Layout, and the fabric of its plain blocks and
+  setting triangles. *Remove this border* and *Remove sashing* take them away. The line says what the
+  quilt becomes before Apply, and each change is one undo step. While the layout is locked, Change
+  still opens, for the fabrics only.
+- **Unlink:** *Change blocks* unlinks a whole grid of blocks, *Change sashing* the grid of linked
+  blocks with its sashing, and *Change border* a border with every border inside it. Each asks first,
+  saying what will become plain pieces, and nothing moves. Sashing laid between drawn pieces has no
+  *Unlink…*: *Remove sashing* gives the pieces back. With a whole grid selected, the side panel's
+  *Unlink* unlinks the whole grid, and after any Unlink there a toast says it is done, with Ctrl+Z to
+  undo.
+- **Linked blocks:** a whole grid of blocks moves as one: select a piece of it, choose *Select the
+  whole grid* in the side panel, and drag. Dragged past the right or bottom edge of the part inside the
+  borders (the whole quilt when it has none), it makes the quilt bigger, and any border moves out.
 
 ### Changed
 
@@ -33,24 +34,29 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   version or later; an older version says such a file is not a Quilt Designer project. Every quilt
   saved by an older version still opens here, with nothing moved and no fabric changed.
 - **Laid pieces:** the strips of a border or of the sashing, the cornerstones, the plain blocks and the
-  setting triangles stay where their border, sashing or grid of blocks lays them. Each can still take
-  a fabric of its own, but moving, turning, resizing or deleting one on its own is refused, and the
-  message names the Change that changes it. Deleting every strip of a border removes the border and
-  the quilt shrinks; deleting all the sashing closes the gaps. A drag on pieces that cannot move pans
-  the quilt, as a drag does while the layout is locked.
-- **Shape library:** the shapes that borders, sashing, plain blocks and setting triangles are cut from
-  no longer fill the library, and editing or removing a library shape no longer changes them. A strip,
-  plain block or setting triangle that is copied, duplicated or pasted becomes an ordinary piece on a
-  library shape of its outline, added to the library when it has none.
+  setting triangles stay where their border, sashing or grid of blocks lays them. Each can still take a
+  fabric of its own, but moving, turning, mirroring, resizing or deleting one on its own is refused,
+  and the message names the Change that changes it. Deleting every strip of a border removes the border
+  and the quilt shrinks; deleting all the sashing, strips and cornerstones together, closes the gaps. A
+  drag on pieces that cannot move pans the quilt, as a drag does while the layout is locked.
+- **Shape library:** the shapes that borders, sashing, cornerstones, plain blocks and setting triangles
+  are cut from no longer fill the library, and editing or removing a library shape no longer changes
+  them. A strip, cornerstone, plain block or setting triangle that is copied, duplicated or pasted
+  becomes an ordinary piece on a library shape of its outline, added to the library when it has none.
 - **Linked blocks:** a whole linked block stays in its grid: a drag on it pans the quilt, and the
   message says to *Unlink* it to move it on its own. It still turns or mirrors where it keeps filling
-  its place: any block by a half turn or mirrored, a square block by a quarter turn.
-- **Linked blocks:** a whole block that is pasted or duplicated stays linked, as a grid of one block
-  that drags on its own. When it lands past the quilt's edge, the quilt grows to take it in.
+  its place, any block by a half turn and a square block by a quarter turn; any other turn is refused.
+  Blocks freed by the side panel's *Unlink* stay in their grid's cells and move with the whole grid,
+  and *Repeat as a block* refuses them: "Pieces freed by Unlink stay in their grid: to repeat them,
+  click Change blocks in the Quilt panel, then Unlink". A whole block that is pasted or duplicated
+  stays linked, as a grid of one block that drags on its own; past the right or bottom edge of the part
+  inside the borders, the quilt grows to take it in, and any border moves out.
 - **Sashing:** *Add sashing* works after a border, inside it. On a grid of linked blocks it goes
   between the grid's blocks and no longer asks how many there are, and on blocks that have sashing it
-  opens *Change sashing*. Sashing over two grids of blocks, or over a grid with pieces lying on its
-  blocks, is refused, and the message says what to unlink or move first.
+  opens *Change sashing*. Sashing over two grids of blocks is refused, and so is sashing on a grid with
+  loose pieces lying over its blocks or where the sashing would spread them; each message says what to
+  unlink, move or delete first. Drawn pieces that sashing goes between stay in its grid, and *Repeat as
+  a block* refuses them until the sashing is removed.
 - **Borders:** *Add a border* says when the quilt has a border already, and points to *Change border*
   to widen it. *Repeat as a block* in a quilt with a border pushes the border outward. *Remove this
   border* says when a loose piece then reaches outside the quilt, and *Add sashing* refuses loose
@@ -67,10 +73,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   Repeat and Add sashing laid them, so Change works on them. A block dragged away from the others
   opens as a grid of its own, still linked. A block turned so that it fits no place in a grid, or
   recoloured on its own in an older version, opens as plain pieces where it lies, and the notice says
-  how many.
-- **Opening a quilt:** the borders of a quilt from an older version, and its sashing unless it lies
-  between linked blocks, stay plain pieces, which Change does not reach. The handbook says how to lay
-  such a border again so that it can be changed.
+  how many. The borders of a quilt from an older version, and its sashing unless it lies between
+  linked blocks, stay plain pieces, which Change does not reach. The handbook says how to lay such a
+  border again so that it can be changed.
 - **Samples:** Churn Dash, Sawtooth Star and Ohio Star are the blocks alone, with no sashing and no
   border, so each is 36″ × 36″ and its fabric amounts and cutting guide change.
 

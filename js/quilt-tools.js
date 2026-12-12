@@ -66,7 +66,7 @@
   function anotherBorderText(state) {
     const count = state.layout.borders.length;
     if (!count) return '';
-    const which = ORDINALS[count] || `number ${count + 1}`, article = /^[aeiou]/.test(which) ? 'an' : 'a';
+    const which = ORDINALS[count], article = /^[aeiou]/.test(which) ? 'an' : 'a';
     const there = count === 1 ? 'the one there' : 'one there';
     return `This adds ${article} ${which} border. To widen ${there}, select it and click Change border. `;
   }
@@ -81,13 +81,15 @@
     return `Cut ${what} ${Q.cutPlan.formatInches(cut)} wide.${isResized ? ` The quilt becomes ${sizeText(quiltWidth, height)}.` : ''}`;
   }
 
-  // Apply's count of the pieces the view would hold runs here too, so the line never promises a border Apply refuses.
+  // Apply's count of the pieces the view would hold runs here too, so the line never promises a border Apply refuses. The
+  // border adds its strips and moves nothing else in or out, so the count is the quilt's and the strips': the view is
+  // not laid just to count them.
   function borderLine(state, raw) {
     const width = parseInches(raw);
     if (width === null) return refusalLine(TYPE_A_SIZE);
     const change = Q.borders.addBorder(state, { width, fabricId: null }, lineUid);
     if (!change.ok) return refusalLine(change.message, change.pieceIds);
-    const tooMany = Q.quiltEdits.countRefusal(Q.layout.view(change.tree, state.shapes), state);
+    const tooMany = Q.quiltEdits.pieceCountRefusal(state.pieces.length + change.added.length, state);
     if (tooMany) return refusalLine(tooMany);
     return plainLine(anotherBorderText(state) + cutText(state, 'strips', width, change.tree.layout) + piecesGapText(state));
   }

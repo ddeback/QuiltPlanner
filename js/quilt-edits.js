@@ -82,16 +82,20 @@
     return tooManyCorners ? 'That shape has too many corners.' : null;
   }
 
-  // A count as the refusals write it: 20,001.
-  const countText = (count) => count.toLocaleString('en-GB');
+  // A count as the refusals write it, its figure with thousands commas: 20,001.
+  const figureText = (count) => count.toLocaleString('en-GB');
 
-  // The message for a change that adds pieces past Q.layout.MAX_LAID_PIECES, or null. A quilt already past it still
-  // opens, and its pieces still move, turn and go: only a change that makes the quilt hold more pieces is refused.
-  function countRefusal(seen, state) {
-    const count = seen.pieces.length, max = Q.layout.MAX_LAID_PIECES;
+  // The message for a change that makes the quilt hold `count` pieces, more than Q.layout.MAX_LAID_PIECES, or null. A
+  // quilt already past it still opens, and its pieces still move, turn and go: only a change that makes the quilt hold
+  // more pieces is refused. A dialog that knows how many pieces its change adds asks this, and so does not lay the view.
+  function pieceCountRefusal(count, state) {
+    const max = Q.layout.MAX_LAID_PIECES;
     if (count <= max || count <= state.pieces.length) return null;
-    return `That would make ${countText(count)} pieces: the most a quilt can hold is ${countText(max)}`;
+    return `That would make ${figureText(count)} pieces: the most a quilt can hold is ${figureText(max)}`;
   }
+
+  // The same for the view `seen` the change makes.
+  const countRefusal = (seen, state) => pieceCountRefusal(seen.pieces.length, state);
 
   // The change's quilt fields laid over the quilt; a field given as undefined is taken off.
   function setQuiltFields(quilt, fields = {}) {
@@ -141,7 +145,7 @@
   // The centre's side for a typed whole-quilt side: the side less both sides' borders (design §9.2). Refused when that
   // leaves the centre under MIN_CENTRE_SIDE, saying how much the borders take.
   function centreSide(layout, side, word) {
-    const borders = 2 * Q.layout.bordersWidth(layout), centre = Q.geo.round(side - borders);
+    const borders = 2 * Q.layout.bordersWidth(layout.borders), centre = Q.geo.round(side - borders);
     if (centre >= MIN_CENTRE_SIDE) return { centre };
     const f = Q.cutPlan.formatInches;
     return { refusal: { ok: false, message: `The borders take ${f(borders)}: the quilt must be at least ${f(borders + MIN_CENTRE_SIDE)} ${word}` } };
@@ -281,7 +285,7 @@
   }
 
   function cornerOnQuilt(state, box, { at, afterIds = [], centre }) {
-    const q = state.quilt, inset = Q.layout.bordersWidth(state.layout);
+    const q = state.quilt, inset = Q.layout.bordersWidth(state.layout.borders);
     if (at) {
       const step = q.snapStep || 0.25;
       return [snapTo(at[0] - box.w / 2, step), snapTo(at[1] - box.h / 2, step)];
@@ -330,8 +334,7 @@
     const placed = withLoosePlaced({ ...centre, grids: centre.grids.concat(grids) }, loose, shapes, state.blocks);
     const grown = grownCentre(placed, grids, state.blocks);
     if (grown.width !== centre.width || grown.height !== centre.height) {
-      const quilt = Q.layout.quiltSize({ ...state.layout, centre: grown });
-      const tooBig = Q.borders.tooBig(quilt.width, quilt.height);
+      const tooBig = Q.borders.quiltTooBig({ ...state.layout, centre: grown });
       if (tooBig) return tooBig;
     }
     const added = moved.map((piece) => idOf.get(piece)), notice = pastLimit ? { notice: gridLimitNotice(pastLimit) } : {};
@@ -340,11 +343,12 @@
 
   // What a change says of the whole blocks it added loose because the quilt holds the most grids it can.
   const gridLimitNotice = (count) =>
-    `${countText(count)} ${count === 1 ? 'block was' : 'blocks were'} left unlinked: the most a quilt can hold is ${countText(Q.layout.MAX_GRIDS)} grids`;
+    `${figureText(count)} ${count === 1 ? 'block was' : 'blocks were'} left unlinked: the most a quilt can hold is ${figureText(Q.layout.MAX_GRIDS)} grids`;
 
   // Each piece's shape in the library (design §7.6): its own, or for a piece on a layout shape the library's own of that
   // outline, else a new one with the layout shape's name, listed in `made`. The outline is the piece's `outline`, as
-  // clipboardOf carries it, else its layout shape's in the quilt.
+  // clipboardOf carries it, else its layout shape's in the quilt. Adding a group (paste, duplicate) and both Unlinks
+  // (a border's, a grid's) cut their pieces from the shapes this gives; `shapeIdOf` takes the piece itself.
   function libraryShapes(state, pieces, uid) {
     const { shapeFor, made } = shapeMaker(state.shapes, uid), ids = new Map();
     for (const piece of pieces) {
@@ -895,8 +899,7 @@
     const change = editPieces(state, idsOutside(state, ids, whole), (given) => movePieces(given, dx, dy), ids);
     if (!change.ok || (!dx && !dy)) return change;
     const tree = withGridsMoved(change.tree, whole, dx, dy), { centre } = tree.layout, was = state.layout.centre;
-    const quilt = Q.layout.quiltSize(tree.layout);
-    const tooBig = (centre.width !== was.width || centre.height !== was.height) && Q.borders.tooBig(quilt.width, quilt.height);
+    const tooBig = (centre.width !== was.width || centre.height !== was.height) && Q.borders.quiltTooBig(tree.layout);
     return tooBig || { ...change, tree };
   }
 
@@ -1027,12 +1030,16 @@
     pieceRefusal,
     // Apply's refusal of a view holding more pieces than a quilt can, for the same reason (Repeat, Add sashing).
     countRefusal,
+    pieceCountRefusal,
+    // How every refusal writes a count, so Q.borders' refusal of the pieces one change adds writes its count alike.
+    figureText,
     canvasSize,
     canvasSide: CANVAS_SIDE,
     // Resize keeps the centre to the side a typed size keeps it to.
     MIN_CENTRE_SIDE,
     // Shapes
     shapeMaker,
+    libraryShapes,
     addShape,
     replaceShape,
     removeShape,

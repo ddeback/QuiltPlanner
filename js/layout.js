@@ -32,8 +32,9 @@
   // ---------------------------------------------------------------- the centre's frame
   // The tree keeps the centre's loose pieces and grids measured from the centre's own corner; the view lays them inside
   // the borders (Q.laying.inBorders). These take a place on the quilt, where the view draws it, back to the centre.
-  const bordersWidth = (layout) => layout.borders.reduce((sum, border) => sum + border.width, 0);
-  const inCentre = (layout, length) => (layout.borders.length ? Q.geo.round(length - bordersWidth(layout)) : length);
+  // bordersWidth is what the borders take on one side, of a layout's or of the ones a resize would give it.
+  const bordersWidth = (borders) => borders.reduce((sum, border) => sum + border.width, 0);
+  const inCentre = (layout, length) => (layout.borders.length ? Q.geo.round(length - bordersWidth(layout.borders)) : length);
 
   // View pieces measured in the centre, as new objects; the same array when there is no border.
   const piecesInCentre = (layout, pieces) => (layout.borders.length

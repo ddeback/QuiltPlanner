@@ -98,6 +98,10 @@
   const UNTITLED = 'Untitled quilt';
   // A quilt's name as it opens: the text given, when it is text with something in it.
   const nameOrUntitled = (value) => (typeof value === 'string' && value.trim() !== '' ? value : UNTITLED);
+  // A shape's or fabric's name as it opens: the text given, else the name the shape builder or the fabric library gives
+  // one left unnamed, silently. A name the format holds is text.
+  const UNNAMED_SHAPE = 'Shape', UNNAMED_FABRIC = 'Fabric';
+  const nameOr = (value, unnamed) => (typeof value === 'string' ? value : unnamed);
 
   // ---------------- state ----------------
   // The quilt as §7.8 of the format 2 design has it: the tree (blocks, layout, order) is the truth; pieces, shapes and
@@ -558,17 +562,35 @@
     const n = finiteOr(value, 0);
     return n > 0 ? n : fallback;
   };
+  // A length that can be cut: finite and above 0 at the 0.0001″ Q.geo.round keeps lengths to, so at least 0.00005″. A
+  // thinner one is cut from a shape of no size.
+  const isCuttable = (length) => Number.isFinite(length) && Q.geo.round(length) > 0;
+  const cuttableOr = (value, fallback) => {
+    const n = finiteOr(value, 0);
+    return isCuttable(n) ? n : fallback;
+  };
+
+  // A record's own fields that `known` lists, in the record's order. The format keeps no other field on a record but the
+  // quilt and a print placement (the fix plan's call 1), and no key it lists names an object's prototype, which a later
+  // copy made by Object.assign or for…in would set a prototype from.
+  const knownFieldsOf = (record, known) => Object.fromEntries(Object.entries(record).filter(([key]) => known.includes(key)));
+
   // A quoted number ("0.5") becomes its number; any other value is returned as it is. A blank string is left alone:
   // Number('') is 0, which the guide would clamp to the setting's minimum (a 20″ fabric width), not its default.
   const isQuotedNumber = (value) => typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value));
   const unquoted = (value) => (isQuotedNumber(value) ? Number(value) : value);
+
+  // The fields the format stores on a piece and on a block's part, and on a block definition.
+  const PIECE_FIELDS = Object.freeze(['id', 'shapeId', 'fabricId', 'x', 'y', 'rotation', 'scale', 'flipX', 'flipY', 'fill']);
+  const DEFINITION_FIELDS = Object.freeze(['id', 'name', 'width', 'height', 'parts']);
 
   // A hand-edited or damaged project could be drawn at one size, place, angle or hand and planned at another, and `+`
   // joins a quoted number instead of adding it ("1.5" + 4 is "1.54"). Each value goes through Number() (so "2" is 2):
   // a scale must be finite, above 0 and at most Q.geo.MAX_PIECE_SCALE, else 1; a position must be within
   // Q.geo.MAX_COORDINATE of 0, else 0; an angle must be finite, else 0; a flip below 0 is -1, else 1. A piece put back
   // from a finite position or scale past those limits is counted in repairs.piecesPutBack, once: the quilter placed it
-  // somewhere, and a far-off piece stalls the snap and overlap searches. A print placement is repaired by repairFill.
+  // somewhere, and a far-off piece stalls the snap and overlap searches. A print placement is repaired by repairFill. Its
+  // other fields are kept as v1 kept them, as the v1 upgrade reads them (pieceAsStored drops what the format lacks).
   function repairPiece(piece, repairs) {
     const flip = (v) => (Number(v) < 0 ? -1 : 1);
     const x = finiteOr(piece.x, 0), y = finiteOr(piece.y, 0), scale = positiveOr(piece.scale, 1);
@@ -587,15 +609,30 @@
     return repaired;
   }
 
+  // A piece or part as the format stores it: only PIECE_FIELDS (so no link to a block), a missing shape or fabric as
+  // none (null), as the app reads one, and a print placement only when it is an object. The piece itself when it is
+  // already so: opening a big quilt copies no piece it need not.
+  const isStoredPiece = (piece) =>
+    hasOwn(piece, 'shapeId') && hasOwn(piece, 'fabricId') && (!hasOwn(piece, 'fill') || isPlainObject(piece.fill)) &&
+    Object.keys(piece).every((key) => PIECE_FIELDS.includes(key));
+  function pieceAsStored(piece) {
+    if (isStoredPiece(piece)) return piece;
+    const stored = knownFieldsOf(piece, PIECE_FIELDS);
+    for (const key of ['shapeId', 'fabricId']) if (!hasOwn(stored, key)) stored[key] = null;
+    if (!isPlainObject(stored.fill)) delete stored.fill;
+    return stored;
+  }
+
   // A print placement's four fields each go through Number(): a finite result is kept as a number ("2" becomes 2), any
-  // other value is removed so the reader's default applies (a string makes the drawing's pattern attributes NaN).
-  // Fields this version does not know are kept.
+  // other value is removed so the reader's default applies (a string makes the drawing's pattern attributes NaN). A zoom
+  // is kept only above 0, as the format's is. Fields this version does not know are kept.
   const FILL_FIELDS = ['zoom', 'rotation', 'offsetX', 'offsetY'];
+  const isFillValue = (key, n) => Number.isFinite(n) && (key !== 'zoom' || n > 0);
   function repairFill(fill) {
     const repaired = { ...fill };
     for (const key of FILL_FIELDS) {
       const n = Number(repaired[key]);
-      if (Number.isFinite(n)) repaired[key] = n;
+      if (isFillValue(key, n)) repaired[key] = n;
       else delete repaired[key];
     }
     return repaired;
@@ -638,17 +675,18 @@
   const MAX_STORED_SIDE = 1000;
   const MIN_STORED_STEP = 1 / 64;
 
-  // The quilt the same way: its width and height must be finite and above 0, else the default quilt's, and a side over
-  // MAX_STORED_SIDE becomes MAX_STORED_SIDE, counted in repairs.sidesReduced. Its grid size and snap step must be at
-  // least MIN_STORED_STEP, else the default quilt's, uncounted: such a step was never usable. A cutting setting that is
-  // a quoted number becomes its number; any other value is left to Q.cutPlan.settings, which replaces what it cannot
-  // use. Its background and seam colour must be hex colours, else the default quilt's: they are written into markup.
-  // Each field of the guide's state it holds is cleaned by its own rule (GUIDE_STATE_REPAIRS), never counted.
+  // The quilt the same way: its width and height must be finite and can be cut (isCuttable), else the default quilt's,
+  // and a side over MAX_STORED_SIDE becomes MAX_STORED_SIDE, counted in repairs.sidesReduced. Its grid size and snap step
+  // must be at least MIN_STORED_STEP, else the default quilt's, uncounted: such a step was never usable. A cutting
+  // setting that is a quoted number becomes its number; any other value is left to Q.cutPlan.settings, which replaces
+  // what it cannot use. Its background and seam colour must be hex colours, else the default quilt's: they are written
+  // into markup. Each field of the guide's state it holds is cleaned by its own rule (GUIDE_STATE_REPAIRS), never
+  // counted.
   function repairQuilt(quilt, repairs) {
     const fallback = defaultQuilt();
     const repaired = { ...fallback, ...quilt };
     for (const key of ['width', 'height']) {
-      const side = positiveOr(repaired[key], fallback[key]);
+      const side = cuttableOr(repaired[key], fallback[key]);
       if (side > MAX_STORED_SIDE) repairs.sidesReduced += 1;
       repaired[key] = Math.min(side, MAX_STORED_SIDE);
     }
@@ -729,13 +767,20 @@
 
   // A solid fabric's colour the same way, else a mid grey. A picture's width, in inches, must be a number above 0 (a
   // quoted number becomes its number), else DEFAULT_PICTURE_WIDTH, the width the drawing already falls back to. It is
-  // kept, not removed: the format requires it.
+  // kept, not removed: the format requires it. Only the fields FABRIC_RECORD_FIELDS lists for its kind are kept, and a
+  // boughtAs that is text, a unit this version does not know among them: the guide counts such a fabric by the yard. A
+  // name that is not text is the one the app gives a fabric left unnamed (nameOr).
   const DEFAULT_PICTURE_WIDTH = 6;
+  const FABRIC_RECORD_FIELDS = Object.freeze({
+    color: Object.freeze(['id', 'name', 'kind', 'color', 'boughtAs']),
+    image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs']),
+  });
   function repairFabric(fabric) {
-    if (!fabric) return fabric;
-    if (fabric.kind === 'color') return { ...fabric, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
-    if (fabric.kind === 'image') return { ...fabric, widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
-    return fabric;
+    if (!fabric || !hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
+    const fields = { ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]), name: nameOr(fabric.name, UNNAMED_FABRIC) };
+    if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
+    if (fabric.kind === 'color') return { ...fields, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
+    return { ...fields, widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
   }
 
   // An id that is not an Identifier is refused rather than remapped. A piece may have no fabric, and one without a shape
@@ -818,14 +863,17 @@
   }
 
   // The shape as the drawing can use it, or null when it cannot be redrawn: a built-in type's sizes can draw a point
-  // past the range (a polygon of side 1e308), which is no outline either.
+  // past the range (a polygon of side 1e308), which is no outline either. Only the fields SHAPE_FIELDS lists are kept,
+  // and a name that is not text is the one the app gives a shape left unnamed (nameOr).
+  const SHAPE_FIELDS = Object.freeze(['id', 'name', 'type', 'params', 'points']);
   function repairShape(shape, repairs) {
-    if (isOutline(shape.points)) return shape;
-    if (isBuiltInType(shape.type) && isPlainObject(shape.params)) {
-      const points = Q.geo.buildShape(shape.type, shape.params);
+    const fields = { ...knownFieldsOf(shape, SHAPE_FIELDS), name: nameOr(shape.name, UNNAMED_SHAPE) };
+    if (isOutline(fields.points)) return fields;
+    if (isBuiltInType(fields.type) && isPlainObject(fields.params)) {
+      const points = Q.geo.buildShape(fields.type, fields.params);
       if (isOutline(points)) {
         repairs.shapesRebuilt += 1;
-        return { ...shape, params: Q.geo.shapeParams(shape.type, shape.params), points };
+        return { ...fields, params: Q.geo.shapeParams(fields.type, fields.params), points };
       }
     }
     repairs.shapesRemoved += 1;
@@ -923,7 +971,21 @@
     const shapes = library.shapes.concat(added);
     const { quilt, pieces } = repairedLayout(data.quilt, storedPieces, shapes, repairs);
     const upgraded = Q.v1Upgrade.fromV1({ quilt, shapes, pieces }, repairs);
-    return { quilt: upgraded.quilt, shapes: upgraded.shapes, fabrics: library.fabrics.map(repairFabric), tree: upgraded.tree, added: added.length };
+    return { quilt: upgraded.quilt, shapes: upgraded.shapes, fabrics: library.fabrics.map(repairFabric), tree: treeAsStored(upgraded.tree), added: added.length };
+  }
+
+  // The upgraded tree as the format stores it: its definitions, their parts and its loose pieces hold only the format's
+  // fields. Dropped after the upgrade, not before: v0.7.x adopted no piece holding a field the format lacks into a slot
+  // (§12.3), and the upgrade reads every field a piece holds to keep that so. Its grids and slots hold only the
+  // format's fields already.
+  function treeAsStored(tree) {
+    const { centre } = tree.layout;
+    const definitionAsStored = (definition) => ({ ...knownFieldsOf(definition, DEFINITION_FIELDS), parts: definition.parts.map(pieceAsStored) });
+    return {
+      ...tree,
+      blocks: tree.blocks.map(definitionAsStored),
+      layout: { ...tree.layout, centre: { ...centre, pieces: centre.pieces.map(pieceAsStored) } },
+    };
   }
 
   // Format 2 (§11): Q.layoutChecks.readTree, whose typed shapes carry the outlines their sizes build, so the top-up
@@ -1038,6 +1100,19 @@
   }
 
   // ---------------- project files ----------------
+  // The quilt's toggles, each on when it reads as true, as the canvas and its buttons read them.
+  const QUILT_TOGGLES = ['showGrid', 'snapGrid', 'snapPieces', 'seams'];
+
+  // The quilt's fields as a quilt file holds them: each cutting setting as the cutting guide uses it (Q.cutPlan.settings
+  // clamps it or gives its default) and each toggle true or false, so the file meets the format. The quilt keeps what
+  // it opened with: the cutting guide clamps the settings when it runs.
+  function fileQuiltOf(quilt) {
+    const fields = quiltFieldsOf(quilt), used = Q.cutPlan.settings(fields);
+    for (const { field, key } of Q.cutPlan.settingFields) if (hasOwn(fields, field)) fields[field] = used[key];
+    for (const toggle of QUILT_TOGGLES) if (hasOwn(fields, toggle)) fields[toggle] = Boolean(fields[toggle]);
+    return fields;
+  }
+
   // The file (§7.1): no pieces, so a release before format 2 refuses it rather than opening it empty.
   function exportProjectFile() {
     return JSON.stringify(
@@ -1045,7 +1120,7 @@
         app: 'quilt-designer',
         version: FORMAT,
         name: state.name,
-        quilt: quiltFieldsOf(state.quilt),
+        quilt: fileQuiltOf(state.quilt),
         locked: state.locked,
         shapes: storedShapes(state.shapes),
         fabrics: state.fabrics,
@@ -1177,7 +1252,18 @@
     MAX_STORED_SIDE,
     defaultQuilt,
     finiteOr,
-    positiveOr,
+    isCuttable,
+    cuttableOr,
+    knownFieldsOf,
+    // The fields the open keeps on each record these repairs read: the ones the format names for it.
+    recordFields: Object.freeze({
+      piece: PIECE_FIELDS,
+      definition: DEFINITION_FIELDS,
+      shape: SHAPE_FIELDS,
+      colorFabric: FABRIC_RECORD_FIELDS.color,
+      imageFabric: FABRIC_RECORD_FIELDS.image,
+    }),
+    pieceAsStored,
     isReadablePiece,
     isReadableLibrary,
     UNREADABLE_ID,

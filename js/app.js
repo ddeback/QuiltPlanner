@@ -808,6 +808,15 @@
   // alone changes the quilt as it is pressed (Repeat opens its dialog first), so the focus is never sent to it.
   const REPEAT_LINE = 'Repeat these pieces across the quilt as linked blocks: a change to a piece in one block changes it in all.';
   const MIXED_LINE = 'This selection holds linked blocks and other pieces. Unlink frees the blocks, whose pieces stay in their grid: Repeat as a block takes only loose pieces.';
+  // The mixed line, unless the selection holds a whole grid: Unlink unlinks that grid whole, freed blocks and all
+  // (Q.quiltEdits.unlinkPieces), so the line says so, in the Grid section's words for a whole grid.
+  function mixedLine(sel) {
+    const gridCount = Q.quiltEdits.wholeGridIds(S(), sel.map((piece) => piece.id)).size;
+    if (!gridCount) return MIXED_LINE;
+    return gridCount === 1
+      ? 'The whole grid is selected: Unlink makes all it lays plain pieces.'
+      : `${gridCount} whole grids are selected: Unlink makes all they lay plain pieces.`;
+  }
   const REPEAT_BUTTON = { id: 's-repeat', label: 'Repeat as a block', isLayoutEdit: true };
   const UNLINK_BUTTON = { id: 's-unlink', label: 'Unlink', isLayoutEdit: true, editsWhenPressed: true };
   const selectAllButton = (definition, placedCount) =>
@@ -876,7 +885,7 @@
     if (whole.length) {
       const { definition } = whole[0];
       const isOneDefinitionOnly = !partial.length && !plain && whole.every((block) => block.definition === definition);
-      return isOneDefinitionOnly ? wholeBlocksNote(definition, whole.length, placedCountOf(definition)) : { line: MIXED_LINE, buttons: [UNLINK_BUTTON] };
+      return isOneDefinitionOnly ? wholeBlocksNote(definition, whole.length, placedCountOf(definition)) : { line: mixedLine(sel), buttons: [UNLINK_BUTTON] };
     }
     if (partial.length === 1 && !plain) return partOfBlockNote(partial[0], sel.length, placedCountOf(partial[0].definition));
     return piecesOfBlocksNote(partial.length);
@@ -914,17 +923,31 @@
     return S().layout.centre.grids.filter((grid) => nodes.has(grid.id)).map((grid) => grid.id);
   }
 
-  // A cell's own piece (a block freed by Unlink, a drawn piece the sashing went round) moves on its own (design §9.1), so
-  // only a selection holding a piece that stays with its grid is told to select the grid to move it.
+  // A cell's own piece (a block freed by Unlink, a drawn piece the sashing went round) moves on its own (design §9.1), and
+  // some of one linked block's pieces move in every block, as the Block section says; so only a selection holding a
+  // piece that stays with its grid is told to select the grid to move it.
   const isCellsOwnPiece = (piece) => piece.origin.kind === 'cell';
+  // True when the pieces are parts of one copy but not all of it, which a drag moves as an edit of its definition's parts
+  // (Q.quiltEdits.moveRefusal); a whole copy stays in its grid, and parts of two copies are refused.
+  function isPartOfOneBlock(pieces) {
+    const { node, cell } = pieces[0].origin;
+    const isOfThatCopy = (piece) => piece.origin.kind === 'part' && piece.origin.node === node && piece.origin.cell === cell;
+    return pieces.every(isOfThatCopy) && S().pieces.filter(isOfThatCopy).length > pieces.length;
+  }
+  // What a drag does to the selection's pieces in the grids it touches, `inGrids`; null when they move only with their grid.
+  function dragText(sel, inGrids) {
+    if (inGrids.every(isCellsOwnPiece)) return sel.length === 1 ? 'it on its own' : 'them on their own';
+    if (isPartOfOneBlock(inGrids)) return inGrids.length === 1 ? 'this piece in every block' : 'these pieces in every block';
+    return null;
+  }
   function partOfGridsLine(sel, touched) {
-    const touchedIds = new Set(touched);
-    if (!sel.filter((piece) => touchedIds.has(piece.origin.node)).every(isCellsOwnPiece)) return 'Laid in a grid. Select the whole grid to move it.';
+    const touchedIds = new Set(touched), drags = dragText(sel, sel.filter((piece) => touchedIds.has(piece.origin.node)));
+    if (!drags) return 'Laid in a grid. Select the whole grid to move it.';
     const isOneGrid = touched.length === 1;
     const where = isOneGrid ? 'In a grid.' : `In ${touched.length} grids.`;
     const toMoveGrids = isOneGrid ? 'move the grid, select the whole grid.' : 'move the grids, select the whole grids.';
     if (S().locked) return `${where} To ${toMoveGrids}`;
-    return `${where} A drag moves ${sel.length === 1 ? 'it on its own' : 'them on their own'}; to ${toMoveGrids}`;
+    return `${where} A drag moves ${drags}; to ${toMoveGrids}`;
   }
 
   // The Grid section's { line, buttons, change }, or null when the selection holds no piece a grid lays.
@@ -940,7 +963,7 @@
   // ---------------------------------------------------------------- the side panel's Border section
   // A border's strips stay where it lays them (design §9.4), so a selection holding one is led to its border's Change:
   // here when the selection is that border's strips alone, else in the Quilt panel, which lists every border's.
-  const BORDERS_REACHED = 'These strips stay where their borders lay them: to change a border, click its Change border… in the Quilt panel.';
+  const BORDERS_REACHED = 'These strips stay where their borders lay them: to change a border, click Change border in the Quilt panel.';
 
   // The Border section's { line, buttons, change }, or null when the selection holds no border strip.
   function borderNote(sel) {
@@ -971,11 +994,13 @@
   const linkedPieceIds = (isWanted) => S().pieces.filter((piece) => piece.block && isWanted(piece.block)).map((piece) => piece.id);
 
   // A layout edit: the apply step refuses it while the layout is locked, as it does the canvas size. A whole grid among
-  // the ids is unlinked whole, all it lays becoming loose pieces (Q.quiltEdits.unlinkPieces).
+  // the ids is unlinked whole, all it lays becoming loose pieces (Q.quiltEdits.unlinkPieces). It says what it did as
+  // Change's Unlink… does.
   function unlinkBlocks(ids) {
-    const result = Q.quiltEdits.applyChange(Q.quiltEdits.unlinkPieces(S(), ids, Q.store.uid));
-    if (result.reason === 'locked') editor.layoutLocked();
-    else if (!result.applied) toast(result.message);
+    const change = Q.quiltEdits.unlinkPieces(S(), ids, Q.store.uid), result = Q.quiltEdits.applyChange(change);
+    if (result.applied) toast(Q.quiltTools.doneText('unlink', change));
+    else if (result.reason === 'locked') editor.layoutLocked();
+    else toast(result.message);
   }
 
   function bindSelection(sel) {

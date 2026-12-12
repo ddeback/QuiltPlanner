@@ -67,14 +67,15 @@ files you save.
   - **Change**: select a piece of a border, the sashing or a grid of linked blocks, or use the list
     under **Whole quilt**, and choose *Change border*, *Change sashing* or *Change blocks*. The dialog
     that laid it opens filled in, to change its width, fabric, number of blocks or how they are set.
-    A border and the sashing can be removed there too, and *Unlink* turns any of them into plain
-    pieces.
+    A border and the sashing can be removed there too. *Unlink…* turns a border, with the borders
+    inside it, or a grid of linked blocks, with its sashing, into plain pieces where they lie.
+    Sashing laid between drawn pieces has no *Unlink…*: *Remove sashing* gives the pieces back.
   - **Laid pieces**: border and sashing strips, cornerstones, plain blocks and setting triangles stay
-    where they are laid. Each can take a fabric of its own, but none can be moved, turned, resized or
-    deleted on its own, and their shapes stay out of the shape library.
+    where they are laid. Each can take a fabric of its own, but none can be moved, turned, mirrored,
+    resized or deleted on its own, and their shapes stay out of the shape library.
 - **Quilt size**: *Width* and *Height* under **Finished size** (1″ to 400″) and the size presets
-  change the canvas only: pieces stay where they are. The size includes any border, which moves to
-  the new edges.
+  change the canvas size, borders included. Pieces stay where they are and keep their size; only
+  the border strips follow the new edges, growing or shrinking to fit.
 - **Lock layout**: the 🔒 button (or `L`) locks the arrangement once you are happy with it. Pieces
   can still be selected and given fabrics, but nothing can be moved, rotated, added or deleted until
   you unlock it. The quilt's size is locked too, and the tools that add a border or sashing or
@@ -204,7 +205,9 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
   is stored and whether the browser has promised to keep it.
 - **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
   computer. A quilt saved by this version opens in this version or later, and quilts saved by older
-  versions open here too. [QUILT_FORMAT.md](QUILT_FORMAT.md) describes what a `.quilt` file holds.
+  versions open here too. [QUILT_FORMAT.md](QUILT_FORMAT.md) describes what a `.quilt` file holds,
+  and [quilt.v2.schema.json](quilt.v2.schema.json) is its JSON Schema, for tools that write or check
+  one.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
   instead.
 - **If your saved quilt can't be read** when the app starts, you get a blank quilt and a banner.

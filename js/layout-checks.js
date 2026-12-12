@@ -29,9 +29,17 @@
   const fabricOr = (id) => (isIdentifier(id) ? id : null);
   const flipOf = (value) => (Number(value) < 0 ? -1 : 1);
   const keyOf = (laid) => laid.key;
-  // A record's own fields less any key naming a prototype, for the repaired copy of a record the file holds: a later
-  // copy made by Object.assign or for…in would set a prototype from such a key.
-  const fieldsOf = (record) => Object.fromEntries(Object.entries(record).filter(([key]) => !isPrototypeName(key)));
+  // A record's own fields that the format stores on it (Q.store.knownFieldsOf), for the repaired copy of a record the
+  // file holds. The fields each record of the tree holds, but a definition's and a piece's, which Q.store keeps for the
+  // v1 upgrade's tree too:
+  const fieldsOf = (record, known) => Q.store.knownFieldsOf(record, known);
+  const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'plainFabric', 'triangles', 'sashing']);
+  const CELL_FIELDS = Object.freeze({ copy: Object.freeze(['copy', 'ids']), plain: Object.freeze(['plain']), pieces: Object.freeze(['pieces']) });
+  const TURN_FIELDS = Object.freeze(['rotation', 'flipX', 'flipY']);
+  const SASHING_FIELDS = Object.freeze(['width', 'fabric', 'cornerstones', 'cornerFabric', 'own']);
+  const TRIANGLES_FIELDS = Object.freeze(['fabric', 'own']);
+  const BORDER_FIELDS = Object.freeze(['width', 'fabric', 'own']);
+  const SLOT_FIELDS = Object.freeze(['id', 'fabricId', 'fill']);
 
   const blockNameOf = (definition) => (Q.blocks.isBlockName(definition.name) ? definition.name : null);
 
@@ -90,7 +98,10 @@
   // ---------------------------------------------------------------- rows 1 and 2: shapes and fabrics
   // Row 1's own rules: a shape under the layout prefix is removed, and a typed shape's points are built from its sizes,
   // so points it stores are ignored and reading them is never counted as a rebuild. A typed shape without sizes gets no
-  // points, so v1's repair removes it.
+  // points, so v1's repair removes it. A shape whose type is not text is read as a drawn shape, uncounted, as v1's
+  // upgrade reads a shape of no type it knows, and a drawn shape has no sizes: either keeps its points when they are an
+  // outline, so it saves and opens again the same, and v1's repair removes it otherwise. v1's repair also keeps only the
+  // fields the format stores on a shape.
   function shapesToRead(libraryShapes, repairs) {
     if (!Array.isArray(libraryShapes)) return libraryShapes;
     const isLaidShape = (shape) => isPlainObject(shape) && typeof shape.id === 'string' && shape.id.startsWith(Q.layout.LAYOUT_PREFIX);
@@ -100,18 +111,21 @@
   }
 
   function builtFromSizes(shape) {
-    if (!isPlainObject(shape) || typeof shape.type !== 'string' || !hasOwn(Q.geo.SHAPE_TYPES, shape.type)) return shape;
-    if (!isPlainObject(shape.params)) return { ...fieldsOf(shape), points: null };
+    if (!isPlainObject(shape)) return shape;
+    if (typeof shape.type !== 'string') return { ...shape, type: DRAWN_TYPE, params: null };
+    if (shape.type === DRAWN_TYPE) return hasOwn(shape, 'params') && shape.params !== null ? { ...shape, params: null } : shape;
+    if (!hasOwn(Q.geo.SHAPE_TYPES, shape.type)) return shape;
+    if (!isPlainObject(shape.params)) return { ...shape, points: null };
     const { type, params } = shape;
-    return { ...fieldsOf(shape), params: Q.geo.shapeParams(type, params), points: Q.geo.buildShape(type, params) };
+    return { ...shape, params: Q.geo.shapeParams(type, params), points: Q.geo.buildShape(type, params) };
   }
 
-  // A piece the file stores (a loose piece of the centre or of a cell, or a part) repaired as v1 repairs a piece, less any
-  // `block` field: format 2 links a block through its grid's cells, never on a piece, so one there is stray, and the view
-  // would pass it on to every reader as a link. Uncounted, as a field that cannot be used is.
+  // A piece the file stores (a loose piece of the centre or of a cell, or a part) repaired as v1 repairs a piece, then
+  // as the format stores it (Q.store.pieceAsStored), uncounted. That drops any `block` field: format 2 links a block
+  // through its grid's cells, never on a piece, so one there is stray, and the view would pass it on to every reader as a
+  // link. A piece already so is the object the repair made.
   function storedPiece(piece, repairs) {
-    const { block, ...repaired } = Q.store.repairPiece(piece, repairs);
-    return repaired;
+    return Q.store.pieceAsStored(Q.store.repairPiece(piece, repairs));
   }
 
   // The loose pieces of the centre and of the grids' cells, as the file holds them.
@@ -142,13 +156,14 @@
     }
     const removed = given.length - parts.length;
     if (removed) countByName(repairs, 'blockPiecesRemoved', removed, { name: blockNameOf(definition), pieces: removed });
-    return { ...fieldsOf(definition), parts };
+    return { ...fieldsOf(definition, Q.store.recordFields.definition), parts };
   }
 
-  // A definition's side, read through Number(): above 0 and at most LIMITS.side, else null.
+  // A definition's side, read through Number(): one that can be cut (Q.store.isCuttable) and at most LIMITS.side, else
+  // null. A thinner side lays its parts on a block of no size.
   function sideOf(value) {
     const side = Number(value);
-    return side > 0 && side <= Q.blocks.LIMITS.side ? side : null;
+    return Q.store.isCuttable(side) && side <= Q.blocks.LIMITS.side ? side : null;
   }
 
   // Row 4: v1's rules for a definition, its sides read through Number(): its own id, a block name, both sides and 1 to
@@ -165,32 +180,28 @@
   }
 
   // ---------------------------------------------------------------- rows 5 and 6: borders and centre
-  const bordersWidth = (borders) => borders.reduce((sum, border) => sum + border.width, 0);
-  // A strip's width, finite and above 0 as Q.geo.round reads it: a thinner one is cut from a shape of no width.
-  const isCuttableWidth = (width) => Number.isFinite(width) && Q.geo.round(width) > 0;
-
-  // Row 5: a border is kept when its width reads as a number above 0, then the first MAX_BORDERS, the outer ones
-  // dropped. Its fabric is an id or none.
+  // Row 5: a border is kept when its width reads as a number that can be cut (Q.store.isCuttable), then the first
+  // MAX_BORDERS, the outer ones dropped. Its fabric is an id or none.
   function readBorders(given, repairs) {
-    const isBorder = (border) => isPlainObject(border) && isCuttableWidth(Number(border.width));
+    const isBorder = (border) => isPlainObject(border) && Q.store.isCuttable(Number(border.width));
     const borders = listOf(given).filter(isBorder).slice(0, Q.layout.MAX_BORDERS)
-      .map((border) => ({ ...fieldsOf(border), width: Number(border.width), fabric: fabricOr(border.fabric), own: recordOf(border.own) }));
+      .map((border) => ({ ...fieldsOf(border, BORDER_FIELDS), width: Number(border.width), fabric: fabricOr(border.fabric), own: recordOf(border.own) }));
     repairs.bordersRemoved += listOf(given).length - borders.length;
     return borders;
   }
 
-  // Row 6: the centre's sides read as v1 reads a quilt's, and the whole quilt's side kept to MAX_STORED_SIDE. The centre
-  // is reduced first, counted as v1 counts a side; outer borders go only when they leave it no room. Its loose pieces
-  // are repaired as v1 repairs a piece.
+  // Row 6: the centre's sides read as v1 reads a quilt's (one that cannot be cut is the default quilt's, uncounted), and
+  // the whole quilt's side kept to MAX_STORED_SIDE. The centre is reduced first, counted as v1 counts a side; outer
+  // borders go only when they leave it no room. Its loose pieces are repaired as v1 repairs a piece.
   function readCentre(centre, given, repairs) {
     let borders = given;
-    while (borders.length && 2 * bordersWidth(borders) >= Q.store.MAX_STORED_SIDE) {
+    while (borders.length && 2 * Q.layout.bordersWidth(borders) >= Q.store.MAX_STORED_SIDE) {
       borders = borders.slice(0, -1);
       repairs.bordersRemoved += 1;
     }
-    const room = Q.geo.round(Q.store.MAX_STORED_SIDE - 2 * bordersWidth(borders)), fallback = Q.store.defaultQuilt();
+    const room = Q.geo.round(Q.store.MAX_STORED_SIDE - 2 * Q.layout.bordersWidth(borders)), fallback = Q.store.defaultQuilt();
     const sideIn = (key) => {
-      const side = Q.store.positiveOr(centre[key], fallback[key]);
+      const side = Q.store.cuttableOr(centre[key], fallback[key]);
       if (side <= room) return side;
       repairs.sidesReduced += 1;
       return room;
@@ -245,23 +256,24 @@
   function sashingOf(sashing) {
     if (!isPlainObject(sashing)) return null;
     const width = Number(sashing.width);
-    if (!isCuttableWidth(width) || width > Q.store.MAX_STORED_SIDE) return null;
+    if (!Q.store.isCuttable(width) || width > Q.store.MAX_STORED_SIDE) return null;
     const { fabric, cornerstones, cornerFabric, own } = sashing;
-    return { ...fieldsOf(sashing), width, fabric: fabricOr(fabric), cornerstones: cornerstones === true, cornerFabric: fabricOr(cornerFabric), own: recordOf(own) };
+    return { ...fieldsOf(sashing, SASHING_FIELDS), width, fabric: fabricOr(fabric), cornerstones: cornerstones === true, cornerFabric: fabricOr(cornerFabric), own: recordOf(own) };
   }
 
   function trianglesOf(triangles) {
-    return isPlainObject(triangles) ? { ...fieldsOf(triangles), fabric: fabricOr(triangles.fabric), own: recordOf(triangles.own) } : null;
+    return isPlainObject(triangles) ? { ...fieldsOf(triangles, TRIANGLES_FIELDS), fabric: fabricOr(triangles.fabric), own: recordOf(triangles.own) } : null;
   }
 
   // A pieced grid's cell side, read as a definition's side is.
   const cellSidesOf = (grid) => ({ cellWidth: sideOf(grid.cellWidth), cellHeight: sideOf(grid.cellHeight) });
 
   // Row 7: a grid's fields, each that cannot be used taking its default. A block grid's cell is its block's size, so a
-  // cell size it holds goes, and a later reader never takes it up.
+  // cell size it holds goes, and a later reader never takes it up. A pieced grid lays no plain block, so it has no plain
+  // blocks' fabric.
   function readGridFields(grid, definition, id) {
     const arrangement = arrangementOf(grid, definition), isOnPoint = arrangement === ON_POINT;
-    const { cellWidth, cellHeight, ...fields } = fieldsOf(grid);
+    const { cellWidth, cellHeight, ...fields } = fieldsOf(grid, GRID_FIELDS);
     return {
       ...fields,
       ...(definition ? {} : cellSidesOf(grid)),
@@ -271,7 +283,7 @@
       arrangement,
       across: blockCountOf(grid.across),
       down: blockCountOf(grid.down),
-      plainFabric: fabricOr(grid.plainFabric),
+      plainFabric: definition ? fabricOr(grid.plainFabric) : null,
       triangles: isOnPoint ? trianglesOf(grid.triangles) : null,
       sashing: isOnPoint ? null : sashingOf(grid.sashing),
     };
@@ -313,7 +325,7 @@
   // fabric shows; a print placement repaired as v1 repairs a piece's, and one that is not an object removed, as the
   // fabric is, so the slot has none of its own (a print placement is an object).
   function slotEntry(entry) {
-    const { fabricId, fill, ...fields } = fieldsOf(entry);
+    const { fabricId, fill, ...fields } = fieldsOf(entry, SLOT_FIELDS);
     const isOwnFabric = hasOwn(entry, 'fabricId') && (fabricId === null || isIdentifier(fabricId));
     return { ...fields, ...(isOwnFabric ? { fabricId } : {}), ...(isPlainObject(fill) ? { fill: Q.store.repairFill(fill) } : {}) };
   }
@@ -323,15 +335,15 @@
     copy(cell, grid, definition) {
       const { copy } = cell, rotation = isPlainObject(copy) ? Number(copy.rotation) : NaN;
       if (!definition || !Number.isFinite(rotation) || Q.blocks.coveringTurn(grid.arrangement, definition, rotation) === null) return null;
-      return { ...fieldsOf(cell), copy: { ...fieldsOf(copy), rotation, flipX: flipOf(copy.flipX), flipY: flipOf(copy.flipY) }, ids: recordOf(cell.ids) };
+      return { ...fieldsOf(cell, CELL_FIELDS.copy), copy: { ...fieldsOf(copy, TURN_FIELDS), rotation, flipX: flipOf(copy.flipX), flipY: flipOf(copy.flipY) }, ids: recordOf(cell.ids) };
     },
     plain(cell, grid, definition) {
       if (!definition || grid.arrangement === ON_POINT || !isPlainObject(cell.plain)) return null;
-      return { ...fieldsOf(cell), plain: slotEntry(cell.plain) };
+      return { ...fieldsOf(cell, CELL_FIELDS.plain), plain: slotEntry(cell.plain) };
     },
     pieces(cell, grid, definition, repairs) {
       if (!Array.isArray(cell.pieces)) return null;
-      return { ...fieldsOf(cell), pieces: cell.pieces.map((piece) => storedPiece(piece, repairs)) };
+      return { ...fieldsOf(cell, CELL_FIELDS.pieces), pieces: cell.pieces.map((piece) => storedPiece(piece, repairs)) };
     },
   };
 
@@ -564,5 +576,19 @@
     return read ? { ok: true, ...read } : { ok: false, error: new Error(Q.store.UNREADABLE_ID) };
   }
 
-  Q.layoutChecks = { readTree };
+  Q.layoutChecks = {
+    readTree,
+    // The fields the open keeps on each record of the tree these checks read: the ones the format names for it.
+    recordFields: Object.freeze({
+      grid: GRID_FIELDS,
+      copyCell: CELL_FIELDS.copy,
+      plainCell: CELL_FIELDS.plain,
+      piecesCell: CELL_FIELDS.pieces,
+      copy: TURN_FIELDS,
+      sashing: SASHING_FIELDS,
+      triangles: TRIANGLES_FIELDS,
+      border: BORDER_FIELDS,
+      slotEntry: SLOT_FIELDS,
+    }),
+  };
 })((window.Q = window.Q || {}));

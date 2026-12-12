@@ -376,8 +376,7 @@
     const f = Q.cutPlan.formatInches;
     if (box.w > LIMITS.side || box.h > LIMITS.side)
       return refusal(`A linked block is at most ${LIMITS.side}″ each way: these pieces span ${f(box.w)} × ${f(box.h)}`);
-    const { layout } = state, quilt = Q.layout.quiltSize({ ...layout, centre: { ...layout.centre, width: laying.width, height: laying.height } });
-    const tooBig = Q.borders.tooBig(quilt.width, quilt.height);
+    const { layout } = state, tooBig = Q.borders.quiltTooBig({ ...layout, centre: { ...layout.centre, width: laying.width, height: laying.height } });
     if (tooBig) return tooBig;
     const placedCount = laying.cells.filter(isPlacedBlock).length, plainCount = laying.cells.length - placedCount;
     const tooManyNew = Q.borders.newPiecesRefusal((placedCount - 1) * blockPieces.length + plainCount + laying.triangles.length);
@@ -406,8 +405,23 @@
 
   const NOTHING_TO_REPEAT = 'These pieces have a missing or unreadable shape, so there is no block to repeat';
   const UNLINK_FIRST = 'Unlink the blocks first';
-  // Repeat takes loose pieces of the centre; the pieces Unlink frees stay in their grid's cell (design §9.1).
-  const FREED_PIECES_STAY = 'Pieces freed by Unlink stay in their grid: to repeat them, select the whole grid and Unlink it';
+  // Repeat takes loose pieces of the centre; a cell's own pieces stay in their grid's cell (design §9.1). The refusal
+  // names the step that gives them back loose, by their grid: Remove sashing for the drawn pieces sashing went round, and
+  // Unlink of the whole grid for a block grid's freed blocks, whether any block there is still linked or none is, both
+  // in the Quilt panel. A pieced grid with no sashing, which only a file made outside the app holds, has no Change there,
+  // so its pieces are cut and pasted: the cut takes the whole grid away, and the paste puts them in no grid. Duplicate
+  // would not do: its copies land beside the pieces, in a cell of the same grid.
+  const BETWEEN_SASHING_STAY = 'Pieces between sashing stay in their grid: to repeat them, click Change sashing in the Quilt panel, then Remove sashing';
+  const FREED_PIECES_STAY = 'Pieces freed by Unlink stay in their grid: to repeat them, click Change blocks in the Quilt panel, then Unlink';
+  const WITHOUT_SASHING_STAY = 'Pieces in a grid with no sashing stay in it: to repeat them, select the whole grid, then cut it with Ctrl+X and paste it with Ctrl+V';
+  // A grid of drawn pieces, which Add sashing makes on loose pieces (Q.borders).
+  const PIECED = 'pieced';
+  // Repeat's refusal of a selection holding this cell's own piece, by the grid the piece lies in.
+  function cellPieceRefusal(state, piece) {
+    const grid = state.layout.centre.grids.find((g) => g.id === piece.origin.node);
+    if (!grid || grid.arrangement !== PIECED) return refusal(FREED_PIECES_STAY);
+    return refusal(grid.sashing ? BETWEEN_SASHING_STAY : WITHOUT_SASHING_STAY);
+  }
 
   // The given pieces, in drawing order, become a definition and the first copy of a new block grid, and the other cells
   // are laid from it as the arrangement says (design §9.2): a change, or { ok: false, message }. answers: { name,
@@ -417,11 +431,11 @@
   // Only the loose pieces of the centre among them can become the block, and of those only the ones with an outline the
   // quilt checks can read: a piece on a shape the library lacks, or whose outline cannot be read, is never drawn or
   // measured, and the open drops a definition with a part on a missing shape. Such pieces stay where they are, loose,
-  // and the pieces a layout lays stay where it lays them. A selection holding a piece Unlink freed into its cell is
-  // refused rather than repeated without it. The block is the whole quilt (Call D3-7) only when the centre
+  // and the pieces a layout lays stay where it lays them. A selection holding a cell's own piece (one Unlink freed into
+  // its cell, or one drawn in a pieced grid) is refused rather than repeated without it. The block is the whole quilt (Call D3-7) only when the centre
   // holds no grid and the selection holds every loose piece: a piece left out may still be drawn (a flat shape is a line
   // a click selects), and a quilt never shrinks round a partial selection. Right after the answers' refusals and the
-  // freed pieces' come, in this order (design section 1.9), On point's refusal of a selection that is not the whole quilt and the refusal of
+  // cell pieces' come, in this order (design section 1.9), On point's refusal of a selection that is not the whole quilt and the refusal of
   // the block's shape, whenever there is a block to measure. Refusal 10 is checked before refusals 5 to 8 because,
   // without a readable piece, there is no block to measure.
   function repeat(state, ids, answers, uid) {
@@ -432,7 +446,8 @@
     const arrangement = arrangementOf(answers);
     const given = new Set(ids);
     const selected = state.pieces.filter((piece) => given.has(piece.id)), loose = selected.filter(isLoose);
-    if (selected.some((piece) => piece.origin.kind === CELL_KIND)) return refusal(FREED_PIECES_STAY);
+    const cellPiece = selected.find((piece) => piece.origin.kind === CELL_KIND);
+    if (cellPiece) return cellPieceRefusal(state, cellPiece);
     const isWholeQuilt = !state.layout.centre.grids.length && loose.length === state.pieces.filter(isLoose).length;
     if (arrangement === ON_POINT && !isWholeQuilt) return refusal(ON_POINT_WHOLE_QUILT);
     const readable = readableShapeIds(state, loose);
@@ -592,17 +607,9 @@
   function unlinkGrid(state, gridId, uid) {
     const { centre } = state.layout, grid = centre.grids.find((g) => g.id === gridId);
     if (!grid) return Q.quiltEdits.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
-    const shapeById = new Map(state.shapes.map((shape) => [shape.id, shape]));
-    const { shapeFor, made } = Q.quiltEdits.shapeMaker(state.shapes, uid);
-    const libraryShapeOf = (shapeId) => {
-      if (!shapeId.startsWith(Q.layout.LAYOUT_PREFIX)) return shapeId;
-      const { type, params, name } = shapeById.get(shapeId);
-      return shapeFor(type, params, () => name).id;
-    };
-    const inset = Q.layout.bordersWidth(state.layout);
-    const freed = state.pieces
-      .filter((piece) => piece.origin.node === gridId)
-      .map((piece) => ({ ...storedFrom(piece, inset, inset), shapeId: libraryShapeOf(piece.shapeId) }));
+    const inset = Q.layout.bordersWidth(state.layout.borders), laid = state.pieces.filter((piece) => piece.origin.node === gridId);
+    const { shapeIdOf, made } = Q.quiltEdits.libraryShapes(state, laid, uid);
+    const freed = laid.map((piece) => ({ ...storedFrom(piece, inset, inset), shapeId: shapeIdOf(piece) }));
     const grids = centre.grids.filter((g) => g !== grid);
     const isNamed = (definition) => grids.some((g) => g.block === definition.id);
     const blocks = definitionsOf(state).filter((definition) => definition.id !== grid.block || isNamed(definition));
@@ -755,14 +762,19 @@
     return null;
   }
 
+  // The corner a grid's left and top are measured from: the quilt's own, or with borders the one inside them, since a
+  // grid at the quilt's own corner lies on a border.
+  const gridCornerText = (borders) =>
+    (borders.length ? plural(borders.length, 'the top left corner inside the border', 'the top left corner inside the borders') : "the quilt's top left corner");
+
   // To or from On point lays the whole quilt again, as Repeat lays On point: the grid must be all the centre holds, at
   // its corner, with no sashing and a square block. The refusal names each of those the grid misses.
   function settingRefusal(state, grid, definition, isToOnPoint) {
-    const { centre } = state.layout, f = Q.cutPlan.formatInches;
+    const { centre, borders } = state.layout, f = Q.cutPlan.formatInches;
     const missing = [
       centre.grids.length > 1 && plural(centre.grids.length - 1, 'the quilt holds 1 other grid of blocks', 'the quilt holds N other grids of blocks'),
       centre.pieces.length > 0 && plural(centre.pieces.length, 'the quilt holds 1 other piece', 'the quilt holds N other pieces'),
-      (grid.left !== 0 || grid.top !== 0) && "the blocks do not start at the quilt's top left corner",
+      (grid.left !== 0 || grid.top !== 0) && `the blocks do not start at ${gridCornerText(borders)}`,
       Boolean(grid.sashing) && 'these blocks have sashing',
       !isSquareBlock(definition) && `this block is ${f(definition.width)} × ${f(definition.height)}`,
     ].filter(Boolean);
@@ -868,6 +880,7 @@
   }
 
   // ---- the line
+  // What a slot with a fabric of its own does under the fabric chosen for its node: Choose later (null) leaves it none.
   const takesText = (fabricId) => (fabricId === null ? 'will lose it' : 'will take this one too');
 
   // "3 blocks and 2 plain blocks go", "1 block goes"; null when none goes.
@@ -905,15 +918,14 @@
     const sized = isResized ? { ...centre, ...Q.borders.centreSizeAfter(state, grid, wasSize, size) } : centre;
     const tidy = Q.quiltEdits.withoutEmptyNodes(state.blocks, centre.grids.map((g) => (g === grid ? nextGrid : g)));
     const layout = { ...state.layout, centre: { ...sized, grids: tidy.grids } };
-    const quilt = Q.layout.quiltSize(layout);
-    const sizeRefused = Q.borders.tooBig(quilt.width, quilt.height) || Q.borders.newPiecesRefusal(ids.added.length);
+    const sizeRefused = Q.borders.quiltTooBig(layout) || Q.borders.newPiecesRefusal(ids.added.length);
     if (sizeRefused) return sizeRefused;
     const order = gridOrderAfter(state.order, grid, { added: ids.added, gone: ids.gone.concat(tidy.gone) });
     const tree = { blocks: tidy.blocks, layout, order };
     const tooMany = ids.added.length > ids.gone.length && Q.quiltEdits.countRefusal(Q.layout.view(tree, state.shapes), state);
     if (tooMany) return refusal(tooMany);
     const isGone = !tidy.grids.includes(nextGrid);
-    const items = isGone ? [] : Q.borders.looseInCentre(state).items;
+    const items = isGone ? [] : Q.borders.looseInCentre(state);
     const overIds = Q.borders.looseOn(items, { left: nextGrid.left, top: nextGrid.top, ...size }).map((item) => item.piece.id);
     const notes = changeNotes({ ...facts, overCount: overIds.length });
     return Q.quiltEdits.changeWith(state, {
@@ -1207,7 +1219,9 @@
   const isOwnId = (id) => isIdentifier(id) && !isPrototypeName(id);
 
   const isFlip = (value) => value === 1 || value === -1;
-  const isSide = (n) => typeof n === 'number' && n > 0 && n <= LIMITS.side;
+  // A side that can be cut (Q.store.isCuttable, read when a quilt opens, as Q.store loads after this file): a thinner one
+  // lays its parts on a block of no size, and format 2 holds none.
+  const isSide = (n) => typeof n === 'number' && n <= LIMITS.side && Q.store.isCuttable(n);
   const isPartScale = (n) => typeof n === 'number' && n > 0 && n <= Q.geo.MAX_PIECE_SCALE;
   // The schema's rule: text of 1 to LIMITS.nameLength characters, one at least not a space. Kept as written; the Repeat
   // dialog trims what is typed before it saves a name.
@@ -1394,10 +1408,12 @@
     // The Change blocks dialog gives it as the setting triangles' list value for "Deleted: leave them off".
     TRIANGLES_OFF,
     // What every Change's line is made of, so Change sashing (Q.borders) and the dialogs (Q.quiltTools) word theirs
-    // alike: the change of answers that change nothing, the counted words, and a line's sentences.
+    // alike: the change of answers that change nothing, the counted words, what a slot with its own fabric does under the
+    // fabric chosen, and a line's sentences.
     unchangedChange,
     plural,
     countText,
+    takesText,
     sentences,
     // Whether a piece is a loose piece of the centre, which a Change never moves.
     isLoose,

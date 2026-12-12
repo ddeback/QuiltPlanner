@@ -1050,7 +1050,8 @@
       sentences.push('Packs differ by maker (' + units.charm.perPack + ' squares or ' + units.jellyRoll.perPack + ' strips is common): count the pieces in yours.',
         'Precuts are counted at full size with no trimming room (measure pinked edges from the peaks), and nothing extra is added.');
     }
-    // Pieces carry no border mark, so a joined row stands in for a border; the words also hold when it is joined sashing.
+    // A border strip's piece names its border (origin.node 'border:N'), but the cut plan does not read where a piece came
+    // from, so a joined row stands in for a border; the words also hold when it is joined sashing.
     if (hasJoinedRow(guide)) {
       sentences.push('If a joined strip is a border, it is counted with butted corners: each strip ends square against the next.',
         'To mitre the corners instead (a 45° seam at each corner), cut every strip as long as that border\'s outer edge, plus 3″, and buy for that extra length.');

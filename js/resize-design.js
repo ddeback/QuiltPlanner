@@ -64,7 +64,7 @@
   // each border and the centre on its own would round the whole a hair off the size typed (v0.7.1 made 399.9997″ of 400″).
   function resizedLayout({ centre, borders }, factor, width, height) {
     const resizedBorders = borders.map((border) => ({ ...border, width: Math.max(NARROWEST_BORDER, Q.geo.round(border.width * factor)) }));
-    const bordersWidth = 2 * Q.layout.bordersWidth({ borders: resizedBorders });
+    const bordersWidth = 2 * Q.layout.bordersWidth(resizedBorders);
     const inside = (side) => Q.geo.round(side - bordersWidth);
     return { centre: resizedCentre(centre, factor, inside(width), inside(height)), borders: resizedBorders };
   }
@@ -77,7 +77,7 @@
     if (Math.min(centre.width, centre.height) >= min) return null;
     const was = state.layout.centre, side = state.quilt.width * min / Math.min(was.width, was.height);
     const f = Q.cutPlan.formatInches, eighths = Math.ceil(Q.geo.round(side * 8));
-    return refusal(`The borders would take ${f(2 * Q.layout.bordersWidth(layout))}: the quilt must be at least ${f(eighths / 8)} wide`);
+    return refusal(`The borders would take ${f(2 * Q.layout.bordersWidth(layout.borders))}: the quilt must be at least ${f(eighths / 8)} wide`);
   }
 
   // The quilt scaled so it comes out the width typed, in one pass (design §9.2): the definitions, the borders, the
