@@ -1,4 +1,5 @@
-/* Project state, undo/redo history and browser persistence (IndexedDB). */
+/* Project state, undo/redo history and browser persistence (IndexedDB). The quilt is held as file format 2's tree
+ * (Q.layout) with the view of it every reader draws from; a quilt in format 1 is upgraded as it opens. */
 (function (Q) {
   'use strict';
 
@@ -88,11 +89,19 @@
   const isEmptyGuideValue = (value) =>
     value === '' || value === null || value === undefined || (isPlainObject(value) && Object.keys(value).length === 0);
 
+  // A new quilt's tree: an empty centre of the default quilt's size.
+  function blankTree() {
+    const { width, height } = defaultQuilt();
+    return Q.layout.emptyTree(width, height);
+  }
+
   const UNTITLED = 'Untitled quilt';
   // A quilt's name as it opens: the text given, when it is text with something in it.
   const nameOrUntitled = (value) => (typeof value === 'string' && value.trim() !== '' ? value : UNTITLED);
 
   // ---------------- state ----------------
+  // The quilt as §7.8 of the format 2 design has it: the tree (blocks, layout, order) is the truth; pieces, shapes and
+  // the quilt's width and height are the view of it, written with it by putTree alone.
   const state = {
     name: UNTITLED,
     quilt: defaultQuilt(),
@@ -100,7 +109,49 @@
     fabrics: [],
     pieces: [],
     locked: false, // layout lock: saved with the project but kept out of undo history
+    ...blankTree(),
   };
+
+  // The file format the app writes (design §7.1), as a file's and the saved record's `version`.
+  const FORMAT = 2;
+
+  // A library shape is one a quilter keeps; the view adds the layout's own shapes after them (§7.6), never saved. The
+  // library of the view's shapes is the array the view was given, so the view keeps its answer.
+  const libraryOf = (shapes) => Q.layout.libraryOf(shapes);
+
+  // The library as a file and the record hold it (§7.2): a typed shape by its type and sizes, its outline built again
+  // as it opens; only a drawn shape keeps its points.
+  const withoutPoints = ({ points, ...shape }) => shape;
+  const storedShapes = (shapes) => libraryOf(shapes).map((shape) => (shape.type === 'custom' ? shape : withoutPoints(shape)));
+
+  // The tree into the state, with the view of it laid on the library: the pieces, the shapes and the quilt's size every
+  // reader draws from.
+  function putTree(tree, library) {
+    const seen = Q.layout.view(tree, library);
+    state.blocks = tree.blocks;
+    state.layout = tree.layout;
+    state.order = tree.order;
+    state.pieces = seen.pieces;
+    state.shapes = seen.shapes;
+    state.quilt.width = seen.width;
+    state.quilt.height = seen.height;
+    freezeWritten();
+  }
+
+  // Under QUILT_STORE_OPTIONS.freezeTree (the test page) the tree and the view are frozen once written, so a write in
+  // place throws, in strict code, where it is made, instead of slipping past the undo step and the redraw. The quilt
+  // stays open: the guide's settings and choices are written on it in place.
+  function freezeWritten() {
+    if (!storeOptions.freezeTree) return;
+    for (const written of [state.blocks, state.layout, state.order, state.pieces]) deepFreeze(written);
+  }
+
+  // A part already frozen was frozen whole, so the walk stops there: an edit freezes only what it made.
+  function deepFreeze(value) {
+    if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return;
+    Object.freeze(value);
+    for (const key of Object.keys(value)) deepFreeze(value[key]);
+  }
 
   const listeners = new Set();
   function subscribe(fn) {
@@ -162,14 +213,26 @@
     return meta;
   }
 
-  // The snapshot's part that commit() and restore() compare on its own: the pieces and the shape and fabric libraries.
-  const piecesAndLibrariesPart = () =>
-    JSON.stringify({ shapes: state.shapes, fabrics: state.fabrics.map(withoutImage), pieces: state.pieces });
+  // The snapshot's part that commit() and restore() compare on its own: the shape and fabric libraries and the tree.
+  // The view is left out: restore() lays it again from the tree.
+  const piecesAndLibrariesPart = () => JSON.stringify({
+    shapes: libraryOf(state.shapes),
+    fabrics: state.fabrics.map(withoutImage),
+    blocks: state.blocks,
+    layout: state.layout,
+    order: state.order,
+  });
 
-  // The snapshot in its two parts: the quilt's name and fields, and its pieces and libraries. Joined, they are the one
-  // JSON object snapshot() has always written.
+  // The quilt's own fields: its width and height are the tree's (the view's), and format 2 keeps no blocks on it.
+  function quiltFieldsOf(quilt) {
+    const { width, height, blocks, ...fields } = quilt || {};
+    return fields;
+  }
+
+  // The snapshot in its two parts: the quilt's name and fields, and its libraries and tree. Joined, they are one JSON
+  // object.
   function snapshotParts() {
-    const fields = JSON.stringify({ name: state.name, quilt: withoutGuideFields(state.quilt) });
+    const fields = JSON.stringify({ name: state.name, quilt: quiltFieldsOf(withoutGuideFields(state.quilt)) });
     const piecesAndLibraries = piecesAndLibrariesPart();
     return { piecesAndLibraries, whole: `${fields.slice(0, -1)},${piecesAndLibraries.slice(1)}` };
   }
@@ -181,7 +244,7 @@
 
   let lastSnap = null;
   let lastPiecesAndLibraries = null;
-  // Commits, undos and redos that changed the pieces, the shapes or the fabrics, since the page opened.
+  // Commits, undos and redos that changed the tree (and so the pieces), the shapes or the fabrics, since the page opened.
   let pieceOrLibraryEdits = 0;
 
   function notePiecesAndLibraries(piecesAndLibraries) {
@@ -217,9 +280,8 @@
     const s = JSON.parse(snap);
     state.name = s.name;
     state.quilt = { ...s.quilt, ...guideFieldsOf(state.quilt) };
-    state.shapes = s.shapes;
     restoreFabrics(s.fabrics);
-    state.pieces = s.pieces;
+    putTree({ blocks: s.blocks, layout: s.layout, order: s.order }, s.shapes);
     lastSnap = snap;
     notePiecesAndLibraries(piecesAndLibrariesPart());
     scheduleSave();
@@ -245,15 +307,23 @@
     }
   }
 
-  // The part of a snapshot the layout lock guards: the pieces in order without their fabric and print placement, the
-  // quilt's size and linked blocks, and the shapes the pieces use (name, type, sizes and outline). A shape no piece uses
-  // is not layout.
+  // The tree's fabric fields (§7.5): a loose piece's or a part's fabric and print placement, a slot's own fabric and
+  // print placement (its id stays), and the fabric of a border, of a grid's plain blocks, triangles, sashing and
+  // cornerstones.
+  const FABRIC_FIELDS = new Set(['fabricId', 'fill', 'fabric', 'plainFabric', 'cornerFabric']);
+
+  // The part of a snapshot the layout lock guards: the tree without its fabric fields, and the library shapes its
+  // pieces and parts use (name, type, sizes and outline). A shape nothing uses is not layout.
   function layoutOf(snap) {
-    const { quilt, shapes, pieces } = JSON.parse(snap);
+    const { shapes, blocks, layout, order } = JSON.parse(snap);
+    const usedIds = new Set();
+    const tree = JSON.stringify({ blocks, layout, order }, (key, value) => {
+      if (FABRIC_FIELDS.has(key)) return undefined;
+      if (key === 'shapeId') usedIds.add(value);
+      return value;
+    });
     const library = new Map(shapes.map((s) => [s.id, s]));
-    const used = new Map(pieces.map((p) => [p.shapeId, library.get(p.shapeId) ?? null]));
-    const placed = pieces.map(({ fabricId, fill, ...p }) => p);
-    return JSON.stringify({ pieces: placed, width: quilt.width, height: quilt.height, blocks: quilt.blocks, shapes: [...used] });
+    return JSON.stringify({ tree, shapes: [...usedIds].map((id) => [id, library.get(id) ?? null]) });
   }
 
   // While the layout is locked, a step that would change it is refused.
@@ -277,6 +347,9 @@
   // does, so tests never touch the real autosave. The app sets neither.
   const storeOptions = window.QUILT_STORE_OPTIONS || {};
   const DB_NAME = storeOptions.dbName || 'quilt-designer';
+  // Version 2 holds the record in file format 2. Opening at 2 closes a v0.7.x tab's connection (its versionchange),
+  // and that tab's next open, at 1, fails, so it can never write a format 1 record over this one.
+  const DB_VERSION = 2;
   // IndexedDB is missing, refused (some private modes) or failed to open.
   class StorageUnavailable extends Error {}
   const errorText = (err) => (err && err.message) || String(err);
@@ -287,11 +360,12 @@
       const opening = new Promise((resolve, reject) => {
         const factory = 'indexedDB' in storeOptions ? storeOptions.indexedDB : window.indexedDB;
         if (!factory) throw new Error('This browser has no IndexedDB storage.');
-        const req = factory.open(DB_NAME, 1);
+        const req = factory.open(DB_NAME, DB_VERSION);
+        // A database from version 1 already has both stores, rows in them; createObjectStore throws for one that exists.
         req.onupgradeneeded = () => {
           const d = req.result;
-          d.createObjectStore('kv');
-          d.createObjectStore('fabrics', { keyPath: 'id' });
+          if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+          if (!d.objectStoreNames.contains('fabrics')) d.createObjectStore('fabrics', { keyPath: 'id' });
         };
         req.onsuccess = () => {
           const d = req.result;
@@ -426,12 +500,17 @@
     saveTimer = setTimeout(saveProject, 400);
   }
 
+  // The record is the file's fields (§7.1) less the fabrics, which have a store of their own, plus their order and the
+  // starting level.
   function saveProject() {
     const project = {
+      version: FORMAT,
       name: state.name,
-      quilt: state.quilt,
-      shapes: state.shapes,
-      pieces: state.pieces,
+      quilt: quiltFieldsOf(state.quilt),
+      shapes: storedShapes(state.shapes),
+      blocks: state.blocks,
+      layout: state.layout,
+      order: state.order,
       locked: state.locked,
       fabricOrder: state.fabrics.map((f) => f.id),
       starterLevel: STARTER_LEVEL,
@@ -662,6 +741,7 @@
   // An id that is not an Identifier is refused rather than remapped. A piece may have no fabric, and one without a shape
   // is left out of the drawing.
   const isIdOrNone = (id) => id === null || id === undefined || isIdentifier(id);
+  const isReadablePiece = (p) => isPlainObject(p) && isIdentifier(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId);
   const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
 
   // A shape or fabric the drawing cannot use is repaired rather than refused. An outline is 3 to
@@ -694,8 +774,10 @@
   const isReadableImage = (f) => isSize(f.imgW) && isSize(f.imgH) && isReadableDataUrl(f.dataUrl);
   const isShowable = (f) => f.kind === 'color' || (f.kind === 'image' && isReadableImage(f));
 
-  // What the last open repaired: each count above 0 is a change the quilter is told about.
-  const NO_REPAIRS = {
+  // What the last open repaired: each count above 0 is a change the quilter is told about. A count the open notice words
+  // by block name also lists each block's share, under its key plus 'Named', only when it counted any. Frozen, as an
+  // open counts into a copy and the tests compare against these zeros.
+  const NO_REPAIRS = Object.freeze({
     shapesRebuilt: 0,
     shapesRemoved: 0,
     picturesLost: 0,
@@ -703,12 +785,18 @@
     sidesReduced: 0,
     piecesPutBack: 0,
     blockPiecesUnlinked: 0,
-  };
+    blockPiecesRemoved: 0,
+    bordersRemoved: 0,
+    blockGridsRemoved: 0,
+    blocksRemoved: 0,
+    blocksFreed: 0,
+  });
   let repairsAtOpen = NO_REPAIRS;
   const wasRepaired = (repairs) => Object.values(repairs).some((count) => count > 0);
 
+  // A copy whose Named lists are copies too, so a reader never changes the counts kept.
   function lastRepairs() {
-    return { ...repairsAtOpen };
+    return JSON.parse(JSON.stringify(repairsAtOpen));
   }
 
   // What the last open added to the library: only a saved quilt behind the current starting level gains shapes, and
@@ -782,13 +870,9 @@
   // counted, before the repairs: a fabric repair never removes one, so the first stays whatever it is repaired to. Throws,
   // before anything changes, when an id cannot be read: a piece's, its shape's or fabric's, or a shape's or fabric's own.
   function repairLibrary(pieces, shapes, fabrics, repairs) {
+    if (!isReadableLibrary(pieces, shapes, fabrics)) throw new Error(UNREADABLE_ID);
     const shapeEntries = libraryEntries(shapes);
     const fabricEntries = libraryEntries(fabrics);
-    const readable =
-      pieces.every((p) => isIdentifier(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId)) &&
-      shapeEntries.entries.every((s) => isIdentifier(s.id)) &&
-      fabricEntries.entries.every((f) => isIdentifier(f.id));
-    if (!readable) throw new Error(UNREADABLE_ID);
     const fabricsKept = firstOfEachId(fabricEntries.entries);
     repairs.shapesRemoved += shapeEntries.removed;
     repairs.fabricsRemoved += fabricEntries.removed + fabricEntries.entries.length - fabricsKept.length;
@@ -796,6 +880,13 @@
       shapes: repairShapes(shapeEntries.entries, repairs),
       fabrics: fabricsKept.map((f) => repairFabricKind(f, repairs)),
     };
+  }
+
+  // Whether every id repairLibrary reads can be read: a piece's, its shape's or fabric's, and a shape's or fabric's own.
+  function isReadableLibrary(pieces, shapes, fabrics) {
+    return pieces.every(isReadablePiece) &&
+      libraryEntries(shapes).entries.every((s) => isIdentifier(s.id)) &&
+      libraryEntries(fabrics).entries.every((f) => isIdentifier(f.id));
   }
 
   // A saved quilt's starting level: a whole number from 0 up, else 0, as for a record from before the levels.
@@ -819,46 +910,80 @@
     return Q.blocks.repairBlocks(repairQuilt(quilt, repairs), pieces, shapes, repairs);
   }
 
+  // ---------------- opening a quilt (§8, §10, §11, §12.1) ----------------
+  // Both formats open into the same parts: { quilt, shapes, fabrics, tree, added }, added the number of starting shapes
+  // put at the end of the library. A record gets the starting shapes its level lacks; a file (level null) keeps its own
+  // library. Every repair is counted into `repairs`; each throws, before anything changes, what refuses the quilt.
+
+  // Format 1 (§12.1): v1's repairs in v1's order, the top-up on the library as v1 held it, then the upgrade.
+  function openedV1(data, fabrics, level, repairs) {
+    const storedPieces = repairPieces(data.pieces || [], repairs);
+    const library = repairLibrary(storedPieces, data.shapes, fabrics, repairs);
+    const added = level === null ? [] : starterShapesLacking(library.shapes, level);
+    const shapes = library.shapes.concat(added);
+    const { quilt, pieces } = repairedLayout(data.quilt, storedPieces, shapes, repairs);
+    const upgraded = Q.v1Upgrade.fromV1({ quilt, shapes, pieces }, repairs);
+    return { quilt: upgraded.quilt, shapes: upgraded.shapes, fabrics: library.fabrics.map(repairFabric), tree: upgraded.tree, added: added.length };
+  }
+
+  // Format 2 (§11): Q.layoutChecks.readTree, whose typed shapes carry the outlines their sizes build, so the top-up
+  // compares those; the quilt's own fields as v1 repairs them, without the size the centre holds.
+  function openedV2(data, fabrics, level, repairs) {
+    const read = Q.layoutChecks.readTree({ ...data, fabrics }, data.shapes, repairs);
+    if (!read.ok) throw read.error;
+    const added = level === null ? [] : starterShapesLacking(read.shapes, level);
+    const quilt = quiltFieldsOf(repairQuilt(quiltFieldsOf(data.quilt), repairs));
+    return { quilt, shapes: read.shapes.concat(added), fabrics: read.fabrics, tree: read.tree, added: added.length };
+  }
+
+  // A saved record's format: v1 wrote no version, format 2 and later write theirs. Any other value is damage the store
+  // does not guess past (null).
+  function recordFormat(project) {
+    if (!hasOwn(project, 'version')) return 1;
+    return Number(project.version) >= FORMAT ? FORMAT : null;
+  }
+  const UNKNOWN_RECORD = 'The saved quilt has a version Quilt Designer cannot read.';
+
   // The state a saved quilt opens with, what was repaired, how many starting shapes were added at the end of its
-  // library and whether its starting level was behind. Throws, before anything changes, when the record holds no quilt or
-  // an id cannot be read.
+  // library, whether its starting level was behind and whether it was upgraded from format 1. Throws, before anything
+  // changes, when the record holds no quilt, its format cannot be read, its tree is refused or an id cannot be read.
   function storedState(project, fabrics) {
     if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
+    const format = recordFormat(project);
+    if (!format) throw new Error(UNKNOWN_RECORD);
     const repairs = { ...NO_REPAIRS };
-    const storedPieces = repairPieces(project.pieces || [], repairs);
-    const library = repairLibrary(storedPieces, project.shapes, fabrics, repairs);
     const level = starterLevelOf(project);
-    const added = starterShapesLacking(library.shapes, level);
-    const shapes = library.shapes.concat(added);
-    const { quilt, pieces } = repairedLayout(project.quilt, storedPieces, shapes, repairs);
-    const repaired = library.fabrics.map(repairFabric);
-    const byId = new Map(repaired.map((f) => [f.id, f]));
+    const opened = (format === FORMAT ? openedV2 : openedV1)(project, fabrics, level, repairs);
+    const byId = new Map(opened.fabrics.map((f) => [f.id, f]));
     const ordered = (project.fabricOrder || []).map((id) => byId.get(id)).filter(Boolean);
-    for (const f of repaired) if (!ordered.includes(f)) ordered.push(f);
+    for (const f of opened.fabrics) if (!ordered.includes(f)) ordered.push(f);
     return {
-      opened: {
-        name: nameOrUntitled(project.name),
-        quilt,
-        shapes,
-        fabrics: ordered,
-        pieces,
-        locked: !!project.locked,
-      },
+      opened: { ...opened, name: nameOrUntitled(project.name), fabrics: ordered, locked: !!project.locked },
       repairs,
-      shapesAdded: added.length,
+      shapesAdded: opened.added,
       isLevelBehind: level < STARTER_LEVEL,
+      isUpgrade: format !== FORMAT,
     };
   }
 
-  // Puts the stored project into the state: { ok: true }, or { ok: false, error } with the state unchanged.
+  // Puts an opened quilt into the state: its name, quilt fields, fabrics and lock, and its tree with the view of it.
+  function putOpened({ name, quilt, shapes, fabrics, tree, locked }) {
+    state.name = name;
+    state.quilt = quilt;
+    state.fabrics = fabrics;
+    state.locked = locked;
+    putTree(tree, shapes);
+  }
+
+  // Puts the stored project into the state: { ok: true, isUpgrade }, or { ok: false, error } with the state unchanged.
   function openStoredQuilt(project, fabrics) {
     try {
-      const { opened, repairs, shapesAdded, isLevelBehind } = storedState(project, fabrics);
-      Object.assign(state, opened);
+      const { opened, repairs, shapesAdded, isLevelBehind, isUpgrade } = storedState(project, fabrics);
+      putOpened(opened);
       repairsAtOpen = repairs;
       shapesAddedAtOpen = shapesAdded;
       isLevelBehindAtOpen = isLevelBehind;
-      return { ok: true };
+      return { ok: true, isUpgrade };
     } catch (error) {
       return { ok: false, error };
     }
@@ -866,14 +991,10 @@
 
   // The default size and no pieces; keepLibrary keeps the shapes and fabrics in memory, when there are any.
   function openBlankQuilt(keepLibrary) {
-    const shapes = keepLibrary && state.shapes.length ? state.shapes : defaultShapes();
+    const library = libraryOf(state.shapes);
+    const shapes = keepLibrary && library.length ? library : defaultShapes();
     const fabrics = keepLibrary && state.fabrics.length ? state.fabrics : defaultFabrics();
-    state.name = UNTITLED;
-    state.quilt = defaultQuilt();
-    state.shapes = shapes;
-    state.fabrics = fabrics;
-    state.pieces = [];
-    state.locked = false;
+    putOpened({ name: UNTITLED, quilt: defaultQuilt(), shapes, fabrics, tree: blankTree(), locked: false });
     repairsAtOpen = NO_REPAIRS;
     shapesAddedAtOpen = 0;
     isLevelBehindAtOpen = false;
@@ -881,8 +1002,8 @@
 
   // A stored quilt that cannot be read or opened opens as a blank one in memory, and nothing is written until the
   // quilter replaces the quilt or a later load opens it. A damaged record never makes load() reject. A stored quilt that
-  // opened repaired, or behind the current starting level, is written back at once, so the next load opens it as it is
-  // now and adds no starting shape again.
+  // opened repaired, upgraded from format 1, or behind the current starting level, is written back at once, so the next
+  // load opens it as it is now and adds no starting shape again.
   async function load() {
     const stored = await readStored();
     if (stored.ok && stored.project === undefined) {
@@ -896,9 +1017,9 @@
         resumeWrites();
         setSaveStatus({ ok: true }); // the stored quilt is open again, so nothing is unsaved
       }
-      if (opened.ok && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
-        // A repair is one write of the record and the library, so a failure leaves neither half repaired; a level that
-        // was behind, on its own, writes the record alone.
+      if (opened.ok && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen || opened.isUpgrade)) {
+        // A repair is one write of the record and the library, so a failure leaves neither half repaired; an upgrade or
+        // a level that was behind, on its own, writes the record alone.
         if (wasRepaired(repairsAtOpen)) fabricsUnsaved = true;
         saveProject();
       }
@@ -917,41 +1038,43 @@
   }
 
   // ---------------- project files ----------------
+  // The file (§7.1): no pieces, so a release before format 2 refuses it rather than opening it empty.
   function exportProjectFile() {
     return JSON.stringify(
       {
         app: 'quilt-designer',
-        version: 1,
+        version: FORMAT,
         name: state.name,
-        quilt: state.quilt,
-        shapes: state.shapes,
-        fabrics: state.fabrics,
-        pieces: state.pieces,
+        quilt: quiltFieldsOf(state.quilt),
         locked: state.locked,
+        shapes: storedShapes(state.shapes),
+        fabrics: state.fabrics,
+        blocks: state.blocks,
+        layout: state.layout,
+        order: state.order,
       },
       null,
       1
     );
   }
 
+  const NOT_A_QUILT_FILE = 'This file is not a Quilt Designer project.';
+
+  // A file of format 1 (a version of 1, or none) needs its list of pieces. Before any state changes, so a piece that is
+  // not an object, or an id that cannot be read, leaves the open quilt alone.
+  function openedV1File(data, repairs) {
+    if (!Array.isArray(data.pieces)) throw new Error(NOT_A_QUILT_FILE);
+    if (!data.pieces.every(isPlainObject)) throw new Error(UNREADABLE_ID);
+    return openedV1(data, data.fabrics, null, repairs);
+  }
+
   function importProjectFile(text) {
     const data = JSON.parse(text);
-    if (!data || data.app !== 'quilt-designer' || !Array.isArray(data.pieces)) {
-      throw new Error('This file is not a Quilt Designer project.');
-    }
-    // Before any state changes, so a piece that is not an object, or an id that cannot be read, leaves the open quilt alone.
-    if (!data.pieces.every(isPlainObject)) throw new Error(UNREADABLE_ID);
+    if (!data || data.app !== 'quilt-designer') throw new Error(NOT_A_QUILT_FILE);
     const repairs = { ...NO_REPAIRS };
-    const filePieces = repairPieces(data.pieces, repairs);
-    const library = repairLibrary(filePieces, data.shapes, data.fabrics, repairs);
-    const { quilt, pieces } = repairedLayout(data.quilt, filePieces, library.shapes, repairs);
+    const opened = Number(data.version) >= FORMAT ? openedV2(data, data.fabrics, null, repairs) : openedV1File(data, repairs);
     for (const id of fabricAssets.keys()) releaseFabricAsset(id);
-    state.name = nameOrUntitled(data.name);
-    state.quilt = quilt;
-    state.shapes = library.shapes;
-    state.fabrics = library.fabrics.map(repairFabric);
-    state.pieces = pieces;
-    state.locked = !!data.locked;
+    putOpened({ ...opened, name: nameOrUntitled(data.name), locked: !!data.locked });
     repairsAtOpen = repairs;
     // A quilt file keeps its own library, and is saved at the current starting level.
     shapesAddedAtOpen = 0;
@@ -1007,12 +1130,15 @@
     commit('fabrics');
   }
 
-  function removeFabric(id) {
+  // The fabric out of the library, its picture released and its record deleted. Only Remove fabric
+  // (Q.quiltEdits.removeFabric) calls this, through applyChange, with commit: false: the tree it writes in the same step
+  // already names the fabric nowhere.
+  function removeFabric(id, options = {}) {
     state.fabrics = state.fabrics.filter((f) => f.id !== id);
-    for (const p of state.pieces) if (p.fabricId === id) p.fabricId = null;
     releaseFabricAsset(id);
     deleteFabricRecord(id);
-    commit('fabrics');
+    if (options.commit === false) emit('fabrics');
+    else commit('fabrics');
   }
 
   function moveFabric(id, toIndex) {
@@ -1028,6 +1154,8 @@
     uid,
     subscribe,
     emit,
+    // Q.quiltEdits.applyChange writes a change's tree by it, then commits.
+    putTree,
     commit,
     undo,
     redo,
@@ -1044,6 +1172,19 @@
     saveStatus,
     lastRepairs,
     lastShapesAdded,
+    NO_REPAIRS,
+    // v1's readers and repairs, which a v2 open (Q.layoutChecks.readTree) applies to the same fields.
+    MAX_STORED_SIDE,
+    defaultQuilt,
+    finiteOr,
+    positiveOr,
+    isReadablePiece,
+    isReadableLibrary,
+    UNREADABLE_ID,
+    repairPiece,
+    repairFill,
+    repairLibrary,
+    repairFabric,
     STARTER_LEVEL,
     closeDatabase,
     exportProjectFile,

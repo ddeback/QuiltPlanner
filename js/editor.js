@@ -338,9 +338,8 @@
 
   // The pieces to redraw when `pieces` differ from the drawn list only in where pieces sit and the look is as drawn:
   // the moved ones and the ones a drag drew elsewhere. Null when anything else differs, so a full redraw is due. An
-  // unchanged piece object counts as drawn: Q.store.removeFabric edits pieces in place, but it also changes the look.
-  // A piece changed in place therefore keeps its old picture, and every change makes a new piece object; the lint
-  // rule quilt-writes-through-edits cannot catch x, y or Object.assign.
+  // unchanged piece object counts as drawn: a piece changed in place would keep its old picture, so every change makes
+  // a new piece object; the lint rule quilt-writes-through-edits cannot catch x, y or Object.assign.
   function movedOnly(pieces) {
     if (!drawn || drawn.pieces.length !== pieces.length || !sameLook(drawn.look, lookNow())) return null;
     const moved = [];
@@ -649,12 +648,12 @@
   // quilt holds another piece list or other definitions: every edit replaces the list.
   function placedBlockById() {
     const s = S();
-    if (!linked || linked.pieces !== s.pieces || linked.definitions !== s.quilt.blocks) {
+    if (!linked || linked.pieces !== s.pieces || linked.definitions !== s.blocks) {
       const byId = new Map();
-      if (s.quilt.blocks) {
+      if (s.blocks.length) {
         for (const placed of Q.blocks.placedBlocks(s).values()) for (const p of placed.pieces) byId.set(p.id, placed);
       }
-      linked = { pieces: s.pieces, definitions: s.quilt.blocks, byId };
+      linked = { pieces: s.pieces, definitions: s.blocks, byId };
     }
     return linked.byId;
   }
@@ -753,8 +752,13 @@
       const sel = selectedPieces();
       // Either drag keeps `single` until the pointer passes the drag threshold, so a second click on a placed block
       // selects one piece while the layout is locked too, for a fabric to follow that part.
+      const refusal = S().locked ? null : Q.quiltEdits.moveRefusal(S(), sel.map((p) => p.id));
       if (S().locked) {
         drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y, touch: isTouch, single };
+      } else if (refusal) {
+        // Nothing selected can move (laid strips, whole blocks of a larger grid): the press pans as it does while the
+        // layout is locked, and the refusal shows once, as the pointer passes the drag threshold (design §9.1).
+        drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y, touch: isTouch, single, refusal };
       } else if (sel.some(hasOutline)) {
         // A piece with no outline (its shape is missing) is not drawn, so a drag of only those has nothing to follow
         // and nothing to measure for a snap.
@@ -874,6 +878,10 @@
       const moved = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
       if (drag.tap && moved > 6) drag.tap = false;
       if (drag.single && moved >= dragThreshold(drag.touch)) drag.single = null;
+      if (drag.refusal && moved >= dragThreshold(drag.touch)) {
+        if (Q.ui) Q.ui.toast(drag.refusal);
+        drag.refusal = null;
+      }
       editor.view.x = drag.vx - (e.clientX - drag.sx) / editor.view.scale;
       editor.view.y = drag.vy - (e.clientY - drag.sy) / editor.view.scale;
       updateViewBox();
@@ -994,9 +1002,12 @@
     return result.applied;
   }
 
-  // The pieces an applied change added become the selection; a change that added none keeps it.
+  // The pieces an applied change added become the selection; a change that added none keeps it. What the change says
+  // of what it added (whole blocks left unlinked past the most grids a quilt holds) shows as a notice until the next edit.
   function applyAddition(change) {
-    if (applyEdit(change) && change.added.length) setSelection(change.added);
+    if (!applyEdit(change)) return;
+    if (change.notice && Q.ui) Q.ui.notice(change.notice, [], { untilEdit: true });
+    if (change.added.length) setSelection(change.added);
   }
 
   function addPiece(shapeId, at) {
@@ -1008,10 +1019,9 @@
   }
 
   function copySelected() {
-    const sel = selectedPieces();
-    if (!sel.length) return false;
-    clipboard = JSON.parse(JSON.stringify(sel));
-    return true;
+    if (!editor.selection.size) return false;
+    clipboard = Q.quiltEdits.clipboardOf(S(), [...editor.selection]);
+    return clipboard.length > 0;
   }
 
   function cutSelected() {

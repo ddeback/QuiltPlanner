@@ -58,6 +58,12 @@
     return Math.round(v * 10000) / 10000;
   }
 
+  // round, with the -0 that a value a hair below 0 rounds to made 0: a file writes -0 as 0, so a tree holding -0 would
+  // not open again unchanged.
+  function roundWithoutMinusZero(v) {
+    return round(v) + 0;
+  }
+
   // Rounded to 3 places, then brought into 0 ≤ angle < 360. The sum runs in whole thousandths of a degree, which are
   // exact, so 45.12345 gives 45.123 and not 45.12299999999999. The remainder by a million turns comes first, as the same
   // angle: deg * 1000 overflows to Infinity for a huge angle, and under a million turns the remainder is deg itself.
@@ -586,23 +592,6 @@
     return normalize(SHAPE_TYPES[type].build(shapeParams(type, params)));
   }
 
-  // As close, by distance, as a built corner must come to the stored one for the shape still to be its type.
-  const SAME_CORNER = 0.001;
-  const isPair = (point) => Array.isArray(point) && point.length === 2 && typeof point[0] === 'number' && typeof point[1] === 'number';
-
-  // The shape's cleaned sizes when they build its stored points corner for corner (the same count, order and starting
-  // corner), else null: an edited outline is not its type any more. Null too for a shape this cannot read, never a throw.
-  function matchingParams(shape) {
-    const { type, params, points } = shape || {};
-    // The spread reads a hole in a sparse array as undefined, which every would skip.
-    if (!isPlainObject(params) || !Array.isArray(points) || ![...points].every(isPair)) return null;
-    const sizes = shapeParams(type, params);
-    if (!sizes) return null;
-    const drawn = buildShape(type, sizes);
-    const same = drawn.length === points.length && drawn.every(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]) <= SAME_CORNER);
-    return same ? sizes : null;
-  }
-
   // Points within this of each other, each way, make the same outline.
   const OUTLINE_TOLERANCE = 1e-3;
   const sameOutline = (a, b) =>
@@ -669,6 +658,7 @@
     bounds,
     normalize,
     round,
+    roundWithoutMinusZero,
     normAngle,
     rotateAround,
     polygonPath,
@@ -693,7 +683,6 @@
     isPlainObject,
     buildShape,
     shapeParams,
-    matchingParams,
     sameOutline,
     sameOutlineFromAnyCorner,
     pieceScale,

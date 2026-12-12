@@ -37,15 +37,26 @@
     return { fabricFor, made };
   }
 
+  // A file shape is built from its type and sizes when it is typed: a format 2 file holds a typed shape without its
+  // points, and a format 1 file's points must be the outline those sizes build.
+  const isTyped = (s) => (s.points ? Q.v1Upgrade.matchingParams(s) !== null : s.type !== 'custom');
+
   // The library's own shape for each file shape the pieces use, by file id; new ones are listed in `made`.
   function shapesFor(state, file, uid) {
     const used = new Set(file.pieces.map((p) => p.shapeId));
     const { shapeFor, outlineFor, made } = Q.quiltEdits.shapeMaker(state.shapes, uid);
     const ids = new Map(file.shapes.filter((s) => used.has(s.id)).map((s) => {
-      const shape = Q.geo.matchingParams(s) !== null ? shapeFor(s.type, { ...s.params }, () => s.name) : outlineFor(s.points, s.name);
+      const shape = isTyped(s) ? shapeFor(s.type, { ...s.params }, () => s.name) : outlineFor(s.points, s.name);
       return [s.id, shape.id];
     }));
     return { ids, made };
+  }
+
+  // The tree a sample lays: its pieces loose in an empty centre of the sample's size, in file order. The file is a format 1
+  // file, its pieces a list beside its quilt's size.
+  function sampleTree(file, pieces) {
+    const tree = Q.layout.emptyTree(file.quilt.width, file.quilt.height);
+    return { ...tree, layout: { ...tree.layout, centre: { ...tree.layout.centre, pieces } }, order: pieces.map((p) => p.id) };
   }
 
   // Pure: the change that lays the sample quilt `file` (one entry of Q.sampleQuiltFiles.files) on an empty quilt, with
@@ -67,15 +78,13 @@
       fabricId: fabricIds.has(p.fabricId) ? fabricIds.get(p.fabricId) : null,
       fill: { ...p.fill },
     }));
-    return {
-      ok: true,
-      quilt: { width: file.quilt.width, height: file.quilt.height },
+    return Q.quiltEdits.changeWith(state, {
       fabrics,
       shapes: shapes.made,
-      pieces,
+      tree: sampleTree(file, pieces),
       added: pieces.map((p) => p.id),
       ...(state.name === UNTITLED ? { name: file.name } : {}),
-    };
+    });
   }
 
   // The sample quilt drawn small for its card: one polygon per piece, in piece order, filled with its fabric's colour.

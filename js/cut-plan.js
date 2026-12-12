@@ -465,7 +465,9 @@
   function recipeFor(shape, scale, seam) {
     const clean = cleanOutline(shape.points);
     if (!clean) return null;
-    const params = Q.geo.matchingParams(shape);
+    // A typed shape's outline is always the one its sizes build (format 2 builds it from them, §7.2), so they are its
+    // measures; a drawn shape has none.
+    const params = Q.geo.shapeParams(shape.type, shape.params);
     const typed = params && TYPED_RECIPES[shape.type];
     const recipe = typed ? typed(shape, params, scale, seam) : null;
     if (recipe) return recipe;

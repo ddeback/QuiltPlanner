@@ -499,16 +499,30 @@
     return null;
   }
 
-  // The quilt the grid makes; a grid size that does not divide the cell becomes the cell.
-  function quiltForGrid(quilt, result, cellSize) {
-    const fields = { width: Q.geo.round(result.cols * cellSize), height: Q.geo.round(result.rows * cellSize) };
-    if (quilt.gridSize > cellSize || (cellSize / quilt.gridSize) % 1) fields.gridSize = cellSize;
-    return fields;
+  // A replace import's quilt field: a grid size that does not divide the cell becomes the cell.
+  const gridSizeFor = (quilt, cellSize) => (quilt.gridSize > cellSize || (cellSize / quilt.gridSize) % 1 ? { gridSize: cellSize } : {});
+
+  // The tree a replace import leaves: the picture's pieces loose in an empty centre the grid's size. The quilt's blocks,
+  // grids and borders go with its pieces.
+  function replacedTree(result, cellSize, pieces) {
+    const tree = Q.layout.emptyTree(Q.geo.round(result.cols * cellSize), Q.geo.round(result.rows * cellSize));
+    return { ...tree, layout: { ...tree.layout, centre: { ...tree.layout.centre, pieces } }, order: pieces.map((p) => p.id) };
+  }
+
+  // The tree an add import leaves: the picture's pieces loose in the centre, on top of the quilt's own.
+  function addedTree(state, pieces) {
+    const { centre } = state.layout;
+    return {
+      blocks: state.blocks,
+      layout: { ...state.layout, centre: { ...centre, pieces: centre.pieces.concat(pieces) } },
+      order: state.order.concat(pieces.map((p) => p.id)),
+    };
   }
 
   // Pure: the change that imports analyse's result at cellSize inches a grid square. 'replace' swaps the quilt's
-  // pieces and size for the grid's, refused when that size does not fit the canvas; 'add' puts the pieces after
-  // the quilt's own. New fabrics and shapes travel in the change, so nothing reaches the library unless it is applied.
+  // pieces, blocks, grids, borders and size for the grid's, refused when that size does not fit the canvas; 'add' puts
+  // the pieces after the quilt's own. New fabrics and shapes travel in the change, so nothing reaches the library unless
+  // it is applied.
   function importChange(state, result, cellSize, mode, uid) {
     const isReplace = mode === 'replace';
     const refusal = isReplace ? sizeRefusal(result.cols, result.rows, cellSize) : null;
@@ -517,7 +531,7 @@
     const fabricIdOf = new Map(result.palette.map((g) => [g.index, fabricFor(g).id]));
     const unitShapes = unitShapesAt(cellSize, state.shapes, uid);
     const pieces = result.pieces.map((p) => ({
-      id: uid('pc'),
+      id: Q.layout.freshId(state, uid),
       shapeId: unitShapes.idOf(p.kind),
       x: Q.geo.round(p.cx * cellSize),
       y: Q.geo.round(p.cy * cellSize),
@@ -528,14 +542,13 @@
       fabricId: fabricIdOf.get(p.colour),
       fill: {},
     }));
-    return {
-      ok: true,
-      quilt: isReplace ? quiltForGrid(state.quilt, result, cellSize) : {},
+    return Q.quiltEdits.changeWith(state, {
+      quilt: isReplace ? gridSizeFor(state.quilt, cellSize) : {},
       shapes: unitShapes.made,
-      pieces: isReplace ? pieces : state.pieces.concat(pieces),
-      added: pieces.map((p) => p.id),
       fabrics: newFabrics,
-    };
+      tree: isReplace ? replacedTree(result, cellSize, pieces) : addedTree(state, pieces),
+      added: pieces.map((p) => p.id),
+    });
   }
 
   // ------------------------------------------------------------------ dialog

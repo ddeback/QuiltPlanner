@@ -88,9 +88,17 @@
     });
   }
 
-  // What an open repaired, as the notice says it, or '' when it repaired nothing.
+  // What an open repaired, as the notice says it, or '' when it repaired nothing. A count said block by block lists
+  // one entry a block name under its key plus 'Named' (Q.layoutChecks), the name null when it has none to show; a count
+  // without its list is said whole.
   function repairNotice(repairs) {
-    const count = (n, one, many) => n && `${n} ${n === 1 ? one : many}`;
+    const amount = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const count = (n, one, many) => n && amount(n, one, many);
+    const byBlock = (key, say, whole) => (repairs[key + 'Named'] ? repairs[key + 'Named'].map(say) : [whole]);
+    const gridRemoved = ({ name, grids, blocks }) => {
+      const what = `${name || 'Block'} ${grids === 1 ? 'grid' : 'grids'} removed`;
+      return `${grids === 1 ? '' : `${grids} `}${what}${blocks ? ` (${amount(blocks, 'block', 'blocks')})` : ''}`;
+    };
     const parts = [
       count(repairs.shapesRebuilt, 'shape rebuilt', 'shapes rebuilt'),
       count(repairs.shapesRemoved, 'shape removed', 'shapes removed'),
@@ -99,6 +107,12 @@
       count(repairs.sidesReduced, 'quilt side reduced to 1,000″', 'quilt sides reduced to 1,000″'),
       count(repairs.piecesPutBack, 'piece put back', 'pieces put back'),
       count(repairs.blockPiecesUnlinked, 'piece unlinked from its block', 'pieces unlinked from their blocks'),
+      ...byBlock('blockPiecesRemoved', ({ name, pieces }) => `${amount(pieces, 'piece', 'pieces')} removed from ${name || 'a block'}`,
+        count(repairs.blockPiecesRemoved, 'piece removed from a block', 'pieces removed from blocks')),
+      count(repairs.bordersRemoved, 'border removed', 'borders removed'),
+      ...byBlock('blockGridsRemoved', gridRemoved, count(repairs.blockGridsRemoved, 'block grid removed', 'block grids removed')),
+      count(repairs.blocksRemoved, 'block removed', 'blocks removed'),
+      count(repairs.blocksFreed, 'linked block is now ordinary pieces', 'linked blocks are now ordinary pieces'),
     ].filter(Boolean);
     return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
   }
@@ -227,7 +241,8 @@
     const lib = $('#shape-library');
     const focus = libraryFocus(lib);
     lib.innerHTML = '';
-    for (const shape of S().shapes) {
+    // The library only: a layout shape is made by the layout that lays it, so it is neither added nor edited here.
+    for (const shape of Q.layout.libraryOf(S().shapes)) {
       const b = Q.geo.bounds(shape.points);
       const item = document.createElement('div');
       item.className = 'shape-item';
@@ -274,9 +289,11 @@
     Q.builder.open(shape);
   }
 
+  // The confirmation counts every piece that goes: those cut from the shape, and all a linked block's grid lays when the
+  // block is left with no piece.
   async function deleteShape(shape) {
     const giveFocusBack = shapeLibraryFocusKeeper();
-    const used = S().pieces.filter((p) => p.shapeId === shape.id).length;
+    const used = Q.quiltEdits.removeShape(S(), shape.id).removedCount;
     const msg = used
       ? `Remove “${shape.name}” from the library? ${used} piece${used > 1 ? 's' : ''} using it will also be removed from the quilt.`
       : `Remove “${shape.name}” from the library?`;
@@ -447,7 +464,7 @@
       const used = S().pieces.filter((p) => p.fabricId === f.id).length;
       d.close();
       const msg = used ? `Delete “${f.name}”? ${used} piece${used > 1 ? 's' : ''} will lose this fabric.` : `Delete “${f.name}”?`;
-      if (await confirmDialog(msg, 'Delete', true)) store.removeFabric(f.id);
+      if (await confirmDialog(msg, 'Delete', true)) Q.quiltEdits.applyChange(Q.quiltEdits.removeFabric(S(), f.id));
       giveFabricFocusBack();
     });
   }
@@ -514,7 +531,7 @@
     (sel.length ? bindSelection : bindQuilt)(sel);
     const slider = sliderId && document.getElementById(sliderId);
     if (slider) slider.focus({ preventScroll: true });
-    refocusBlockSection(focused);
+    refocusNoteSection(focused);
   }
 
   function quiltHtml() {
@@ -693,12 +710,13 @@
 
     return `
       <div class="insp-head">
-        <h3>${single ? esc(shape ? shape.name : 'Piece') : `${sel.length} pieces`}</h3>
+        <h3 tabindex="-1">${single ? esc(shape ? shape.name : 'Piece') : `${sel.length} pieces`}</h3>
         ${b ? `<p>${fmt(b.w)}″ × ${fmt(b.h)}″</p>` : ''}
         ${cut ? `<p class="insp-cut">${esc(cut)}</p>` : ''}
       </div>
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
       ${blockSectionHtml(blockNote(sel))}
+      ${gridSectionHtml(gridNote(sel))}
       ${S().locked ? lockedNote() : `<section class="insp-section">
         <h4>Rotate</h4>
         <div class="btn-row">
@@ -746,7 +764,7 @@
   // and Unlink are layout edits, hidden while the layout is locked as Rotate is; the Select buttons only select. Unlink
   // alone changes the quilt as it is pressed (Repeat opens its dialog first), so the focus is never sent to it.
   const REPEAT_LINE = 'Repeat these pieces across the quilt as linked blocks: a change to a piece in one block changes it in all.';
-  const MIXED_LINE = 'This selection holds linked blocks and other pieces. Unlink the blocks to repeat them all as a new block.';
+  const MIXED_LINE = 'This selection holds linked blocks and other pieces. Unlink frees the blocks, whose pieces stay in their grid: Repeat as a block takes only loose pieces.';
   const REPEAT_BUTTON = { id: 's-repeat', label: 'Repeat as a block', isLayoutEdit: true };
   const UNLINK_BUTTON = { id: 's-unlink', label: 'Unlink', isLayoutEdit: true, editsWhenPressed: true };
   const selectAllButton = (definition, placedCount) =>
@@ -768,7 +786,8 @@
       const link = piece.block, placed = link && byDefinition.get(link.id);
       const block = placed && placed.get(link.placed);
       if (block) selectedCount.set(block, (selectedCount.get(block) || 0) + 1);
-      else plain++;
+      // A grid's plain blocks, setting triangles and sashing go with its blocks, as the Grid section says.
+      else if (!LAID_KINDS.has(piece.origin.kind)) plain++;
     }
     const touched = [...selectedCount.keys()];
     return {
@@ -820,38 +839,65 @@
     return piecesOfBlocksNote(partial.length);
   }
 
-  function blockSectionHtml(note) {
+  // A side panel section of a line and buttons, its class names from `kind` ('block' or 'grid'); none without a note.
+  function noteSectionHtml(note, kind, heading) {
     if (!note) return '';
     const buttons = S().locked ? note.buttons.filter((button) => !button.isLayoutEdit) : note.buttons;
     const dataHtml = (data = {}) => Object.entries(data).map(([key, value]) => ` data-${key}="${esc(value)}"`).join('');
     const editsHtml = (button) => (button.editsWhenPressed ? ' data-edits-when-pressed' : '');
     const buttonHtml = (button) => `<button class="btn sm" id="${button.id}"${editsHtml(button)}${dataHtml(button.data)}>${esc(button.label)}</button>`;
-    return `<section class="insp-section block-section">
-        <h4 tabindex="-1">Block</h4>
-        <p class="block-line">${esc(note.line)}</p>
-        ${buttons.length ? `<div class="block-actions">${buttons.map(buttonHtml).join('')}</div>` : ''}
+    return `<section class="insp-section ${kind}-section">
+        <h4 tabindex="-1">${heading}</h4>
+        <p class="${kind}-line">${esc(note.line)}</p>
+        ${buttons.length ? `<div class="${kind}-actions">${buttons.map(buttonHtml).join('')}</div>` : ''}
       </section>`;
   }
+  const blockSectionHtml = (note) => noteSectionHtml(note, 'block', 'Block');
+  const gridSectionHtml = (note) => noteSectionHtml(note, 'grid', 'Grid');
 
-  // The Block section's buttons rebuild the side panel (Unlink and the Select buttons at once, Repeat once applied), which
-  // takes the pressed button off the page. So a keyboard user carries on in the section, the focus goes to the button
-  // with its id in the new panel, else to the section's first button, else to its heading; never to a button that
-  // changes the quilt as it is pressed, which the next Enter would press.
-  function refocusBlockSection(pressed) {
-    if (!pressed || pressed.isConnected || !pressed.closest('.block-section')) return;
-    const section = $('#inspector .block-section');
-    if (!section) return;
-    const buttons = $$('button:not([data-edits-when-pressed])', section);
-    const target = buttons.find((button) => button.id === pressed.id) || buttons[0] || $('h4', section);
-    target.focus({ preventScroll: true });
+  // ---------------------------------------------------------------- the side panel's Grid section
+  // A piece a grid lays moves only with its whole grid (design §9.1), so a selection touching a grid offers Select the
+  // whole grid, which only selects; one holding every piece of the grids it touches says so.
+  const LAID_KINDS = new Set(['plain', 'triangle', 'strip', 'cornerstone']);
+  const selectGridButton = (count) => ({ id: 's-select-grid', label: count === 1 ? 'Select the whole grid' : `Select the ${count} whole grids` });
+
+  // The grids the selection holds pieces of, by id, in the centre's order.
+  function gridsTouched(sel) {
+    const nodes = new Set(sel.map((piece) => piece.origin.node));
+    return S().layout.centre.grids.filter((grid) => nodes.has(grid.id)).map((grid) => grid.id);
+  }
+
+  // The Grid section's { line, buttons }, or null when the selection holds no piece a grid lays.
+  function gridNote(sel) {
+    const touched = gridsTouched(sel);
+    if (!touched.length) return null;
+    const whole = Q.quiltEdits.wholeGridIds(S(), sel.map((piece) => piece.id));
+    if (touched.some((id) => !whole.has(id))) return { line: 'Laid in a grid. Select the whole grid to move it.', buttons: [selectGridButton(touched.length)] };
+    const drags = S().locked ? '' : touched.length === 1 ? ' A drag moves it, with all it lays.' : ' A drag moves them, with all they lay.';
+    return { line: (touched.length === 1 ? 'The whole grid is selected.' : `${touched.length} whole grids are selected.`) + drags, buttons: [] };
+  }
+
+  // The Block and Grid sections' buttons rebuild the side panel (Unlink and the Select buttons at once, Repeat once
+  // applied), which takes the pressed button off the page. So a keyboard user carries on in the section, the focus goes
+  // to the button with its id in the new panel, else to the section's first button, else to its heading; never to a button that
+  // changes the quilt as it is pressed, which the next Enter would press. A panel left with no Block section (a block
+  // freed by Unlink stays in its grid, which Repeat does not take) takes the focus at its own heading.
+  function refocusNoteSection(pressed) {
+    const pressedIn = pressed && !pressed.isConnected && pressed.closest('.block-section, .grid-section');
+    if (!pressedIn) return;
+    const section = $('#inspector .' + (pressedIn.classList.contains('grid-section') ? 'grid-section' : 'block-section'));
+    const buttons = section ? $$('button:not([data-edits-when-pressed])', section) : [];
+    const target = buttons.find((button) => button.id === pressed.id) || buttons[0] || (section ? $('h4', section) : $('#inspector .insp-head h3'));
+    if (target) target.focus({ preventScroll: true });
   }
 
   // The ids of the linked pieces whose link passes the test, in drawing order.
   const linkedPieceIds = (isWanted) => S().pieces.filter((piece) => piece.block && isWanted(piece.block)).map((piece) => piece.id);
 
-  // A layout edit: the apply step refuses it while the layout is locked, as it does the canvas size.
+  // A layout edit: the apply step refuses it while the layout is locked, as it does the canvas size. A whole grid among
+  // the ids is unlinked whole, all it lays becoming loose pieces (Q.quiltEdits.unlinkPieces).
   function unlinkBlocks(ids) {
-    const result = Q.quiltEdits.applyChange(Q.blocks.unlink(S(), ids));
+    const result = Q.quiltEdits.applyChange(Q.quiltEdits.unlinkPieces(S(), ids, Q.store.uid));
     if (result.reason === 'locked') editor.layoutLocked();
     else if (!result.applied) toast(result.message);
   }
@@ -902,6 +948,10 @@
       const { definition, placed } = e.currentTarget.dataset;
       editor.setSelection(linkedPieceIds((link) => link.id === definition && link.placed === placed));
     });
+    on('s-select-grid', 'click', () => {
+      const grids = new Set(gridsTouched(sel));
+      editor.setSelection(ids.concat(S().pieces.filter((piece) => grids.has(piece.origin.node) && !editor.selection.has(piece.id)).map((piece) => piece.id)));
+    });
 
     // Sliders preview live and apply (one undo step) on release.
     const slider = (id, key, label) => {
@@ -911,7 +961,8 @@
       input.addEventListener('input', () => {
         const v = +input.value;
         out.textContent = label(v);
-        editor.drawPieces(Q.quiltEdits.setFill(S(), ids, { [key]: v }).pieces);
+        const change = Q.quiltEdits.setFill(S(), ids, { [key]: v });
+        if (change.ok) editor.drawPieces(Q.layout.view(change.tree, Q.layout.libraryOf(S().shapes)).pieces);
       });
       input.addEventListener('change', () => editor.setFill({ [key]: +input.value }, ids));
     };
@@ -1280,7 +1331,7 @@
   function afterQuiltChange(change, opener) {
     openSheet('');
     editor.fit();
-    refocusBlockSection(opener);
+    refocusNoteSection(opener);
   }
 
   // The gap kept between the stage's notes (save banner, pills, notice) and the quilt fitted under them.

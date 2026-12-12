@@ -112,12 +112,9 @@
     $('#shape-dialog-title').textContent = shape ? 'Edit shape' : 'New shape';
     $('#shape-save').textContent = shape ? 'Save changes' : 'Add to library';
     $('#shape-name').value = shape ? shape.name : '';
-    // Sizes that no longer draw the stored outline would redraw every placed piece on Save, so the shape opens as drawn.
-    const builtIn = !!shape && isBuiltInType(shape.type);
-    const sizes = builtIn ? Q.geo.matchingParams(shape) : null;
-    $('#shape-as-drawn').hidden = !builtIn || !!sizes;
-    if (sizes) {
-      basic.params = sizes;
+    // A typed shape's outline is always the one its sizes build (§7.2), so it opens on those sizes.
+    if (shape && isBuiltInType(shape.type)) {
+      basic.params = Q.geo.shapeParams(shape.type, shape.params);
       selectType(shape.type, true);
       // The board holds the shape's own outline, so Draw point to point starts from it and never from an earlier drawing.
       loadBoard(shape.points);
@@ -125,9 +122,8 @@
     } else if (shape) {
       // Choosing Basic shape from here is the quilter's own choice to redraw the shape. A drawn shape has no type of
       // its own, so the tab is redrawn from the type last used with cleaned sizes: its boxes and strip line are this visit's.
-      const type = builtIn ? shape.type : basic.type;
-      basic.params = Q.geo.shapeParams(type, builtIn ? shape.params || {} : basic.params);
-      selectType(type, true);
+      basic.params = Q.geo.shapeParams(basic.type, basic.params);
+      selectType(basic.type, true);
       loadBoard(shape.points);
       setTab('draw');
     } else {

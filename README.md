@@ -245,6 +245,10 @@ js/pattern-import.js      Import a quilt pattern image: grid detection, shape & 
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
 js/blocks.js              Linked blocks: definitions, placements, and the repair on open
+js/layout.js              The quilt stored as a tree: its size, piece ids and drawing order, and the view every reader draws from
+js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from
+js/layout-checks.js       Opening a saved tree: what refuses it, and the repairs that make the rest whole
+js/v1-upgrade.js          Upgrades a quilt saved in file format 1 to the tree, its v0.7.0 linked blocks to block grids
 js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
 js/cutting-page.js        Cutting guide page: the guide's rows, wording and HTML, the inspector's cut and amount lines, the setting lists and refusal messages

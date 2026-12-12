@@ -1,0 +1,200 @@
+/* Laying: where each node of the layout lays its pieces (cells, copies, plain blocks, setting triangles, sashing and
+ * border strips), and the layout shapes they are cut from. Pure: each answer comes from the node and the sizes given,
+ * laid as v0.7's Repeat, Add sashing and Add border laid them. A grid's places and pieces are in the centre's frame, a
+ * border's in the quilt's. A laid piece is { key, shape: { type, params, word }, pose }: its slot key (§7.5), the
+ * layout shape it is cut from (layoutShape builds it), and its piece's x, y, rotation, flips and scale. All lengths are
+ * in inches. */
+(function (Q) {
+  'use strict';
+
+  const ON_POINT = 'onPoint';
+  // What a layout shape's name starts with: the word for what it lays (§7.6).
+  const PLAIN_WORD = 'Plain', SASHING_WORD = 'Sashing', CORNERSTONE_WORD = 'Cornerstone', BORDER_WORD = 'Border';
+
+  const pose = (x, y, rotation) => ({ x, y, rotation, flipX: 1, flipY: 1, scale: 1 });
+  const boxPose = ({ left, top, w, h }, rotation) => pose(Q.geo.round(left + w / 2), Q.geo.round(top + h / 2), rotation);
+
+  // A strip or block whose box is w × h from (left, top): centred on its box, on a rectangle long × short, turned a
+  // quarter when taller than wide.
+  function laidRectangle(word, box) {
+    const isUpright = box.h > box.w;
+    const long = isUpright ? box.h : box.w, short = isUpright ? box.w : box.h;
+    return { shape: { type: 'rectangle', params: { w: long, h: short }, word }, pose: boxPose(box, isUpright ? 90 : 0) };
+  }
+
+  const laidSquare = (word, box) => ({ shape: { type: 'square', params: { size: box.w }, word }, pose: boxPose(box, 0) });
+
+  // ---------------------------------------------------------------- cells
+  const sashingWidth = (grid) => (grid.sashing ? grid.sashing.width : 0);
+
+  // Row by row, across × down, the cells spread apart by the sashing.
+  function rowPlaces(grid, cellW, cellH) {
+    const gap = sashingWidth(grid), places = [];
+    for (let row = 0; row < grid.down; row++) {
+      for (let col = 0; col < grid.across; col++) {
+        places.push({ index: places.length, row, col, left: grid.left + col * (cellW + gap), top: grid.top + row * (cellH + gap), w: cellW, h: cellH });
+      }
+    }
+    return places;
+  }
+
+  // On onPointLaying's lattice, in its order. Row and col count half steps of the lattice, so a cell's place stays its
+  // own when the counts change: the outer blocks lie on even ones, the blocks between them on odd ones.
+  function onPointPlaces(grid, cellW, cellH) {
+    const halfStep = (cellW * Math.SQRT2) / 2;
+    return Q.blocks.onPointLaying({ w: cellW }, grid).cells.map(({ placement: { x, y } }, index) => ({
+      index, row: Math.round(y / halfStep) - 1, col: Math.round(x / halfStep) - 1,
+      left: grid.left + x - cellW / 2, top: grid.top + y - cellH / 2, w: cellW, h: cellH,
+    }));
+  }
+
+  // The places of a grid's cells in laying order (§7.4), each { index, row, col, left, top, w, h }: the box of the
+  // cell's block, unturned.
+  const cellPlaces = (grid, cellW, cellH) => (grid.arrangement === ON_POINT ? onPointPlaces : rowPlaces)(grid, cellW, cellH);
+
+  // Where a copy of the definition goes, as Q.blocks.lay takes it: its centre on the place, at the cell's own turn and
+  // flips, which are the truth (§7.4). It is settled as Repeat settled it, so its parts land where Repeat laid them.
+  function copyPose(definition, place, { copy }) {
+    const placement = { x: place.left + place.w / 2, y: place.top + place.h / 2, rotation: copy.rotation, flipX: copy.flipX, flipY: copy.flipY };
+    return Q.blocks.settledPlacement(definition, placement);
+  }
+
+  // The plain blocks of the cells that hold one, keyed by cell index. Each is the size of its cell, rounded as Repeat
+  // rounded it, since a block measured round its pieces carries float noise.
+  function plainBlocks(grid, places) {
+    const isPlain = (place) => Boolean(grid.cells[place.index] && grid.cells[place.index].plain);
+    return places.filter(isPlain).map(({ index, left, top, w, h }) =>
+      ({ key: index, ...laidRectangle(PLAIN_WORD, { left, top, w: Q.geo.round(w), h: Q.geo.round(h) }) }));
+  }
+
+  // ---------------------------------------------------------------- which cell a box lies in
+  // Add sashing's sort rule (v0.7.1's sortIntoBlocks): a box lies in the cell holding its top left corner, nudged in by
+  // EDGE_SLACK (at most half a cell) so that float noise on an edge does not put it in the cell before, and counted in
+  // the first or last row or column when it lies past them. It lies in no cell when it passes that cell's far edge by
+  // more than EDGE_SLACK, or when its corner is in the sashing between two cells. An on-point grid's cells are turned,
+  // so no box lies in one.
+  const EDGE_SLACK = 0.01;
+
+  // The row or column, among `count` cells `size` long with `gap` between them, that a length from the grid's edge is
+  // in, the first or last past them; null in a gap.
+  function lineOf(length, size, gap, count) {
+    const line = Math.min(count - 1, Math.max(0, Math.floor(length / (size + gap))));
+    const isInGap = gap > 0 && line < count - 1 && length - line * (size + gap) >= size;
+    return isInGap ? null : line;
+  }
+
+  // The index of the cell the box ({ minX, minY, maxX, maxY }) lies in, among `places` (cellPlaces' answer), or null.
+  function cellOfBox(grid, places, box) {
+    if (grid.arrangement === ON_POINT || !places.length) return null;
+    const { w, h } = places[0], gap = sashingWidth(grid);
+    const col = lineOf(box.minX + Math.min(EDGE_SLACK, w / 2) - grid.left, w, gap, grid.across);
+    const row = lineOf(box.minY + Math.min(EDGE_SLACK, h / 2) - grid.top, h, gap, grid.down);
+    if (col === null || row === null) return null;
+    const place = places[row * grid.across + col];
+    const crosses = box.maxX > place.left + place.w + EDGE_SLACK || box.maxY > place.top + place.h + EDGE_SLACK;
+    return crosses ? null : place.index;
+  }
+
+  // ---------------------------------------------------------------- setting triangles
+  // onPointLaying lays the side triangles edge by edge, each along its edge from its start, then the corners clockwise
+  // from the top left.
+  const EDGES = ['top', 'right', 'bottom', 'left'];
+  const CORNERS = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+
+  function triangleKeys({ across, down }) {
+    const sideCount = { top: across - 1, right: down - 1, bottom: across - 1, left: down - 1 };
+    const sides = EDGES.flatMap((edge) => Array.from({ length: sideCount[edge] }, (_, k) => `side:${edge}:${k}`));
+    return [...sides, ...CORNERS.map((corner) => `corner:${corner}`)];
+  }
+
+  // The setting triangles round an on-point grid whose blocks lie d apart, keyed by their place; none once they were
+  // deleted. Each is onPointLaying's, its centre rounded as Repeat rounded it.
+  function triangles(grid, d) {
+    if (!grid.triangles) return [];
+    const keys = triangleKeys(grid);
+    return Q.blocks.onPointLaying({ w: d / Math.SQRT2 }, grid).triangles.map(({ kind, size, x, y, rotation }, i) => ({
+      key: keys[i],
+      shape: { type: kind.type, params: { size }, word: kind.word },
+      pose: pose(Q.geo.round(grid.left + x), Q.geo.round(grid.top + y), rotation),
+    }));
+  }
+
+  // ---------------------------------------------------------------- sashing
+  const sashingStrip = (key, box) => ({ key, kind: 'strip', box, ...laidRectangle(SASHING_WORD, box) });
+  const cornerstone = (key, box) => ({ key, kind: 'cornerstone', box, ...laidSquare(CORNERSTONE_WORD, box) });
+
+  // A grid's sashing strips and cornerstones, none when it has no sashing, in the order Add sashing laid them: the
+  // upright strips row by row, then the strips across (one the grid's full width per gap, or one under each block with
+  // cornerstones), then the cornerstones. Each carries its box. Q.borders' Add sashing keys the slots by this too.
+  function sashing(grid, cellW, cellH) {
+    if (!grid.sashing) return [];
+    const { width, cornerstones } = grid.sashing, { across, down } = grid;
+    const blockLeft = (c) => grid.left + c * (cellW + width), blockTop = (r) => grid.top + r * (cellH + width);
+    const gapLeft = (c) => blockLeft(c) - width, gapTop = (r) => blockTop(r) - width;
+    const fullWidth = Q.geo.round(across * cellW + (across - 1) * width);
+    const upright = [], acrossStrips = [], corners = [];
+    for (let r = 0; r < down; r++) {
+      for (let c = 1; c < across; c++) upright.push(sashingStrip(`u:r${r}:c${c - 1}`, { left: gapLeft(c), top: blockTop(r), w: width, h: cellH }));
+    }
+    for (let r = 1; r < down; r++) {
+      if (!cornerstones) acrossStrips.push(sashingStrip(`a:r${r - 1}`, { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
+      else for (let c = 0; c < across; c++) acrossStrips.push(sashingStrip(`a:r${r - 1}:c${c}`, { left: blockLeft(c), top: gapTop(r), w: cellW, h: width }));
+    }
+    if (cornerstones) {
+      for (let r = 1; r < down; r++) {
+        for (let c = 1; c < across; c++) corners.push(cornerstone(`k:r${r - 1}:c${c - 1}`, { left: gapLeft(c), top: gapTop(r), w: width, h: width }));
+      }
+    }
+    return [...upright, ...acrossStrips, ...corners];
+  }
+
+  // ---------------------------------------------------------------- borders
+  // One border's strips round a quilt width × height, from the border's own top left corner: the sides the height inside
+  // them, then the top and bottom the full width. Add border's arithmetic.
+  function borderBoxes(width, height, border) {
+    const fullWidth = Q.geo.round(width + 2 * border);
+    return [
+      ['left', { left: 0, top: border, w: border, h: height }],
+      ['right', { left: border + width, top: border, w: border, h: height }],
+      ['top', { left: 0, top: 0, w: fullWidth, h: border }],
+      ['bottom', { left: 0, top: border + height, w: fullWidth, h: border }],
+    ];
+  }
+
+  // Every border's four strips, innermost border first, each { border, key, box, shape, pose }. A border goes round the
+  // centre and the borders inside it, and the borders outside it move it out by their widths. The size inside each
+  // border is rounded as Add border rounded the quilt's.
+  function borderStrips({ centre, borders }) {
+    const strips = [];
+    let width = centre.width, height = centre.height;
+    borders.forEach((border, i) => {
+      const outside = borders.slice(i + 1).reduce((sum, outer) => sum + outer.width, 0);
+      for (const [key, box] of borderBoxes(width, height, border.width)) {
+        const placed = { ...box, left: box.left + outside, top: box.top + outside };
+        strips.push({ border: i, key, box: placed, ...laidRectangle(BORDER_WORD, placed) });
+      }
+      width = Q.geo.round(width + 2 * border.width);
+      height = Q.geo.round(height + 2 * border.width);
+    });
+    return strips;
+  }
+
+  // ---------------------------------------------------------------- layout shapes
+  // A layout shape (§7.6): a typed built-in that laid pieces are cut from, never in the library. Its id is its type and
+  // sizes, rounded as built outlines are, so pieces of one outline share it. Its name is today's: the word for what it
+  // lays (its type's own name when none is given) and its sizes, a square's as both sides, as a strip's are.
+  function layoutShape(type, params, word = Q.geo.SHAPE_TYPES[type].label) {
+    const sizes = Q.geo.SHAPE_TYPES[type].params.map((param) => params[param.key]);
+    const nameSizes = type === 'square' ? [params.size, params.size] : sizes;
+    return {
+      id: Q.layout.LAYOUT_PREFIX + type + ':' + sizes.map(Q.geo.round).join('x'),
+      name: word + ' ' + nameSizes.map((size) => +size.toFixed(3)).join('×'),
+      type,
+      params,
+      points: Q.geo.buildShape(type, params),
+      layout: true,
+    };
+  }
+
+  Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, copyPose, plainBlocks, triangleKeys, triangles, sashing, borderStrips, layoutShape };
+})((window.Q = window.Q || {}));

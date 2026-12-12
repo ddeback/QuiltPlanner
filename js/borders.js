@@ -1,5 +1,5 @@
-/* Borders and sashing: works out the change that adds a border round the quilt or sashing between its blocks.
- * Pure functions of the quilt state; no DOM, no store. All lengths are in inches. */
+/* Borders and sashing: works out the change that adds a border round the quilt or sashing between its blocks, and the
+ * centre once sashing is taken off. Pure functions of the quilt state; no DOM, no store. All lengths are in inches. */
 (function (Q) {
   'use strict';
 
@@ -7,7 +7,7 @@
   const SNAP_STEPS = [1, 0.5, 0.25, 0.125];   // the "Snap every" choices a width can drop the step to, largest first
   const MAX_BLOCKS = 100;    // blocks across or down
   const MAX_NEW_PIECES = 5000;
-  const EDGE_SLACK = 0.01;   // a box may pass a block edge by this much and still sit inside the block
+  const PIECE_PREFIX = 'pc';   // what a piece's id starts with, as uid makes it
 
   const plural = (n, one, many) => (n === 1 ? one : many.replace('N', n));
 
@@ -54,7 +54,7 @@
     return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
   }
 
-  // Makes the rectangle and square pieces one change adds. Each outline is the library's shape when it has one,
+  // Makes the rectangle pieces one change adds. Each outline is the library's shape when it has one,
   // else a new shape made once, on first use; `made` lists those new shapes. Only library shapes with a clean outline
   // are reused. Q.quiltEdits loads after this file, so its shape rule is read when a change is worked out.
   function rectangleMaker(state, uid) {
@@ -63,7 +63,7 @@
     const named = (word, long, short) => () => `${word} ${+long.toFixed(3)}×${+short.toFixed(3)}`;
 
     const placed = (shape, { left, top, w, h }, rotation, fabricId) => ({
-      id: uid('pc'), shapeId: shape.id, x: Q.geo.round(left + w / 2), y: Q.geo.round(top + h / 2),
+      id: uid(PIECE_PREFIX), shapeId: shape.id, x: Q.geo.round(left + w / 2), y: Q.geo.round(top + h / 2),
       rotation, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {},
     });
 
@@ -74,16 +74,21 @@
       return placed(shapeFor('rectangle', { w: long, h: short }, named(word, long, short)), b, isUpright ? 90 : 0, fabricId);
     }
 
-    // A square piece whose box is w × w with its top left corner at (left, top).
-    const squarePiece = (word, b, fabricId) => placed(shapeFor('square', { size: b.w }, named(word, b.w, b.w)), b, 0, fabricId);
-
-    return { rectanglePiece, squarePiece, made };
+    return { rectanglePiece, made };
   }
 
   // The fabric id when the quilt holds that fabric, else null (Choose later).
   const knownFabric = (state, fabricId) => (state.fabrics.some((f) => f.id === fabricId) ? fabricId : null);
 
-  // Side strips the quilt's height go on first, then top and bottom strips the full new width.
+  // A uid that gives each new piece an id no piece of the tree holds (Q.layout.freshId), and anything else as uid does.
+  const freshPieceUid = (tree, uid) => (prefix) => (prefix === PIECE_PREFIX ? Q.layout.freshId(tree, uid) : uid(prefix));
+
+  const movedBy = (shift) => (p) => ({ ...p, x: Q.geo.round(p.x + shift), y: Q.geo.round(p.y + shift) });
+  const gridMovedBy = (shift) => (grid) => ({ ...grid, left: Q.geo.round(grid.left + shift), top: Q.geo.round(grid.top + shift) });
+
+  // Borders stay loose strips of the centre in this milestone (design §16), so the centre is the quilt: it grows by twice
+  // the width, everything in it moves in by the width, and the strips go on top where Q.laying lays one border round
+  // it: side strips the quilt's height first, then top and bottom strips the full new width.
   function addBorder(state, { width, fabricId }, uid) {
     if (!isWidth(width)) return { ok: false, message: 'Border width: ½″ to 24″' };
     const old = state.quilt;
@@ -91,24 +96,27 @@
     const refusal = tooBig(newW, newH) || outsideRefusal(Q.quiltChecks.readable(state), old);
     if (refusal) return refusal;
 
+    const { centre } = state.layout;
     const fabric = knownFabric(state, fabricId);
-    const { rectanglePiece, made } = rectangleMaker(state, uid);
-    const strips = [
-      { left: 0, top: width, w: width, h: old.height },
-      { left: width + old.width, top: width, w: width, h: old.height },
-      { left: 0, top: 0, w: newW, h: width },
-      { left: 0, top: width + old.height, w: newW, h: width },
-    ].map((b) => rectanglePiece('Border', b, fabric));
-    const moved = state.pieces.map((p) => ({ ...p, x: Q.geo.round(p.x + width), y: Q.geo.round(p.y + width) }));
+    const { rectanglePiece, made } = rectangleMaker(state, freshPieceUid(state, uid));
+    const strips = Q.laying.borderStrips({ centre, borders: [{ width }] })
+      .map((strip) => rectanglePiece('Border', strip.box, fabric));
+    const stripIds = strips.map((p) => p.id);
+    const grown = {
+      ...centre,
+      width: Q.geo.round(centre.width + 2 * width),
+      height: Q.geo.round(centre.height + 2 * width),
+      pieces: [...centre.pieces.map(movedBy(width)), ...strips],
+      grids: centre.grids.map(gridMovedBy(width)),
+    };
 
     const snapStep = loweredSnapStep(old.snapStep, width);
-    return {
-      ok: true,
-      quilt: snapStep === null ? { width: newW, height: newH } : { width: newW, height: newH, snapStep },
+    return Q.quiltEdits.changeWith(state, {
+      quilt: snapStep === null ? {} : { snapStep },
       shapes: made,
-      pieces: [...moved, ...strips],
-      added: strips.map((p) => p.id),
-    };
+      tree: { blocks: state.blocks, layout: { ...state.layout, centre: grown }, order: [...state.order, ...stripIds] },
+      added: stripIds,
+    });
   }
 
   const newSashingCount = (cols, rows, cornerstones) =>
@@ -125,89 +133,200 @@
     return null;
   }
 
-  // Each piece's block, in piece order, and the ids of readable pieces that pass their block's far edge.
-  // A readable piece's block holds its box's top left corner, nudged in so float noise on an edge does not
-  // drop it into the block before; a piece with no readable shape goes with the block holding its centre.
-  function sortIntoBlocks(state, items, cols, rows) {
-    const bw = state.quilt.width / cols, bh = state.quilt.height / rows;
-    const nudgeX = Math.min(EDGE_SLACK, bw / 2), nudgeY = Math.min(EDGE_SLACK, bh / 2);
-    const index = (v, size, count) => Math.min(count - 1, Math.max(0, Math.floor(v / size)));
-    const boxOf = new Map(items.map((it) => [it.piece, it.box]));
-    const crossing = [];
-    const blocks = state.pieces.map((p) => {
-      const b = boxOf.get(p);
-      if (!b) return { col: index(p.x, bw, cols), row: index(p.y, bh, rows) };
-      const col = index(b.minX + nudgeX, bw, cols), row = index(b.minY + nudgeY, bh, rows);
-      if (b.maxX > (col + 1) * bw + EDGE_SLACK || b.maxY > (row + 1) * bh + EDGE_SLACK) crossing.push(p.id);
-      return { col, row };
-    });
-    return { blocks, crossing };
+  // ---------------------------------------------------------------- Add sashing (design §9.2)
+  // The one refusal whose words depend on how the quilt is divided, so the dialog's line puts the division before it.
+  const CROSSING = 'crossing';
+  const PIECED = 'pieced', ON_POINT = 'onPoint', LOOSE = 'loose';
+  // How near a grid's size must be to the centre's, and how far past it a loose piece may reach, for the grid to fill
+  // the centre (§7.4).
+  const FILL_SLACK = 0.01;
+  // How far a loose piece may reach onto a grid's blocks, or the band its sashing spreads them into, and still lie
+  // beside them: the edge noise Q.laying's sort allows.
+  const BESIDE_SLACK = 0.01;
+
+  const definitionOf = (state, grid) => state.blocks.find((definition) => definition.id === grid.block);
+
+  // True when Add sashing goes on loose pieces, so the quilter types how many blocks across and down; on a grid it goes
+  // between the grid's own blocks.
+  const asksForCounts = (state) => state.layout.centre.grids.length === 0;
+
+  // How Add sashing divides the centre into blocks, { across, down, w, h }: the counts and cell size of the centre's
+  // grid when it has one (the first when it has more, which Add sashing refuses), else the typed counts over the whole
+  // centre.
+  function sashingCells(state, { cols, rows }) {
+    const { centre } = state.layout, [grid] = centre.grids;
+    if (!grid) return { across: cols, down: rows, w: centre.width / cols, h: centre.height / rows };
+    const [place] = Q.layout.placesOf(grid, definitionOf(state, grid));
+    return { across: grid.across, down: grid.down, w: place.w, h: place.h };
   }
 
-  // The boxes of the new pieces on the grown quilt, in the order they are added: upright strips row by row, then
-  // strips across (one the full width per gap, or one under each block with cornerstones), then the cornerstones.
-  function sashingLayout(quilt, newWidth, { cols, rows, width, cornerstones }) {
-    const bw = quilt.width / cols, bh = quilt.height / rows;
-    const gapLeft = (c) => c * (bw + width) - width, gapTop = (r) => r * (bh + width) - width;
-    const upright = [], across = [], corners = [];
-    for (let r = 0; r < rows; r++)
-      for (let c = 1; c < cols; c++) upright.push({ left: gapLeft(c), top: r * (bh + width), w: width, h: bh });
-    for (let r = 1; r < rows; r++) {
-      if (!cornerstones) across.push({ left: 0, top: gapTop(r), w: newWidth, h: width });
-      else for (let c = 0; c < cols; c++) across.push({ left: c * (bw + width), top: gapTop(r), w: bw, h: width });
+  // The size a grid of these cells lays with sashing this wide between them.
+  const sashedSize = ({ across, down, w, h }, width) =>
+    ({ w: Q.geo.round(across * w + (across - 1) * width), h: Q.geo.round(down * h + (down - 1) * width) });
+
+  // True when the grid, laying `size` ({ w, h }), fills the centre (§7.4): it is the centre's only grid, at 0,0, and its
+  // size is the centre's within FILL_SLACK.
+  const fillsCentre = (centre, grid, size) => centre.grids.length === 1 && grid.left === 0 && grid.top === 0 &&
+    Math.abs(size.w - centre.width) <= FILL_SLACK && Math.abs(size.h - centre.height) <= FILL_SLACK;
+
+  // The refusal of a centre whose grids Add sashing cannot go on, or null. Two of the texts wait for milestone 2: on
+  // point will point at Change blocks, and a grid with sashing will open Change sashing instead.
+  function gridRefusal(grids) {
+    if (grids.length > 1) return { ok: false, message: 'Sashing goes on one grid of blocks: Unlink the others first' };
+    const [grid] = grids;
+    if (grid && grid.arrangement === ON_POINT)
+      return { ok: false, message: 'Sashing cannot go between blocks set on point: Unlink the grid first, or add a border instead' };
+    if (grid && grid.sashing) return { ok: false, message: 'These blocks have sashing already: to change it, select the whole grid and Unlink it' };
+    return null;
+  }
+
+  // The readable items of loose pieces whose box reaches onto `area` ({ left, top, w, h }) by more than BESIDE_SLACK.
+  const looseOn = (items, { left, top, w, h }) => items.filter(({ piece, box }) => piece.origin.kind === LOOSE &&
+    box.minX < left + w - BESIDE_SLACK && box.maxX > left + BESIDE_SLACK && box.minY < top + h - BESIDE_SLACK && box.maxY > top + BESIDE_SLACK);
+
+  // The refusal naming these items' pieces for Show, in the words for one piece or for N; null when there are none.
+  const piecesRefusal = (items, one, many) =>
+    (items.length ? { ok: false, message: plural(items.length, one, many), pieceIds: items.map((it) => it.piece.id) } : null);
+
+  // The refusal of loose pieces in the grid's way, or null: first those over its blocks, then those in the band its
+  // sashing spreads the blocks into (`spread`, the grid's size once sashed). v0.7.1 divided the whole quilt by the typed
+  // counts and sashed round such pieces; the sashing now goes only between the grid's own blocks.
+  function inTheWayRefusal(items, grid, cells, spread) {
+    const corner = { left: grid.left, top: grid.top };
+    return piecesRefusal(looseOn(items, { ...corner, ...sashedSize(cells, 0) }),
+      '1 piece lies over the blocks: move it off, or delete it', 'N pieces lie over the blocks: move them off, or delete them') ||
+      piecesRefusal(looseOn(items, { ...corner, ...spread }), '1 piece lies where the sashing spreads the blocks: move it further away, or delete it',
+        'N pieces lie where the sashing spreads the blocks: move them further away, or delete them');
+  }
+
+  // The centre's size once the grid lays `size` from its corner: a grid that filled the centre keeps filling it, as a
+  // new grid of the whole centre does; otherwise the centre grows to take the grid in, and never shrinks (§7.4).
+  function centreSizeFor(centre, grid, cells, size) {
+    if (!grid || fillsCentre(centre, grid, sashedSize(cells, 0))) return { width: size.w, height: size.h };
+    return { width: Math.max(centre.width, Q.geo.round(grid.left + size.w)), height: Math.max(centre.height, Q.geo.round(grid.top + size.h)) };
+  }
+
+  // The centre's loose pieces sorted once into a pieced grid of `cells` from the centre's corner by v0.7.1's rule
+  // (Q.laying.cellOfBox): each cell holds its pieces in drawing order, measured from its corner, and a piece with no
+  // readable shape goes with the cell holding its centre. { ok, grid }, or the crossing refusal naming the readable
+  // pieces that pass their cell's far edge.
+  function piecedGrid(state, items, { across, down, w, h }, uid) {
+    const grid = { id: Q.blocks.freshGridId(state, uid), left: 0, top: 0, cellWidth: w, cellHeight: h, arrangement: PIECED, across, down,
+      cells: [], plainFabric: null, triangles: null, sashing: null };
+    const places = Q.laying.cellPlaces(grid, w, h);
+    const line = (length, size, count) => Math.min(count - 1, Math.max(0, Math.floor(length / size)));
+    const boxOf = new Map(items.map((it) => [it.piece, it.box])), stored = new Map(state.layout.centre.pieces.map((p) => [p.id, p]));
+    const held = places.map(() => []), crossing = [];
+    for (const piece of state.pieces) {
+      const box = boxOf.get(piece);
+      const cell = box ? Q.laying.cellOfBox(grid, places, box) : line(piece.y, h, down) * across + line(piece.x, w, across);
+      if (cell === null) crossing.push(piece.id);
+      else held[cell].push(stored.get(piece.id));
     }
-    if (cornerstones)
-      for (let r = 1; r < rows; r++)
-        for (let c = 1; c < cols; c++) corners.push({ left: gapLeft(c), top: gapTop(r), w: width, h: width });
-    return { strips: [...upright, ...across], corners };
+    if (crossing.length) {
+      return { ok: false, kind: CROSSING, message: plural(crossing.length, '1 piece crosses a block edge', 'N pieces cross a block edge'), pieceIds: crossing };
+    }
+    const inCell = ({ left, top }) => (piece) => ({ ...piece, x: Q.geo.round(piece.x - left), y: Q.geo.round(piece.y - top) });
+    return { ok: true, grid: { ...grid, cells: held.map((pieces, i) => (pieces.length ? { pieces: pieces.map(inCell(places[i])) } : {})) } };
   }
 
-  // Spreads the blocks apart by the sashing width and fills the gaps between them; nothing goes round the outside.
+  // The grid's sashing as Add sashing sets it, its strips and cornerstones in the fabric chosen for each kind, and the
+  // ids of its new pieces in laying order: each slot's own entry holds only its piece's id.
+  function newSashing(state, grid, cells, { width, cornerstones, fabricId, cornerFabricId }, uid) {
+    const hasCornerstones = Boolean(cornerstones);
+    const node = { width, fabric: knownFabric(state, fabricId), cornerstones: hasCornerstones,
+      cornerFabric: hasCornerstones ? knownFabric(state, cornerFabricId) : null, own: {} };
+    const keys = Q.laying.sashing({ ...grid, sashing: node }, cells.w, cells.h).map((laid) => laid.key);
+    const added = keys.map(() => Q.layout.freshId(state, uid));
+    return { sashing: { ...node, own: Object.fromEntries(keys.map((key, i) => [key, { id: added[i] }])) }, added };
+  }
+
+  // Spreads the blocks apart by the sashing width and fills the gaps between them; nothing goes round the outside. On
+  // loose pieces it sorts them into the typed counts once and makes a pieced grid of the whole centre; on the centre's
+  // one grid of blocks it gives that grid its sashing, between the grid's own blocks whatever counts were typed. The
+  // strips and cornerstones go on top of the drawing order (§7.7).
   function addSashing(state, answers, uid) {
-    const answersRefusal = sashingAnswersRefusal(answers);
+    const { centre } = state.layout, [grid = null] = centre.grids;
+    const refusal = gridRefusal(centre.grids);
+    if (refusal) return refusal;
+    const cells = sashingCells(state, answers);
+    const answersRefusal = sashingAnswersRefusal({ ...answers, cols: cells.across, rows: cells.down });
     if (answersRefusal) return answersRefusal;
-    const { cols, rows, width, fabricId, cornerFabricId } = answers;
-    const old = state.quilt;
-    const newW = Q.geo.round(old.width + (cols - 1) * width), newH = Q.geo.round(old.height + (rows - 1) * width);
-    const sizeRefusal = tooBig(newW, newH);
-    if (sizeRefusal) return sizeRefusal;
+    const size = sashedSize(cells, answers.width), grown = centreSizeFor(centre, grid, cells, size);
+    const quilt = Q.layout.quiltSize({ ...state.layout, centre: { ...centre, ...grown } });
     const items = Q.quiltChecks.readable(state);
-    const outside = outsideRefusal(items, old);
-    if (outside) return outside;
-    const { blocks, crossing } = sortIntoBlocks(state, items, cols, rows);
-    if (crossing.length)
-      return { ok: false, message: plural(crossing.length, '1 piece crosses a block edge', 'N pieces cross a block edge'), pieceIds: crossing };
+    const placeRefusal = tooBig(quilt.width, quilt.height) || outsideRefusal(items, state.quilt) ||
+      (grid ? inTheWayRefusal(items, grid, cells, size) : null);
+    if (placeRefusal) return placeRefusal;
+    const sorted = grid ? { ok: true, grid } : piecedGrid(state, items, cells, uid);
+    if (!sorted.ok) return sorted;
 
-    const moved = state.pieces.map((p, i) =>
-      ({ ...p, x: Q.geo.round(p.x + blocks[i].col * width), y: Q.geo.round(p.y + blocks[i].row * width) }));
-    const { rectanglePiece, squarePiece, made } = rectangleMaker(state, uid);
-    const { strips, corners } = sashingLayout(old, newW, answers);
-    const fabric = knownFabric(state, fabricId), cornerFabric = knownFabric(state, cornerFabricId);
-    const added = [
-      ...strips.map((b) => rectanglePiece('Sashing', b, fabric)),
-      ...corners.map((b) => squarePiece('Cornerstone', b, cornerFabric)),
-    ];
+    const { sashing, added } = newSashing(state, sorted.grid, cells, answers, uid);
+    const sashed = { ...centre, ...grown, pieces: grid ? centre.pieces : [], grids: [{ ...sorted.grid, sashing }] };
+    const snapStep = loweredSnapStep(state.quilt.snapStep, answers.width);
+    return Q.quiltEdits.changeWith(state, {
+      quilt: snapStep === null ? {} : { snapStep },
+      tree: { blocks: state.blocks, layout: { ...state.layout, centre: sashed }, order: state.order.concat(added) },
+      added,
+    });
+  }
 
-    const snapStep = loweredSnapStep(old.snapStep, width);
-    return {
-      ok: true,
-      quilt: snapStep === null ? { width: newW, height: newH } : { width: newW, height: newH, snapStep },
-      shapes: made,
-      pieces: [...moved, ...added],
-      added: added.map((p) => p.id),
-    };
+  // ---------------------------------------------------------------- sashing taken off (design §9.3, Remove sashing)
+  // True when a loose piece of the centre among keptIds, by its readable box in the view, reaches past w × h.
+  function hasLoosePiecePast(state, keptIds, w, h) {
+    const loose = state.pieces.filter((piece) => piece.origin.kind === LOOSE && keptIds.has(piece.id));
+    return Q.quiltChecks.readable({ ...state, pieces: loose }).some(({ box }) => box.maxX > w + FILL_SLACK || box.maxY > h + FILL_SLACK);
+  }
+
+  // A pieced grid's cells' pieces as loose pieces of the centre, where its places lay them.
+  const piecesLoosed = (grid, places) => grid.cells.flatMap((cell, i) =>
+    (cell.pieces || []).map((piece) => ({ ...piece, x: Q.geo.round(places[i].left + piece.x), y: Q.geo.round(places[i].top + piece.y) })));
+
+  // The centre an edit leaves (`centre`, every other change of the edit made) once each grid it took the sashing off
+  // closes its gaps. A block grid keeps its place. A pieced grid lays nothing but its cells and its sashing, so it
+  // dissolves: its cells' pieces become loose pieces of the centre where they then lie, keeping their ids and their
+  // places in the drawing order. A grid that filled the centre leaves the centre its size without the sashing, unless a
+  // loose piece lies past that (§7.4). The same centre when no grid lost its sashing.
+  function gapsClosed(state, centre) {
+    const before = state.layout.centre;
+    if (centre.grids === before.grids) return centre;
+    const sashedBefore = new Map(before.grids.filter((grid) => grid.sashing).map((grid) => [grid.id, grid]));
+    const closed = centre.grids.filter((grid) => !grid.sashing && sashedBefore.has(grid.id));
+    if (!closed.length) return centre;
+    const keptIds = new Set(centre.pieces.map((piece) => piece.id)), dissolved = new Set(), loosed = [];
+    let { width, height } = centre;
+    for (const grid of closed) {
+      const was = sashedBefore.get(grid.id), places = Q.layout.placesOf(grid, definitionOf(state, grid));
+      const cells = { across: grid.across, down: grid.down, w: places[0].w, h: places[0].h }, size = sashedSize(cells, 0);
+      if (fillsCentre(before, was, sashedSize(cells, was.sashing.width)) && !hasLoosePiecePast(state, keptIds, size.w, size.h)) {
+        width = size.w;
+        height = size.h;
+      }
+      if (grid.arrangement === PIECED) {
+        dissolved.add(grid);
+        loosed.push(...piecesLoosed(grid, places));
+      }
+    }
+    const grids = dissolved.size ? centre.grids.filter((grid) => !dissolved.has(grid)) : centre.grids;
+    return { ...centre, width, height, pieces: loosed.length ? centre.pieces.concat(loosed) : centre.pieces, grids };
   }
 
   Q.borders = {
     addBorder,
     addSashing,
+    // The dialog's line reads how Add sashing divides the quilt, whether the counts are typed, and the refusal kind
+    // that depends on them.
+    asksForCounts,
+    sashingCells,
+    CROSSING,
+    // Q.quiltEdits' piecesChange closes the gaps of the sashing a Delete takes off by it.
+    gapsClosed,
     piecesBox,
     // The limits Repeat (Q.blocks) shares with Sashing, so the two tools refuse alike.
     tooBig,
     MAX_BLOCKS,
     MAX_NEW_PIECES,
-    // Repeat's plain blocks are made and named as a border's strips are, and take their fabric as the strips do.
-    rectangleMaker,
+    // Repeat's plain blocks and setting triangles take their fabric as a border's strips and the sashing take theirs.
     knownFabric,
   };
 })((window.Q = window.Q || {}));

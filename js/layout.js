@@ -1,0 +1,546 @@
+/* The layout: the quilt stored as a tree (block definitions, the layout's centre and borders, the drawing order), and
+ * the view of it every reader draws from: the pieces in drawing order, the shapes, and the quilt's width and height.
+ * Pure functions of the tree; no DOM, no store. All lengths are in inches. */
+(function (Q) {
+  'use strict';
+
+  // Layout shapes' ids start with this, so a library shape may not (design §7.6).
+  const LAYOUT_PREFIX = 'lay:';
+  // The most pieces an edit may bring a quilt to. A quilt already past it still opens: only edits that add pieces refuse.
+  // Measured (plan task 1.5): a loose-piece move, applied and redrawn, takes 8.1 ms at 10,000 pieces, within the 10.5 ms a
+  // part move of a 3,600-piece linked quilt took in v0.7.1, and 15.7 ms at 20,000.
+  const MAX_LAID_PIECES = 10000;
+  const MAX_GRIDS = 500;
+  const MAX_BORDERS = 20;
+
+  const CENTRE = 'centre';
+  const PIECE_ID_PREFIX = 'pc';
+
+  const emptyTree = (width, height) => ({
+    blocks: [],
+    layout: { centre: { width, height, pieces: [], grids: [] }, borders: [] },
+    order: [],
+  });
+
+  // The quilt's width and height are never stored: each border wraps the centre and the borders inside it.
+  function quiltSize(layout) {
+    const bordersWidth = layout.borders.reduce((sum, border) => sum + border.width, 0);
+    return { width: layout.centre.width + 2 * bordersWidth, height: layout.centre.height + 2 * bordersWidth };
+  }
+
+  // ---------------------------------------------------------------- the view
+  // A view piece is kept by the stored object it is worked out from and by where its node lays it, so a tree that still
+  // holds most of its objects keeps most of its view pieces: the editor redraws only the pieces that moved (movedOnly)
+  // and the cut plan keeps its Sew-first answer.
+  const centrePieceViews = new WeakMap();
+
+  // Every loose piece of the centre has this origin, so they share it: a quilt of 57,600 pieces opens without making
+  // 57,600 copies of it. Frozen, as nothing may write one view piece's origin for all.
+  const LOOSE_ORIGIN = Object.freeze({ node: CENTRE, kind: 'loose', slot: null });
+
+  function centrePieceView(piece) {
+    let shown = centrePieceViews.get(piece);
+    if (!shown) {
+      // The origin goes first. A copy that gained a key after the stored piece's own would give the stored pieces' hidden
+      // class a transition, after which Chrome writes them as JSON a third slower: every snapshot of the tree.
+      shown = { origin: LOOSE_ORIGIN, ...piece };
+      centrePieceViews.set(piece, shown);
+    }
+    return shown;
+  }
+
+  // ---- what a grid lays
+  const PIECED = 'pieced';
+  const PART = 'part', CELL = 'cell', PLAIN = 'plain', TRIANGLE = 'triangle', CORNERSTONE = 'cornerstone';
+
+  // Each definition by its id, kept per blocks array.
+  const definitionMaps = new WeakMap();
+  function definitionMap(blocks) {
+    let byId = definitionMaps.get(blocks);
+    if (!byId) {
+      byId = new Map(blocks.map((definition) => [definition.id, definition]));
+      definitionMaps.set(blocks, byId);
+    }
+    return byId;
+  }
+
+  // The size of a grid's cells: its definition's for a block grid, its own for a pieced one. Null for a block grid
+  // whose definition the tree does not hold: it lays nothing.
+  function cellSizeOf(grid, definition) {
+    if (grid.arrangement === PIECED) return { w: grid.cellWidth, h: grid.cellHeight };
+    return definition ? { w: definition.width, h: definition.height } : null;
+  }
+
+  // The places of a grid's cells (Q.laying.cellPlaces), its definition given for a block grid; none when it lays
+  // nothing.
+  function placesOf(grid, definition) {
+    const size = cellSizeOf(grid, definition);
+    return size ? Q.laying.cellPlaces(grid, size.w, size.h) : [];
+  }
+
+  // One shape object per layout shape and the word that names it, so the pieces of one outline share it and the view's
+  // shapes stay the same objects from one tree to the next.
+  const layoutShapes = new Map();
+  function layoutShapeOf({ type, params, word }) {
+    const key = type + '|' + JSON.stringify(params) + '|' + word;
+    let shape = layoutShapes.get(key);
+    if (!shape) {
+      shape = Q.laying.layoutShape(type, params, word);
+      layoutShapes.set(key, shape);
+    }
+    return shape;
+  }
+
+  const isSamePose = (a, b) => a.x === b.x && a.y === b.y && a.rotation === b.rotation && a.flipX === b.flipX && a.flipY === b.flipY;
+
+  // A part of a copy as its piece: the origin and the link first, as for a loose piece, then the part laid at the
+  // copy's placement, in the part's fabric and print placement.
+  function partView(node, index, definition, part, id, placement) {
+    return {
+      origin: { node, kind: PART, slot: part.id, cell: index },
+      block: { id: definition.id, placed: node + ':' + index, part: part.id },
+      id,
+      ...Q.blocks.lay(definition, part, placement),
+      fabricId: part.fabricId ?? null,
+      ...(part.fill ? { fill: part.fill } : {}),
+    };
+  }
+
+  // A copy's view pieces, kept by its cell and renewed part by part: moving one part of the definition renews that
+  // part's piece in each copy and keeps the rest.
+  const copyViews = new WeakMap();
+
+  function copyPieces(node, place, cell, definition) {
+    const placement = Q.laying.copyPose(definition, place, cell);
+    let kept = copyViews.get(cell);
+    if (!kept || kept.node !== node || kept.index !== place.index || kept.definitionId !== definition.id || !isSamePose(kept.placement, placement)) {
+      kept = { node, index: place.index, definitionId: definition.id, placement, byPart: new WeakMap() };
+      copyViews.set(cell, kept);
+    }
+    const pieces = [];
+    for (const part of definition.parts) {
+      const id = cell.ids[part.id];
+      if (typeof id !== 'string') continue;
+      let shown = kept.byPart.get(part);
+      if (!shown || shown.id !== id) {
+        shown = partView(node, place.index, definition, part, id, placement);
+        kept.byPart.set(part, shown);
+      }
+      pieces.push(shown);
+    }
+    return pieces;
+  }
+
+  // A cell's own piece, measured from the cell's corner, as a piece of the centre.
+  const cellPieceViews = new WeakMap();
+
+  function cellPieceView(node, place, piece) {
+    const x = Q.geo.round(place.left + piece.x), y = Q.geo.round(place.top + piece.y);
+    let shown = cellPieceViews.get(piece);
+    if (!shown || shown.origin.node !== node || shown.origin.cell !== place.index || shown.x !== x || shown.y !== y) {
+      shown = { origin: { node, kind: CELL, slot: place.index, cell: place.index }, ...piece, x, y };
+      cellPieceViews.set(piece, shown);
+    }
+    return shown;
+  }
+
+  // A plain block's, setting triangle's or sashing strip's piece: its slot's id, laid on its layout shape, in its fabric.
+  // Kept by the slot's own entry while what laid it, where, on which shape and in which fabric stay.
+  const slotViews = new WeakMap();
+
+  function slotView(entry, origin, laid, fabricId) {
+    const shape = layoutShapeOf(laid.shape), kept = slotViews.get(entry);
+    if (kept && kept.node === origin.node && kept.slot === origin.slot && kept.shape === shape && kept.fabricId === fabricId &&
+      kept.fill === entry.fill && isSamePose(kept.shown, laid.pose)) {
+      return kept;
+    }
+    const shown = { origin, id: entry.id, shapeId: shape.id, ...laid.pose, fabricId, fill: entry.fill || {} };
+    const made = { node: origin.node, slot: origin.slot, shape, fabricId, fill: entry.fill, shown };
+    slotViews.set(entry, made);
+    return made;
+  }
+
+  const hasSlotId = (entry) => Boolean(entry) && typeof entry.id === 'string';
+
+  // Everything a grid lays, { pieces, slots }: its cells in laying order (each copy's parts, a cell's own pieces), then
+  // its plain blocks, setting triangles and sashing; slots holds those last, each { piece, shape }, cut from layout
+  // shapes. A slot with no id lays nothing.
+  function layGrid(grid, definition) {
+    const size = cellSizeOf(grid, definition), pieces = [], slots = [];
+    if (!size) return { pieces, slots };
+    const node = grid.id, places = Q.laying.cellPlaces(grid, size.w, size.h);
+    for (const place of places) {
+      const cell = grid.cells[place.index];
+      if (!cell) continue;
+      if (cell.copy && definition) pieces.push(...copyPieces(node, place, cell, definition));
+      else if (cell.pieces) for (const piece of cell.pieces) pieces.push(cellPieceView(node, place, piece));
+    }
+    const lay = (entry, origin, laid, fabricId) => {
+      if (!hasSlotId(entry)) return;
+      const { shown, shape } = slotView(entry, origin, laid, fabricId);
+      pieces.push(shown);
+      slots.push({ piece: shown, shape });
+    };
+    for (const laid of Q.laying.plainBlocks(grid, places)) {
+      const { plain } = grid.cells[laid.key];
+      lay(plain, { node, kind: PLAIN, slot: laid.key, cell: laid.key }, laid, hasOwn(plain, 'fabricId') ? plain.fabricId : grid.plainFabric);
+    }
+    for (const laid of Q.laying.triangles(grid, size.w * Math.SQRT2)) {
+      lay(grid.triangles.own[laid.key], { node, kind: TRIANGLE, slot: laid.key }, laid, slotFabric(grid.triangles, 'fabric', laid.key));
+    }
+    for (const laid of Q.laying.sashing(grid, size.w, size.h)) {
+      const field = laid.kind === CORNERSTONE ? CORNER_FABRIC : 'fabric';
+      lay(grid.sashing.own[laid.key], { node, kind: laid.kind, slot: laid.key }, laid, slotFabric(grid.sashing, field, laid.key));
+    }
+    return { pieces, slots };
+  }
+
+  // A grid's laying, kept while the grid and its definition are the same objects.
+  const gridLayings = new WeakMap();
+
+  function gridLaying(grid, definition) {
+    const kept = gridLayings.get(grid);
+    if (kept && kept.definition === definition) return kept.laying;
+    const laying = layGrid(grid, definition);
+    gridLayings.set(grid, { definition, laying });
+    return laying;
+  }
+
+  // ---- placing in drawing order
+  // Each id's place in `order`, its first when it repeats. Kept per order array, which only adding, removing and
+  // Reorder replace, so a move finds its pieces' places without reading the whole order again.
+  const placesByOrder = new WeakMap();
+
+  function placesIn(order) {
+    let places = placesByOrder.get(order);
+    if (!places) {
+      places = new Map();
+      order.forEach((id, i) => {
+        if (!places.has(id)) places.set(id, i);
+      });
+      placesByOrder.set(order, places);
+    }
+    return places;
+  }
+
+  const asLaid = (piece) => piece;
+
+  // The tree's nodes as lists to place, { items, viewOf }: the centre's stored pieces, which viewOf makes view pieces,
+  // then each grid's view pieces; and the slots the grids lay.
+  function nodeLists(tree) {
+    const { centre } = tree.layout, definitions = definitionMap(tree.blocks);
+    const lists = [{ items: centre.pieces, viewOf: centrePieceView }], slots = [];
+    for (const grid of centre.grids) {
+      const laying = gridLaying(grid, definitions.get(grid.block));
+      lists.push({ items: laying.pieces, viewOf: asLaid });
+      for (const slot of laying.slots) slots.push(slot);
+    }
+    return { lists, slots };
+  }
+
+  // The view pieces at their places in `order`. A place whose id no piece holds stays empty.
+  function placed(lists, order) {
+    const places = placesIn(order), drawn = new Array(order.length);
+    for (const { items, viewOf } of lists) {
+      for (const item of items) {
+        const at = places.get(item.id);
+        if (at !== undefined) drawn[at] = viewOf(item);
+      }
+    }
+    return drawn;
+  }
+
+  // As placed(lists, order), from the pieces last drawn: only items that are not the same objects as there are placed
+  // again, so a one-piece move on a 57,600-piece quilt places one piece, not all of them. Null when the order, the
+  // nodes, an item count or an item's id changed.
+  function placedAgain(last, lists, order) {
+    if (last.order !== order || last.items.length !== lists.length) return null;
+    const places = placesIn(order), drawn = last.drawn.slice();
+    for (let l = 0; l < lists.length; l++) {
+      const { items, viewOf } = lists[l], was = last.items[l];
+      if (items === was) continue;
+      if (items.length !== was.length) return null;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item === was[i]) continue;
+        if (item.id !== was[i].id) return null;
+        const at = places.get(item.id);
+        if (at !== undefined) drawn[at] = viewOf(item);
+      }
+    }
+    return drawn;
+  }
+
+  // The items and order the view last placed, and the pieces it drew. Never written once kept: the view hands its
+  // drawn pieces out.
+  let lastPlacing = null;
+
+  const isPlaced = (piece) => piece !== undefined;
+
+  // Every node's pieces in drawing order. An id in `order` that no piece holds draws nothing. The pieces stay in the
+  // centre's frame although width and height count the borders: the borders' offset comes with laying them as nodes
+  // (plan task 3.1), and milestone 1 keeps `layout.borders` empty.
+  function viewPieces(order, lists) {
+    const drawn = (lastPlacing && placedAgain(lastPlacing, lists, order)) || placed(lists, order);
+    lastPlacing = { items: lists.map((list) => list.items), order, drawn };
+    return drawn.includes(undefined) ? drawn.filter(isPlaced) : drawn;
+  }
+
+  // ---- shapes
+  const isLayoutShape = (shape) => typeof shape.id === 'string' && shape.id.startsWith(LAYOUT_PREFIX);
+
+  // The library each view's shapes were made from, so libraryOf hands back the same array the view was given.
+  const libraries = new WeakMap();
+  // Per library, the view's shapes by the layout shapes after it: the same array while those stay, so the editor's
+  // redraw and the view's own memo see an unchanged library.
+  const shapesByLibrary = new WeakMap();
+
+  // The library shapes among `shapes` (§7.6): the library a view was given when `shapes` is that view's, else the
+  // shapes that are not layout shapes, as the same array when there are none.
+  function libraryOf(shapes) {
+    const library = libraries.get(shapes);
+    if (library) return library;
+    return shapes.some(isLayoutShape) ? shapes.filter((shape) => !isLayoutShape(shape)) : shapes;
+  }
+
+  // The library, then the layout shapes of the drawn slots in the order they are first drawn, each named after the
+  // first piece drawn of it: a plain block and a sashing strip of one size share a shape (§7.6).
+  function viewShapes(library, slots, order) {
+    const places = placesIn(order), first = new Map();
+    for (const { piece, shape } of slots) {
+      const at = places.get(piece.id), seen = first.get(shape.id);
+      if (at !== undefined && (!seen || at < seen.at)) first.set(shape.id, { at, shape });
+    }
+    if (!first.size) return library;
+    const laid = [...first.values()].sort((a, b) => a.at - b.at).map((entry) => entry.shape);
+    let byLaid = shapesByLibrary.get(library);
+    if (!byLaid) shapesByLibrary.set(library, (byLaid = new Map()));
+    const key = laid.map((shape) => shape.id + '|' + shape.name).join('\n');
+    let shapes = byLaid.get(key);
+    if (!shapes) {
+      shapes = library.concat(laid);
+      byLaid.set(key, shapes);
+      libraries.set(shapes, library);
+    }
+    return shapes;
+  }
+
+  // The last answer for each layout object, with the other inputs it was worked out from. Kept by layout so an undo, a
+  // redo or a dialog's preview in between does not cost the current tree its answer, and so it goes when the layout does.
+  const answers = new WeakMap();
+
+  // The view of the tree with the library: `shapes` may be the library or a view's shapes, read through libraryOf. The
+  // tree's piece ids are unique: v1's repairs, §11 row 10 and freshId keep them so. With an id held twice, which of its
+  // pieces is drawn would depend on the views worked out before.
+  function view(tree, shapes) {
+    const library = libraryOf(shapes), kept = answers.get(tree.layout);
+    if (kept && kept.blocks === tree.blocks && kept.order === tree.order && kept.library === library) return kept.answer;
+    const { lists, slots } = nodeLists(tree);
+    const answer = { pieces: viewPieces(tree.order, lists), shapes: viewShapes(library, slots, tree.order), ...quiltSize(tree.layout) };
+    answers.set(tree.layout, { blocks: tree.blocks, order: tree.order, library, answer });
+    return answer;
+  }
+
+  // ---------------------------------------------------------------- ids
+  const ownIds = (node) => (node ? Object.values(node.own).map((entry) => entry.id) : []);
+
+  // Every piece id the grid holds: its copies' ids, its cells' pieces', its plain blocks', its setting triangles' and
+  // its sashing's.
+  function gridIds(grid) {
+    const ids = [];
+    for (const cell of grid.cells) {
+      if (cell.ids) ids.push(...Object.values(cell.ids));
+      if (cell.plain) ids.push(cell.plain.id);
+      if (cell.pieces) for (const piece of cell.pieces) ids.push(piece.id);
+    }
+    return ids.concat(ownIds(grid.triangles), ownIds(grid.sashing));
+  }
+
+  // Every piece id the tree holds or lays: loose pieces, its grids' (gridIds) and its borders'. Kept by layout object:
+  // a paste asks for one id per piece it adds, all against the same tree.
+  const idsByLayout = new WeakMap();
+
+  function pieceIdsOf(layout) {
+    let ids = idsByLayout.get(layout);
+    if (!ids) {
+      ids = new Set(layout.centre.pieces.map((piece) => piece.id));
+      for (const grid of layout.centre.grids) for (const id of gridIds(grid)) ids.add(id);
+      for (const border of layout.borders) for (const id of ownIds(border)) ids.add(id);
+      idsByLayout.set(layout, ids);
+    }
+    return ids;
+  }
+
+  // A new piece id no piece of the tree holds or lays. uid(prefix) makes ids as Q.store.uid does; a file can hold any
+  // id, so the one it makes may be taken. uid must not repeat an id, or the search never ends.
+  function freshId(tree, uid) {
+    const taken = pieceIdsOf(tree.layout);
+    let id = uid(PIECE_ID_PREFIX);
+    while (taken.has(id)) id = uid(PIECE_ID_PREFIX);
+    return id;
+  }
+
+  // ---------------------------------------------------------------- slot fabrics (§7.5)
+  const PLAIN_FABRIC = 'plainFabric', CORNER_FABRIC = 'cornerFabric';
+  // Sashing's cornerstones are keyed k:…; its strips, and every other node's slots, take the node's `fabric`.
+  const CORNERSTONE_PREFIX = 'k:';
+
+  // A laid slot's fabric: its own entry's when that entry has a fabricId key, null included; else the node's field.
+  function slotFabric(node, field, slotKey) {
+    const entry = node.own[slotKey];
+    return entry && hasOwn(entry, 'fabricId') ? entry.fabricId : node[field];
+  }
+
+  const withoutFabric = (entry) => {
+    if (!hasOwn(entry, 'fabricId')) return entry;
+    const { fabricId, ...rest } = entry;
+    return rest;
+  };
+
+  // The one fabric every slot takes; undefined when they differ or there is none.
+  const sharedFabric = (fabrics) => (fabrics.length && fabrics.every((f) => f === fabrics[0]) ? fabrics[0] : undefined);
+
+  // The node with its field set to the fabric every slot of that field takes, once they all take the same one, and the
+  // slots' own fabrics cleared: one fabric chosen for each strip in turn ends as the sashing's own. The same node when
+  // the slots differ or already take the field's fabric with none of their own. `field` is a grid's plainFabric (its
+  // plain blocks), a sashing's cornerFabric (its cornerstones), or a node's fabric (every other slot it lays).
+  function promoted(node, field) {
+    if (field === PLAIN_FABRIC) return promotedPlain(node);
+    const isCornerstoneField = field === CORNER_FABRIC;
+    const keys = Object.keys(node.own).filter((key) => key.startsWith(CORNERSTONE_PREFIX) === isCornerstoneField);
+    const fabric = sharedFabric(keys.map((key) => slotFabric(node, field, key)));
+    if (fabric === undefined || !keys.some((key) => hasOwn(node.own[key], 'fabricId'))) return node;
+    const own = { ...node.own };
+    for (const key of keys) own[key] = withoutFabric(own[key]);
+    return { ...node, [field]: fabric, own };
+  }
+
+  function promotedPlain(grid) {
+    const plains = grid.cells.filter((cell) => cell.plain).map((cell) => cell.plain);
+    const fabric = sharedFabric(plains.map((plain) => (hasOwn(plain, 'fabricId') ? plain.fabricId : grid.plainFabric)));
+    if (fabric === undefined || !plains.some((plain) => hasOwn(plain, 'fabricId'))) return grid;
+    const cells = grid.cells.map((cell) => (cell.plain && hasOwn(cell.plain, 'fabricId') ? { ...cell, plain: withoutFabric(cell.plain) } : cell));
+    return { ...grid, [PLAIN_FABRIC]: fabric, cells };
+  }
+
+  // ---------------------------------------------------------------- laid counts
+  // How many pieces a tree lays, and how many things the open makes that the tree does not store: the ids of laid pieces
+  // (§11 step 10) and the cells a grid does not list (§11 step 8). Both come from counts and part totals with nothing
+  // laid (§11.1). They read a tree as a file holds it, before §11's repairs, so a file is weighed before any of it is
+  // trusted: a field of the wrong kind counts nothing, and a count goes through Number() and reads as 1, §11's default,
+  // unless it is a whole number from 1. What the repairs drop is still counted, and an id two definitions hold counts
+  // the larger, so a raw tree never lays fewer pieces than its repaired one. It may store fewer ids only by own entries
+  // whose keys name no slot, each as long in the file as an id it stores. A repaired tree counts exactly.
+  const { isPlainObject, isIdentifier, isPrototypeName } = Q.geo;
+  const BORDER_STRIPS = 4;
+  const ON_POINT = 'onPoint';
+
+  const listOf = (value) => (Array.isArray(value) ? value : []);
+  const recordsOf = (value) => listOf(value).filter(isPlainObject);
+  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+  const countOf = (value) => {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 ? n : 1;
+  };
+
+  // The strips and cornerstones Q.laying.sashing lays between `across` × `down` blocks.
+  function sashingCount(across, down, cornerstones) {
+    const gapsAcross = across - 1, gapsDown = down - 1;
+    return down * gapsAcross + (cornerstones ? gapsDown * across + gapsDown * gapsAcross : gapsDown);
+  }
+
+  // The setting triangles Q.blocks.onPointLaying lays round `across` × `down` blocks on point.
+  const trianglesCount = (across, down) => 2 * (across - 1) + 2 * (down - 1) + 4;
+
+  // A slot node's own entries that store an id; a key naming a prototype is skipped, as §11 skips it.
+  function storedOwnIds(node) {
+    const { own } = node;
+    if (!isPlainObject(own)) return 0;
+    return Object.keys(own).filter((key) => !isPrototypeName(key) && isPlainObject(own[key]) && isIdentifier(own[key].id)).length;
+  }
+
+  // The parts of a copy whose ids it stores.
+  function storedPartIds(ids, partIds) {
+    if (!isPlainObject(ids)) return 0;
+    return Object.keys(ids).filter((key) => !isPrototypeName(key) && partIds.has(key) && isIdentifier(ids[key])).length;
+  }
+
+  // Each definition's part count and part ids, by its id. §11 keeps the first definition of an id that passes its
+  // checks, which a raw tree cannot tell, so an id two definitions hold counts the larger part total and no stored ids.
+  function definitionsById(blocks) {
+    const definitions = new Map();
+    for (const definition of recordsOf(blocks)) {
+      const parts = listOf(definition.parts), held = definitions.get(definition.id);
+      definitions.set(definition.id, held
+        ? { count: Math.max(held.count, parts.length), partIds: new Set() }
+        : { count: parts.length, partIds: new Set(recordsOf(parts).map((part) => part.id)) });
+    }
+    return definitions;
+  }
+
+  // The cells a grid's counts give, in rows or on onPointLaying's lattice.
+  const placesCount = (across, down, arrangement) => across * down + (arrangement === ON_POINT ? (across - 1) * (down - 1) : 0);
+
+  function addSlots(total, slots, node) {
+    total.laid += slots;
+    total.unbacked += Math.max(0, slots - storedOwnIds(node));
+  }
+
+  function addCell(total, cell, definition) {
+    total.laid += listOf(cell.pieces).length;
+    if (hasOwn(cell, 'plain') && isPlainObject(cell.plain)) {
+      total.laid += 1;
+      if (!isIdentifier(cell.plain.id)) total.unbacked += 1;
+    }
+    if (hasOwn(cell, 'copy') && definition) {
+      total.laid += definition.count;
+      total.unbacked += definition.count - storedPartIds(cell.ids, definition.partIds);
+    }
+  }
+
+  function addGrid(total, grid, definitions) {
+    const across = countOf(grid.across), down = countOf(grid.down);
+    const definition = definitions.get(grid.block);
+    for (const cell of recordsOf(grid.cells)) addCell(total, cell, definition);
+    total.unbacked += Math.max(0, placesCount(across, down, grid.arrangement) - listOf(grid.cells).length);
+    if (isPlainObject(grid.triangles)) addSlots(total, trianglesCount(across, down), grid.triangles);
+    if (isPlainObject(grid.sashing)) addSlots(total, sashingCount(across, down, Boolean(grid.sashing.cornerstones)), grid.sashing);
+  }
+
+  // { laid, unbacked }: every piece the tree holds or lays, and the ids and cells the open would make.
+  function laidPieces(tree) {
+    const { blocks, layout } = isPlainObject(tree) ? tree : {};
+    const { centre, borders } = isPlainObject(layout) ? layout : {};
+    const { pieces, grids } = isPlainObject(centre) ? centre : {};
+    const definitions = definitionsById(blocks);
+    const total = { laid: listOf(pieces).length, unbacked: 0 };
+    for (const grid of recordsOf(grids)) addGrid(total, grid, definitions);
+    for (const border of recordsOf(borders)) addSlots(total, BORDER_STRIPS, border);
+    return total;
+  }
+
+  const laidCount = (tree) => laidPieces(tree).laid;
+  const unbackedCount = (tree) => laidPieces(tree).unbacked;
+
+  Q.layout = {
+    LAYOUT_PREFIX,
+    MAX_LAID_PIECES,
+    MAX_GRIDS,
+    MAX_BORDERS,
+    // The view's name for the centre node (a view piece's origin.node), which no grid id may take.
+    CENTRE,
+    emptyTree,
+    quiltSize,
+    view,
+    libraryOf,
+    placesOf,
+    placesCount,
+    layoutShapeOf,
+    gridIds,
+    freshId,
+    slotFabric,
+    promoted,
+    laidCount,
+    unbackedCount,
+  };
+})((window.Q = window.Q || {}));

@@ -28,8 +28,10 @@
 
   // A pieces box this much smaller than the canvas leaves a gap the border would not close.
   const GAP_SLACK = 0.01;
-  // addBorder and addSashing need ids for the pieces they work out; a line only reads the sizes.
-  const lineUid = (prefix) => prefix;
+  // addBorder and addSashing need ids for the pieces they work out; a line only reads the sizes. Each id is new, as
+  // Q.layout.freshId asks again for as long as a piece of the quilt holds the one it was given.
+  let lineIds = 0;
+  const lineUid = (prefix) => prefix + '_line' + (++lineIds);
 
   const refusalLine = (text, pieceIds = null) => ({ text, isRefusal: true, pieceIds });
   const plainLine = (text) => ({ text, isRefusal: false, pieceIds: null });
@@ -50,7 +52,8 @@
     if (!change.ok) return refusalLine(change.message, change.pieceIds);
     const { cutSize, formatInches } = Q.cutPlan;
     const cut = cutSize(width, Q.cutPlan.settings(state.quilt).seam);
-    return plainLine(`Cut strips ${formatInches(cut)} wide. The quilt becomes ${sizeText(change.quilt.width, change.quilt.height)}.` + piecesGapText(state));
+    const { width: newWidth, height: newHeight } = Q.layout.quiltSize(change.tree.layout);
+    return plainLine(`Cut strips ${formatInches(cut)} wide. The quilt becomes ${sizeText(newWidth, newHeight)}.` + piecesGapText(state));
   }
 
   function rulerText({ sizes, offRuler, width }) {
@@ -79,28 +82,28 @@
     cornerstones: form.cornerstones === true, fabricId: form.fabricId || null, cornerFabricId: form.cornerFabricId || null,
   });
 
-  // How the counts divide the quilt: "2 blocks across, 3 down, each 12″ × 12″".
-  const blocksText = (quilt, cols, rows) =>
-    `${cols} ${cols === 1 ? 'block' : 'blocks'} across, ${rows} down, each ${sizeText(quilt.width / cols, quilt.height / rows)}`;
+  // How Add sashing divides the quilt (Q.borders.sashingCells): "2 blocks across, 3 down, each 12″ × 12″".
+  const blocksText = ({ across, down, w, h }) => `${across} ${across === 1 ? 'block' : 'blocks'} across, ${down} down, each ${sizeText(w, h)}`;
 
-  // The refusal for pieces across a block edge is the one that depends on how the quilt is divided. A refusal in the
-  // Change contract carries no kind, so this one is told by its wording.
-  const crossesBlockEdge = (message) => message.endsWith(' a block edge');
-
-  // The cut is Q.cutPlan.cutSize, as for a border's strips, so the line and the guide agree.
+  // The cut is Q.cutPlan.cutSize, as for a border's strips, so the line and the guide agree. The counts are typed on
+  // loose pieces and the grid's on a grid, whatever the boxes hold. Of the refusals, only the crossing kind depends on
+  // how the quilt is divided, so it alone is put after the division. Apply's count of the pieces the view would hold
+  // runs here too, so the line never promises a size Apply refuses. A grid that spreads inside the quilt leaves its
+  // size alone, and the line then says nothing of it.
   function sashingLine(state, form) {
     const answers = sashingAnswers(form);
-    const { cols, rows, width } = answers;
-    if (cols === null || rows === null) return refusalLine(TYPE_BLOCK_COUNTS);
-    if (width === null) return refusalLine(TYPE_A_SIZE);
+    if (Q.borders.asksForCounts(state) && (answers.cols === null || answers.rows === null)) return refusalLine(TYPE_BLOCK_COUNTS);
+    if (answers.width === null) return refusalLine(TYPE_A_SIZE);
     const change = Q.borders.addSashing(state, answers, lineUid);
-    const blocks = blocksText(state.quilt, cols, rows);
-    if (!change.ok) {
-      const message = crossesBlockEdge(change.message) ? `${blocks}: ${change.message}` : change.message;
-      return refusalLine(message, change.pieceIds);
-    }
-    const cut = Q.cutPlan.cutSize(width, Q.cutPlan.settings(state.quilt).seam);
-    return plainLine(`${blocks}. Cut sashing ${Q.cutPlan.formatInches(cut)} wide. The quilt becomes ${sizeText(change.quilt.width, change.quilt.height)}.`);
+    const blocks = () => blocksText(Q.borders.sashingCells(state, answers));
+    if (!change.ok) return refusalLine(change.kind === Q.borders.CROSSING ? `${blocks()}: ${change.message}` : change.message, change.pieceIds);
+    const tooMany = Q.quiltEdits.countRefusal(Q.layout.view(change.tree, state.shapes), state);
+    if (tooMany) return refusalLine(tooMany);
+    const cut = Q.cutPlan.cutSize(answers.width, Q.cutPlan.settings(state.quilt).seam);
+    const { width, height } = Q.layout.quiltSize(change.tree.layout);
+    const isResized = width !== state.quilt.width || height !== state.quilt.height;
+    const quilt = isResized ? ` The quilt becomes ${sizeText(width, height)}.` : '';
+    return plainLine(`${blocks()}. Cut sashing ${Q.cutPlan.formatInches(cut)} wide.${quilt}`);
   }
 
   // The Repeat dialog's answers, read for Q.blocks.repeat: a count that cannot be read is null, the name as typed, the
@@ -147,19 +150,23 @@
   // for both: "about 25½″ × 25½″".
   const aboutSizeText = (w, h) => `about ${Q.cutPlan.formatEighths(w)}″ × ${Q.cutPlan.formatEighths(h)}″`;
 
-  // The line is worked out from the change Repeat would make: its new definition is the last in its quilt.blocks, and it
-  // gives the quilt's width or height only when that changes.
+  // The line is worked out from the change Repeat would make: its new definition is the last of its tree's blocks, and
+  // its new grid the last of the centre's, the first copy holding the pieces that make the block. It refuses, in Apply's
+  // words, a change that would make more pieces than a quilt can hold, which only the view of its tree counts.
   function repeatLine(state, pieceIds, form) {
     const change = Q.blocks.repeat(state, pieceIds, repeatAnswers(form), lineUid);
     if (!change.ok) return refusalLine(change.message);
-    const { blocks, width = state.quilt.width, height = state.quilt.height } = change.quilt;
-    const definition = blocks[blocks.length - 1];
+    const tooMany = Q.quiltEdits.countRefusal(Q.layout.view(change.tree, state.shapes), state);
+    if (tooMany) return refusalLine(tooMany);
+    const { blocks, layout } = change.tree, { grids } = layout.centre;
+    const definition = blocks[blocks.length - 1], blockIds = Object.values(grids[grids.length - 1].cells[0].ids);
+    const { width, height } = Q.layout.quiltSize(layout);
     const block = sizeText(definition.width, definition.height);
     const laid = laidText(change, block);
     const isResized = width !== state.quilt.width || height !== state.quilt.height;
     const size = isSetOnPoint(change) ? aboutSizeText(width, height) : sizeText(width, height);
     const quilt = ` The quilt ${isResized ? 'becomes' : 'stays'} ${size}.`;
-    const hasGaps = definition.width * definition.height - coveredArea(state, pieceIds) > GAP_AREA;
+    const hasGaps = definition.width * definition.height - coveredArea(state, blockIds) > GAP_AREA;
     const gaps = hasGaps ? ` These pieces do not fill their ${block} rectangle, so the blocks will have gaps between them.` : '';
     return plainLine(laid + quilt + gaps);
   }
@@ -234,12 +241,14 @@
       change: (state) => Q.borders.addBorder(state,
         { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null }, Q.store.uid),
     },
-    // The counts start at the blocks' when the quilt is a grid of linked blocks, and empty otherwise.
+    // On loose pieces the counts start empty, for the quilter to type. On a grid the sashing goes between its own blocks,
+    // so its counts are shown in the line, not as boxes to type in.
     sashing: {
       start(state) {
-        const grid = Q.blocks.blocksGrid(state);
-        el('sashing-cols').value = grid ? String(grid.across) : '';
-        el('sashing-rows').value = grid ? String(grid.down) : '';
+        const isTyped = Q.borders.asksForCounts(state), cells = isTyped ? null : Q.borders.sashingCells(state, {});
+        el('sashing-cols').value = isTyped ? '' : String(cells.across);
+        el('sashing-rows').value = isTyped ? '' : String(cells.down);
+        el('sashing-cols').closest('.row').hidden = !isTyped;
         el('sashing-width').value = '2';
         el('sashing-cornerstones').checked = false;
         showCornerFabric();
@@ -262,7 +271,7 @@
         ui.repeatIds = pieceIds;
         el('repeat-across').value = '';
         el('repeat-down').value = '';
-        el('repeat-name').value = Q.blocks.nextBlockName(state.quilt);
+        el('repeat-name').value = Q.blocks.nextBlockName(state);
         el('repeat-setting').value = 'straight';
         el('repeat-layout').value = 'straight';
         fillFabricChoices(el('repeat-plain-fabric'), state.fabrics);
@@ -331,7 +340,8 @@
     TOOLS[tool].start(Q.store.state, options);
     refreshLine();
     dialog.showModal();
-    const box = dialog.querySelector(BOX);
+    // The first box shown: Add sashing on a grid hides its counts.
+    const box = [...dialog.querySelectorAll(BOX)].find((input) => !input.closest('[hidden]'));
     box.focus();
     box.select();
   }
