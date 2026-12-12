@@ -72,7 +72,8 @@
       "items": {
         "$ref": "#/$defs/Identifier"
       },
-      "description": "Every piece's id once, in drawing order (the first is at the back; the last in front): the loose pieces' and the ids the layout keeps for the pieces it lays. An unknown or repeated id is dropped on open, and a missing one is put at the end."
+      "description": "Every piece's id once, in drawing order (the first is at the back; the last in front): the loose pieces' and the ids the layout keeps for the pieces it lays. An unknown or repeated id is dropped on open, and a missing one is put at the end.",
+      "uniqueItems": true
     }
   },
   "additionalProperties": false,
@@ -223,7 +224,14 @@
           "type": "object",
           "maxProperties": 500,
           "propertyNames": {
-            "$ref": "#/$defs/Identifier"
+            "$ref": "#/$defs/Identifier",
+            "not": {
+              "enum": [
+                "__proto__",
+                "constructor",
+                "prototype"
+              ]
+            }
           },
           "additionalProperties": {
             "type": "object",
@@ -1226,13 +1234,13 @@
           "type": "number",
           "minimum": -100000,
           "maximum": 100000,
-          "description": "World X coordinate of the shape's bounding-box centre, in inches. A value past ±100000 opens as 0, with a notice."
+          "description": "X of the shape's bounding-box centre, in inches, in the frame of the node that holds the piece (the centre's or its cell's). A value past ±100000 opens as 0, with a notice."
         },
         "y": {
           "type": "number",
           "minimum": -100000,
           "maximum": 100000,
-          "description": "World Y coordinate of the shape's bounding-box centre, in inches. A value past ±100000 opens as 0, with a notice."
+          "description": "Y of the shape's bounding-box centre, in inches, in the frame of the node that holds the piece. A value past ±100000 opens as 0, with a notice."
         },
         "rotation": {
           "type": "number",
@@ -1272,7 +1280,7 @@
     },
     "Block": {
       "type": "object",
-      "description": "A block definition: its rectangle and its parts, measured from the block's top-left corner. A block grid lays copies of it. An id of '__proto__', 'constructor' or 'prototype' is refused on open.",
+      "description": "A block definition: its rectangle and its parts, measured from the block's top-left corner. A block grid lays copies of it. A definition whose id is '__proto__', 'constructor' or 'prototype' is dropped on open, with the grids that name it.",
       "required": [
         "id",
         "name",
@@ -1282,7 +1290,14 @@
       ],
       "properties": {
         "id": {
-          "$ref": "#/$defs/Identifier"
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "__proto__",
+              "constructor",
+              "prototype"
+            ]
+          }
         },
         "name": {
           "type": "string",
@@ -1329,7 +1344,15 @@
       ],
       "properties": {
         "id": {
-          "$ref": "#/$defs/Identifier"
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "__proto__",
+              "constructor",
+              "prototype"
+            ]
+          },
+          "description": "Unique in its definition: p1, p2 and so on."
         },
         "shapeId": {
           "$ref": "#/$defs/Identifier",
@@ -1385,39 +1408,6 @@
       },
       "additionalProperties": false
     },
-    "Slots": {
-      "type": "object",
-      "description": "Laid pieces' slots, keyed by the slot's name (left, right, top, bottom; u:r2:c1, a:r1, a:r1:c0, k:r1:c1; side:top:1, corner:topLeft): each keeps its piece's id, and its own fabric or print placement where one was chosen. A fabricId key present wins over its node's fabric, null included.",
-      "propertyNames": {
-        "type": "string",
-        "maxLength": 40
-      },
-      "additionalProperties": {
-        "type": "object",
-        "required": [
-          "id"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "$ref": "#/$defs/Identifier"
-          },
-          "fabricId": {
-            "oneOf": [
-              {
-                "$ref": "#/$defs/Identifier"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "fill": {
-            "$ref": "#/$defs/PrintPlacement"
-          }
-        }
-      }
-    },
     "Cell": {
       "type": "object",
       "description": "One cell of a grid, in laying order: a copy of the grid's block (its turn and flips, and its parts' piece ids), a plain block, its own loose pieces, or nothing ({}).",
@@ -1453,7 +1443,14 @@
         "ids": {
           "type": "object",
           "propertyNames": {
-            "$ref": "#/$defs/Identifier"
+            "$ref": "#/$defs/Identifier",
+            "not": {
+              "enum": [
+                "__proto__",
+                "constructor",
+                "prototype"
+              ]
+            }
           },
           "additionalProperties": {
             "$ref": "#/$defs/Identifier"
@@ -1534,7 +1531,16 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "$ref": "#/$defs/Identifier"
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "centre",
+              "__proto__",
+              "constructor",
+              "prototype"
+            ]
+          },
+          "description": "Unique among the grids. 'centre' names the centre, and a grid named so, or by a name of an object's prototype, gets a new id on open."
         },
         "left": {
           "type": "number",
@@ -1616,7 +1622,7 @@
                   ]
                 },
                 "own": {
-                  "$ref": "#/$defs/Slots"
+                  "$ref": "#/$defs/TriangleSlots"
                 }
               }
             }
@@ -1666,7 +1672,7 @@
                   ]
                 },
                 "own": {
-                  "$ref": "#/$defs/Slots"
+                  "$ref": "#/$defs/SashingSlots"
                 }
               }
             }
@@ -1691,6 +1697,17 @@
                 ]
               }
             ]
+          },
+          "title": "Block grid",
+          "properties": {
+            "arrangement": {
+              "enum": [
+                "straight",
+                "turned",
+                "alternate",
+                "onPoint"
+              ]
+            }
           }
         },
         {
@@ -1702,9 +1719,66 @@
             "required": [
               "block"
             ]
+          },
+          "title": "Pieced grid",
+          "properties": {
+            "arrangement": {
+              "const": "pieced"
+            },
+            "cells": {
+              "items": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "copy"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "plain"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
           }
         }
-      ]
+      ],
+      "if": {
+        "required": [
+          "arrangement"
+        ],
+        "properties": {
+          "arrangement": {
+            "const": "onPoint"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sashing": {
+            "type": "null"
+          },
+          "cells": {
+            "items": {
+              "not": {
+                "required": [
+                  "plain"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "triangles": {
+            "type": "null"
+          }
+        }
+      }
     },
     "Centre": {
       "type": "object",
@@ -1745,7 +1819,7 @@
     },
     "Border": {
       "type": "object",
-      "description": "One border, its four strips laid around what is inside it: the sides first, then top and bottom the full width.",
+      "description": "One border, its four strips laid round what is inside it: the left and right strips first, then the top and bottom the full width.",
       "required": [
         "width",
         "fabric",
@@ -1755,7 +1829,8 @@
       "properties": {
         "width": {
           "$ref": "#/$defs/PositiveNumber",
-          "maximum": 1000
+          "exclusiveMaximum": 500,
+          "description": "The border's width in inches (the dialogs take 0.5 to 24; Resize scales a border past that). Twice the borders' widths must leave the centre room within the quilt's 1000 side: a border of 500 or more is dropped on open."
         },
         "fabric": {
           "oneOf": [
@@ -1768,7 +1843,7 @@
           ]
         },
         "own": {
-          "$ref": "#/$defs/Slots"
+          "$ref": "#/$defs/BorderSlots"
         }
       }
     },
@@ -1791,6 +1866,73 @@
             "$ref": "#/$defs/Border"
           }
         }
+      }
+    },
+    "SlotEntry": {
+      "type": "object",
+      "description": "One laid piece's slot: its piece's id, and its own fabric or print placement where one was chosen. A fabricId key present wins over its node's fabric, null included (No fabric yet).",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "fabricId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fill": {
+          "$ref": "#/$defs/PrintPlacement"
+        }
+      }
+    },
+    "SashingSlots": {
+      "type": "object",
+      "description": "A sashing's slots, by slot key: u:r<R>:c<C> for the upright strip between block C and block C + 1 in row R; a:r<R> for the strip across between row R and row R + 1 without cornerstones, or a:r<R>:c<C> for the one under block C with cornerstones; k:r<R>:c<C> for the cornerstone where the gap after row R crosses the gap after block C. Indexes count from 0. A key that names no slot the sashing lays is dropped on open.",
+      "propertyNames": {
+        "pattern": "^(u:r([0-9]|[1-9][0-9]):c([0-9]|[1-9][0-9])|a:r([0-9]|[1-9][0-9])(:c([0-9]|[1-9][0-9]))?|k:r([0-9]|[1-9][0-9]):c([0-9]|[1-9][0-9]))$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/SlotEntry"
+      }
+    },
+    "TriangleSlots": {
+      "type": "object",
+      "description": "Setting triangles' slots, by slot key: side:<edge>:<K> for the Kth side triangle along the top, right, bottom or left edge, counting from 0, and corner:topLeft, corner:topRight, corner:bottomRight, corner:bottomLeft. A key that names no slot the grid lays is dropped on open.",
+      "propertyNames": {
+        "pattern": "^(side:(top|right|bottom|left):([0-9]|[1-9][0-9])|corner:(topLeft|topRight|bottomRight|bottomLeft))$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/SlotEntry"
+      }
+    },
+    "BorderSlots": {
+      "type": "object",
+      "description": "A border's four strips, by slot key: left, right, top and bottom.",
+      "required": [
+        "left",
+        "right",
+        "top",
+        "bottom"
+      ],
+      "propertyNames": {
+        "enum": [
+          "left",
+          "right",
+          "top",
+          "bottom"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/SlotEntry"
       }
     }
   }

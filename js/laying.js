@@ -120,12 +120,12 @@
   }
 
   // ---------------------------------------------------------------- sashing
-  const sashingStrip = (key, box) => ({ key, kind: 'strip', box, ...laidRectangle(SASHING_WORD, box) });
-  const cornerstone = (key, box) => ({ key, kind: 'cornerstone', box, ...laidSquare(CORNERSTONE_WORD, box) });
+  const sashingStrip = (key, box) => ({ key, kind: 'strip', ...laidRectangle(SASHING_WORD, box) });
+  const cornerstone = (key, box) => ({ key, kind: 'cornerstone', ...laidSquare(CORNERSTONE_WORD, box) });
 
   // A grid's sashing strips and cornerstones, none when it has no sashing, in the order Add sashing laid them: the
   // upright strips row by row, then the strips across (one the grid's full width per gap, or one under each block with
-  // cornerstones), then the cornerstones. Each carries its box. Q.borders' Add sashing keys the slots by this too.
+  // cornerstones), then the cornerstones. Q.borders' Add sashing keys the slots by this too.
   function sashing(grid, cellW, cellH) {
     if (!grid.sashing) return [];
     const { width, cornerstones } = grid.sashing, { across, down } = grid;
@@ -161,17 +161,22 @@
     ];
   }
 
-  // Every border's four strips, innermost border first, each { border, key, box, shape, pose }. A border goes round the
+  // Where a length measured inside these borders lies on the quilt: v0.7's Add border moved every piece already there in
+  // by the new border's width, rounding its place each time, so a place is rounded once per border. Rounding the widths'
+  // sum once would put some strips of odd widths 0.0001″ off where v0.7.1 laid them (§12.3: nothing moves).
+  const inBorders = (borders, length) => borders.reduce((at, border) => Q.geo.round(at + border.width), length);
+
+  // Every border's four strips, innermost border first, each { border, key, shape, pose }. A border goes round the
   // centre and the borders inside it, and the borders outside it move it out by their widths. The size inside each
   // border is rounded as Add border rounded the quilt's.
   function borderStrips({ centre, borders }) {
     const strips = [];
     let width = centre.width, height = centre.height;
     borders.forEach((border, i) => {
-      const outside = borders.slice(i + 1).reduce((sum, outer) => sum + outer.width, 0);
+      const outside = borders.slice(i + 1), movedOut = (length) => inBorders(outside, length);
       for (const [key, box] of borderBoxes(width, height, border.width)) {
-        const placed = { ...box, left: box.left + outside, top: box.top + outside };
-        strips.push({ border: i, key, box: placed, ...laidRectangle(BORDER_WORD, placed) });
+        const { shape, pose: laid } = laidRectangle(BORDER_WORD, box);
+        strips.push({ border: i, key, shape, pose: { ...laid, x: movedOut(laid.x), y: movedOut(laid.y) } });
       }
       width = Q.geo.round(width + 2 * border.width);
       height = Q.geo.round(height + 2 * border.width);
@@ -196,5 +201,5 @@
     };
   }
 
-  Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, copyPose, plainBlocks, triangleKeys, triangles, sashing, borderStrips, layoutShape };
+  Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, copyPose, plainBlocks, triangleKeys, triangles, sashing, inBorders, borderStrips, layoutShape };
 })((window.Q = window.Q || {}));

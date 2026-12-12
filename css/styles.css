@@ -666,7 +666,7 @@ body.locked .piece { cursor: pointer; }
 
 /* ---------------------------------------------------------------- linked blocks */
 /* The side panel's Block and Grid sections: each line reads as the lock note's does, and their buttons share the row. */
-.block-line, .grid-line { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.block-line, .grid-line, .border-line { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .block-actions, .grid-actions { display: flex; gap: 6px; }
 .block-actions .btn, .grid-actions .btn { flex: 1; }
 /* A node's Change, leading the Grid section and listed in the Quilt panel: what the node is, in the text colour as the

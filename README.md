@@ -47,29 +47,39 @@ files you save.
   for a piece of one changes it in all. Blocks can be laid straight, turned as a pinwheel,
   alternating with plain blocks, or on point with setting triangles. A click selects a whole block
   and a second click one piece, and a change to that piece is made in every block; *Unlink* frees
-  blocks to change on their own.
+  blocks to change on their own. A whole block stays in its grid: to move the grid, choose *Select
+  the whole grid* and drag.
 - **Border, sashing and resize**: with nothing selected, the Quilt panel has three tools under
-  **Whole quilt**. The sizes you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all
-  work. Each change is one undo step.
+  **Whole quilt**, after a list of the borders, sashing and grids of blocks it can change. The sizes
+  you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all work. Each change is one
+  undo step.
   - **Add a border**: four strips go round the edge of the quilt, sides first, then top and bottom,
     and the quilt grows by twice the border width each way. Cut your real border strips last, to the
     length you measure through the middle of the sewn top: the cutting guide lists the drawn length.
     The corners are butted; the dialog says how long to cut the strips to mitre them instead.
-  - **Add sashing**: say how many blocks the quilt has across and down, and the dialog shows the
-    block size. Strips go between the blocks, not round the outside, with squares where they cross
-    if you tick *Cornerstones*. No piece may cross a block edge. Add sashing before any border.
+  - **Add sashing**: on a grid of linked blocks the strips go between its blocks; otherwise say how
+    many blocks the quilt has across and down, and the dialog shows the block size. Strips go between
+    the blocks, inside any border and not round the outside, with squares where they cross if you
+    tick *Cornerstones*. No piece may cross a block edge.
   - **Resize the quilt**: type a new width. The height follows and every piece grows or shrinks to
     match, while library shapes keep their size. The dialog says when finished sizes are off the ⅛″
     ruler (template pieces are not checked).
-  - **Shared shapes**: if your library already has a square, or a wider-than-tall rectangle, of the
-    right size, a new cornerstone or strip uses it; if not, the shape is added to the library.
-    Editing or removing that shape changes or removes those pieces too.
+  - **Change**: select a piece of a border, the sashing or a grid of linked blocks, or use the list
+    under **Whole quilt**, and choose *Change border*, *Change sashing* or *Change blocks*. The dialog
+    that laid it opens filled in, to change its width, fabric, number of blocks or how they are set.
+    A border and the sashing can be removed there too, and *Unlink* turns any of them into plain
+    pieces.
+  - **Laid pieces**: border and sashing strips, cornerstones, plain blocks and setting triangles stay
+    where they are laid. Each can take a fabric of its own, but none can be moved, turned, resized or
+    deleted on its own, and their shapes stay out of the shape library.
 - **Quilt size**: *Width* and *Height* under **Finished size** (1″ to 400″) and the size presets
-  change the canvas only: pieces stay where they are.
+  change the canvas only: pieces stay where they are. The size includes any border, which moves to
+  the new edges.
 - **Lock layout**: the 🔒 button (or `L`) locks the arrangement once you are happy with it. Pieces
   can still be selected and given fabrics, but nothing can be moved, rotated, added or deleted until
-  you unlock it. The quilt's size is locked too, and the **Whole quilt** tools are hidden. The lock
-  is saved with the quilt.
+  you unlock it. The quilt's size is locked too, and the tools that add a border or sashing or
+  resize the quilt are hidden; *Change* still opens, for fabrics only. The lock is saved with the
+  quilt.
 - **Black & white view**: the ◐ button on the canvas (or `B`) draws the quilt in greys, to check
   that light and dark fabrics stand apart: if the pattern fades, the fabrics are too close in
   value. Off each time the app opens; export, print and the cutting guide keep their colours.
@@ -193,7 +203,8 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 - **Autosave**: work is saved in the browser (IndexedDB) as you go. The Quilt panel shows how much
   is stored and whether the browser has promised to keep it.
 - **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
-  computer.
+  computer. A quilt saved by this version opens in this version or later, and quilts saved by older
+  versions open here too.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
   instead.
 - **If your saved quilt can't be read** when the app starts, you get a blank quilt and a banner.
@@ -244,7 +255,7 @@ js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
-js/blocks.js              Linked blocks: definitions, placements, and the repair on open
+js/blocks.js              Linked blocks: definitions, Repeat, Change blocks and Unlink, and the repair on open
 js/layout.js              The quilt stored as a tree: its size, piece ids and drawing order, and the view every reader draws from
 js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from
 js/layout-checks.js       Opening a saved tree: what refuses it, and the repairs that make the rest whole
@@ -253,10 +264,10 @@ js/yardage.js             Fabric amounts: strips, yardage or precut pieces, back
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
 js/cutting-page.js        Cutting guide page: the guide's rows, wording and HTML, the inspector's cut and amount lines, the setting lists and refusal messages
 js/cutting-guide.js       Cutting guide: the dialog, its settings boxes, the quilt picture and printing
-js/borders.js             Borders and sashing: works out the change that adds a border or sashing
+js/borders.js             Borders and sashing: works out the changes that add, change, remove or unlink a border or sashing
 js/resize-design.js       Resize: works out the change to a new quilt width, and previews the sizes it makes
 js/quilt-edits.js         Works out and applies changes to pieces (fabric, print placement), shapes and canvas size
-js/quilt-tools.js         Whole-quilt dialogs (border, sashing, resize): read the typed sizes and hand over the change
+js/quilt-tools.js         Whole-quilt dialogs (border, sashing, resize, Repeat) and the Change dialogs that reopen them: read the typed sizes and hand over the change
 js/sample-quilt-files.js  The sample quilts' data, made from samples/ (do not edit)
 js/sample-quilts.js       Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture
 js/sample-picker.js       Sample quilt picker: the dialog, its cards, laying the chosen sample

@@ -370,12 +370,14 @@
   // Sashing's limits on the quilt's size and the pieces one change adds, and the caps on definitions and on grids (a grid
   // past the cap is removed, with its pieces, the next time the quilt opens).
   // { blockPieces, box, laying }: the pieces that become the block, its box and what Repeat lays. The pieces added are
-  // every placed block's but the first's, the plain blocks and the setting triangles.
+  // every placed block's but the first's, the plain blocks and the setting triangles. The size limit is the whole
+  // quilt's: the borders go round the centre Repeat grows.
   function layoutRefusal(state, { blockPieces, box, laying }) {
     const f = Q.cutPlan.formatInches;
     if (box.w > LIMITS.side || box.h > LIMITS.side)
       return refusal(`A linked block is at most ${LIMITS.side}″ each way: these pieces span ${f(box.w)} × ${f(box.h)}`);
-    const tooBig = Q.borders.tooBig(laying.width, laying.height);
+    const { layout } = state, quilt = Q.layout.quiltSize({ ...layout, centre: { ...layout.centre, width: laying.width, height: laying.height } });
+    const tooBig = Q.borders.tooBig(quilt.width, quilt.height);
     if (tooBig) return tooBig;
     const placedCount = laying.cells.filter(isPlacedBlock).length, plainCount = laying.cells.length - placedCount;
     const tooManyNew = Q.borders.newPiecesRefusal((placedCount - 1) * blockPieces.length + plainCount + laying.triangles.length);
@@ -434,7 +436,8 @@
     const isWholeQuilt = !state.layout.centre.grids.length && loose.length === state.pieces.filter(isLoose).length;
     if (arrangement === ON_POINT && !isWholeQuilt) return refusal(ON_POINT_WHOLE_QUILT);
     const readable = readableShapeIds(state, loose);
-    const blockPieces = loose.filter((piece) => readable.has(piece.shapeId));
+    // Measured in the centre, where the grid and the definition's parts are kept: the view lays them inside the borders.
+    const blockPieces = Q.layout.piecesInCentre(state.layout, loose.filter((piece) => readable.has(piece.shapeId)));
     const box = blockPieces.length ? Q.borders.piecesBox({ ...state, pieces: blockPieces }) : null;
     const misshapen = box && blockShapeRefusal(arrangement, box);
     if (misshapen) return misshapen;
@@ -551,7 +554,7 @@
     const grids = centre.grids.map((grid) => {
       const cells = freed.get(grid.id);
       if (!cells) return grid;
-      const places = Q.layout.placesOf(grid, definitions.get(grid.block));
+      const places = Q.layout.placesInQuilt(state.layout, grid, definitions.get(grid.block));
       return {
         ...grid,
         cells: grid.cells.map((cell, index) => {
@@ -596,9 +599,10 @@
       const { type, params, name } = shapeById.get(shapeId);
       return shapeFor(type, params, () => name).id;
     };
+    const inset = Q.layout.bordersWidth(state.layout);
     const freed = state.pieces
       .filter((piece) => piece.origin.node === gridId)
-      .map((piece) => ({ ...storedFrom(piece, 0, 0), shapeId: libraryShapeOf(piece.shapeId) }));
+      .map((piece) => ({ ...storedFrom(piece, inset, inset), shapeId: libraryShapeOf(piece.shapeId) }));
     const grids = centre.grids.filter((g) => g !== grid);
     const isNamed = (definition) => grids.some((g) => g.block === definition.id);
     const blocks = definitionsOf(state).filter((definition) => definition.id !== grid.block || isNamed(definition));
@@ -909,7 +913,7 @@
     const tooMany = ids.added.length > ids.gone.length && Q.quiltEdits.countRefusal(Q.layout.view(tree, state.shapes), state);
     if (tooMany) return refusal(tooMany);
     const isGone = !tidy.grids.includes(nextGrid);
-    const items = isGone ? [] : Q.quiltChecks.readable({ ...state, pieces: state.pieces.filter(isLoose) });
+    const items = isGone ? [] : Q.borders.looseInCentre(state).items;
     const overIds = Q.borders.looseOn(items, { left: nextGrid.left, top: nextGrid.top, ...size }).map((item) => item.piece.id);
     const notes = changeNotes({ ...facts, overCount: overIds.length });
     return Q.quiltEdits.changeWith(state, {
@@ -1008,14 +1012,14 @@
 
   // Each copy holding a piece among `pieces` (view pieces of copies' parts), in the order first met: { grid, index,
   // cell, definition, place, placement, touched, isWhole }, touched its pieces among them by id, and isWhole when the
-  // edit was given every piece the copy lays.
-  function copiesOf(pieces, gridById, definitions, isGiven) {
+  // edit was given every piece the copy lays. Its place and placement are where the view lays it, inside the borders.
+  function copiesOf(layout, pieces, gridById, definitions, isGiven) {
     const copies = new Map(), placesByGrid = new Map();
     for (const piece of pieces) {
       const { node, cell: index } = piece.origin, key = node + ':' + index;
       if (!copies.has(key)) {
         const grid = gridById.get(node), cell = grid.cells[index], definition = definitions.get(grid.block);
-        if (!placesByGrid.has(grid)) placesByGrid.set(grid, Q.layout.placesOf(grid, definition));
+        if (!placesByGrid.has(grid)) placesByGrid.set(grid, Q.layout.placesInQuilt(layout, grid, definition));
         const place = placesByGrid.get(grid)[index];
         const isWhole = definition.parts.every((part) => !isLaidId(cell.ids[part.id]) || isGiven(cell.ids[part.id]));
         copies.set(key, { grid, index, cell, definition, place, placement: Q.laying.copyPose(definition, place, cell), touched: new Map(), isWhole });
@@ -1078,7 +1082,7 @@
     const recoloured = edited.filter((piece) => !hasNewPose(piece, beforeOf.get(piece.id)));
     const after = new Map(reposed.map((piece) => [piece.id, piece]));
     for (const piece of removed) after.set(piece.id, null);
-    const copies = copiesOf(reposed.concat(removed), new Map(grids.map((grid) => [grid.id, grid])), definitions, isGiven);
+    const copies = copiesOf(state.layout, reposed.concat(removed), new Map(grids.map((grid) => [grid.id, grid])), definitions, isGiven);
     const touchedCount = new Map();
     for (const { definition } of copies) touchedCount.set(definition.id, (touchedCount.get(definition.id) || 0) + 1);
     if (copies.some((copy) => !copy.isWhole && touchedCount.get(copy.definition.id) > 1)) return refusal(ONE_BLOCK_AT_A_TIME);

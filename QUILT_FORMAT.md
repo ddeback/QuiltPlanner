@@ -1,27 +1,35 @@
-# The `.quilt` File Format (v1)
+# The `.quilt` File Format (v2)
 
-A `.quilt` file is the project file saved and opened by Quilt Designer.
+A `.quilt` file is the project file saved and opened by Quilt Designer. This page describes format version 2, the one Quilt Designer writes now. [Opening version 1 files](#opening-version-1-files) says how files saved by earlier versions are read.
 
 ## At a glance
 
 - **Plain text JSON:** Every `.quilt` file is UTF-8 JSON (`application/json`, formatted with 1-space indentation). You can inspect or edit one in any text editor.
-- **Self-contained:** Your canvas size, shape library, fabric library (including embedded fabric photos), placed pieces, layout lock, and cutting-guide settings are all stored in a single file. Sharing or backing up the `.quilt` file keeps everything together with no separate image folder.
-- **File size:** Quilts using only solid colours are a few kilobytes. Adding photo fabrics embeds each photo inline as a base64 JPEG (resized to at most 1600 px on its longest side), which makes the file larger.
+- **A quilt is stored as a tree:** the blocks drawn once, the **layout** (a centre wrapped in borders, the centre holding loose pieces and grids of blocks), and the drawing order. What a flat list of pieces would hold, and the quilt's width and height, are **worked out** from the tree and are **not stored**.
+- **Self-contained:** The shape library, fabric library (including embedded fabric photos), blocks, layout, drawing order, layout lock and cutting-guide settings are all stored in a single file. Sharing or backing up the `.quilt` file keeps everything together with no separate image folder.
+- **File size:** Quilts using only solid colours are a few kilobytes. A grid of linked blocks stores one `id` for each piece it lays, not the piece itself. Adding photo fabrics embeds each photo inline as a base64 JPEG (resized to at most 1600 px on its longest side), which makes the file larger.
 - **Finished sizes in inches:** All measurements in the file are *finished* sizes in inches (no seam allowance). The cutting guide adds your seam allowance when working out cut sizes.
-- **Machine-readable schema:** [quilt.v1.schema.json](quilt.v1.schema.json) is a Draft 2020-12 JSON Schema for editor autocomplete and automated validation.
+- **Older versions refuse a v2 file:** a version 1 reader (Quilt Designer 0.1.0 to 0.7.x) needs a top-level `pieces` list, which a v2 file does not have, so it says "This file is not a Quilt Designer project." and leaves its open quilt alone. This version opens every v1 file.
+- **Machine-readable schema:** [quilt.v2.schema.json](quilt.v2.schema.json) is a Draft 2020-12 JSON Schema for editor autocomplete and automated validation.
 
 ## Contents
 
 - [Top-level structure](#top-level-structure)
+- [What is stored and what is worked out](#what-is-stored-and-what-is-worked-out)
 - [Coordinates, units and transforms](#coordinates-units-and-transforms)
 - [Identifiers and references](#identifiers-and-references)
 - [Quilt settings (`quilt`)](#quilt-settings-quilt)
 - [Shapes (`shapes`)](#shapes-shapes)
 - [Fabrics (`fabrics`)](#fabrics-fabrics)
-- [Pieces (`pieces`) and print placement (`fill`)](#pieces-pieces-and-print-placement-fill)
+- [Pieces and print placement (`fill`)](#pieces-and-print-placement-fill)
+- [Block definitions (`blocks`)](#block-definitions-blocks)
+- [The layout (`layout`)](#the-layout-layout)
+- [Drawing order (`order`)](#drawing-order-order)
+- [Limits](#limits)
 - [Validation, repair and compatibility](#validation-repair-and-compatibility)
+- [Opening version 1 files](#opening-version-1-files)
 - [Examples](#examples)
-- [Validating files with `quilt.v1.schema.json`](#validating-files-with-quiltv1schemajson)
+- [Validating files with `quilt.v2.schema.json`](#validating-files-with-quiltv2schemajson)
 
 ---
 
@@ -30,32 +38,65 @@ A `.quilt` file is the project file saved and opened by Quilt Designer.
 | Field | Type | Required | Default | Purpose |
 |---|---|---|---|---|
 | `app` | `string` | Yes | — | Must be `"quilt-designer"`. Files without this are refused. |
-| `version` | `integer` | Yes | — | File format version. Always `1`. |
+| `version` | `integer` | Yes | — | File format version. Always `2`. A version above `2` is refused. A file whose `version` is missing, below `2` or not a number is read as version 1 (see [Opening version 1 files](#opening-version-1-files)). |
 | `name` | `string` | Yes | `"Untitled quilt"` | Quilt name shown in the top bar, download filename, and PDF/print captions. A name that is not text, or holds nothing but spaces or other blank characters, opens as `"Untitled quilt"`, silently; a name that is text is kept as written, spaces and all. |
-| `quilt` | `object` | Yes | Default canvas & settings | Canvas size, grid/snapping, seam display, and cutting-guide settings. |
+| `quilt` | `object` | Yes | Default settings | Grid/snapping, seam display and cutting-guide settings. It holds **no** `width`, `height` or `blocks`: the size follows from `layout`, and the blocks are the top-level `blocks`. Any of those three found here is ignored. |
+| `locked` | `boolean` | No | `false` | Layout lock state. When `true`, layout edits are blocked while fabric and print-placement changes still work. |
 | `shapes` | `array` | Yes | `[]` | Shape library entries, in display order. |
 | `fabrics` | `array` | Yes | `[]` | Fabric library entries, in display and cutting-guide order (A, B, C…). |
-| `pieces` | `array` | Yes | — | Placed pieces on the canvas, in drawing order (index `0` at the back, last item in front). |
-| `locked` | `boolean` | No | `false` | Layout lock state. When `true`, layout edits are blocked while fabric and print-placement changes still work. |
-| `$schema` | `string` | No | — | Optional JSON Schema path for editors (e.g. `"./quilt.v1.schema.json"`). Ignored on open and omitted when re-saved. |
+| `blocks` | `array` | Yes | `[]` | Block definitions: each linked block drawn once. Written as `[]` when the quilt has none. |
+| `layout` | `object` | Yes | An empty `36 × 36` centre, no borders | The quilt's structure: `{ "centre": { … }, "borders": [ … ] }`. |
+| `order` | `string[]` | Yes | Every piece, in tree order | The `id` of every piece the layout holds or lays, back to front. |
+| `$schema` | `string` | No | — | Optional JSON Schema path for editors (e.g. `"./quilt.v2.schema.json"`). Ignored on open and omitted when re-saved. |
+
+There is no top-level `pieces`. A file that has `blocks`, `layout` or `order` missing still opens (as no blocks, an empty `36 × 36` centre, and every piece in tree order), but write all three.
+
+The browser's own saved copy of the open quilt is a separate record, not a `.quilt` file, and is not described here.
+
+---
+
+## What is stored and what is worked out
+
+**Stored:**
+
+- the shape and fabric libraries, and the quilt's settings;
+- each block definition, with its parts, their fabrics and print placement;
+- the layout: the centre's size, its loose pieces, its grids (their place, counts, cells, sashing and setting triangles) and its borders, each with its sizes and fabrics;
+- the `id` of every piece the layout lays, and any fabric or print placement a quilter chose for that one piece;
+- the drawing order.
+
+**Worked out, never stored** (a tool that draws or counts the quilt does the same sums):
+
+- the flat list of pieces, each with its `x`, `y`, `rotation`, flips and `scale` on the quilt;
+- the quilt's width and height: the centre's, plus twice each border's width, rounded to `0.0001″` border by border;
+- the place of every cell, copy, plain block, sashing strip, cornerstone, setting triangle and border strip, from the counts, sizes, and the grid's Setting and Layout;
+- the **layout shapes** those strips, plain blocks and triangles are cut from (see [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes)). They are never in `shapes`.
 
 ---
 
 ## Coordinates, units and transforms
 
 - **Units:** Inches throughout. Quilt Designer rounds coordinates and generated shape vertices to 4 decimal places (`0.0001″`).
-- **Canvas axes:** Origin `(0, 0)` is the **top-left corner** of the canvas; `+x` goes right and `+y` goes down. Pieces may sit outside `[0, quilt.width] × [0, quilt.height]` (the cutting guide warns about them and grows the quilt box to include them for backing, binding, and batting).
+- **Frames.** Each part of the tree has its own origin `(0, 0)` at a **top-left corner**, with `+x` to the right and `+y` down:
+  - **The quilt:** the outer corner of the outermost border, or of the centre when there is no border. The quilt is `centre.width + 2 × (sum of the borders' widths)` wide, and the same added to `centre.height` high.
+  - **The centre:** its own top-left corner. In quilt coordinates it lies at `(b, b)`, with `b` the sum of the borders' widths. Loose pieces of the centre and the `left` and `top` of its grids are in this frame.
+  - **A cell of a grid:** the top-left corner of the cell's block box (unturned). A cell's loose pieces are in this frame.
+  - **A block definition:** the block's top-left corner. A part's `x` and `y` are in this frame.
+  - **A border:** its own outer top-left corner, where its strips are worked out (see [Borders](#borders)). In quilt coordinates it lies at `(o, o)`, with `o` the sum of the widths of the borders outside it.
+- **Outside the centre:** Pieces may sit outside `[0, width] × [0, height]` of the quilt (the cutting guide warns about them and grows the quilt box to include them for backing, binding, and batting).
 - **Shape axes:** Each shape's `points` live in shape-local inches, normalised so its bounding box starts at `(0, 0)` (`minX = 0`, `minY = 0`).
 - **Angles:** Degrees **clockwise**. Quilt Designer normalises edited piece angles to `[0, 360)` rounded to 3 decimal places, though any finite angle (such as `-90`) is accepted on open. A shape's `angle` size is a corner of the shape, not a turn.
 
-### Placing a piece on the canvas
+### Placing a piece
 
-A piece's `(x, y)` is the world position of its shape's **bounding-box centre** (not the top-left corner). For a shape with local bounding box width `w` and height `h`, each local vertex `(u, v)` maps to world coordinates in this order:
+A piece's `(x, y)` is the position of its shape's **bounding-box centre** (not the top-left corner), in the frame of the node that holds it. For a shape with local bounding box width `w` and height `h`, each local vertex `(u, v)` maps to the node's coordinates in this order:
 
 1. Centre the shape at the origin: `(u - w / 2, v - h / 2)`
 2. Mirror and scale: `((u - w / 2) * flipX * scale, (v - h / 2) * flipY * scale)`
 3. Rotate clockwise by `rotation` degrees around `(0, 0)`
 4. Translate to `(x, y)`
+
+A tool that flattens a quilt adds the frame's offset to reach quilt coordinates (a loose piece of the centre: `(x + b, y + b)`).
 
 ### Placing a print inside a piece
 
@@ -64,29 +105,33 @@ For `kind: "image"` fabrics, the print repeats seamlessly across the piece. The 
 - `tileWidth = (fabric.widthIn || 6) * (fill.zoom || 1)`
 - `tileHeight = tileWidth * (fabric.imgH / fabric.imgW)`
 
-The print follows the piece's rotation (like real cut fabric) without being mirrored or resized when the piece itself is flipped or scaled: in piece-local space, the pattern origin sits at `(w / 2, h / 2)`, undoes the piece's flip and scale (`flipX / scale`, `flipY / scale`), then applies `fill.rotation` and `(fill.offsetX, fill.offsetY)`.
+The print follows the piece's rotation (like real cut fabric) without being mirrored or resized when the piece itself is flipped or scaled: in piece-local space, the pattern origin sits at `(w / 2, h / 2)`, undoes the piece's flip and scale (`flipX / scale`, `flipY / scale`), then applies `fill.rotation` and `(fill.offsetX, fill.offsetY)`. A piece laid by a copy of a block keeps its part's `fill` this way.
 
 ---
 
 ## Identifiers and references
 
-- **Allowed format:** Every `id` (and every non-null `shapeId` / `fabricId`) must be 1–64 ASCII characters matching `^[A-Za-z0-9_-]{1,64}$`. Quilt Designer refuses any file with an ID outside this set.
-- **Generated IDs:** Quilt Designer prefixes generated IDs with `shp_` (shapes), `fab_` (fabrics), `pc_` (pieces) and `blk_` (linked block definitions), but any string matching the pattern works.
-- **Uniqueness:** IDs must be unique within `shapes`, within `fabrics`, and within `pieces`. The schema cannot check this, so it only says so in its descriptions; a shape, a fabric and a piece may share an ID, as each is looked up in its own list. A file that repeats an ID still opens: see [Validation, repair and compatibility](#validation-repair-and-compatibility).
+- **Allowed format:** Every `id` (and every non-null `shapeId` / `fabricId`, `fabric`, `plainFabric`, `cornerFabric`, `block`) must be 1–64 ASCII characters matching `^[A-Za-z0-9_-]{1,64}$`. A loose piece, shape or fabric whose `id`, `shapeId` or `fabricId` is outside this set refuses the whole file, except a shape whose `id` starts `lay:`, which is removed (see Reserved prefix below). Elsewhere an unusable `id` is repaired (see [Validation, repair and compatibility](#validation-repair-and-compatibility)).
+- **Generated IDs:** Quilt Designer prefixes generated IDs with `shp_` (shapes), `fab_` (fabrics), `pc_` (pieces), `blk_` (block definitions) and `grd_` (grids). A part's `id` is `p1`, `p2` and so on. Any string matching the pattern works.
+- **Piece IDs are unique across the whole quilt.** Every piece has one `id` that no other piece holds, wherever it lives: a loose piece of the centre, a loose piece in a cell, a copy's `ids`, a plain block's `id`, and the `id` of each slot of a border, the sashing or the setting triangles. The schema cannot check this. A file that repeats one still opens: the later holder gets a new `pc_` ID, silently.
+- **Other lists:** IDs are unique within `shapes`, within `fabrics`, within `blocks` and within the grids of the centre, and a part's `id` is unique within its definition. A shape, a fabric, a definition and a grid may share an ID, as each is looked up in its own list. A later shape, fabric or definition with an ID an earlier one holds is removed. A grid whose ID is missing, repeats an earlier grid's, is `"centre"` or is `__proto__`, `constructor` or `prototype` gets a new `grd_` ID, silently.
+- **Reserved prefix:** a library shape may not have an `id` starting `lay:`. That prefix belongs to the layout shapes. Such a shape is removed on open, counted as a shape removed.
 - **Missing references:**
-  - `piece.shapeId` may be `null` (or reference an ID absent from `shapes`). The piece is not drawn or counted in the cutting guide, and *Check before you cut* flags it.
-  - `piece.fabricId` may be `null` (or reference an ID absent from `fabrics`). The piece is drawn in a neutral placeholder colour (`#e4ded3`) and listed under *No fabric yet*.
+  - A loose piece's `shapeId` may be `null` (or reference an ID absent from `shapes`). The piece is not drawn or counted in the cutting guide, and *Check before you cut* flags it.
+  - A fabric field (`fabricId`, or a node's `fabric`, `plainFabric`, `cornerFabric`) may be `null` (or reference an ID absent from `fabrics`). The piece is drawn in a neutral placeholder colour (`#e4ded3`) and listed under *No fabric yet*.
+  - A part's `shapeId` must name a shape in `shapes`, or the part is removed on open.
+  - A grid's `block` must name a definition in `blocks`, or the grid is removed on open.
 
 ---
 
 ## Quilt settings (`quilt`)
 
-### Canvas, appearance and snapping
+The `quilt` object holds the settings of the quilt, not its size. Its fields are v1's, less `width`, `height` and `blocks`.
+
+### Appearance and snapping
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `width` | `number` (`> 0`, `<= 1000`) | `36` | Finished canvas width in inches. UI controls allow `1″`–`400″`; a side over `1,000″` in a file opens as `1,000″`, with a notice. |
-| `height` | `number` (`> 0`, `<= 1000`) | `36` | Finished canvas height in inches. Same range note as `width`. |
 | `background` | Hex colour | `"#fbfaf7"` | Canvas background (`#RGB` or `#RRGGBB`, case-insensitive). A `#RGB` colour opens as `#RRGGBB`, silently. |
 | `gridSize` | `number` (`>= 0.015625`) | `1` | Grid line spacing in inches (UI minimum `0.25`; every 4th line is a major line). A value under `1/64″` in a file opens as the default, silently. |
 | `snapStep` | `number` (`>= 0.015625`) | `0.5` | Snap and arrow-key nudge increment in inches (UI choices: `1`, `0.5`, `0.25`, `0.125`). A value under `1/64″` in a file opens as the default, silently. |
@@ -118,80 +163,31 @@ The guide also keeps what the quilter chooses in it, on the same `quilt` object 
 | `cutDone` | object, at most 2,000 entries: row key → whole number | The rows of the cutting guide ticked as cut, each with the count the row had when it was ticked: its pieces, or the binding's strips. A row shows ticked only while its count is still that number; when the count has changed it shows unticked and says what it was. The keys are opaque text of at most 200 characters, each holding a `\|`: Quilt Designer makes them from the row's fabric, cut, hand and the seam allowance, and a reader must not parse them. A key no row has is kept and ignored, so a setting put back or an undo finds its ticks again. Each count is `1`–`1000000`. |
 | `sewing` | object of up to three choices: `triangles` (`cut`, `sew`, `sewAndTrim`), `triangleSquares` (`twoAtATime`, `eightAtATime`, `oneAtATime`), `flyingGeese` (`fourAtATime`, `stitchAndFlip`) | How the cutting guide makes triangles: cut from squares, or sewn first (two at a time, eight at a time, one at a time, four at a time, stitch and flip), with squares cut exact or to trim to size. Quilt Designer writes only choices that are not the default (the first of each list), and omits the object when it is empty. A kind's choice is kept while `triangles` is `cut`, so choosing sew first again brings back the way chosen for triangle squares and flying geese. |
 
-### Linked blocks (`blocks`)
-
-A block laid many times can be kept **linked**: its drawing is stored once, as a **definition** in `quilt.blocks`, and each place it is laid on the quilt (a **placed block**) is written out as ordinary pieces, each carrying a `block` field that names its definition, its placed block and its part. Fabric and print placement stay on each piece. `blocks` is optional and written only while the quilt has a linked block, never as an empty list. Unlike the cutting guide's fields, it is part of the layout, and of undo history.
-
-| Field | Type | Notes |
-|---|---|---|
-| `blocks` | array of 1–500 definitions | The quilt's linked blocks. |
-
-A definition:
-
-| Field | Type | Notes |
-|---|---|---|
-| `id` | Identifier | Unique among the definitions. Quilt Designer generates `blk_` IDs. |
-| `name` | `string`, 1–60 characters, at least one not a space | The block's name, kept as written. |
-| `width`, `height` | `number` (`> 0`, `<= 1000`) | The block's rectangle, in inches. |
-| `parts` | array of 1–5,000 parts | The block's pieces, in drawing order. |
-
-A part lies in its block as a piece lies on the canvas:
-
-| Field | Type | Notes |
-|---|---|---|
-| `id` | Identifier | Unique in its definition. Quilt Designer writes `p1`, `p2` and so on, in drawing order. |
-| `shapeId` | Identifier | A shape in `shapes`. |
-| `x`, `y` | `number` (`-100000`–`100000`) | The centre of the part's bounding box, in inches from the block's top-left corner. |
-| `rotation` | `number` | Clockwise degrees. |
-| `flipX`, `flipY` | `-1 \| 1` | Mirrors, as a piece's. |
-| `scale` | `number` (`> 0`, `<= 1000`) | Size multiplier, as a piece's. |
-
-A linked piece's `block` is `{ "id": "<definition id>", "placed": "<placed id>", "part": "<part id>" }`. Quilt Designer writes placed IDs `b1`, `b2` and so on, a new one being `b` and one more than the largest number of up to 15 digits in use, passing over an ID already in use; any Identifier is accepted on open.
-
-**Where a placed block lies.** Its place is not stored: it is read from any one of its pieces, with that piece's part. Let `q` be the part's centre less the block's centre, `(part.x - width / 2, part.y - height / 2)`, and `R(a)` the clockwise turn by `a` degrees that pieces turn by. Then the placement the piece implies is:
-
-- flips `fx = piece.flipX * part.flipX` and `fy = piece.flipY * part.flipY`;
-- angle `r = piece.rotation - fx * fy * part.rotation`, brought into `[0, 360)`;
-- centre `c = (piece.x, piece.y) - R(r)(fx * qx, fy * qy)`.
-
-Laying a part at a placement `{ c, r, fx, fy }` is the reverse: the piece goes at `c + R(r)(fx * qx, fy * qy)` (rounded to `0.0001″`), turned to `r + fx * fy * part.rotation` (brought into `[0, 360)`), with flips `(fx * part.flipX, fy * part.flipY)` and scale `part.scale`. For example, part `p1` of a `9″ × 9″` block, at `(1.5, 1.5)`, has `q = (-3, -3)`; laid at a placement centred on `(13.5, 4.5)` and turned `90°`, `R(90°)(-3, -3) = (3, -3)`, so its piece lies at `(16.5, 1.5)`, turned `90°`.
-
-**Intact.** A placed block is intact when it has exactly one piece for each part of its definition, each on that part's shape, and every piece lies where the placement read from the piece of its first part puts it: centre within `0.01″` each way, angle within `0.01°` measured round the circle (`0.001°` and `359.999°` are `0.002°` apart), the same flips, and scale within `0.001`. Fabric does not count. Quilt Designer refuses an edit that would leave an intact placed block neither intact nor gone, so a linked block is moved, turned, mirrored and deleted whole.
-
-**Opening.** The blocks are checked after every other repair, in four steps:
-
-1. **Definitions.** Only the first 500 entries of `blocks` are read, and a `blocks` that is not a list is removed. A definition is kept whole or dropped whole. It is dropped when it is not an object; when its `id` is not an Identifier, is `__proto__`, `constructor` or `prototype`, or is already held by an earlier definition that was kept; when its `name` is not text as above; when `width` or `height` is not a number above `0` and at most `1000`; when `parts` is not a list of 1 to 5,000; or when any part is not an object, has an `id` that is not an Identifier, is one of those three names or is used twice in the definition, is on a shape not in `shapes`, has an `x` or `y` that is not a number within ±100,000, a `rotation` that is not a finite number, a flip other than `1` or `-1`, or a `scale` that is not a number above `0` and at most `1000`. Quoted numbers are not read as numbers here.
-2. **Links.** A piece's own `block` field (`null` included) is removed, and counted, when it is not an object of exactly `id`, `placed` and `part`, each an Identifier, `placed` not one of the three names above; when its definition or part was not kept; or when the piece is not on the part's shape. A piece with no `block` field is plain, and counts nothing.
-3. **Placed blocks.** The linked pieces are grouped by definition and placed ID. In each group every piece gives the placement it implies, and joins the earliest bucket whose first piece's placement agrees with its own (centres within `0.01″` each way, angles within `0.01°`, the same flips), or starts one. The buckets are taken most distinct parts first, then by their first piece's place in drawing order. In each bucket the earliest piece of each part stays linked, and when those cover every part and are intact they are a placed block: the first keeps the group's placed ID, and each later one is given a new one. Every other piece of the group loses its link, and is counted: the extra copies in a bucket, every piece of a bucket that lacks a part, and every piece of a set that is not intact. After this every placed block is intact.
-4. **Definitions no piece links to** are removed, uncounted, and a `blocks` list left empty is removed.
-
-The count is the number of pieces that lost their link: *"Opened with repairs: 1 piece unlinked from its block"*, or *"9 pieces unlinked from their blocks"*.
-
-**Older versions.** Quilt Designer 0.4.2 to 0.6.0 open a quilt with linked blocks, draw and count every piece, and keep `blocks` and every `block` field when they save it. Their edits know nothing of links: a piece moved, resized or deleted there leaves its placed block broken, and a piece duplicated there is a second copy of its part; the next open here unlinks those pieces, with the notice. A whole block copied there opens here as a placed block of its own.
-
 ---
 
 ## Shapes (`shapes`)
 
-Each entry in `shapes` is an outline kept in the shape library:
+Each entry in `shapes` is an outline kept in the shape library. **A built-in shape stores its type and sizes; only a drawn shape stores its points.**
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `id` | Identifier | Yes | Unique shape ID. |
+| `id` | Identifier | Yes | Unique shape ID. May not start `lay:`. |
 | `name` | `string` | Yes | Name shown in the shape library and cutting guide. |
-| `type` | `string` | Yes | One of the 22 built-in types below, or `"custom"`. |
-| `params` | `object \| null` | Yes (built-in) | Sizes for the built-in `type`, or `null` when `type` is `"custom"`. |
-| `points` | `[number, number][]` | Yes | 3 to 1,000 `[x, y]` vertices in shape-local inches, each coordinate within ±100,000″, normalised so `minX = 0` and `minY = 0`, with area `>= 1e-6` sq in. The polygon closes automatically from the last point back to the first. |
+| `type` | `string` | Yes | One of the 22 built-in types below, or `"custom"` (a drawn shape). |
+| `params` | `object \| null` | Yes (built-in) | Sizes for the built-in `type`. A `"custom"` shape has `null` here (Quilt Designer writes `null`) or no `params`. |
+| `points` | `[number, number][]` | Yes (`"custom"` only) | 3 to 1,000 `[x, y]` vertices in shape-local inches, each coordinate within ±100,000″, normalised so `minX = 0` and `minY = 0`, with area `>= 1e-6` sq in. The polygon closes automatically from the last point back to the first. For a built-in `type`, a stored `points` is ignored and not written. |
 
 ### How `type`, `params` and `points` work together
 
-- **Drawing and export** always use `points` directly.
-- **Editing a shape** opens the *Basic shape* tab if `type` is a built-in type whose sizes, as Quilt Designer reads them, build `points` corner for corner within `0.001″` in the same order from the same starting corner (pre-filled with those sizes), or the *Draw point to point* tab otherwise; saving from there stores the shape as `"custom"`.
-- **Cutting guide recipes** check whether rebuilding the shape from `type` and `params` produces the same vertices as `points` (within `0.001″`). If they match, the guide uses the built-in ruler cutting recipe (where available). If they differ — or the built-in recipe gives no cut, or for `"custom"` shapes — the guide checks whether the outline is a 4-corner right-angled rectangle (within `0.5°` and `0.002″` opposite sides), a half diamond or a half hexagon (recognised by outline, like a rectangle, within `0.5°` and `0.002″` on the sides that must be equal; a half hexagon's long side is twice its short side within `0.004″`) and otherwise lists it as a template piece.
+- **A built-in shape's outline is built from `type` and `params`** (the table below says what each type is), each vertex rounded to 4 decimal places and normalised to `minX = 0, minY = 0`. The vertex order and starting corner are those of `buildShape` in `js/geometry.js`; this page does not repeat them. Quilt Designer builds the outline once on opening and each time the shape is edited, and every reader uses that outline. A tool that needs an outline of its own should write the shape as `"custom"` with its `points`.
+- **A `"custom"` shape's outline is its `points`**, as stored.
+- **Editing a shape** opens the *Basic shape* tab for a built-in `type` (pre-filled with its sizes), or the *Draw point to point* tab for a `"custom"` one; saving from the point-to-point tab stores the shape as `"custom"`.
+- **Cutting guide recipes** use the built-in ruler cutting recipe for the built-in types that have one (see the table). For any other shape, and where the built-in recipe gives no cut, the guide checks whether the outline is a 4-corner right-angled rectangle (within `0.5°` and `0.002″` opposite sides), a half diamond or a half hexagon (recognised by outline, like a rectangle, within `0.5°` and `0.002″` on the sides that must be equal; a half hexagon's long side is twice its short side within `0.004″`) and otherwise lists it as a template piece.
+- **A type or size this version does not know is not repaired.** A shape `type` that is not in the table, an `angle` that is a number other than `30`, `45` or `60`, or a `sides` or `points` count over `100`, is read as saved by a newer version, and the **whole file is refused**: "This quilt was saved by a newer version of Quilt Designer: reload the page to get the newest version". A size that is missing, or is not a number, takes the type's default instead (see Validation).
 
 ### Built-in shape types
 
-All lengths are positive numbers in inches (`min 0.125` in the UI); `angle` is a number of degrees, not a length; `sides` and `points` are integers from `3` to `100`. Whenever Quilt Designer builds an outline from `params` (a new shape, an edit, or a repair on open) it rounds these two to a whole number and keeps them within `3`–`100`; an `angle` of `30`, `45` or `60` stays as it is (a quoted `"45"` is read as `45`) and any other `angle` becomes `60`. A stored shape whose `angle` does not build its `points` (`50` beside a 50° outline, say) is drawn from `points`: it is not read as `60`.
+All lengths are positive numbers in inches (`min 0.125` in the UI); `angle` is a number of degrees, not a length; `sides` and `points` are integers from `3` to `100`. Whenever Quilt Designer builds an outline from `params` it rounds these two to a whole number and keeps them within `3`–`100`; an `angle` is one of `30`, `45` or `60` (a quoted `"45"` is read as `45`).
 
 | `type` | `params` (with defaults) | Outline & cutting-guide recipe |
 |---|---|---|
@@ -217,13 +213,13 @@ All lengths are positive numbers in inches (`min 0.125` in the UI); `angle` is a
 | `circle` | `{ "d": 4 }` | 72-vertex polygon approximation; template |
 | `quarterCircle` | `{ "r": 4 }` | 26 vertices (origin + 24-step quarter arc); template |
 | `drunkardsPath` | `{ "size": 4, "r": 2.5 }` | 28 vertices (`size × size` square with `min(r, size)` curved cutout); template |
-| `custom` | `null` | User-drawn or custom polygon; rectangle cut if 4 right corners, 30° strip cut if the outline is a half diamond, 60° strip cut if it is a half hexagon, else template |
+| `custom` | none (`points` instead) | User-drawn polygon; rectangle cut if 4 right corners, 30° strip cut if the outline is a half diamond, 60° strip cut if it is a half hexagon, else template |
 
 ---
 
 ## Fabrics (`fabrics`)
 
-Each entry in `fabrics` is either a **solid colour** (`kind: "color"`) or a **print photo** (`kind: "image"`).
+Each entry in `fabrics` is either a **solid colour** (`kind: "color"`) or a **print photo** (`kind: "image"`). Fabrics are as in version 1.
 
 ### Common fields
 
@@ -257,23 +253,30 @@ Precut planning sizes when `boughtAs` is set:
 
 ---
 
-## Pieces (`pieces`) and print placement (`fill`)
+## Pieces and print placement (`fill`)
 
-Each entry in `pieces` is one placed copy of a library shape:
+A **piece** is one placed copy of a library shape. The layout holds pieces in three places, all with the fields below:
+
+- the **loose pieces of the centre** (`layout.centre.pieces`): drawn by hand, or from a pattern;
+- the **loose pieces of a cell** (`cell.pieces`): a cell of a pieced grid, or one block unlinked from a grid;
+- the **parts of a block definition** (`blocks[].parts`), which are pieces drawn in the block's frame, with an `id` that is unique only in its definition (see [Block definitions](#block-definitions-blocks)).
+
+A piece the layout *lays* (a copy of a block, a plain block, sashing, a border, a setting triangle) is not written out: see [The layout](#the-layout-layout).
 
 | Field | Type | Required | Default | Notes |
 |---|---|---|---|---|
-| `id` | Identifier | Yes | — | Unique piece ID. |
-| `shapeId` | `Identifier \| null` | Yes | — | ID from `shapes[]`, or `null`. |
+| `id` | Identifier | Yes | — | Unique piece ID (a part's: unique in its definition). |
+| `shapeId` | `Identifier \| null` | Yes | — | ID from `shapes[]`, or `null` (loose pieces only; a part must name a shape). |
 | `fabricId` | `Identifier \| null` | Yes | — | ID from `fabrics[]`, or `null` (*No fabric yet*). |
-| `x` | `number` (`-100000`–`100000`) | Yes | `0` | World X of the shape's bounding-box centre, in inches. A value past ±100,000″ in a file opens as `0`, with a notice. |
-| `y` | `number` (`-100000`–`100000`) | Yes | `0` | World Y of the shape's bounding-box centre, in inches. Same range note as `x`. |
+| `x` | `number` (`-100000`–`100000`) | Yes | `0` | X of the shape's bounding-box centre, in inches, in the frame of the node that holds it. A value past ±100,000″ in a file opens as `0`, with a notice. |
+| `y` | `number` (`-100000`–`100000`) | Yes | `0` | Y of the shape's bounding-box centre. Same range note as `x`. |
 | `rotation` | `number` | Yes | `0` | Clockwise rotation in degrees about `(x, y)`. |
 | `flipX` | `-1 \| 1` | Yes | `1` | Horizontal mirror before rotation (`1` normal, `-1` mirrored). |
 | `flipY` | `-1 \| 1` | Yes | `1` | Vertical mirror before rotation (`1` normal, `-1` mirrored). |
 | `scale` | `number` (`> 0`, `<= 1000`) | Yes | `1` | Uniform size multiplier applied to the shape (the Size box takes `5%`–`100,000%`, that is `0.05`–`1000`). A value over `1000` in a file opens as `1`, with a notice. |
 | `fill` | `object` | No | `{}` | Optional print-placement overrides (ignored for solid fabrics). |
-| `block` | `object` | No | — | The piece's link to a linked block, `{ "id", "placed", "part" }`, each an Identifier: the definition in `quilt.blocks`, the placed block and the part. Omitted for a piece that is not linked. See [Linked blocks](#linked-blocks-blocks). |
+
+There is no `block` field. A linked block is a cell's `copy` of a definition; unlinking a block turns its cell into a cell of loose `pieces`.
 
 ### Print placement (`fill`)
 
@@ -288,38 +291,289 @@ All fields are optional; newly created pieces store `{}`. A field is read as a n
 
 ---
 
+## Block definitions (`blocks`)
+
+A block laid many times is kept **linked**: its drawing is stored once, as a **definition** in `blocks`, and each block laid on the quilt is a **copy** held by a cell of a grid (see [The layout](#the-layout-layout)). Every copy lays the definition's parts, so a change to a part changes it in every copy. `blocks` is a list of 0 to 500 definitions, written as `[]` when the quilt has none.
+
+A definition:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | Identifier | Unique among the definitions. Quilt Designer generates `blk_` IDs. May not be `__proto__`, `constructor` or `prototype`: such a definition is removed on open, with the grids that name it. |
+| `name` | `string`, 1–60 characters, at least one not a space | The block's name, kept as written. |
+| `width`, `height` | `number` (`> 0`, `<= 1000`) | The block's rectangle, in inches. |
+| `parts` | array of 1–5,000 parts | The block's pieces, in drawing order. |
+
+A part is a [piece](#pieces-and-print-placement-fill) lying in its block, with `id`, `shapeId`, `x`, `y`, `rotation`, `flipX`, `flipY` and `scale` as a piece has them, in the block's frame (`x` and `y` the centre of the part's bounding box, in inches from the block's top-left corner), and also:
+
+| Field | Type | Notes |
+|---|---|---|
+| `fabricId` | `Identifier \| null` | The part's fabric, **the same in every copy**. |
+| `fill` | `object` | The part's print placement, the same in every copy. |
+
+A part's `id` is unique in its definition and is not `__proto__`, `constructor` or `prototype`. Quilt Designer writes `p1`, `p2` and so on, in drawing order. A copy's pieces take their fabric and print placement from the parts; nothing is stored per copy.
+
+A definition no grid names is not kept: it is removed on open and by the edit that leaves it unused.
+
+---
+
+## The layout (`layout`)
+
+The quilt is a **centre** wrapped in **borders**, inside out.
+
+```json
+"layout": { "centre": { "width": 13, "height": 13, "pieces": [ … ], "grids": [ … ] },
+            "borders": [ { "width": 2, "fabric": "fab_navy", "own": { … } } ] }
+```
+
+### Centre
+
+| Field | Type | Notes |
+|---|---|---|
+| `width`, `height` | `number` (`> 0`) | The centre's size, in inches. The whole quilt's side (the centre plus twice the borders) is at most `1000`. UI controls allow `1″`–`400″` for the whole quilt. |
+| `pieces` | array of [pieces](#pieces-and-print-placement-fill) | The centre's loose pieces, in the centre's frame. |
+| `grids` | array of 0–500 grids | The grids of blocks in the centre. |
+
+### Grids
+
+A grid is a **block grid** (made by Repeat as a block: one definition, laid across and down) or a **pieced grid** (made by Add sashing on loose pieces: each cell holds loose pieces).
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | Identifier | Unique among the grids. Quilt Designer generates `grd_` IDs. Not `"centre"`. |
+| `left`, `top` | `number` (within ±100,000) | The grid's top-left corner, in the centre's frame. |
+| `block` | Identifier | A block grid only: the definition it lays. Its cell size is the definition's size. A grid with no `block` is a pieced grid. |
+| `cellWidth`, `cellHeight` | `number` (`> 0`, `<= 1000`) | A pieced grid only: the size of its cells. Not stored on a block grid. |
+| `arrangement` | `"straight" \| "turned" \| "alternate" \| "onPoint" \| "pieced"` | What Repeat or Change last laid. A block grid has one of the first four, a pieced grid `"pieced"`. The Repeat dialog shows it as two lists: **Setting** (Straight or On point) and **Layout** (Straight, Turned or Alternate). See below. |
+| `across`, `down` | integer, `1`–`100` | The blocks across and down. |
+| `cells` | array of cells | One per place, in laying order (see below). |
+| `plainFabric` | `Identifier \| null` | A block grid: the fabric of the plain blocks. `null` on a pieced grid. |
+| `triangles` | object `\| null` | An on-point grid: its setting triangles (`{ "fabric", "own" }`). `null` means none (they were deleted), and is the only value for any other grid. |
+| `sashing` | object `\| null` | Sashing between the cells (`{ "width", "fabric", "cornerstones", "cornerFabric", "own" }`). `null` for none. An on-point grid has none. |
+
+**Setting and Layout.** The stored `arrangement` is what the grid's Setting and Layout were set to when Repeat or Change last laid it: `onPoint` is Setting **On point**; the other three are Setting **Straight** with Layout **Straight**, **Turned** or **Alternate**. A reader needs it only to tell an `onPoint` grid (whose cells lie on the on-point lattice, with setting triangles) from the rest: for the other three, **a cell's own turn and flips are the truth** (below), and a pieced grid is `"pieced"`. `arrangement` is what Change shows, and Change lays the turns again only when the Setting or Layout itself is changed.
+
+**Cells.** `cells` lists one entry per place, in laying order:
+
+- Straight, turned, alternate and pieced grids go **row by row**, `across × down` cells.
+- An **on-point** grid has `across × down + (across − 1) × (down − 1)` cells: row 0's `across` blocks, then the `across − 1` blocks between row 0 and row 1, then row 1's `across` blocks, and so on.
+
+A cell is one of four things:
+
+| Cell | Holds |
+|---|---|
+| `{ "copy": { "rotation", "flipX", "flipY" }, "ids": { "<part id>": "<piece id>", … } }` | A copy of the grid's block: its turn and mirror, and the id of each part's piece. A block grid only. |
+| `{ "plain": { "id", … } }` | A **plain block**: one rectangle the size of the cell. The entry holds its piece `id` and, optionally, a `fabricId` and `fill` of its own. A block grid only; not in an on-point grid. |
+| `{ "pieces": [ … ] }` | Loose [pieces](#pieces-and-print-placement-fill) in the cell's frame: a pieced grid's cell, or one block unlinked from a block grid. |
+| `{}` | Nothing: a copy or plain block was deleted. |
+
+A cell holds exactly one of these. A copy's `rotation` must leave the block covering its cell, to within `0.01°`: a square block turned a multiple of `90°`, any other block a multiple of `180°`, either mirrored or not, and in an on-point grid `45°` plus a multiple of `90°`. A copy turned otherwise, or a cell holding two kinds, is read as empty (see Validation).
+
+**Where a cell lies.** A cell's box is its block's own size, `cellW × cellH` (a block grid's definition, or a pieced grid's `cellWidth`/`cellHeight`), unturned. With `gap` the sashing's `width` (or `0`):
+
+- Row by row: cell `(row, col)` has its top-left corner at `(left + col × (cellW + gap), top + row × (cellH + gap))`.
+- On point (the block is square, side `w`, and `d = w × √2`): the `across` blocks of row `r` are centred at `(left + (i + ½) × d, top + (r + ½) × d)` for `i` from `0` to `across − 1`; the `across − 1` blocks between row `r` and row `r + 1` are centred at `(left + i × d, top + (r + 1) × d)` for `i` from `1` to `across − 1`. Each is turned `45°`. The grid is `across × d` wide and `down × d` high.
+
+A cell's place is its row and column (or its place in the on-point lattice), not its position in the list: when the counts change, cells keep their contents by place.
+
+**A copy's pieces.** A copy lays each part of the definition. Let `(cx, cy)` be the centre of the cell's box, `r`, `fx`, `fy` the copy's `rotation`, `flipX` and `flipY`, and `q = (part.x − w / 2, part.y − h / 2)` the part's centre from the block's centre (`w`, `h` the block's size). With `R(a)` the clockwise turn by `a` degrees, the part's piece has:
+
+- centre `(cx, cy) + R(r)(fx × qx, fy × qy)`, rounded to `0.0001″`;
+- rotation `r + fx × fy × part.rotation`, rounded to `0.001°` and brought into `[0, 360)`;
+- flips `(fx × part.flipX, fy × part.flipY)`, and scale `part.scale`;
+- the part's `shapeId`, `fabricId` and `fill`.
+
+Quilt Designer first settles the copy's placement (it lays the first part, then reads the block's centre and turn back from that piece), so that the parts land where Repeat put them; the difference is at most a rounding step, `0.0001″`. The piece's `id` is the copy's `ids` entry for that part.
+
+**A plain block** is a rectangle the cell's size, centred on the cell. **Loose pieces of a cell** lie at their `x`, `y` from the cell's top-left corner.
+
+### Sashing
+
+`sashing` is `{ "width", "fabric", "cornerstones", "cornerFabric", "own" }`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `width` | `number` (`> 0`, `<= 1000`) | The strips' width, in inches. The dialogs take `½″`–`24″`; a stored width may be any positive number to `1000`, because Resize scales it. |
+| `fabric` | `Identifier \| null` | The strips' fabric. |
+| `cornerstones` | `boolean` | Whether a square lies where two strips cross. |
+| `cornerFabric` | `Identifier \| null` | The cornerstones' fabric. |
+| `own` | object | One entry per strip and cornerstone, by slot key (see [Laid pieces and slots](#laid-pieces-and-slots)). |
+
+The strips are **worked out**, never stored, from the grid's counts, cell size and `width`, in this order:
+
+1. **Upright strips**, row by row: for each row `r` and each gap `c` between block `c` and block `c + 1` (`c` from `0` to `across − 2`): a strip `width` wide and `cellH` high, in the gap.
+2. **Strips across**, for each gap `r` between row `r` and row `r + 1` (`r` from `0` to `down − 2`): **without** cornerstones, one strip the grid's full width (`across × cellW + (across − 1) × width`) and `width` high; **with** cornerstones, one strip `cellW` wide and `width` high under each block `c`.
+3. **Cornerstones** (when `cornerstones`): a `width × width` square at each crossing, row by row.
+
+A strip taller than it is wide is laid as a rectangle turned `90°`.
+
+### Setting triangles
+
+An on-point grid's `triangles` is `{ "fabric", "own" }`. The triangles are worked out, in the grid's frame (`left`, `top` its corner, `across × d` wide and `down × d` high):
+
+- **Side triangles**, edge by edge (top, right, bottom, left), each edge counted left to right or top to bottom: one at each block corner, `(k + 1) × d` along the edge for `k` from `0`, its box's centre `d / 4` in from the edge. Each is a `qst` of size `d`, long side on the edge, turned `0°` on the top, `90°` on the right, `180°` on the bottom and `270°` on the left. There are `across − 1` on the top and the bottom, and `down − 1` on each side.
+- **Corner triangles**, one in each corner, clockwise from the top left: an `hst` of size `d / 2`, its box's centre `d / 4` in from both edges, turned `0°` top left, `90°` top right, `180°` bottom right and `270°` bottom left.
+
+Each centre is rounded to `0.0001″`. There are `2 × (across − 1) + 2 × (down − 1)` side triangles and `4` corner triangles.
+
+### Borders
+
+`borders` is a list of 0 to 20 borders, **the first innermost**:
+
+| Field | Type | Notes |
+|---|---|---|
+| `width` | `number` (`> 0`, `< 500`) | The border's width, in inches. The dialogs take `½″`–`24″`; a stored width may lie outside that range, because Resize scales it. Twice the borders' widths must leave the centre room within the quilt's `1000″` side. |
+| `fabric` | `Identifier \| null` | The border's fabric. |
+| `own` | object | Exactly four entries, one per strip: `left`, `right`, `top`, `bottom` (see [Laid pieces and slots](#laid-pieces-and-slots)). |
+
+Each border is four strips round what is inside it: the `left` and `right` strips as high as what is inside them, then the `top` and `bottom` strips the full width, corners included (the corners are butted, as the quilter sews them). With `W × H` the size inside the border and `w` its width, the strips' boxes in the border's own frame are:
+
+| Strip | Box (left, top, width × height) |
+|---|---|
+| `left` | `(0, w)`, `w × H` |
+| `right` | `(w + W, w)`, `w × H` |
+| `top` | `(0, 0)`, `(W + 2w) × w` |
+| `bottom` | `(0, w + H)`, `(W + 2w) × w` |
+
+Each strip lies centred on its box, laid as a rectangle turned `90°` when its box is taller than wide, as the `left` and `right` strips usually are (see [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes)). A border's inside size is the centre's plus twice the width of each border inside it, rounded to `0.0001″` border by border, and its frame lies at `(o, o)` on the quilt, `o` the widths of the borders outside it, added one by one and rounded the same way.
+
+### Laid pieces and slots
+
+Every piece the layout lays has a **slot**, a place named in its node's own terms, never by a list index. A slot keeps its piece's `id`, and its own `fabricId` or `fill` when a quilter chose one for that piece.
+
+| Piece | Where its `id` lives | Slot key |
+|---|---|---|
+| A copy's part | the cell's `ids`, by part id | — |
+| A plain block | the cell's `plain` | — |
+| A border strip | the border's `own` | `left`, `right`, `top`, `bottom` |
+| A sashing strip | the sashing's `own` | `u:r<R>:c<C>` for the upright strip between block `C` and block `C + 1` in row `R`; `a:r<R>` for the strip across between row `R` and row `R + 1` (no cornerstones), or `a:r<R>:c<C>` (cornerstones) for the one under block `C` |
+| A cornerstone | the sashing's `own` | `k:r<R>:c<C>` for the square where the gap after row `R` crosses the gap after block `C` |
+| A setting triangle | the triangles' `own` | `side:<edge>:<K>` for the `K`th side triangle along the `top`, `right`, `bottom` or `left` edge (counting from `0`, left to right or top to bottom), and `corner:topLeft`, `corner:topRight`, `corner:bottomRight`, `corner:bottomLeft` |
+
+Row, column and `K` indexes are counted from `0`. For example, in a `2 × 2` grid with sashing and no cornerstones the slots are `u:r0:c0`, `u:r1:c0` and `a:r0`.
+
+An `own` entry is `{ "id": "pc_…" }`, with `"fabricId"` and `"fill"` added when that piece has its own. A slot keeps its `id` while it exists (a border made wider keeps its strips' ids).
+
+**Fabric of a laid piece:**
+
+- A copy's part takes its fabric and `fill` from the definition, never from a slot.
+- A plain block takes its entry's `fabricId` if the key is present, else the grid's `plainFabric`.
+- Any other laid piece takes its `own` entry's `fabricId` if the key is present, else its node's: a border strip the border's `fabric`, a sashing strip the sashing's `fabric`, a cornerstone the sashing's `cornerFabric`, a setting triangle the triangles' `fabric`.
+- A plain block or slot's print placement is its entry's `fill`, else none (`{}`): a node has no `fill` of its own.
+- **A `fabricId` key that is present wins, `null` included** (*No fabric yet*), so a reader tests for the key, not for a value. A writer sets `null` to remove a fabric, never deletes the key.
+- When every slot of one fabric field has the same fabric, Quilt Designer moves that fabric to the field and removes it from the slots. A reader accepts either.
+
+### Laid pieces and layout shapes
+
+A laid strip, cornerstone, plain block or setting triangle is cut from a **layout shape**, not a library shape. A layout shape is a built-in type worked out from the piece's size, with an `id` made from its type and sizes, rounded to `0.0001″`, under the reserved prefix (`lay:rectangle:44x2`, `lay:qst:8.4853`) and a name the side panel shows ("Border 44×2", "Sashing 40×2", "Plain 12×12", "Cornerstone 2×2", "Side setting triangle 8.485", "Corner setting triangle 4.243"):
+
+- a strip or plain block is a `rectangle` `{ w: long side, h: short side }`, turned `90°` when it is taller than wide;
+- a cornerstone is a `square`;
+- a side setting triangle is a `qst` of size `d`, and a corner triangle an `hst` of size `d / 2`.
+
+So each cuts with the built-in recipe of its type. Pieces of one outline share one layout shape, named after the first of them drawn: a `12 × 2` border strip and a `12 × 2` sashing strip are one shape. Layout shapes are not in `shapes` and not written; a tool that lists a quilt's shapes adds them.
+
+---
+
+## Drawing order (`order`)
+
+`order` lists the `id` of every piece, back to front: the loose pieces, the pieces of each copy, plain blocks, strips, cornerstones, triangles and border strips together. A block's pieces are not necessarily together: one piece of a block may lie behind a loose piece. The order is not a property of the tree, so it is stored.
+
+A reader opens it as follows: each `id` once, in the file's order; an `id` that no piece holds, or that repeats, is dropped; a piece missing from it is added at the end, in tree order (the centre's loose pieces; then each grid in turn, with its cells in laying order, its setting triangles and its sashing in slot order; then the borders, innermost first). None of this is counted as a repair.
+
+---
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Block definitions | 500 |
+| Parts in a definition | 5,000 |
+| Grids in the centre | 500 |
+| Blocks across or down in a grid | 100 |
+| Borders | 20 |
+| The whole quilt's side | 1,000″ (the UI takes 1″–400″) |
+| A block's side, a pieced grid's cell side, a sashing's width | 1,000″ |
+| A border's width | under 500″ (the dialogs take ½″–24″) |
+| A piece's `x`, `y`, any laid piece's place | ±100,000″ |
+| A piece's `scale` | up to 1,000 |
+| A block's name | 1 to 60 characters |
+| A shape's `points` | 3 to 1,000 |
+| **`MAX_LAID_PIECES`**, the most pieces a quilt can hold | currently 10,000 |
+
+`MAX_LAID_PIECES` only limits the edits that add pieces: they are refused past it ("That would make 10,400 pieces: the most a quilt can hold is 10,000"). A quilt already past it still opens when the file stores the `id` of each piece, as every file Quilt Designer writes does. A file that does not store them is refused (below).
+
+---
+
 ## Validation, repair and compatibility
 
 When opening a `.quilt` file, Quilt Designer checks the file before replacing the open quilt:
 
 - **Refused (open quilt stays untouched):**
-  - Invalid JSON, missing or wrong `app`, non-array `pieces`, or an entry in `pieces` that is `null` or not an object.
-  - Any `id`, non-null `shapeId`, or non-null `fabricId` that does not match `^[A-Za-z0-9_-]{1,64}$`.
-- **Repaired on open, with a notice** (*"Opened with repairs: 1 shape rebuilt, 2 pictures missing (now grey), 1 quilt side reduced to 1,000″, 3 pieces put back"*). The notice names each count above 0, in this order: shapes rebuilt, shapes removed, pictures missing (now grey), fabrics removed, quilt sides reduced to 1,000″, pieces put back, pieces unlinked from their blocks.
-  - **A shape without a usable outline.** `points` must be an array of 3 to 1,000 `[x, y]` pairs of unquoted finite numbers, each within ±100,000″. An outline with more than 1,000 points or a point past ±100,000″ is not usable. Otherwise a built-in `type` whose `params` is an object is redrawn from its `type` and `params` (missing or unusable sizes take the type's defaults, an `angle` other than `30`, `45` or `60` among them; `sides` and `points` are kept within `3`–`100`), and the repaired `params` and `points` are what the next save writes. A `"custom"` shape, an unknown `type`, or a rebuild that still gives no outline is **removed** from the library; its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them.
-  - **A fabric that cannot be shown.** A fabric whose `kind` is neither `"color"` nor `"image"`, or an `"image"` fabric with a missing or unreadable base64 `dataUrl` or an `imgW`/`imgH` that is not a finite number `>= 0`, becomes a grey solid (`#bdbdbd`). It keeps its `id` and `name`, so its pieces keep their fabric; its other fields, `boughtAs` included, are dropped.
-  - **A library that is not a list.** `shapes` or `fabrics` set to anything other than an array, `null`, or omitted opens as an empty library and counts as one entry removed. An entry in either list that is not an object is removed.
-  - **An ID used twice in `shapes` or in `fabrics`.** A later entry with an ID an earlier one holds is removed, and counted once, as a shape or a fabric removed, whatever else would have been counted for it. For fabrics the first entry stays, grey if its picture cannot be shown. For shapes the first one that survives its repair stays, so a shape that cannot be drawn does not keep its ID from a later one that can. Pieces that use the ID use the one that stays, as the drawing already did.
-  - **A side over 1,000″.** A `quilt.width` or `quilt.height` over `1000` opens as `1000`; each side counts once.
-  - **A piece placed or sized far off.** A piece whose finite `x` or `y` is past ±100,000″ is put back at `0` on that axis, and one whose `scale` is over `1000` is put back at scale `1`. Each such piece counts once.
-  - **A linked block pulled apart, or a link that cannot be used.** A piece loses its `block` field when the field is not a link of the right form, names a definition or part the open does not keep, or sits on a shape other than its part's; and when its placed block is not whole and intact, or it is a second copy of a part. It stays where it is, as a plain piece, and each piece unlinked counts once. This runs after every other repair: see [Linked blocks](#linked-blocks-blocks) for the four steps.
+  - Invalid JSON, or missing or wrong `app`.
+  - A `version` above `2`, or a shape of a `type` or listed size this version does not know: "This quilt was saved by a newer version of Quilt Designer: reload the page to get the newest version".
+  - Any `id`, non-null `shapeId` or non-null `fabricId` of a shape, a fabric or a loose piece (in the centre or in a cell) that does not match `^[A-Za-z0-9_-]{1,64}$`, and an entry in a list of loose pieces that is `null` or not an object.
+  - More pieces **whose `id` the file does not store** than `MAX_LAID_PIECES` (currently 10,000): "This quilt has more pieces than Quilt Designer can lay out". Quilt Designer counts these from counts and part totals **before anything is laid or any `id` is made**. Every laid piece keeps its `id` in a cell or a slot, so a quilt whose pieces are all stored opens at any size. Two counting rules close ways a small file could ask for millions of pieces or cells: a definition `id` that repeats counts its **largest** part total and no stored ids, and a grid counts the cells it lists **plus the cells it leaves out** (`across × down`, or `across × down + (across − 1) × (down − 1)` on point, less the cells listed). A file the app writes lists every cell, so neither rule touches it.
+- **Repaired on open, with a notice** (*"Opened with repairs: 1 shape rebuilt, 2 pictures missing (now grey), 1 quilt side reduced to 1,000″, 3 pieces put back"*). The notice names each count above 0, in this order: shapes rebuilt, shapes removed, pictures missing (now grey), fabrics removed, quilt sides reduced to 1,000″, pieces put back, pieces unlinked from their blocks (a version 1 file only), pieces removed from a block (by block name), borders removed, block grids removed (by block name), blocks removed, linked blocks that are now ordinary pieces (a version 1 file only). The repairs run in this order:
+
+| Step | What | Repair | Counted as |
+|---|---|---|---|
+| 1 | **Shapes.** A built-in shape builds a valid outline from its sizes; a `"custom"` shape has valid `points`; no `id` starts `lay:`. | A missing or unusable size takes the type's default (`sides` and `points` are kept within `3`–`100`). A built-in shape whose `params` is not an object, whose sizes build no usable outline, or a `"custom"` shape with no usable `points` is **removed**: its pieces stay in the file, are not drawn or counted, and *Check before you cut* flags them. A `lay:` shape is removed. `points` stored on a built-in shape are ignored. | shapes removed. A built-in shape is never "rebuilt" by being built from its sizes. |
+| 2 | **Fabrics.** As in version 1: a fabric that cannot be shown becomes a grey solid (`#bdbdbd`) keeping its `id` and `name`; a repeated `id` is removed. | v1's repairs. | pictures missing (now grey); fabrics removed |
+| 3 | **Parts.** A part is read as a piece is. | A part that cannot be read as a piece, whose `id` is `__proto__`, `constructor`, `prototype` or already used in its definition, or whose shape is not in `shapes`, is dropped on its own; the others are repaired as a loose piece is. | "3 pieces removed from Star" |
+| 4 | **Definitions.** `id` valid and first of its `id`; `name` valid; `width` and `height` above `0` and at most `1000`; 1 to 5,000 parts; at most 500 definitions (the first 500 entries are read). | A definition that fails is dropped. It is not counted itself: the grids that name it are (step 7). | — |
+| 5 | **Borders.** A `width` above `0` that can be cut; at most 20. | A border that fails is dropped, and the borders beyond the first 20, outermost first. A `fabric` that is not an `id` is `null`; `own` that is not an object is empty. | "1 border removed" |
+| 6 | **Centre.** `width` and `height` above `0` (a missing one, or one that does not read as a number above `0`, is `36`); the whole quilt's side at most `1000`. | The centre is reduced first, as version 1 reduces a quilt's side, and counted so; outer borders are dropped only when they leave the centre no room. | quilt sides reduced to 1,000″; borders removed |
+| 7 | **Grids.** At most 500 usable grids; unique `id`s; `across` and `down` whole numbers `1`–`100`; `arrangement` one of the five; a block grid names a definition kept at step 4; a pieced grid has both cell sides above `0` and at most `1000`; `sashing` and fabric fields valid. | A field that cannot be used takes its default: a missing or bad `left`, `top` is `0`, a bad count `1`, an `arrangement` that is not one of the four block arrangements `straight` (a pieced grid's is always `pieced`), an `onPoint` grid of a block that is not square `straight`, a fabric `null`, a bad `sashing` none. `sashing` is kept only when its `width` can be cut and is at most `1000`; an on-point grid keeps no `sashing` and any other grid no `triangles`. A missing, repeated or `"centre"` grid `id` gets a new one, uncounted. A grid that names no definition, or has no usable cell size, is **removed**. | "Star grid removed (9 blocks)", "2 Star grids removed (18 blocks)", by block name |
+| 8 | **Cells.** As many as the layout and counts give, each one of the four kinds, fitting its grid; a copy's turn valid (see above). | A missing cell is empty, an extra one dropped, a cell that does not fit its grid (not an object, two kinds, a copy in a pieced grid, a copy turned so it no longer covers its cell, a plain block in an on-point or pieced grid) is emptied. | "4 blocks removed", when any held a copy |
+| 9 | **Laid places.** Every laid piece within ±100,000″. | A grid that would lay a piece outside is moved to `0, 0`; one that still does is removed (as step 7). | pieces put back |
+| 10 | **Ids.** Every piece `id` unique across the quilt, and every slot and cell part has one. | A repeated `id` gets a new one, the first holder keeping it, in the order of [Drawing order](#drawing-order-order)'s tree order; a missing one is made. A copy's `ids` are kept for the definition's parts only, in part order. | not counted |
+| 11 | **`own`.** Keys name slots. | Unknown keys are dropped; each entry is cleaned as a piece is (a `fabricId` that is not an `id` or `null` is removed; `fill` is repaired). | not counted |
+| 12 | **`order`.** Every piece `id` once. | As in [Drawing order](#drawing-order-order). | not counted |
+| 13 | **Definitions no grid names.** | Dropped. | not counted |
+
 - **Repaired on open, silently:**
-  - A piece whose `id` is already used by an earlier piece gets a new generated `pc_` ID that no other piece in the file holds. The first piece keeps the ID, and every piece keeps its place in the list and its other fields.
-  - Quoted numbers on `quilt` sizes, grid/snap steps, cutting settings, and piece transforms (e.g. `"36"`) are converted to numbers.
-  - Non-positive or non-numeric canvas/scale values fall back to defaults (`36`, `1`); non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
+  - Numbers in `layout`, `blocks`, cells and slots are read as a piece's are, through `Number()`: a quoted `"2"` becomes `2`, and a value that is not finite or not in its range takes its row's repair. A key named `__proto__`, `constructor` or `prototype` in `own`, `ids`, `onHand` or `cutDone` is skipped.
+  - Quoted numbers on `quilt` grid/snap steps, cutting settings and piece transforms (e.g. `"36"`) are converted to numbers.
+  - A non-positive or non-numeric scale falls back to `1`; non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
   - A non-numeric `gridSize` or `snapStep`, or one under `1/64″` (`0.015625`), opens as the default (`1`, `0.5`).
   - Non-hex colours on `quilt.background`, `quilt.seamColor`, and solid `fabric.color` are replaced with `#fbfaf7`, `#2b2b2b`, and `#bdbdbd` respectively. A 3-digit colour is expanded, each digit doubled as written: `#fA0` opens as `#ffAA00`.
   - A `name` that is not text (a number, `true`, `null`, an object or an array), or holds nothing but spaces or other blank characters, opens as `"Untitled quilt"`. A `name` that is text with something in it is kept as written, not trimmed.
-  - Each `fill` field (`zoom`, `rotation`, `offsetX`, `offsetY`) is read as a number, so a quoted `"2"` becomes `2`; one that does not read as a finite number is removed, so its default applies. Other fields of `fill` are kept.
-  - An `image` fabric's `widthIn` that is missing or does not read as a number above `0` becomes `6`, the width the drawing already falls back to; a quoted number is read as its number. It is not removed: the schema requires it.
+  - Each `fill` field (`zoom`, `rotation`, `offsetX`, `offsetY`) is read as a number; one that does not read as a finite number is removed, so its default applies. Other fields of `fill` are kept.
+  - An `image` fabric's `widthIn` that is missing or does not read as a number above `0` becomes `6`; a quoted number is read as its number.
+  - A piece's `scale` over `1000` becomes `1`, and a finite `x` or `y` past ±100,000″ becomes `0`, each counted as a piece put back (above).
   - Out-of-range cutting settings are clamped or reset to defaults when the cutting guide runs.
   - A `quilt.bindingFabricId` that is not an ID string (a number, `""`, text with other characters, `null`) is removed. A quoted number such as `"123"` is an ID and stays text.
   - A `quilt.onHand` that is not an object (an array included) is removed. Of its entries only its own are read, in order, and an entry is dropped when its key is not an ID or is `__proto__`, `constructor` or `prototype`; when its `amount` is not an unquoted number from `0` to `1000`, or not a whole number in a unit other than `yard`; or when its `unit` is not one of the five `boughtAs` names (`yd` included). Each kept entry holds its `amount` and `unit` alone. The first 500 entries kept stay, and an `onHand` left with none is removed.
   - A `quilt.cutDone` that is not an object (an array included) is removed. Of its entries only its own are read, in order, and an entry is dropped when its key is over 200 characters, holds no `|`, or is `__proto__`, `constructor` or `prototype`, or when its value is not an unquoted whole number from `1` to `1000000`. The first 2,000 entries kept stay, and a `cutDone` left with none is removed.
   - A `quilt.sewing` that is not an object (an array included) is removed. Of its entries only its own are read: one whose key is not `triangles`, `triangleSquares` or `flyingGeese`, or whose value is not one of that choice's values or is its default, is dropped, and a `sewing` left with none is removed.
-  - A definition no piece links to is removed, and so is a `blocks` list left empty; a whole block written twice under one placed id (an older version's paste) becomes a second placed block with the next free `b<n>` id. A definition that cannot be used is dropped without a count of its own: the links of its pieces are counted (above).
-- **Forward compatibility:** Unrecognised properties on `quilt` are preserved across save/load, and an unrecognised `fabric.boughtAs` value is counted by the yard without being overwritten when you edit the fabric. A shape `type` the running app does not know is kept as written, drawn from `points` and cut from its outline; `angleDiamond`, `halfDiamond`, `quarterDiamond` and `halfHexagon` are not known to Quilt Designer 0.3.0 and earlier.
-- **Generating files:** Always emit valid JSON matching [quilt.v1.schema.json](quilt.v1.schema.json) — unquoted numbers, valid hex colours, valid `points` outlines, and complete `image` fabric fields (`dataUrl`, `imgW`, `imgH`, `widthIn`) — so files open cleanly across versions.
+  - A library that is not a list (`shapes` or `fabrics` set to anything other than an array, `null`, or omitted) opens as an empty library and counts as one entry removed; an entry that is not an object is removed. A later shape or fabric with an `id` an earlier one holds is removed, and counted once.
+- **Forward compatibility:** Unrecognised properties on `quilt` are preserved across save/load, and an unrecognised `fabric.boughtAs` value is counted by the yard without being overwritten when you edit the fabric. A shape `type` or listed size the running app does not know is **not** kept: the file is refused as saved by a newer version. A change to what a type's sizes build is a change of the format, with a new `version`.
+- **Version 1 readers:** a file with `version: 2` has no `pieces`, so Quilt Designer 0.1.0 to 0.7.x refuse it with "This file is not a Quilt Designer project." and keep their open quilt. A tab of an older version still open in the browser stops saving once this version has moved the browser's storage on, and offers *Save quilt file*, so it cannot overwrite a quilt this version has saved.
+- **Generating files:** Always emit valid JSON matching [quilt.v2.schema.json](quilt.v2.schema.json) — unquoted numbers, valid hex colours, typed shapes with their sizes (and `points` only for drawn shapes), complete `image` fabric fields (`dataUrl`, `imgW`, `imgH`, `widthIn`), every cell of every grid listed, and an `id` for every piece the layout lays — so files open cleanly across versions.
+
+---
+
+## Opening version 1 files
+
+A file with `version: 1` (or a `version` that is missing, below `2` or not a number) holds a flat `pieces` list and `quilt.width`, `quilt.height` and, when it has linked blocks (made by Quilt Designer 0.7.0 and 0.7.1, and kept by 0.4.2 to 0.6.0 when they save such a file), `quilt.blocks`. Quilt Designer 0.1.0 to 0.7.x write nothing else. A version 1 file without a `pieces` list is refused: "This file is not a Quilt Designer project." This version opens every such file and **upgrades it once, on opening**: it never writes version 1 again, and offers no conversion back. The upgrade is not a repair, so the open notice says nothing about it.
+
+In order:
+
+1. **Version 1's own repairs run first**, as that version ran them (a shape rebuilt or removed, a picture turned grey, a side reduced to 1,000″, a piece put back, a link that cannot be used removed). They are counted and told as before.
+2. **The size.** `quilt.width` and `quilt.height` become the centre's size. The other `quilt` settings, `locked` and the fabrics stay as they were. There are no borders.
+3. **Pieces.** Every piece that step 5 does not make part of a grid becomes a loose piece of the centre with the same `id`, place and fields, less any `block` link. `order` is every piece's `id` in the drawing order the file had, so nothing changes place in it.
+4. **Shapes.** A shape whose stored `points` its `type` and `params` build, corner for corner within `0.001″`, becomes typed (its `points` are no longer written); any other becomes `"custom"` with its `points`.
+5. **Linked blocks** (written by 0.7.0 and 0.7.1). `quilt.blocks` moves to the top-level `blocks`, and each part takes its fabric and print placement from the **first** block of its definition in drawing order. The links say where each block lies:
+   - Blocks on one lattice (the block's size plus one gap, the same across and down: `0`, or the sashing's width) whose cells touch at an edge or a corner form one **block grid**, with its `left`, `top`, `across` and `down`. Each block keeps its turn, mirror, piece ids and place in `order`.
+   - The sashing, plain blocks and setting triangles v0.7.0 laid round the grid are adopted into it when they lie exactly where this version lays them for that grid (the same outline, place and turn, within `0.01″`), keeping their ids, fabrics and places in `order`. Sashing and setting triangles are adopted whole or not at all. Blocks spread apart by sashing of which only some pieces lie as this version lays them form no grid: each becomes a grid of one block.
+   - A group whose grid would pass a limit (more than 100 blocks across or down, or more empty cells than `MAX_LAID_PIECES` allows) becomes a grid of one block for each of its blocks.
+   - `arrangement` is `onPoint` for blocks at `45°`, `alternate` where plain blocks were adopted, `turned` where the turns follow Repeat's Turned pattern, else `straight`.
+   - **A block on its own** (pasted, or dragged away from the others) becomes a grid of one block, still linked.
+   - **A block that fits no cell** (turned `30°`, a rectangle turned `90°`, lying over a cell another block holds), a block whose pieces were recoloured on their own, and blocks past the 500-grid limit become ordinary loose pieces where they lie. The open notice counts them: "3 linked blocks are now ordinary pieces". Nothing moves and no fabric changes.
+6. **Borders and sashing laid as plain pieces** (a border or sashing v1 laid as rectangles named "Border" or "Sashing") **stay loose pieces**. Recognising them would be guessing: version 1 never recorded which pieces they were.
+
+An upgraded quilt looks, prints and cuts as before, with one exception: a linked block that becomes ordinary pieces prints its templates' grain arrow along the quilt, not along the block.
 
 ---
 
@@ -330,122 +584,132 @@ When opening a `.quilt` file, Quilt Designer checks the file before replacing th
 ```json
 {
  "app": "quilt-designer",
- "version": 1,
+ "version": 2,
  "name": "Untitled quilt",
- "quilt": {
-  "width": 36,
-  "height": 36
- },
+ "quilt": {},
  "shapes": [],
  "fabrics": [],
- "pieces": []
+ "blocks": [],
+ "layout": {
+  "centre": { "width": 36, "height": 36, "pieces": [], "grids": [] },
+  "borders": []
+ },
+ "order": []
 }
 ```
 
-### Quilt with built-in and custom shapes, solid and print fabrics
+### A 2 × 2 grid of one two-part block, with sashing
+
+One definition, `blk_two`, a `6″ × 6″` block of two `3″ × 6″` rectangles. A block grid lays it in 2 cells across and 2 down, with `1″` sashing between. The centre is `2 × 6 + 1 = 13″` each way. There are 11 pieces: 8 parts (2 in each of 4 cells) and 3 sashing strips. Only the cells' piece ids, the sashing's three slot ids and the drawing order are stored for them: no piece list.
 
 ```json
 {
  "app": "quilt-designer",
- "version": 1,
- "name": "Nine-Patch Sample",
+ "version": 2,
+ "name": "Two by Two",
  "quilt": {
-  "width": 12,
-  "height": 12,
   "background": "#fbfaf7",
-  "gridSize": 1,
-  "snapStep": 0.5,
-  "showGrid": true,
-  "snapGrid": true,
-  "snapPieces": true,
-  "seams": true,
-  "seamColor": "#2b2b2b",
-  "seamAllowance": 0.25,
-  "fabricWidth": 40,
-  "wastePercent": 10,
-  "backingOverage": 4,
-  "bindingStripWidth": 2.5,
-  "copies": 1
+  "seamAllowance": 0.25
  },
+ "locked": false,
  "shapes": [
   {
-   "id": "shp_sq4",
-   "name": "Square 4×4",
-   "type": "square",
-   "params": { "size": 4 },
-   "points": [[0, 0], [4, 0], [4, 4], [0, 4]]
-  },
-  {
-   "id": "shp_half_dia",
-   "name": "Half diamond",
-   "type": "custom",
-   "params": null,
-   "points": [[0, 0], [3.4641, 0], [1.7321, 1]]
+   "id": "shp_half",
+   "name": "Rectangle 3×6",
+   "type": "rectangle",
+   "params": { "w": 3, "h": 6 }
   }
  ],
  "fabrics": [
+  { "id": "fab_cream", "name": "Cream", "kind": "color", "color": "#f3ead8" },
+  { "id": "fab_navy", "name": "Navy", "kind": "color", "color": "#22344f" },
+  { "id": "fab_grey", "name": "Sashing grey", "kind": "color", "color": "#c9c9c9" }
+ ],
+ "blocks": [
   {
-   "id": "fab_cream",
-   "name": "Cream",
-   "kind": "color",
-   "color": "#f3ead8"
-  },
-  {
-   "id": "fab_navy",
-   "name": "Navy",
-   "kind": "color",
-   "color": "#22344f",
-   "boughtAs": "fatQuarter"
-  },
-  {
-   "id": "fab_dot",
-   "name": "Polka dot",
-   "kind": "image",
-   "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-   "imgW": 256,
-   "imgH": 256,
-   "widthIn": 1,
-   "boughtAs": "charm"
+   "id": "blk_two",
+   "name": "Two halves",
+   "width": 6,
+   "height": 6,
+   "parts": [
+    { "id": "p1", "shapeId": "shp_half", "x": 1.5, "y": 3, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1, "fabricId": "fab_navy", "fill": {} },
+    { "id": "p2", "shapeId": "shp_half", "x": 4.5, "y": 3, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1, "fabricId": "fab_cream", "fill": {} }
+   ]
   }
  ],
- "pieces": [
-  {
-   "id": "pc_1",
-   "shapeId": "shp_sq4",
-   "x": 2,
-   "y": 2,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "fab_navy",
-   "fill": {}
+ "layout": {
+  "centre": {
+   "width": 13,
+   "height": 13,
+   "pieces": [],
+   "grids": [
+    {
+     "id": "grd_1",
+     "left": 0,
+     "top": 0,
+     "block": "blk_two",
+     "arrangement": "straight",
+     "across": 2,
+     "down": 2,
+     "cells": [
+      { "copy": { "rotation": 0, "flipX": 1, "flipY": 1 }, "ids": { "p1": "pc_1", "p2": "pc_2" } },
+      { "copy": { "rotation": 0, "flipX": 1, "flipY": 1 }, "ids": { "p1": "pc_3", "p2": "pc_4" } },
+      { "copy": { "rotation": 0, "flipX": 1, "flipY": 1 }, "ids": { "p1": "pc_5", "p2": "pc_6" } },
+      { "copy": { "rotation": 0, "flipX": 1, "flipY": 1 }, "ids": { "p1": "pc_7", "p2": "pc_8" } }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": {
+      "width": 1,
+      "fabric": "fab_grey",
+      "cornerstones": false,
+      "cornerFabric": null,
+      "own": {
+       "u:r0:c0": { "id": "pc_9" },
+       "u:r1:c0": { "id": "pc_10" },
+       "a:r0": { "id": "pc_11", "fabricId": "fab_navy" }
+      }
+     }
+    }
+   ]
   },
-  {
-   "id": "pc_2",
-   "shapeId": "shp_sq4",
-   "x": 6,
-   "y": 2,
-   "rotation": 90,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "fab_dot",
-   "fill": {
-    "zoom": 1.25,
-    "rotation": 45,
-    "offsetX": -0.5,
-    "offsetY": 0.25
-   }
-  }
- ],
- "locked": false
+  "borders": []
+ },
+ "order": ["pc_1", "pc_2", "pc_3", "pc_4", "pc_5", "pc_6", "pc_7", "pc_8", "pc_9", "pc_10", "pc_11"]
 }
 ```
 
+What a reader works out from it:
+
+- **The cells** lie row by row: cell 0 at `(0, 0)`, cell 1 at `(7, 0)`, cell 2 at `(0, 7)`, cell 3 at `(7, 7)`, each `6 × 6` (the block's size plus the `1″` sashing between).
+- **Part `p1`** of cell 0 is a `3 × 6` rectangle centred at `(1.5, 3)` in navy, `p2` one centred at `(4.5, 3)` in cream. Cell 1's are at `(8.5, 3)` and `(11.5, 3)`.
+- **The sashing** is three strips: `u:r0:c0`, a `1 × 6` strip centred at `(6.5, 3)` (laid as a `6 × 1` rectangle turned `90°`); `u:r1:c0`, centred at `(6.5, 10)`; and `a:r0`, a `13 × 1` strip across the full width, centred at `(6.5, 6.5)`. The first two take the sashing's `fab_grey`. The third has a `fabricId` of its own, so it is navy, whatever the sashing's `fabric` is.
+- **The quilt** is `13 × 13`: no borders, so the centre's size.
+
+### A border
+
+A `2″` navy border round the quilt above adds one entry to `borders`. The quilt becomes `17 × 17`; the centre and its pieces keep their own coordinates, and are shifted by `(2, 2)` on the quilt. Its strips are the `left` and `right` strips `2 × 13`, and the `top` and `bottom` strips `17 × 2`:
+
+```json
+"borders": [
+ {
+  "width": 2,
+  "fabric": "fab_navy",
+  "own": {
+   "left": { "id": "pc_12" },
+   "right": { "id": "pc_13" },
+   "top": { "id": "pc_14" },
+   "bottom": { "id": "pc_15" }
+  }
+ }
+]
+```
+
+with `"pc_12"` to `"pc_15"` added to `order`.
+
 ---
 
-## Validating files with `quilt.v1.schema.json`
+## Validating files with `quilt.v2.schema.json`
 
 ### In VS Code
 
@@ -459,13 +723,13 @@ Add this to your workspace or user `settings.json` to get hover descriptions, au
   "json.schemas": [
     {
       "fileMatch": ["*.quilt"],
-      "url": "./quilt.v1.schema.json"
+      "url": "./quilt.v2.schema.json"
     }
   ]
 }
 ```
 
-You can also add `"$schema": "./quilt.v1.schema.json"` at the top of an individual `.quilt` file while editing it; Quilt Designer ignores the key when opening the file.
+You can also add `"$schema": "./quilt.v2.schema.json"` at the top of an individual `.quilt` file while editing it; Quilt Designer ignores the key when opening the file.
 
 ### From the command line
 
@@ -475,7 +739,7 @@ With Python (`pip install jsonschema`):
 python3 -c '
 import json, sys
 from jsonschema import Draft202012Validator
-schema = json.load(open("quilt.v1.schema.json"))
+schema = json.load(open("quilt.v2.schema.json"))
 doc = json.load(open(sys.argv[1]))
 Draft202012Validator(schema).validate(doc)
 print("OK")
@@ -484,11 +748,11 @@ print("OK")
 
 ### Rules outside JSON Schema
 
-JSON Schema validates types, ranges, enums, and patterns, but cannot check a few cross-field invariants that tools generating `.quilt` files should also uphold:
+The schema checks each field's type, range, choices and pattern, and some rules between fields: a grid is a block grid (with `block`) or a pieced grid (with `cellWidth` and `cellHeight`, its `arrangement` `"pieced"`, and no copy or plain block in its cells); an on-point grid has no `sashing` and no plain block; any other grid has no `triangles`; no grid is `"centre"`; no grid, definition or part `id`, and no key of a copy's `ids` or of `onHand`, is `__proto__`, `constructor` or `prototype`; a border is under `500″` wide and its `own` holds its four strips; the keys of a sashing's and a setting triangles' `own` are slot keys; and `order` names no `id` twice. It cannot check these, which tools generating `.quilt` files should also uphold:
 
-1. Unique `id` values within `shapes`, within `fabrics`, and within `pieces`; and within `quilt.blocks` and within each definition's `parts`.
-2. Non-null `piece.shapeId` and `piece.fabricId` pointing to existing entries in `shapes` and `fabrics`.
-3. Non-degenerate shape outlines (`polygonArea(points) >= 1e-6` sq in, normalised to `minX = 0, minY = 0`).
-4. For built-in shape types, `points` matching the polygon built from `type` and `params` within `0.001″`.
-5. A piece's `block` names a definition in `quilt.blocks` and one of its parts, and the piece is on that part's shape.
-6. Each placed block (definition and placed id) has exactly one piece for each part, laid as the placement read from its first part puts them, within `0.01″` and `0.01°`, flips equal and scale within `0.001`.
+1. Unique piece `id` values across the whole quilt: the centre's loose pieces, cells' loose pieces, every copy's `ids`, every plain block, and every slot of a border, the sashing and the triangles. Unique `id` values within `shapes`, within `fabrics`, within `blocks`, within the centre's `grids`, and within each definition's `parts`.
+2. Non-null `shapeId` and `fabricId` (and a node's `fabric`, `plainFabric`, `cornerFabric`) pointing to existing entries in `shapes` and `fabrics`; a part's `shapeId` and a grid's `block` always pointing to an entry.
+3. Non-degenerate shape outlines: a drawn shape's `polygonArea(points) >= 1e-6` sq in, normalised to `minX = 0, minY = 0`; a built-in shape's sizes building a valid outline.
+4. A grid's `cells` holding exactly the cells its counts and `arrangement` give (`across × down`, or `across × down + (across − 1) × (down − 1)` on point), a copy's `ids` holding every part of the definition, each copy turned so its block still covers its cell, and an on-point grid's block square.
+5. Each sashing and setting-triangle `own` holding exactly one entry for every slot its node lays, and no other; `order` holding every piece `id`.
+6. The quilt's whole side (the centre's plus twice the borders) at most `1000″`, and at most `MAX_LAID_PIECES` pieces whose `id` the file does not store.

@@ -601,7 +601,7 @@
     const { locked } = S();
     if (locked && !changes.length) return '';
     const list = changes.length
-      ? `<ul class="change-list">${changes.map((change) => `<li>${changeRowHtml(change, `q-${change.tool}-${change.gridId}`)}</li>`).join('')}</ul>`
+      ? `<ul class="change-list">${changes.map((change) => `<li>${changeRowHtml(change, `q-${change.tool}-${nodeKey(change)}`)}</li>`).join('')}</ul>`
       : '';
     const tools = locked ? '' : `
         <button class="btn block" id="q-border" data-tool="border">Add a border</button>
@@ -613,17 +613,28 @@
       </section>`;
   }
 
+  // What tells a node's Change from the others' of its tool (Q.quiltTools.changeList): a border's index, else its grid's id.
+  const isBorderChange = (change) => change.border !== undefined;
+  const nodeKey = (change) => (isBorderChange(change) ? change.border : change.gridId);
+
   // A node's Change as a row: what the node is, and the button that opens its dialog (design §9.3). The button is
-  // described by the name, which alone tells two grids' Change blocks… apart. Its id stays the node's across the panel's
-  // rebuilds, so the focus can come back to it (refocusNoteSection).
-  const changeRowHtml = ({ tool, gridId, name, label }, id) => `<div class="change-row">
+  // described by the name, which alone tells two grids' Change blocks… apart, and carries the node its dialog opens on.
+  // Its id stays the node's across the panel's rebuilds, so the focus can come back to it (refocusNoteSection).
+  function changeRowHtml(change, id) {
+    const { tool, name, label } = change;
+    const node = isBorderChange(change) ? `data-border="${esc(change.border)}"` : `data-grid="${esc(change.gridId)}"`;
+    return `<div class="change-row">
         <span class="change-name" id="${esc(id)}-name">${esc(name)}</span>
-        <button class="btn sm" id="${esc(id)}" data-change="${esc(tool)}" data-grid="${esc(gridId)}" aria-describedby="${esc(id)}-name">${esc(label)}</button>
+        <button class="btn sm" id="${esc(id)}" data-change="${esc(tool)}" ${node} aria-describedby="${esc(id)}-name">${esc(label)}</button>
       </div>`;
+  }
 
   // Each Change button opens its node's dialog, while the layout is locked too.
   function bindChangeButtons(box) {
-    for (const b of $$('[data-change]', box)) b.addEventListener('click', () => Q.quiltTools.open(b.dataset.change, { gridId: b.dataset.grid }));
+    for (const b of $$('[data-change]', box)) {
+      const options = b.dataset.border === undefined ? { gridId: b.dataset.grid } : { border: Number(b.dataset.border) };
+      b.addEventListener('click', () => Q.quiltTools.open(b.dataset.change, options));
+    }
   }
 
   function bindQuilt() {
@@ -640,7 +651,9 @@
         else e.target.value = q()[key];
       });
     // The canvas size is layout: it goes through the apply step, which refuses it while the layout is locked.
-    // canvasSize refuses a side outside the quilt's range, with the message the quilter sees.
+    // A size typed or picked is the whole quilt's, borders and all (canvasSize gives the centre what the borders leave).
+    // canvasSize refuses a side outside the quilt's range, or one the borders leave no centre in, with the message the
+    // quilter sees.
     const setCanvasSize = (size) => {
       const result = Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), size));
       if (result.reason === 'locked') editor.layoutLocked();
@@ -746,6 +759,7 @@
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
       ${blockSectionHtml(blockNote(sel))}
       ${gridSectionHtml(gridNote(sel))}
+      ${borderSectionHtml(borderNote(sel))}
       ${S().locked ? lockedNote() : `<section class="insp-section">
         <h4>Rotate</h4>
         <div class="btn-row">
@@ -868,8 +882,8 @@
     return piecesOfBlocksNote(partial.length);
   }
 
-  // A side panel section of a line and buttons, its class names from `kind` ('block' or 'grid'), led by the Change of
-  // what laid the selection when the note has one; none without a note.
+  // A side panel section of a line and buttons, its class names from `kind` ('block', 'grid' or 'border'), led by the
+  // Change of what laid the selection when the note has one; none without a note, and no line when the note has none.
   function noteSectionHtml(note, kind, heading) {
     if (!note) return '';
     const buttons = S().locked ? note.buttons.filter((button) => !button.isLayoutEdit) : note.buttons;
@@ -879,12 +893,13 @@
     return `<section class="insp-section ${kind}-section">
         <h4 tabindex="-1">${heading}</h4>
         ${note.change ? changeRowHtml(note.change, 's-change') : ''}
-        <p class="${kind}-line">${esc(note.line)}</p>
+        ${note.line ? `<p class="${kind}-line">${esc(note.line)}</p>` : ''}
         ${buttons.length ? `<div class="${kind}-actions">${buttons.map(buttonHtml).join('')}</div>` : ''}
       </section>`;
   }
   const blockSectionHtml = (note) => noteSectionHtml(note, 'block', 'Block');
   const gridSectionHtml = (note) => noteSectionHtml(note, 'grid', 'Grid');
+  const borderSectionHtml = (note) => noteSectionHtml(note, 'border', 'Border');
 
   // ---------------------------------------------------------------- the side panel's Grid section
   // A piece a grid lays moves only with its whole grid (design §9.1), so a selection touching a grid offers Select the
@@ -899,30 +914,53 @@
     return S().layout.centre.grids.filter((grid) => nodes.has(grid.id)).map((grid) => grid.id);
   }
 
+  // A cell's own piece (a block freed by Unlink, a drawn piece the sashing went round) moves on its own (design §9.1), so
+  // only a selection holding a piece that stays with its grid is told to select the grid to move it.
+  const isCellsOwnPiece = (piece) => piece.origin.kind === 'cell';
+  function partOfGridsLine(sel, touched) {
+    const touchedIds = new Set(touched);
+    if (!sel.filter((piece) => touchedIds.has(piece.origin.node)).every(isCellsOwnPiece)) return 'Laid in a grid. Select the whole grid to move it.';
+    const isOneGrid = touched.length === 1;
+    const where = isOneGrid ? 'In a grid.' : `In ${touched.length} grids.`;
+    const toMoveGrids = isOneGrid ? 'move the grid, select the whole grid.' : 'move the grids, select the whole grids.';
+    if (S().locked) return `${where} To ${toMoveGrids}`;
+    return `${where} A drag moves ${sel.length === 1 ? 'it on its own' : 'them on their own'}; to ${toMoveGrids}`;
+  }
+
   // The Grid section's { line, buttons, change }, or null when the selection holds no piece a grid lays.
   function gridNote(sel) {
     const touched = gridsTouched(sel);
     if (!touched.length) return null;
     const ids = sel.map((piece) => piece.id), change = Q.quiltTools.selectionChange(S(), ids), whole = Q.quiltEdits.wholeGridIds(S(), ids);
-    if (touched.some((id) => !whole.has(id))) {
-      return { line: 'Laid in a grid. Select the whole grid to move it.', buttons: [selectGridButton(touched.length)], change };
-    }
+    if (touched.some((id) => !whole.has(id))) return { line: partOfGridsLine(sel, touched), buttons: [selectGridButton(touched.length)], change };
     const drags = S().locked ? '' : touched.length === 1 ? ' A drag moves it, with all it lays.' : ' A drag moves them, with all they lay.';
     return { line: (touched.length === 1 ? 'The whole grid is selected.' : `${touched.length} whole grids are selected.`) + drags, buttons: [], change };
   }
 
-  // The Block and Grid sections' buttons, and the Change buttons, rebuild the side panel (Unlink and the Select buttons
-  // at once, Repeat and Change once applied), which takes the pressed button off the page. So a keyboard user carries on
-  // where they were, the focus goes to the button with its id in the new panel, else to the first of the section's own
-  // buttons, else to the section's heading; never to a button that changes the quilt as it is pressed, which the next
-  // Enter would press. A panel left without the section (a block freed by Unlink stays in its grid, which Repeat does not
+  // ---------------------------------------------------------------- the side panel's Border section
+  // A border's strips stay where it lays them (design §9.4), so a selection holding one is led to its border's Change:
+  // here when the selection is that border's strips alone, else in the Quilt panel, which lists every border's.
+  const BORDERS_REACHED = 'These strips stay where their borders lay them: to change a border, click its Change border… in the Quilt panel.';
+
+  // The Border section's { line, buttons, change }, or null when the selection holds no border strip.
+  function borderNote(sel) {
+    if (!sel.some((piece) => Q.layout.borderIndexOf(piece.origin.node) >= 0)) return null;
+    const change = Q.quiltTools.selectionChange(S(), sel.map((piece) => piece.id));
+    return change ? { line: '', buttons: [], change } : { line: BORDERS_REACHED, buttons: [] };
+  }
+
+  // The Block, Grid and Border sections' buttons, and the Change buttons, rebuild the side panel (Unlink and the Select
+  // buttons at once, Repeat and Change once applied), which takes the pressed button off the page. So a keyboard user
+  // carries on where they were, the focus goes to the button with its id in the new panel, else to the first of the
+  // section's own buttons, else to the section's heading; never to a button that changes the quilt as it is pressed,
+  // which the next Enter would press. A panel left without the section (a block freed by Unlink stays in its grid, which Repeat does not
   // take; Remove sashing takes the Quilt panel's Change sashing… away) takes the focus at its own heading.
   function refocusNoteSection(pressed) {
-    const pressedIn = pressed && !pressed.isConnected && pressed.closest('.block-section, .grid-section, .whole-quilt-section');
+    const pressedIn = pressed && !pressed.isConnected && pressed.closest('.block-section, .grid-section, .border-section, .whole-quilt-section');
     if (!pressedIn) return;
     const isFocusable = (button) => !button.hasAttribute('data-edits-when-pressed');
     const again = $$('#inspector button').find((button) => button.id === pressed.id && isFocusable(button));
-    const kind = ['block', 'grid'].find((name) => pressedIn.classList.contains(`${name}-section`));
+    const kind = ['block', 'grid', 'border'].find((name) => pressedIn.classList.contains(`${name}-section`));
     const section = kind && $(`#inspector .${kind}-section`);
     const own = section ? $$(`.${kind}-actions button`, section).filter(isFocusable) : [];
     const target = again || own[0] || (section && $('h4', section)) || $('#inspector .insp-head h3');

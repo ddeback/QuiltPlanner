@@ -135,19 +135,29 @@
     return { ok: false, message: `${label}: ${CANVAS_SIDE.min}″ to ${CANVAS_SIDE.max}″` };
   }
 
-  // Pure: the canvas alone changes size; pieces stay where they are. The layout's centre takes the size, as borders are
-  // still loose pieces of it. A side it is given outside CANVAS_SIDE is refused, the width checked first, as
-  // { ok: false, message }.
+  // The least a centre side may be once the borders take their part of a typed size.
+  const MIN_CENTRE_SIDE = 1;
+
+  // The centre's side for a typed whole-quilt side: the side less both sides' borders (design §9.2). Refused when that
+  // leaves the centre under MIN_CENTRE_SIDE, saying how much the borders take.
+  function centreSide(layout, side, word) {
+    const borders = 2 * Q.layout.bordersWidth(layout), centre = Q.geo.round(side - borders);
+    if (centre >= MIN_CENTRE_SIDE) return { centre };
+    const f = Q.cutPlan.formatInches;
+    return { refusal: { ok: false, message: `The borders take ${f(borders)}: the quilt must be at least ${f(borders + MIN_CENTRE_SIDE)} ${word}` } };
+  }
+
+  // Pure: the canvas alone changes size; pieces stay where they are. A size is the whole quilt's, borders and all, and
+  // the centre takes it less the borders. A side it is given outside CANVAS_SIDE is refused, the width checked first, as
+  // { ok: false, message }, and so is a side the borders leave no centre in.
   function canvasSize(state, { width, height }) {
     const refusal = sideRefusal('Width', width) || sideRefusal('Height', height);
     if (refusal) return refusal;
     const { centre } = state.layout;
-    const sized = {
-      ...centre,
-      width: width === undefined ? centre.width : Q.geo.round(width),
-      height: height === undefined ? centre.height : Q.geo.round(height),
-    };
-    return changeWith(state, { tree: withCentre(state, sized) });
+    const across = width === undefined ? { centre: centre.width } : centreSide(state.layout, width, 'wide');
+    const down = height === undefined ? { centre: centre.height } : centreSide(state.layout, height, 'tall');
+    if (across.refusal || down.refusal) return across.refusal || down.refusal;
+    return changeWith(state, { tree: withCentre(state, { ...centre, width: across.centre, height: down.centre }) });
   }
 
   // A change holding only the given fields: the quilt, its shapes and its tree otherwise stay as they are. Q.blocks
@@ -261,18 +271,25 @@
   // A group passing the quilt's right edge by no more than this still fits there: its box carries float noise.
   const RIGHT_EDGE_NOISE = 1e-6;
 
-  // Where a new group's box starts (Q13): centred on `at`, its corner on the snap step; else after the pieces in
-  // `afterIds`, top aligned, or under them from the left edge when that passes the quilt's right edge; else the top
-  // left corner of an empty quilt; else centred on `centre`, its corner on the grid.
-  function groupCorner(state, box, { at, afterIds = [], centre }) {
-    const q = state.quilt;
+  // Where a new group's box starts (Q13), measured in the centre: the places it is given and finds are the quilt's, and
+  // the view lays the centre inside the borders, so the borders' width is taken away. Centred on `at`, its corner on the
+  // snap step; else after the pieces in `afterIds`, top aligned, or under them from the centre's left edge when that
+  // passes its right edge; else the top left corner of an empty quilt; else centred on `centre`, its corner on the grid.
+  function groupCorner(state, box, place) {
+    const [left, top] = cornerOnQuilt(state, box, place), { layout } = state;
+    return [Q.layout.inCentre(layout, left), Q.layout.inCentre(layout, top)];
+  }
+
+  function cornerOnQuilt(state, box, { at, afterIds = [], centre }) {
+    const q = state.quilt, inset = Q.layout.bordersWidth(state.layout);
     if (at) {
       const step = q.snapStep || 0.25;
       return [snapTo(at[0] - box.w / 2, step), snapTo(at[1] - box.h / 2, step)];
     }
     const after = boxOf(state.shapes, state.pieces.filter(isOneOf(afterIds)));
-    if (after) return after.maxX + box.w > q.width + RIGHT_EDGE_NOISE ? [0, after.maxY] : [after.maxX, after.minY];
-    if (!state.pieces.length) return [0, 0];
+    const rightEdge = inset + state.layout.centre.width;
+    if (after) return after.maxX + box.w > rightEdge + RIGHT_EDGE_NOISE ? [inset, after.maxY] : [after.maxX, after.minY];
+    if (state.pieces.every(isBorderStrip)) return [inset, inset];
     const grid = q.gridSize || 1;
     return [snapTo(centre[0] - box.w / 2, grid), snapTo(centre[1] - box.h / 2, grid)];
   }
@@ -313,7 +330,8 @@
     const placed = withLoosePlaced({ ...centre, grids: centre.grids.concat(grids) }, loose, shapes, state.blocks);
     const grown = grownCentre(placed, grids, state.blocks);
     if (grown.width !== centre.width || grown.height !== centre.height) {
-      const tooBig = Q.borders.tooBig(grown.width, grown.height);
+      const quilt = Q.layout.quiltSize({ ...state.layout, centre: grown });
+      const tooBig = Q.borders.tooBig(quilt.width, quilt.height);
       if (tooBig) return tooBig;
     }
     const added = moved.map((piece) => idOf.get(piece)), notice = pastLimit ? { notice: gridLimitNotice(pastLimit) } : {};
@@ -551,7 +569,7 @@
       if ([...held].some(([copy, count]) => count < laid.get(copy))) return null;
     }
     const slot = given.find(isSlot);
-    return slot ? laidRefusalText(slot.origin.kind, given) : Q.blocks.BLOCKS_STAY;
+    return slot ? laidRefusalText(slot, given) : Q.blocks.BLOCKS_STAY;
   }
 
   // Pure: Unlink as the side panel's button makes it. A grid whose every piece is given is unlinked whole
@@ -585,31 +603,42 @@
     shown: 'Plain blocks and setting triangles stay where the blocks lay them: to change them, click Change blocks',
     reached: 'Plain blocks and setting triangles stay where the blocks lay them: to change them, click Change blocks in the Quilt panel',
   };
+  // A border's strip goes by its node, not its kind: a sashing strip is a strip too.
+  const BORDER_STAYS = {
+    shown: 'Border strips stay where the border lays them: to change them, click Change border',
+    reached: 'Border strips stay where the border lays them: to change them, click Change border in the Quilt panel',
+  };
   const LAID_REFUSALS = new Map([['strip', SASHING_STAYS], ['cornerstone', SASHING_STAYS], ['plain', BLOCKS_LAY], ['triangle', BLOCKS_LAY]]);
   const LOOSE = 'loose', CELL = 'cell', PART = 'part', PLAIN = 'plain', TRIANGLE = 'triangle', CORNERSTONE = 'cornerstone';
   const PIECED = 'pieced';
 
   const withoutOrigin = ({ origin, ...stored }) => stored;
   const isSlot = (piece) => LAID_REFUSALS.has(piece.origin.kind);
+  const isBorderStrip = (piece) => Q.layout.borderIndexOf(piece.origin.node) >= 0;
 
-  // The words refusing a laid piece of this kind, when the edit was given these view pieces.
-  const laidRefusalText = (kind, given) => LAID_REFUSALS.get(kind)[nodeOfPieces(given) ? 'shown' : 'reached'];
+  // The words refusing this laid piece, when the edit was given these view pieces.
+  const laidRefusalText = (piece, given) =>
+    (isBorderStrip(piece) ? BORDER_STAYS : LAID_REFUSALS.get(piece.origin.kind))[nodeOfPieces(given) ? 'shown' : 'reached'];
 
   // The node of its grid that a piece's Change changes (design §9.3), by the piece's kind: its sashing for a strip or
   // cornerstone, its blocks for a part, plain block or setting triangle. A loose piece and a cell's own piece are drawn
-  // pieces, which no Change lays.
+  // pieces, which no Change lays. A border's strips are changed with their border, which is no grid's sashing.
   const CHANGEABLE_NODES = new Map([['strip', 'sashing'], [CORNERSTONE, 'sashing'], [PART, 'blocks'], [PLAIN, 'blocks'], [TRIANGLE, 'blocks']]);
+  const BORDER = 'border';
 
-  // The one node every one of these view pieces is changed with, { node: 'sashing' | 'blocks', gridId }; null when one
-  // is a drawn piece or two differ, as a selection spanning several nodes is offered no Change.
+  // The one node every one of these view pieces is changed with: { node: 'border', border }, the border's index, or
+  // { node: 'sashing' | 'blocks', gridId }; null when one is a drawn piece or two differ, as a selection spanning
+  // several nodes is offered no Change.
   function nodeOfPieces(pieces) {
-    let found = null;
+    let node = null, nodeId = null;
     for (const { origin } of pieces) {
-      const node = CHANGEABLE_NODES.get(origin.kind);
-      if (!node || (found && (found.node !== node || found.gridId !== origin.node))) return null;
-      found = found || { node, gridId: origin.node };
+      const kind = Q.layout.borderIndexOf(origin.node) >= 0 ? BORDER : CHANGEABLE_NODES.get(origin.kind);
+      if (!kind || (node && (node !== kind || nodeId !== origin.node))) return null;
+      node = kind;
+      nodeId = origin.node;
     }
-    return found;
+    if (!node) return null;
+    return node === BORDER ? { node, border: Q.layout.borderIndexOf(nodeId) } : { node, gridId: nodeId };
   }
 
   // Pure: the node the pieces of `ids` are changed with, for the side panel's Change (nodeOfPieces).
@@ -626,25 +655,28 @@
   }
 
   // The refusal of the laid slots among the touched pieces that an edit may not change: a new place, turn, mirror or
-  // size for any, and taking away some but not all of a grid's plain blocks, of its setting triangles, or of its sashing
-  // strips and cornerstones. In the first one's words, with every refused piece's id for Show; null when none is refused.
+  // size for any, and taking away some but not all of a grid's plain blocks, of its setting triangles, of its sashing
+  // strips and cornerstones, or of a border's four strips (all four are that border's Remove). In the first one's
+  // words, with every refused piece's id for Show; null when none is refused.
   // givenIds are every id the edit was given, which decide how the words reach the Change they name.
   function slotRefusal(state, { edited, removed, beforeOf, givenIds }) {
     const refused = edited.filter((piece) => Q.blocks.hasNewPose(piece, beforeOf.get(piece.id)));
     const gridById = new Map(state.layout.centre.grids.map((grid) => [grid.id, grid]));
     for (const [node, pieces] of byNode(removed)) {
-      const grid = gridById.get(node), taken = new Set(pieces.map((piece) => piece.id));
+      const grid = gridById.get(node), border = state.layout.borders[Q.layout.borderIndexOf(node)];
+      const taken = new Set(pieces.map((piece) => piece.id));
       for (const piece of pieces) {
-        const all = slotGroupIds(grid, piece.origin.kind);
+        const all = border ? borderStripIds(border) : slotGroupIds(grid, piece.origin.kind);
         if (!all || !all.every((id) => taken.has(id))) refused.push(piece);
       }
     }
     if (!refused.length) return null;
-    const message = laidRefusalText(refused[0].origin.kind, state.pieces.filter(isOneOf(givenIds)));
+    const message = laidRefusalText(refused[0], state.pieces.filter(isOneOf(givenIds)));
     return { ok: false, message, pieceIds: refused.map((piece) => piece.id) };
   }
 
   const plainIds = (grid) => grid.cells.filter((cell) => cell.plain).map((cell) => cell.plain.id).filter(isLaidId);
+  const borderStripIds = (border) => Object.values(border.own).map((entry) => entry.id).filter(isLaidId);
 
   // The ids of the slots that go together with one of this kind, or none of them go: the grid's plain blocks, its
   // setting triangles, or its sashing strips and cornerstones. Null for a grid the tree does not hold.
@@ -693,10 +725,10 @@
     return written;
   }
 
-  // The grid as the edit leaves its cells' own pieces: an edited one written back in its cell's frame, a removed one
-  // taken out, and a cell left with none emptied.
-  function writtenCells(grid, definition, edited, removed) {
-    const places = Q.layout.placesOf(grid, definition), gone = new Set(removed.map((piece) => piece.id));
+  // The grid as the edit leaves its cells' own pieces: an edited one written back in its cell's frame (its place where
+  // the view lays it), a removed one taken out, and a cell left with none emptied.
+  function writtenCells(layout, grid, definition, edited, removed) {
+    const places = Q.layout.placesInQuilt(layout, grid, definition), gone = new Set(removed.map((piece) => piece.id));
     const writtenOf = new Map(edited.map((piece) => {
       const { left, top } = places[piece.origin.cell];
       return [piece.id, { ...withoutOrigin(piece), x: Q.geo.round(piece.x - left), y: Q.geo.round(piece.y - top) }];
@@ -734,12 +766,13 @@
   // pieces of removedIds off the quilt; an id the quilt does not hold is passed over, and with nothing left the tree
   // stays. givenIds are the ids the edit was given, edited's by default: a copy given whole is edited whole, whatever
   // the edit did to each of its pieces. Each piece goes by its origin:
-  //   - a loose piece of the centre, or a cell's own piece (in its cell's frame), is replaced or taken out;
+  //   - a loose piece of the centre (in the centre's frame, writtenLoose), or a cell's own piece (in its cell's frame), is
+  //     replaced or taken out;
   //   - a copy's part is written by Q.blocks.editedCopies, which refuses what would pull a copy apart;
-  //   - a plain block, setting triangle, sashing strip or cornerstone takes a new fabric or print placement in its slot,
-  //     and every plain block, every setting triangle, or every sashing strip and cornerstone of a grid may go together;
-  //     slotRefusal refuses the rest, before anything else is looked at. Sashing taken off closes its gaps
-  //     (Q.borders.gapsClosed).
+  //   - a plain block, setting triangle, sashing strip, cornerstone or border strip takes a new fabric or print placement
+  //     in its slot, and every plain block, every setting triangle, every sashing strip and cornerstone of a grid, or the
+  //     four strips of a border may go together; slotRefusal refuses the rest, before anything else is looked at. Sashing
+  //     taken off closes its gaps (Q.borders.gapsClosed), and a border's strips taken off take the border away.
   // What goes leaves the drawing order, and so does all a grid lays when withoutEmptyNodes takes it away.
   function piecesChange(state, edited, removedIds, givenIds = edited.map((p) => p.id)) {
     const removed = removedIds.length ? state.pieces.filter(isOneOf(removedIds)) : [];
@@ -760,12 +793,36 @@
     const tidy = withoutEmptyNodes(copies.blocks, copies.grids);
     for (const id of copies.gone.concat(tidy.gone)) gone.add(id);
     const { centre } = state.layout;
-    const replacement = new Map(ofKind(edited, LOOSE).map((p) => [p.id, withoutOrigin(p)]));
+    const replacement = new Map(ofKind(edited, LOOSE).map((p) => [p.id, p]));
     const kept = gone.size ? centre.pieces.filter((p) => !gone.has(p.id)) : centre.pieces;
-    const pieces = replacement.size ? kept.map((p) => replacement.get(p.id) || p) : kept;
+    const pieces = replacement.size ? kept.map((p) => (replacement.has(p.id) ? writtenLoose(state.layout, p, replacement.get(p.id)) : p)) : kept;
     const order = gone.size ? state.order.filter((id) => !gone.has(id)) : state.order;
     const written = pieces === centre.pieces && tidy.grids === centre.grids ? centre : { ...centre, pieces, grids: tidy.grids };
-    return changeWith(state, { tree: { blocks: tidy.blocks, layout: { ...state.layout, centre: Q.borders.gapsClosed(state, written) }, order } });
+    const borders = writtenBorders(state.layout.borders, edited.filter(isSlot), removed.filter(isSlot), beforeOf);
+    const layout = { ...state.layout, centre: Q.borders.gapsClosed(state, written), borders };
+    return changeWith(state, { tree: { blocks: tidy.blocks, layout, order } });
+  }
+
+  // A loose view piece written over the piece the centre stores: the view lays the centre inside the borders, so a place
+  // the edit changed is measured in the centre again, and one it left keeps its stored value, unrounded.
+  function writtenLoose(layout, stored, edited) {
+    const piece = withoutOrigin(edited);
+    if (!layout.borders.length) return piece;
+    const inCentre = (shown, was) => (shown === Q.laying.inBorders(layout.borders, was) ? was : Q.layout.inCentre(layout, shown));
+    return { ...piece, x: inCentre(edited.x, stored.x), y: inCentre(edited.y, stored.y) };
+  }
+
+  // The borders as the edit leaves their strips: each restyled strip takes its fabric and print placement in its slot's
+  // own entry, then the border's fabric is promoted (Q.layout.promoted), and a border whose strips are taken away goes
+  // (slotRefusal has let only all four go). The same array when no strip is touched.
+  function writtenBorders(borders, edited, removed, beforeOf) {
+    const restyled = byNode(edited.filter(isBorderStrip)), taken = new Set(removed.filter(isBorderStrip).map((piece) => piece.origin.node));
+    if (!restyled.size && !taken.size) return borders;
+    return borders.flatMap((border, i) => {
+      const node = Q.layout.BORDER_NODE + i, strips = restyled.get(node);
+      if (taken.has(node)) return [];
+      return [strips ? restyledNode(border, strips, beforeOf, 'fabric') : border];
+    });
   }
 
   // The centre's grids as the edit leaves their slots and cells' own pieces: the same array when it touches neither.
@@ -780,7 +837,7 @@
       const cellsOf = (pieces) => pieces.filter((p) => p.origin.kind === CELL);
       const slotted = writtenSlots(grid, changed.filter(isSlot), taken.filter(isSlot), beforeOf);
       const cellEdited = cellsOf(changed), cellRemoved = cellsOf(taken);
-      return cellEdited.length || cellRemoved.length ? writtenCells(slotted, definitions.get(grid.block), cellEdited, cellRemoved) : slotted;
+      return cellEdited.length || cellRemoved.length ? writtenCells(state.layout, slotted, definitions.get(grid.block), cellEdited, cellRemoved) : slotted;
     });
   }
 
@@ -838,7 +895,8 @@
     const change = editPieces(state, idsOutside(state, ids, whole), (given) => movePieces(given, dx, dy), ids);
     if (!change.ok || (!dx && !dy)) return change;
     const tree = withGridsMoved(change.tree, whole, dx, dy), { centre } = tree.layout, was = state.layout.centre;
-    const tooBig = (centre.width !== was.width || centre.height !== was.height) && Q.borders.tooBig(centre.width, centre.height);
+    const quilt = Q.layout.quiltSize(tree.layout);
+    const tooBig = (centre.width !== was.width || centre.height !== was.height) && Q.borders.tooBig(quilt.width, quilt.height);
     return tooBig || { ...change, tree };
   }
 
@@ -971,6 +1029,8 @@
     countRefusal,
     canvasSize,
     canvasSide: CANVAS_SIDE,
+    // Resize keeps the centre to the side a typed size keeps it to.
+    MIN_CENTRE_SIDE,
     // Shapes
     shapeMaker,
     addShape,

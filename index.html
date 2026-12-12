@@ -459,22 +459,26 @@
     </footer>
   </dialog>
 
-  <!-- Add a border -->
+  <!-- Add a border; Change border opens it on a border -->
   <dialog id="border-dialog" class="modal modal-sm">
     <header class="modal-head">
-      <h2>Add a border</h2>
+      <h2 id="border-title">Add a border</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body stack">
       <label class="field"><span>Finished border width</span>
         <div class="input-unit"><input type="text" inputmode="text" id="border-width" autocomplete="off" aria-describedby="border-line"><em>in</em></div>
       </label>
-      <label class="field"><span>Fabric</span><select id="border-fabric"></select></label>
+      <label class="field"><span>Fabric</span><select id="border-fabric" data-fabric-list></select></label>
       <div class="tool-status">
         <p class="tool-line" id="border-line" role="status"></p>
         <button class="btn sm" type="button" id="border-show" hidden>Show</button>
       </div>
       <p class="hint">Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length. The corners are butted: each strip ends square against the next. To mitre them instead (a 45° seam at each corner), cut every strip as long as its side of the quilt plus twice the border's width, plus 3″, and buy for that extra length.</p>
+      <div class="row gap tool-actions" id="border-actions" hidden>
+        <button class="btn danger-ghost" type="button" id="border-remove">Remove this border</button>
+        <button class="btn" type="button" id="border-unlink">Unlink…</button>
+      </div>
     </div>
     <footer class="modal-foot">
       <span class="spacer"></span>
@@ -508,7 +512,7 @@
         <p class="tool-line" id="sashing-line" role="status"></p>
         <button class="btn sm" type="button" id="sashing-show" hidden>Show</button>
       </div>
-      <p class="hint">Sashing goes between blocks. For a frame round the outside, add a border afterwards. Add sashing before any border: if you've just added one, undo it first.</p>
+      <p class="hint">Sashing goes between blocks, inside any border. For a frame round the outside, add a border.</p>
       <div class="row gap tool-actions" id="sashing-actions" hidden>
         <button class="btn danger-ghost" type="button" id="sashing-remove">Remove sashing</button>
         <button class="btn" type="button" id="sashing-unlink">Unlink…</button>
@@ -579,7 +583,7 @@
         <button class="btn sm" type="button" id="repeat-show" hidden>Show</button>
       </div>
       <p class="hint" id="repeat-grid-hint">The selected pieces become the first block. The others are laid to its right and below it.</p>
-      <p class="hint" id="repeat-on-point-hint" hidden>The selected pieces become one block, set on point with the others: turned so their corners point up, down and to the sides, with setting triangles round the edge. On point, the quilt's sides are not whole inches, so the blocks snap to each other's corners rather than to the grid. The guide cuts most setting triangles a little large: trim them after sewing.</p>
+      <p class="hint" id="repeat-on-point-hint" hidden>Set on point, the blocks are turned so their corners point up, down and to the sides, with setting triangles round the edge. The quilt's sides are not whole inches, so the blocks snap to each other's corners rather than to the grid. The guide cuts most setting triangles a little large: trim them after sewing.</p>
       <p class="hint">Linked: a change to a piece in one block changes it in all. To change one block on its own, select it and choose Unlink.</p>
       <div class="row gap tool-actions" id="repeat-actions" hidden>
         <button class="btn" type="button" id="repeat-unlink">Unlink…</button>

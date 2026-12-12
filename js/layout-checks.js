@@ -106,6 +106,14 @@
     return { ...fieldsOf(shape), params: Q.geo.shapeParams(type, params), points: Q.geo.buildShape(type, params) };
   }
 
+  // A piece the file stores (a loose piece of the centre or of a cell, or a part) repaired as v1 repairs a piece, less any
+  // `block` field: format 2 links a block through its grid's cells, never on a piece, so one there is stray, and the view
+  // would pass it on to every reader as a link. Uncounted, as a field that cannot be used is.
+  function storedPiece(piece, repairs) {
+    const { block, ...repaired } = Q.store.repairPiece(piece, repairs);
+    return repaired;
+  }
+
   // The loose pieces of the centre and of the grids' cells, as the file holds them.
   function loosePiecesOf(layout) {
     const centre = recordOf(recordOf(layout).centre);
@@ -130,7 +138,7 @@
     for (const part of given) {
       if (!Q.store.isReadablePiece(part) || isPrototypeName(part.id) || ids.has(part.id) || !shapeIds.has(part.shapeId)) continue;
       ids.add(part.id);
-      parts.push(Q.store.repairPiece(part, repairs));
+      parts.push(storedPiece(part, repairs));
     }
     const removed = given.length - parts.length;
     if (removed) countByName(repairs, 'blockPiecesRemoved', removed, { name: blockNameOf(definition), pieces: removed });
@@ -187,7 +195,7 @@
       repairs.sidesReduced += 1;
       return room;
     };
-    const pieces = listOf(centre.pieces).map((piece) => Q.store.repairPiece(piece, repairs));
+    const pieces = listOf(centre.pieces).map((piece) => storedPiece(piece, repairs));
     return { centre: { width: sideIn('width'), height: sideIn('height'), pieces, grids: listOf(centre.grids) }, borders };
   }
 
@@ -302,12 +310,12 @@
   }
 
   // A slot's own entry, or a plain block: its own fabric an id or null (No fabric yet), else removed so its node's
-  // fabric shows; a print placement repaired as v1 repairs a piece's.
+  // fabric shows; a print placement repaired as v1 repairs a piece's, and one that is not an object removed, as the
+  // fabric is, so the slot has none of its own (a print placement is an object).
   function slotEntry(entry) {
-    const { fabricId, fill } = entry;
-    const cleaned = isPlainObject(fill) ? { ...fieldsOf(entry), fill: Q.store.repairFill(fill) } : fieldsOf(entry);
-    if (hasOwn(entry, 'fabricId') && fabricId !== null && !isIdentifier(fabricId)) delete cleaned.fabricId;
-    return cleaned;
+    const { fabricId, fill, ...fields } = fieldsOf(entry);
+    const isOwnFabric = hasOwn(entry, 'fabricId') && (fabricId === null || isIdentifier(fabricId));
+    return { ...fields, ...(isOwnFabric ? { fabricId } : {}), ...(isPlainObject(fill) ? { fill: Q.store.repairFill(fill) } : {}) };
   }
 
   // Each kind of cell as it fits its grid, else null.
@@ -323,7 +331,7 @@
     },
     pieces(cell, grid, definition, repairs) {
       if (!Array.isArray(cell.pieces)) return null;
-      return { ...fieldsOf(cell), pieces: cell.pieces.map((piece) => Q.store.repairPiece(piece, repairs)) };
+      return { ...fieldsOf(cell), pieces: cell.pieces.map((piece) => storedPiece(piece, repairs)) };
     },
   };
 

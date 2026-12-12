@@ -22,11 +22,32 @@
     order: [],
   });
 
-  // The quilt's width and height are never stored: each border wraps the centre and the borders inside it.
-  function quiltSize(layout) {
-    const bordersWidth = layout.borders.reduce((sum, border) => sum + border.width, 0);
-    return { width: layout.centre.width + 2 * bordersWidth, height: layout.centre.height + 2 * bordersWidth };
+  // The quilt's width and height are never stored: each border wraps the centre and the borders inside it, the size
+  // rounded once per border as Add border rounded it.
+  function quiltSize({ centre, borders }) {
+    const wrapped = (side) => borders.reduce((inside, border) => Q.geo.round(inside + 2 * border.width), side);
+    return { width: wrapped(centre.width), height: wrapped(centre.height) };
   }
+
+  // ---------------------------------------------------------------- the centre's frame
+  // The tree keeps the centre's loose pieces and grids measured from the centre's own corner; the view lays them inside
+  // the borders (Q.laying.inBorders). These take a place on the quilt, where the view draws it, back to the centre.
+  const bordersWidth = (layout) => layout.borders.reduce((sum, border) => sum + border.width, 0);
+  const inCentre = (layout, length) => (layout.borders.length ? Q.geo.round(length - bordersWidth(layout)) : length);
+
+  // View pieces measured in the centre, as new objects; the same array when there is no border.
+  const piecesInCentre = (layout, pieces) => (layout.borders.length
+    ? pieces.map((piece) => ({ ...piece, x: inCentre(layout, piece.x), y: inCentre(layout, piece.y) }))
+    : pieces);
+
+  // The grid at the place the view lays it: inside the borders. The grid itself with none.
+  const gridInQuilt = (borders, grid) => (borders.length
+    ? { ...grid, left: Q.laying.inBorders(borders, grid.left), top: Q.laying.inBorders(borders, grid.top) }
+    : grid);
+
+  // The places of a grid's cells where the view lays them (placesOf, inside the borders), for edits that read its view
+  // pieces against them.
+  const placesInQuilt = (layout, grid, definition) => placesOf(gridInQuilt(layout.borders, grid), definition);
 
   // ---------------------------------------------------------------- the view
   // A view piece is kept by the stored object it is worked out from and by where its node lays it, so a tree that still
@@ -48,6 +69,20 @@
     }
     return shown;
   }
+
+  // A loose piece laid inside the borders, kept while the borders' widths (`frame`) stay.
+  const framedPieceViews = new WeakMap();
+
+  function framedPieceView(piece, borders, frame) {
+    const kept = framedPieceViews.get(piece);
+    if (kept && kept.frame === frame) return kept.shown;
+    const shown = { origin: LOOSE_ORIGIN, ...piece, x: Q.laying.inBorders(borders, piece.x), y: Q.laying.inBorders(borders, piece.y) };
+    framedPieceViews.set(piece, { frame, shown });
+    return shown;
+  }
+
+  // The borders' widths as one key: the view's place for everything inside them follows from it alone.
+  const frameOf = (borders) => borders.map((border) => border.width).join(' ');
 
   // ---- what a grid lays
   const PIECED = 'pieced';
@@ -195,14 +230,47 @@
     return { pieces, slots };
   }
 
-  // A grid's laying, kept while the grid and its definition are the same objects.
+  // A grid's laying inside the borders, kept while the grid and its definition are the same objects and the borders'
+  // widths (`frame`) stay.
   const gridLayings = new WeakMap();
 
-  function gridLaying(grid, definition) {
+  function gridLaying(grid, definition, borders, frame) {
     const kept = gridLayings.get(grid);
-    if (kept && kept.definition === definition) return kept.laying;
-    const laying = layGrid(grid, definition);
-    gridLayings.set(grid, { definition, laying });
+    if (kept && kept.definition === definition && kept.frame === frame) return kept.laying;
+    const laying = layGrid(gridInQuilt(borders, grid), definition);
+    gridLayings.set(grid, { definition, frame, laying });
+    return laying;
+  }
+
+  // ---- what the borders lay
+  const BORDER_NODE = 'border:';
+  const BORDER_NODE_NAME = new RegExp(`^${BORDER_NODE}(0|[1-9][0-9]*)$`);
+
+  // The index of the border a view piece's node names, else -1. Only BORDER_NODE and a whole number name one: a grid id
+  // is an identifier (§11 row 7), so it never holds the colon, and a damaged id is never read as a border.
+  function borderIndexOf(node) {
+    const named = typeof node === 'string' && node.startsWith(BORDER_NODE) ? BORDER_NODE_NAME.exec(node) : null;
+    return named ? Number(named[1]) : -1;
+  }
+
+  // The borders' strips, { pieces, slots } as a grid's slots are, each border's strips on its node 'border:<i>' and in
+  // its fabric unless their slot has its own. Kept while the borders and the centre's size stay.
+  const borderLayings = new WeakMap();
+
+  function borderLaying({ centre, borders }) {
+    const kept = borderLayings.get(borders);
+    if (kept && kept.width === centre.width && kept.height === centre.height) return kept.laying;
+    const pieces = [], slots = [];
+    for (const laid of Q.laying.borderStrips({ centre, borders })) {
+      const border = borders[laid.border], entry = border.own[laid.key];
+      if (!hasSlotId(entry)) continue;
+      const origin = { node: BORDER_NODE + laid.border, kind: 'strip', slot: laid.key };
+      const { shown, shape } = slotView(entry, origin, laid, slotFabric(border, 'fabric', laid.key));
+      pieces.push(shown);
+      slots.push({ piece: shown, shape });
+    }
+    const laying = { pieces, slots };
+    borderLayings.set(borders, { width: centre.width, height: centre.height, laying });
     return laying;
   }
 
@@ -225,17 +293,20 @@
 
   const asLaid = (piece) => piece;
 
-  // The tree's nodes as lists to place, { items, viewOf }: the centre's stored pieces, which viewOf makes view pieces,
-  // then each grid's view pieces; and the slots the grids lay.
+  // The tree's nodes as lists to place, { items, viewOf }: the centre's stored pieces, which viewOf makes view pieces
+  // inside the borders, then each grid's view pieces, then the borders' strips; the slots the grids and borders lay; and
+  // the borders' widths the centre is laid inside (frameOf).
   function nodeLists(tree) {
-    const { centre } = tree.layout, definitions = definitionMap(tree.blocks);
-    const lists = [{ items: centre.pieces, viewOf: centrePieceView }], slots = [];
-    for (const grid of centre.grids) {
-      const laying = gridLaying(grid, definitions.get(grid.block));
+    const { centre, borders } = tree.layout, definitions = definitionMap(tree.blocks), frame = frameOf(borders);
+    const looseView = borders.length ? (piece) => framedPieceView(piece, borders, frame) : centrePieceView;
+    const lists = [{ items: centre.pieces, viewOf: looseView }], slots = [];
+    const layings = centre.grids.map((grid) => gridLaying(grid, definitions.get(grid.block), borders, frame));
+    if (borders.length) layings.push(borderLaying(tree.layout));
+    for (const laying of layings) {
       lists.push({ items: laying.pieces, viewOf: asLaid });
       for (const slot of laying.slots) slots.push(slot);
     }
-    return { lists, slots };
+    return { lists, slots, frame };
   }
 
   // The view pieces at their places in `order`. A place whose id no piece holds stays empty.
@@ -252,9 +323,9 @@
 
   // As placed(lists, order), from the pieces last drawn: only items that are not the same objects as there are placed
   // again, so a one-piece move on a 57,600-piece quilt places one piece, not all of them. Null when the order, the
-  // nodes, an item count or an item's id changed.
-  function placedAgain(last, lists, order) {
-    if (last.order !== order || last.items.length !== lists.length) return null;
+  // borders' widths, the nodes, an item count or an item's id changed.
+  function placedAgain(last, { lists, frame }, order) {
+    if (last.order !== order || last.frame !== frame || last.items.length !== lists.length) return null;
     const places = placesIn(order), drawn = last.drawn.slice();
     for (let l = 0; l < lists.length; l++) {
       const { items, viewOf } = lists[l], was = last.items[l];
@@ -277,12 +348,11 @@
 
   const isPlaced = (piece) => piece !== undefined;
 
-  // Every node's pieces in drawing order. An id in `order` that no piece holds draws nothing. The pieces stay in the
-  // centre's frame although width and height count the borders: the borders' offset comes with laying them as nodes
-  // (plan task 3.1), and milestone 1 keeps `layout.borders` empty.
-  function viewPieces(order, lists) {
-    const drawn = (lastPlacing && placedAgain(lastPlacing, lists, order)) || placed(lists, order);
-    lastPlacing = { items: lists.map((list) => list.items), order, drawn };
+  // Every node's pieces in drawing order, on the quilt: the centre's inside the borders. An id in `order` that no piece
+  // holds draws nothing.
+  function viewPieces(order, nodes) {
+    const drawn = (lastPlacing && placedAgain(lastPlacing, nodes, order)) || placed(nodes.lists, order);
+    lastPlacing = { items: nodes.lists.map((list) => list.items), frame: nodes.frame, order, drawn };
     return drawn.includes(undefined) ? drawn.filter(isPlaced) : drawn;
   }
 
@@ -335,8 +405,8 @@
   function view(tree, shapes) {
     const library = libraryOf(shapes), kept = answers.get(tree.layout);
     if (kept && kept.blocks === tree.blocks && kept.order === tree.order && kept.library === library) return kept.answer;
-    const { lists, slots } = nodeLists(tree);
-    const answer = { pieces: viewPieces(tree.order, lists), shapes: viewShapes(library, slots, tree.order), ...quiltSize(tree.layout) };
+    const nodes = nodeLists(tree);
+    const answer = { pieces: viewPieces(tree.order, nodes), shapes: viewShapes(library, nodes.slots, tree.order), ...quiltSize(tree.layout) };
     answers.set(tree.layout, { blocks: tree.blocks, order: tree.order, library, answer });
     return answer;
   }
@@ -529,11 +599,20 @@
     MAX_BORDERS,
     // The view's name for the centre node (a view piece's origin.node), which no grid id may take.
     CENTRE,
+    // What a border strip's node (a view piece's origin.node) starts with, the border's index after it: 'border:0' is the
+    // innermost. borderIndexOf reads the index back.
+    BORDER_NODE,
+    borderIndexOf,
     emptyTree,
     quiltSize,
     view,
     libraryOf,
     placesOf,
+    // The centre's frame: the view lays the centre inside the borders, and edits write view places back in the centre.
+    bordersWidth,
+    inCentre,
+    piecesInCentre,
+    placesInQuilt,
     placesCount,
     layoutShapeOf,
     gridIds,
