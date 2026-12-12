@@ -224,11 +224,18 @@
   // refused before it is split.
   const isNameShortEnough = (name) => name.length <= 2 * LIMITS.nameLength && Array.from(name).length <= LIMITS.nameLength;
 
-  // Refusals 1 to 3 of the Repeat dialog: the counts (null for a box left blank or not read as a number) and the
-  // trimmed name.
-  function answersRefusal(name, across, down) {
+  // Refusals 1 and 2 of the Repeat dialog, and Change blocks' first: the counts, null for a box left blank or not read
+  // as a number.
+  function countsRefusal(across, down) {
     if (typeof across !== 'number' || typeof down !== 'number') return 'Type how many blocks across and down';
     if (!isBlockCount(across) || !isBlockCount(down)) return `Blocks across and down: whole numbers from 1 to ${Q.borders.MAX_BLOCKS}`;
+    return null;
+  }
+
+  // Refusals 1 to 3 of the Repeat dialog: the counts and the trimmed name.
+  function answersRefusal(name, across, down) {
+    const counted = countsRefusal(across, down);
+    if (counted) return counted;
     if (!isNameShortEnough(name)) return `Block name: up to ${LIMITS.nameLength} characters`;
     return null;
   }
@@ -271,16 +278,22 @@
   const ON_POINT_TURN = 45;
   const arrangementOf = (answers) => (answers.setting === ON_POINT ? ON_POINT : layoutOf(answers));
 
-  // The grid's cells, row by row, each { row, col, isPlain, rotation }: a plain block's, or a placed block's and its
-  // turn. The first is always a placed block, unturned: the selection's own.
+  // What an arrangement lays at a cell's place, { isPlain, rotation }: a plain block, or a placed block and its turn. On
+  // point's row and col count half steps of its lattice (Q.laying.cellPlaces); every block there is turned alike.
+  function laidCell(arrangement, row, col) {
+    if (arrangement === ON_POINT) return { isPlain: false, rotation: ON_POINT_TURN };
+    return {
+      isPlain: arrangement === 'alternate' && (row + col) % 2 === 1,
+      rotation: arrangement === 'turned' ? PINWHEEL_TURNS[row % 2][col % 2] : 0,
+    };
+  }
+
+  // The grid's cells, row by row, each { row, col, isPlain, rotation }. The first is always a placed block, unturned:
+  // the selection's own.
   function cellsOf(layout, { across, down }) {
     const cells = [];
     for (let row = 0; row < down; row++) {
-      for (let col = 0; col < across; col++) {
-        const isPlain = layout === 'alternate' && (row + col) % 2 === 1;
-        const rotation = layout === 'turned' ? PINWHEEL_TURNS[row % 2][col % 2] : 0;
-        cells.push({ row, col, isPlain, rotation });
-      }
+      for (let col = 0; col < across; col++) cells.push({ row, col, ...laidCell(layout, row, col) });
     }
     return cells;
   }
@@ -365,8 +378,8 @@
     const tooBig = Q.borders.tooBig(laying.width, laying.height);
     if (tooBig) return tooBig;
     const placedCount = laying.cells.filter(isPlacedBlock).length, plainCount = laying.cells.length - placedCount;
-    const newPieces = (placedCount - 1) * blockPieces.length + plainCount + laying.triangles.length;
-    if (newPieces > Q.borders.MAX_NEW_PIECES) return refusal(`That would add ${newPieces} pieces: use fewer blocks`);
+    const tooManyNew = Q.borders.newPiecesRefusal((placedCount - 1) * blockPieces.length + plainCount + laying.triangles.length);
+    if (tooManyNew) return tooManyNew;
     if (definitionsOf(state).length >= LIMITS.definitions)
       return refusal(`A quilt holds at most ${LIMITS.definitions} different linked blocks: unlink some first`);
     if (state.layout.centre.grids.length >= Q.layout.MAX_GRIDS)
@@ -552,13 +565,30 @@
     return Q.quiltEdits.changeWith(state, { tree: { blocks: state.blocks, layout: { ...state.layout, centre: { ...centre, grids } }, order: state.order } });
   }
 
+  // What Unlink of the whole grid takes, as its line and the question before it name it (design §9.3): "9 linked blocks
+  // and the sashing become plain pieces." A grid of drawn pieces has no linked blocks to name.
+  function unlinkGridLine(grid) {
+    const copies = grid.cells.filter((cell) => cell.copy).length, plains = grid.cells.filter((cell) => cell.plain).length;
+    const taken = [
+      copies && { text: countText(copies, 'linked block'), isOne: copies === 1 },
+      plains && { text: countText(plains, 'plain block'), isOne: plains === 1 },
+      grid.triangles && ownIdsOf(grid.triangles).length && { text: 'the setting triangles', isOne: false },
+      grid.sashing && ownIdsOf(grid.sashing).length && { text: 'the sashing', isOne: true },
+      grid.cells.some(hasPieces) && { text: 'the pieces', isOne: false },
+    ].filter(Boolean);
+    const verb = taken.length === 1 && taken[0].isOne ? 'becomes' : 'become';
+    const line = `${listText(taken.map((item) => item.text))} ${verb} plain pieces.`;
+    return line.charAt(0).toUpperCase() + line.slice(1);
+  }
+
   // Unlink of a whole grid (design §9.3): every piece it lays becomes a loose piece of the centre where it lies, keeping
   // its id, its place in the drawing order and its fabric and print placement. A piece cut from a layout shape is cut
   // from the library's shape of that outline, else from a new one with the layout shape's name, made for the change.
-  // The grid goes, and its definition with it when no other grid names it.
+  // The grid goes, and its definition with it when no other grid names it. The change's line names what it takes, as
+  // every Change line does (changeBlocks); it shows no pieces.
   function unlinkGrid(state, gridId, uid) {
     const { centre } = state.layout, grid = centre.grids.find((g) => g.id === gridId);
-    if (!grid) return Q.quiltEdits.changeWith(state, {});
+    if (!grid) return Q.quiltEdits.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
     const shapeById = new Map(state.shapes.map((shape) => [shape.id, shape]));
     const { shapeFor, made } = Q.quiltEdits.shapeMaker(state.shapes, uid);
     const libraryShapeOf = (shapeId) => {
@@ -573,7 +603,357 @@
     const isNamed = (definition) => grids.some((g) => g.block === definition.id);
     const blocks = definitionsOf(state).filter((definition) => definition.id !== grid.block || isNamed(definition));
     const freedCentre = { ...centre, pieces: centre.pieces.concat(freed), grids };
-    return Q.quiltEdits.changeWith(state, { shapes: made, tree: { blocks, layout: { ...state.layout, centre: freedCentre }, order: state.order } });
+    return Q.quiltEdits.changeWith(state, {
+      shapes: made, tree: { blocks, layout: { ...state.layout, centre: freedCentre }, order: state.order }, line: unlinkGridLine(grid), pieceIds: [],
+    });
+  }
+
+  // ---------------------------------------------------------------- Change blocks (design §9.3)
+  // Change blocks lays a block grid again from new answers and keeps what the quilter made of it where it can: a cell
+  // keeps its contents by place (§7.4), a slot its id and its own fabric (§7.5), and a copy its hand turn until the
+  // Setting or Layout changes. Besides the change's tree, it carries what every Change dialog reads (Q.borders'
+  // changeSashing carries the same): `line`, the sentences of the dialog's line in the order it reads them (what the
+  // change overrides first), `pieceIds`, the loose pieces the line's Show selects, and `unchanged` when nothing changes.
+
+  // The line of answers that change nothing: the dialog reads it quietly, and Apply waits.
+  const NO_CHANGE = 'No change yet';
+  // The sentence of a change that leaves the grid laying nothing, which takes it away.
+  const GRID_GOES = 'The grid goes';
+  // The setting triangles' answer that leaves deleted ones off.
+  const TRIANGLES_OFF = 'off';
+  const ALTERNATE = 'alternate';
+
+  const NOT_BLOCKS = 'A grid of drawn pieces has no linked blocks to change: to change its sashing, click Change sashing';
+  const TO_ON_POINT = 'On point lays out the whole quilt with square blocks and no sashing';
+  const FROM_ON_POINT = 'Setting these blocks straight lays out the whole quilt again';
+
+  // "1 piece over the blocks stays" or "3 pieces over the blocks stay": `one` for 1, else `many` with N the count.
+  const plural = (n, one, many) => (n === 1 ? one : many.replace('N', n));
+  // "1 block", "3 plain blocks".
+  const countText = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+  // "a", "a and b", "a, b and c".
+  const listText = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+  const hasPieces = (cell) => Boolean(cell.pieces && cell.pieces.length);
+  const ownIdsOf = (node) => Object.values(node.own).map((entry) => entry.id).filter(isLaidId);
+  // The ids of the pieces a copy or a plain block lays; a cell of loose pieces never goes, so its ids are not asked for.
+  const laidIdsOf = (cell) => (cell.ids ? Object.values(cell.ids).filter(isLaidId) : cell.plain ? [cell.plain.id] : []);
+  const copyAt = (rotation) => ({ rotation, flipX: 1, flipY: 1 });
+  const isSameCopy = (a, b) => areAnglesNear(a.rotation, b.rotation) && a.flipX === b.flipX && a.flipY === b.flipY;
+  // True when a copy lies other than its arrangement lays it at its place: the quilter turned or mirrored it.
+  const isHandSet = (copy, laid) => !isSameCopy(copy, copyAt(laid.rotation));
+
+  // The ids a change makes and takes away, each list in laying order. A new id is unique across the quilt.
+  function idLedger(state, uid) {
+    const tree = { blocks: state.blocks, layout: state.layout, order: state.order }, added = [], gone = [];
+    const newId = () => {
+      const id = Q.layout.freshId(tree, uid);
+      added.push(id);
+      return id;
+    };
+    const drop = (laidIds) => {
+      for (const id of laidIds) gone.push(id);
+    };
+    return { added, gone, newId, drop };
+  }
+
+  // A cell as the arrangement lays it new: a copy at its turn, each part with a new id, or a plain block.
+  function freshCell(definition, laid, ids) {
+    if (laid.isPlain) return { plain: { id: ids.newId() } };
+    return { copy: copyAt(laid.rotation), ids: Object.fromEntries(definition.parts.map((part) => [part.id, ids.newId()])) };
+  }
+
+  // A cell the Layout lays again (§9.3): a copy takes the new turn, its mirrors reset, unless a plain block goes there;
+  // a copy and a plain block swap where the layout says, with new ids; a hole or a cell of loose pieces stays as it is.
+  function relaidCell(cell, laid, definition, ids) {
+    if (cell.copy && !laid.isPlain) {
+      const copy = copyAt(laid.rotation);
+      return isSameCopy(cell.copy, copy) ? cell : { ...cell, copy };
+    }
+    const isSwapped = laid.isPlain ? Boolean(cell.copy) : Boolean(cell.plain);
+    if (!isSwapped) return cell;
+    ids.drop(laidIdsOf(cell));
+    return freshCell(definition, laid, ids);
+  }
+
+  // What the line and the refusals need to know of the cells a change lays.
+  const NONE = Object.freeze([]);
+  const NO_TALLY = Object.freeze({ handSet: 0, refilled: 0, droppedCopies: 0, droppedPlains: 0, loose: NONE, droppedLoose: NONE, intoPlain: NONE });
+  const placeKey = (place) => place.row + ',' + place.col;
+
+  // The cells at the places the new counts drop: their copies' and plain blocks' ids go, and a cell of loose pieces
+  // there refuses.
+  function droppedCells(grid, places, ids) {
+    const dropped = places.map((place) => grid.cells[place.index]).filter(Boolean);
+    for (const cell of dropped) ids.drop(laidIdsOf(cell));
+    return {
+      droppedCopies: dropped.filter((cell) => cell.copy).length,
+      droppedPlains: dropped.filter((cell) => cell.plain).length,
+      droppedLoose: dropped.filter(hasPieces),
+    };
+  }
+
+  // The cells of a grid whose Setting stays, each kept by its place (§7.4): when only the counts change it stays as it
+  // is, and when the Layout changes it is laid again (relaidCell). A new place takes what the arrangement lays there. A
+  // hole stays a hole (D1). The tally counts the hand turns laid again and collects the cells of loose pieces that would
+  // have to become plain blocks or go.
+  function cellsKeptByPlace({ grid, definition, next, counts }, ids) {
+    const before = Q.layout.placesOf(grid, definition), after = Q.layout.placesOf({ ...grid, ...counts, arrangement: next }, definition);
+    const oldAt = new Map(before.map((place) => [placeKey(place), place])), isRelaid = next !== grid.arrangement, intoPlain = [];
+    let handSet = 0;
+    const cells = after.map((place) => {
+      const was = oldAt.get(placeKey(place)), old = was && grid.cells[was.index], laid = laidCell(next, place.row, place.col);
+      if (!old) return freshCell(definition, laid, ids);
+      if (!isRelaid) return old;
+      if (hasPieces(old) && laid.isPlain) intoPlain.push(old);
+      const cell = relaidCell(old, laid, definition, ids);
+      if (old.copy && cell.copy && cell !== old && isHandSet(old.copy, laidCell(grid.arrangement, was.row, was.col))) handSet += 1;
+      return cell;
+    });
+    const kept = new Set(after.map(placeKey));
+    return { ...NO_TALLY, cells, handSet, intoPlain, ...droppedCells(grid, before.filter((place) => !kept.has(placeKey(place))), ids) };
+  }
+
+  // The cells of a grid whose Setting changes. Places do not carry across (on point the outer blocks lie at even half
+  // steps), so every place takes what the new arrangement lays there, holes included. A copy keeps the ids of the copy
+  // laid at its index before; every other id the cells held goes. The tally counts the hand turns and the holes, and
+  // collects the cells of loose pieces, which refuse.
+  function rebuiltCells({ grid, definition, next, counts }, ids) {
+    const before = Q.layout.placesOf(grid, definition), after = Q.layout.placesOf({ ...grid, ...counts, arrangement: next }, definition);
+    const cells = after.map((place) => {
+      const old = grid.cells[place.index], laid = laidCell(next, place.row, place.col);
+      return old && old.copy && !laid.isPlain ? { copy: copyAt(laid.rotation), ids: old.ids } : freshCell(definition, laid, ids);
+    });
+    grid.cells.forEach((cell, i) => {
+      const isKept = cell.copy && cells[i] && cells[i].ids === cell.ids;
+      if (!isKept) ids.drop(laidIdsOf(cell));
+    });
+    const isHole = (cell) => !cell.copy && !cell.plain && !hasPieces(cell);
+    const isTurnedByHand = (cell, i) => cell.copy && before[i] && isHandSet(cell.copy, laidCell(grid.arrangement, before[i].row, before[i].col));
+    return { ...NO_TALLY, cells, handSet: grid.cells.filter(isTurnedByHand).length, refilled: grid.cells.filter(isHole).length, loose: grid.cells.filter(hasPieces) };
+  }
+
+  // The refusal of cells of loose pieces the change would lay over or drop, with their pieces for Show; null when none.
+  function looseCellsRefusal({ loose, droppedLoose, intoPlain }) {
+    const refused = (cells, one, many) => ({ ok: false, message: plural(cells.length, one, many), pieceIds: cells.flatMap((cell) => cell.pieces.map((piece) => piece.id)) });
+    if (loose.length) {
+      return refused(loose, 'Changing the Setting lays every block again: delete the pieces of the unlinked block first',
+        'Changing the Setting lays every block again: delete the pieces of the N unlinked blocks first');
+    }
+    if (droppedLoose.length) {
+      return refused(droppedLoose, '1 unlinked block is in a row or column that would go: delete its pieces first, or keep more blocks',
+        'N unlinked blocks are in rows or columns that would go: delete their pieces first, or keep more blocks');
+    }
+    if (intoPlain.length) {
+      return refused(intoPlain, '1 unlinked block is where Alternate puts a plain block: delete its pieces first, or choose another layout',
+        'N unlinked blocks are where Alternate puts plain blocks: delete their pieces first, or choose another layout');
+    }
+    return null;
+  }
+
+  // To or from On point lays the whole quilt again, as Repeat lays On point: the grid must be all the centre holds, at
+  // its corner, with no sashing and a square block. The refusal names each of those the grid misses.
+  function settingRefusal(state, grid, definition, isToOnPoint) {
+    const { centre } = state.layout, f = Q.cutPlan.formatInches;
+    const missing = [
+      centre.grids.length > 1 && plural(centre.grids.length - 1, 'the quilt holds 1 other grid of blocks', 'the quilt holds N other grids of blocks'),
+      centre.pieces.length > 0 && plural(centre.pieces.length, 'the quilt holds 1 other piece', 'the quilt holds N other pieces'),
+      (grid.left !== 0 || grid.top !== 0) && "the blocks do not start at the quilt's top left corner",
+      Boolean(grid.sashing) && 'these blocks have sashing',
+      !isSquareBlock(definition) && `this block is ${f(definition.width)} × ${f(definition.height)}`,
+    ].filter(Boolean);
+    return missing.length ? refusal(`${isToOnPoint ? TO_ON_POINT : FROM_ON_POINT}: ${listText(missing)}`) : null;
+  }
+
+  // ---- fabrics (ruling 2): an answer left undefined keeps each slot's own fabric and print placement; null (Choose
+  // later) or a fabric goes to the node, and every slot's own goes. `overridden` counts the slots whose own fabric or
+  // print placement that changes, for the line.
+  const hasOwnFabric = (entry) => hasOwn(entry, 'fabricId') || hasOwn(entry, 'fill');
+  const isOverridden = (entry, fabricId) =>
+    (hasOwn(entry, 'fabricId') && entry.fabricId !== fabricId) || Object.keys(entry.fill || {}).length > 0;
+  const withoutOwnFabric = ({ fabricId, fill, ...entry }) => entry;
+
+  // The cells' plain blocks and the grid's plainFabric given the plain blocks' answer: { cells, plainFabric, overridden,
+  // isChanged }.
+  function withPlainFabric(state, grid, cells, answer) {
+    if (answer === undefined) return { cells, plainFabric: grid.plainFabric, overridden: 0, isChanged: false };
+    const plainFabric = Q.borders.knownFabric(state, answer);
+    const owning = new Set(cells.filter((cell) => cell.plain && hasOwnFabric(cell.plain)));
+    const overridden = [...owning].filter((cell) => isOverridden(cell.plain, plainFabric)).length;
+    const recoloured = owning.size ? cells.map((cell) => (owning.has(cell) ? { ...cell, plain: withoutOwnFabric(cell.plain) } : cell)) : cells;
+    return { cells: recoloured, plainFabric, overridden, isChanged: plainFabric !== grid.plainFabric || owning.size > 0 };
+  }
+
+  // A slot node (the setting triangles) given its answer, as withPlainFabric gives the plain blocks theirs: { node,
+  // overridden, isChanged }.
+  function withNodeFabric(state, node, answer) {
+    if (answer === undefined) return { node, overridden: 0, isChanged: false };
+    const fabric = Q.borders.knownFabric(state, answer), owning = Object.keys(node.own).filter((key) => hasOwnFabric(node.own[key]));
+    if (fabric === node.fabric && !owning.length) return { node, overridden: 0, isChanged: false };
+    const own = { ...node.own };
+    for (const key of owning) own[key] = withoutOwnFabric(own[key]);
+    return { node: { ...node, fabric, own }, overridden: owning.filter((key) => isOverridden(node.own[key], fabric)).length, isChanged: true };
+  }
+
+  // ---- slots kept by key (§7.5)
+  // A slot node's own entries for these keys, in their order: an entry there stays as it is, a new key gets a new id,
+  // and a key that goes takes its id out of the quilt. The same object when the keys are the ones there.
+  function reconciledOwn(own, keys, ids) {
+    const wanted = new Set(keys), goneKeys = Object.keys(own).filter((key) => !wanted.has(key));
+    if (!goneKeys.length && keys.every((key) => hasOwn(own, key))) return own;
+    ids.drop(goneKeys.map((key) => own[key].id).filter(isLaidId));
+    return Object.fromEntries(keys.map((key) => [key, hasOwn(own, key) ? own[key] : { id: ids.newId() }]));
+  }
+
+  // The setting triangles once changed: none off On point, or when the answer leaves them off; a deleted set stays
+  // deleted unless its answer gives a fabric or Choose later; a set laid new (on point newly, or deleted before) takes
+  // the answer's fabric; a set there keeps each slot by its key (Q.laying.triangleKeys) and takes its answer.
+  // { triangles, overridden, isLaid (pieces laid or taken off), isRecoloured }.
+  function changedTriangles(state, grid, { next, counts, answer }, ids) {
+    const was = grid.arrangement === ON_POINT ? grid.triangles : null;
+    const isWanted = next === ON_POINT && answer !== TRIANGLES_OFF && Boolean(was || grid.arrangement !== ON_POINT || answer !== undefined);
+    if (!isWanted) {
+      if (was) ids.drop(ownIdsOf(was));
+      return { triangles: null, overridden: 0, isLaid: Boolean(was), isRecoloured: false };
+    }
+    const own = reconciledOwn(was ? was.own : {}, Q.laying.triangleKeys(counts), ids);
+    if (!was) return { triangles: { fabric: Q.borders.knownFabric(state, answer ?? null), own }, overridden: 0, isLaid: true, isRecoloured: false };
+    const { node, overridden, isChanged } = withNodeFabric(state, own === was.own ? was : { ...was, own }, answer);
+    return { triangles: node, overridden, isLaid: false, isRecoloured: isChanged };
+  }
+
+  // The grid's sashing at its new counts, each slot kept by its key as the triangles' are; none at one block across and
+  // one down, where there is nothing to put it between.
+  function changedSashing(grid, draft, definition, ids) {
+    const { sashing } = grid;
+    if (!sashing) return null;
+    if (draft.across === 1 && draft.down === 1) {
+      ids.drop(ownIdsOf(sashing));
+      return null;
+    }
+    const keys = Q.laying.sashing({ ...draft, sashing }, definition.width, definition.height).map((laid) => laid.key);
+    const own = reconciledOwn(sashing.own, keys, ids);
+    return own === sashing.own ? sashing : { ...sashing, own };
+  }
+
+  // ---- the grid in the centre
+  // The size a block grid lays from its corner: its blocks and the sashing between them, or on point its blocks'
+  // diagonals.
+  function gridSize(grid, definition) {
+    const { across, down } = grid;
+    if (grid.arrangement === ON_POINT) {
+      const d = definition.width * Math.SQRT2;
+      return { w: Q.geo.round(across * d), h: Q.geo.round(down * d) };
+    }
+    const gap = grid.sashing ? grid.sashing.width : 0;
+    return { w: Q.geo.round(across * definition.width + (across - 1) * gap), h: Q.geo.round(down * definition.height + (down - 1) * gap) };
+  }
+
+  // The drawing order once a change to the grid adds and takes away ids: without the ids that go, and with the new ones
+  // just above the grid's topmost piece, where the quilter sees the grid grow and not where a loose piece drawn after it
+  // hides them (§7.7). The same array when it adds and takes away none.
+  function gridOrderAfter(order, grid, { added, gone }) {
+    if (!added.length && !gone.length) return order;
+    const own = new Set(Q.layout.gridIds(grid)), goneIds = new Set(gone);
+    let top = -1;
+    order.forEach((id, i) => {
+      if (own.has(id)) top = i;
+    });
+    const at = top < 0 ? order.length : top + 1, kept = (ids) => ids.filter((id) => !goneIds.has(id));
+    return [...kept(order.slice(0, at)), ...added, ...kept(order.slice(at))];
+  }
+
+  // ---- the line
+  const takesText = (fabricId) => (fabricId === null ? 'will lose it' : 'will take this one too');
+
+  // "3 blocks and 2 plain blocks go", "1 block goes"; null when none goes.
+  function goneText({ droppedCopies, droppedPlains }) {
+    const gone = [droppedCopies && countText(droppedCopies, 'block'), droppedPlains && countText(droppedPlains, 'plain block')].filter(Boolean);
+    if (!gone.length) return null;
+    return `${listText(gone)} ${droppedCopies + droppedPlains === 1 ? 'goes' : 'go'}`;
+  }
+
+  // "1 block goes. 1 piece over the blocks stays where it is."
+  const sentences = (notes) => notes.map((note) => `${note}.`).join(' ');
+
+  // The line's sentences: what the change overrides (fabrics, hand turns, holes), then what goes, then the loose pieces
+  // over the blocks, which stay where they are.
+  function changeNotes({ plain, triangles, tally, overCount }) {
+    return [
+      plain.overridden && plural(plain.overridden, `1 plain block with its own fabric ${takesText(plain.fabric)}`,
+        `N plain blocks with their own fabric ${takesText(plain.fabric)}`),
+      triangles.overridden && plural(triangles.overridden, `1 setting triangle with its own fabric ${takesText(triangles.fabric)}`,
+        `N setting triangles with their own fabric ${takesText(triangles.fabric)}`),
+      tally.handSet && plural(tally.handSet, '1 block turned or mirrored by hand will be turned again', 'N blocks turned or mirrored by hand will be turned again'),
+      tally.refilled && plural(tally.refilled, '1 empty cell gets its block back', 'N empty cells get their blocks back'),
+      goneText(tally),
+      overCount && plural(overCount, '1 piece over the blocks stays where it is', 'N pieces over the blocks stay where they are'),
+    ].filter(Boolean);
+  }
+
+  // The change that puts the changed grid in the centre, or the refusal Apply would give it: the quilt's size, the pieces
+  // one change adds and the most a quilt holds, the last counted only when the change adds more pieces than it takes.
+  // The centre is sized again only when the grid's size changes: Resize can leave it a hair off the grid, and a fabric
+  // must not move it (§7.4). A grid left laying nothing goes, with its definition, by the rule a Delete follows.
+  function placedGridChange(state, { grid, nextGrid, definition, ids, facts, isFabricOnly }) {
+    const { centre } = state.layout, size = gridSize(nextGrid, definition), wasSize = gridSize(grid, definition);
+    const isResized = size.w !== wasSize.w || size.h !== wasSize.h;
+    const sized = isResized ? { ...centre, ...Q.borders.centreSizeAfter(state, grid, wasSize, size) } : centre;
+    const tidy = Q.quiltEdits.withoutEmptyNodes(state.blocks, centre.grids.map((g) => (g === grid ? nextGrid : g)));
+    const layout = { ...state.layout, centre: { ...sized, grids: tidy.grids } };
+    const quilt = Q.layout.quiltSize(layout);
+    const sizeRefused = Q.borders.tooBig(quilt.width, quilt.height) || Q.borders.newPiecesRefusal(ids.added.length);
+    if (sizeRefused) return sizeRefused;
+    const order = gridOrderAfter(state.order, grid, { added: ids.added, gone: ids.gone.concat(tidy.gone) });
+    const tree = { blocks: tidy.blocks, layout, order };
+    const tooMany = ids.added.length > ids.gone.length && Q.quiltEdits.countRefusal(Q.layout.view(tree, state.shapes), state);
+    if (tooMany) return refusal(tooMany);
+    const isGone = !tidy.grids.includes(nextGrid);
+    const items = isGone ? [] : Q.quiltChecks.readable({ ...state, pieces: state.pieces.filter(isLoose) });
+    const overIds = Q.borders.looseOn(items, { left: nextGrid.left, top: nextGrid.top, ...size }).map((item) => item.piece.id);
+    const notes = changeNotes({ ...facts, overCount: overIds.length });
+    return Q.quiltEdits.changeWith(state, {
+      tree, added: ids.added, line: sentences(isGone ? [...notes, GRID_GOES] : notes), pieceIds: overIds,
+      ...(isFabricOnly ? { layout: false } : {}),
+    });
+  }
+
+  // The change of answers that change nothing, its line NO_CHANGE; a fabric edit, so a locked quilt reads it too.
+  const unchangedChange = (state) => Q.quiltEdits.changeWith(state, { layout: false, unchanged: true, line: NO_CHANGE, pieceIds: [] });
+
+  // Change blocks (design §9.3): the grid laid again at the answers' counts, Setting and Layout, with their plain block
+  // and setting triangle fabrics; a change, or { ok: false, message, pieceIds? }. Answers that change nothing make the
+  // unchanged change, whose line is NO_CHANGE. answers: { across, down, setting, layout, plainFabricId, triangleFabricId }, read as Repeat reads them, each
+  // fabric by ruling 2, and the triangles' TRIANGLES_OFF leaving deleted ones off. A change of fabrics alone is a fabric
+  // edit (layout: false), so it works while the layout is locked.
+  function changeBlocks(state, gridId, answers, uid) {
+    const grid = state.layout.centre.grids.find((g) => g.id === gridId);
+    const definition = grid && definitionsOf(state).find((d) => d.id === grid.block);
+    if (!definition) return refusal(NOT_BLOCKS);
+    const counted = countsRefusal(answers.across, answers.down);
+    if (counted) return refusal(counted);
+    const next = arrangementOf(answers), isRebuilt = (next === ON_POINT) !== (grid.arrangement === ON_POINT);
+    const shapeRefused = isRebuilt
+      ? settingRefusal(state, grid, definition, next === ON_POINT)
+      : next !== grid.arrangement && blockShapeRefusal(next, { w: definition.width, h: definition.height });
+    if (shapeRefused) return shapeRefused;
+    const counts = { across: answers.across, down: answers.down }, ids = idLedger(state, uid);
+    const relaid = (isRebuilt ? rebuiltCells : cellsKeptByPlace)({ grid, definition, next, counts }, ids);
+    const looseRefused = looseCellsRefusal(relaid);
+    if (looseRefused) return looseRefused;
+    const hasPlainBlocks = next === ALTERNATE || relaid.cells.some((cell) => cell.plain);
+    const plain = withPlainFabric(state, grid, relaid.cells, hasPlainBlocks ? answers.plainFabricId : undefined);
+    const triangles = changedTriangles(state, grid, { next, counts, answer: answers.triangleFabricId }, ids);
+    const draft = { ...grid, arrangement: next, ...counts, cells: plain.cells, plainFabric: plain.plainFabric, triangles: triangles.triangles };
+    const nextGrid = { ...draft, sashing: changedSashing(grid, draft, definition, ids) };
+    const isLaidAgain = next !== grid.arrangement || counts.across !== grid.across || counts.down !== grid.down || triangles.isLaid;
+    if (!isLaidAgain && !plain.isChanged && !triangles.isRecoloured) return unchangedChange(state);
+    const facts = {
+      plain: { overridden: plain.overridden, fabric: plain.plainFabric },
+      triangles: { overridden: triangles.overridden, fabric: triangles.triangles && triangles.triangles.fabric },
+      tally: relaid,
+    };
+    return placedGridChange(state, { grid, nextGrid, definition, ids, facts, isFabricOnly: !isLaidAgain });
   }
 
   // ---------------------------------------------------------------- edits of copies and parts (design §9.1)
@@ -1006,6 +1386,23 @@
     settledPlacement,
     unlink,
     unlinkGrid,
+    changeBlocks,
+    // The Change blocks dialog gives it as the setting triangles' list value for "Deleted: leave them off".
+    TRIANGLES_OFF,
+    // What every Change's line is made of, so Change sashing (Q.borders) and the dialogs (Q.quiltTools) word theirs
+    // alike: the change of answers that change nothing, the counted words, and a line's sentences.
+    unchangedChange,
+    plural,
+    countText,
+    sentences,
+    // Whether a piece is a loose piece of the centre, which a Change never moves.
+    isLoose,
+    // Whether a slot's own entry holds a fabric or print placement of its own, and whether a fabric chosen for its node
+    // overrides it, for Change sashing's line and the dialogs' "Mixed fabrics" as for Change blocks'.
+    hasOwnFabric,
+    isOverridden,
+    // Q.borders' Change sashing puts the slots it adds in the drawing order by the same rule (§7.7).
+    gridOrderAfter,
     // Q.quiltEdits names a 1 × 1 grid a duplicated or pasted whole block makes by it.
     freshGridId,
     // Q.quiltEdits' piecesChange writes an edit of copies' pieces through it, and refuses with these words.

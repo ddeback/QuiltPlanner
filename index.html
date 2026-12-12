@@ -483,10 +483,10 @@
     </footer>
   </dialog>
 
-  <!-- Add sashing -->
+  <!-- Add sashing; Change sashing opens it on a grid's sashing -->
   <dialog id="sashing-dialog" class="modal modal-sm">
     <header class="modal-head">
-      <h2>Add sashing</h2>
+      <h2 id="sashing-title">Add sashing</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body stack">
@@ -501,14 +501,18 @@
       <label class="field"><span>Finished sashing width</span>
         <div class="input-unit"><input type="text" inputmode="text" id="sashing-width" autocomplete="off" aria-describedby="sashing-line"><em>in</em></div>
       </label>
-      <label class="field"><span>Fabric</span><select id="sashing-fabric"></select></label>
+      <label class="field"><span>Fabric</span><select id="sashing-fabric" data-fabric-list></select></label>
       <label class="check"><input type="checkbox" id="sashing-cornerstones"> Cornerstones</label>
-      <label class="field" id="sashing-corner-field" hidden><span>Cornerstone fabric</span><select id="sashing-corner-fabric"></select></label>
+      <label class="field" id="sashing-corner-field" hidden><span>Cornerstone fabric</span><select id="sashing-corner-fabric" data-fabric-list></select></label>
       <div class="tool-status">
         <p class="tool-line" id="sashing-line" role="status"></p>
         <button class="btn sm" type="button" id="sashing-show" hidden>Show</button>
       </div>
       <p class="hint">Sashing goes between blocks. For a frame round the outside, add a border afterwards. Add sashing before any border: if you've just added one, undo it first.</p>
+      <div class="row gap tool-actions" id="sashing-actions" hidden>
+        <button class="btn danger-ghost" type="button" id="sashing-remove">Remove sashing</button>
+        <button class="btn" type="button" id="sashing-unlink">Unlink…</button>
+      </div>
     </div>
     <footer class="modal-foot">
       <span class="spacer"></span>
@@ -537,10 +541,10 @@
     </footer>
   </dialog>
 
-  <!-- Repeat as a block: the counts come first, since the dialog focuses its first box -->
+  <!-- Repeat as a block; Change blocks opens it on a block grid. The counts come first, since the dialog focuses its first box -->
   <dialog id="repeat-dialog" class="modal modal-sm">
     <header class="modal-head">
-      <h2>Repeat as a block</h2>
+      <h2 id="repeat-title">Repeat as a block</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body stack">
@@ -552,7 +556,7 @@
           <input type="text" inputmode="numeric" id="repeat-down" autocomplete="off" aria-describedby="repeat-line">
         </label>
       </div>
-      <label class="field"><span>Block name</span>
+      <label class="field" id="repeat-name-field"><span>Block name</span>
         <input type="text" id="repeat-name" autocomplete="off" aria-describedby="repeat-line">
       </label>
       <label class="field"><span>Setting</span>
@@ -568,12 +572,18 @@
           <option value="alternate">Alternate with plain blocks</option>
         </select>
       </label>
-      <label class="field" id="repeat-plain-field" hidden><span>Plain block fabric</span><select id="repeat-plain-fabric"></select></label>
-      <label class="field" id="repeat-triangle-field" hidden><span>Setting triangle fabric</span><select id="repeat-triangle-fabric"></select></label>
-      <p class="tool-line" id="repeat-line" role="status"></p>
+      <label class="field" id="repeat-plain-field" hidden><span>Plain block fabric</span><select id="repeat-plain-fabric" data-fabric-list></select></label>
+      <label class="field" id="repeat-triangle-field" hidden><span>Setting triangle fabric</span><select id="repeat-triangle-fabric" data-fabric-list></select></label>
+      <div class="tool-status">
+        <p class="tool-line" id="repeat-line" role="status"></p>
+        <button class="btn sm" type="button" id="repeat-show" hidden>Show</button>
+      </div>
       <p class="hint" id="repeat-grid-hint">The selected pieces become the first block. The others are laid to its right and below it.</p>
       <p class="hint" id="repeat-on-point-hint" hidden>The selected pieces become one block, set on point with the others: turned so their corners point up, down and to the sides, with setting triangles round the edge. On point, the quilt's sides are not whole inches, so the blocks snap to each other's corners rather than to the grid. The guide cuts most setting triangles a little large: trim them after sewing.</p>
       <p class="hint">Linked: a change to a piece in one block changes it in all. To change one block on its own, select it and choose Unlink.</p>
+      <div class="row gap tool-actions" id="repeat-actions" hidden>
+        <button class="btn" type="button" id="repeat-unlink">Unlink…</button>
+      </div>
     </div>
     <footer class="modal-foot">
       <span class="spacer"></span>

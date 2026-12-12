@@ -504,11 +504,11 @@
   };
 
   // Pure: the quilt without the given pieces; the others keep their order. A grid whose every piece is given goes whole,
-  // with everything it lays, so Ctrl+A then Delete empties the quilt (design §9.1).
+  // with everything it lays, so Ctrl+A then Delete empties the quilt (design §9.1). A refusal's words read every id given.
   function removePieces(state, ids) {
     const whole = wholeGridIds(state, ids);
     if (!whole.size) return piecesChange(state, [], ids);
-    const change = piecesChange(state, [], idsOutside(state, ids, whole));
+    const change = piecesChange(state, [], idsOutside(state, ids, whole), ids);
     return change.ok ? { ...change, tree: withoutGrids(change.tree, whole) } : change;
   }
 
@@ -551,7 +551,7 @@
       if ([...held].some(([copy, count]) => count < laid.get(copy))) return null;
     }
     const slot = given.find(isSlot);
-    return slot ? LAID_REFUSALS.get(slot.origin.kind) : Q.blocks.BLOCKS_STAY;
+    return slot ? laidRefusalText(slot.origin.kind, given) : Q.blocks.BLOCKS_STAY;
   }
 
   // Pure: Unlink as the side panel's button makes it. A grid whose every piece is given is unlinked whole
@@ -574,15 +574,46 @@
     return { ...state, ...change.tree, pieces: seen.pieces, shapes: seen.shapes };
   }
 
-  // §16's words for a piece a layout lays, by its kind: what stays, then what to do with the tools there are now.
-  const SASHING_STAYS = 'Sashing strips stay where the sashing lays them: to change them, select the whole grid and Unlink it';
-  const BLOCKS_LAY = 'Plain blocks and setting triangles stay where the blocks lay them: to change them, select the whole grid and Unlink it';
+  // §9.4's words for a piece a layout lays, by its kind: what stays, then the Change that changes it. The side panel shows
+  // that Change only for pieces of one node (changeableNode), so given more, the words point to the Quilt panel, which
+  // lists every node's Change (§9.3).
+  const SASHING_STAYS = {
+    shown: 'Sashing strips stay where the sashing lays them: to change them, click Change sashing',
+    reached: 'Sashing strips stay where the sashing lays them: to change them, click Change sashing in the Quilt panel',
+  };
+  const BLOCKS_LAY = {
+    shown: 'Plain blocks and setting triangles stay where the blocks lay them: to change them, click Change blocks',
+    reached: 'Plain blocks and setting triangles stay where the blocks lay them: to change them, click Change blocks in the Quilt panel',
+  };
   const LAID_REFUSALS = new Map([['strip', SASHING_STAYS], ['cornerstone', SASHING_STAYS], ['plain', BLOCKS_LAY], ['triangle', BLOCKS_LAY]]);
   const LOOSE = 'loose', CELL = 'cell', PART = 'part', PLAIN = 'plain', TRIANGLE = 'triangle', CORNERSTONE = 'cornerstone';
   const PIECED = 'pieced';
 
   const withoutOrigin = ({ origin, ...stored }) => stored;
   const isSlot = (piece) => LAID_REFUSALS.has(piece.origin.kind);
+
+  // The words refusing a laid piece of this kind, when the edit was given these view pieces.
+  const laidRefusalText = (kind, given) => LAID_REFUSALS.get(kind)[nodeOfPieces(given) ? 'shown' : 'reached'];
+
+  // The node of its grid that a piece's Change changes (design §9.3), by the piece's kind: its sashing for a strip or
+  // cornerstone, its blocks for a part, plain block or setting triangle. A loose piece and a cell's own piece are drawn
+  // pieces, which no Change lays.
+  const CHANGEABLE_NODES = new Map([['strip', 'sashing'], [CORNERSTONE, 'sashing'], [PART, 'blocks'], [PLAIN, 'blocks'], [TRIANGLE, 'blocks']]);
+
+  // The one node every one of these view pieces is changed with, { node: 'sashing' | 'blocks', gridId }; null when one
+  // is a drawn piece or two differ, as a selection spanning several nodes is offered no Change.
+  function nodeOfPieces(pieces) {
+    let found = null;
+    for (const { origin } of pieces) {
+      const node = CHANGEABLE_NODES.get(origin.kind);
+      if (!node || (found && (found.node !== node || found.gridId !== origin.node))) return null;
+      found = found || { node, gridId: origin.node };
+    }
+    return found;
+  }
+
+  // Pure: the node the pieces of `ids` are changed with, for the side panel's Change (nodeOfPieces).
+  const changeableNode = (state, ids) => nodeOfPieces(state.pieces.filter(isOneOf(ids)));
 
   // The pieces grouped by the node that lays them, in the order first met.
   function byNode(pieces) {
@@ -597,7 +628,8 @@
   // The refusal of the laid slots among the touched pieces that an edit may not change: a new place, turn, mirror or
   // size for any, and taking away some but not all of a grid's plain blocks, of its setting triangles, or of its sashing
   // strips and cornerstones. In the first one's words, with every refused piece's id for Show; null when none is refused.
-  function slotRefusal(state, edited, removed, beforeOf) {
+  // givenIds are every id the edit was given, which decide how the words reach the Change they name.
+  function slotRefusal(state, { edited, removed, beforeOf, givenIds }) {
     const refused = edited.filter((piece) => Q.blocks.hasNewPose(piece, beforeOf.get(piece.id)));
     const gridById = new Map(state.layout.centre.grids.map((grid) => [grid.id, grid]));
     for (const [node, pieces] of byNode(removed)) {
@@ -608,7 +640,8 @@
       }
     }
     if (!refused.length) return null;
-    return { ok: false, message: LAID_REFUSALS.get(refused[0].origin.kind), pieceIds: refused.map((piece) => piece.id) };
+    const message = laidRefusalText(refused[0].origin.kind, state.pieces.filter(isOneOf(givenIds)));
+    return { ok: false, message, pieceIds: refused.map((piece) => piece.id) };
   }
 
   const plainIds = (grid) => grid.cells.filter((cell) => cell.plain).map((cell) => cell.plain.id).filter(isLaidId);
@@ -713,12 +746,13 @@
     if (!edited.length && !removed.length) return changeWith(state, {});
     const laidEdited = edited.filter((p) => p.origin.kind !== LOOSE && p.origin.kind !== CELL);
     const beforeOf = laidEdited.length ? new Map(state.pieces.filter(isOneOf(laidEdited.map((p) => p.id))).map((p) => [p.id, p])) : new Map();
-    const slotsRefused = slotRefusal(state, edited.filter(isSlot), removed.filter(isSlot), beforeOf);
+    const touchedIds = givenIds.concat(removedIds);
+    const slotsRefused = slotRefusal(state, { edited: edited.filter(isSlot), removed: removed.filter(isSlot), beforeOf, givenIds: touchedIds });
     if (slotsRefused) return slotsRefused;
     const ofKind = (pieces, kind) => pieces.filter((p) => p.origin.kind === kind);
     const gone = new Set(removed.filter((p) => p.origin.kind !== PART).map((p) => p.id));
     const grids = writtenGrids(state, edited, removed, beforeOf);
-    const given = new Set(givenIds.concat(removedIds));
+    const given = new Set(touchedIds);
     const copies = Q.blocks.editedCopies(state, {
       grids, edited: ofKind(edited, PART), removed: ofKind(removed, PART), beforeOf, isGiven: (id) => given.has(id),
     });
@@ -764,13 +798,14 @@
   // edit gives them back changed, in that order, or null for no change. None given changes nothing. A change that
   // alters nothing sends no store notice, so nothing holding pieces can be told of new ones: an edited piece equal to
   // the one given is not written, so it stays the same object, and when none changes the tree stays. piecesChange is
-  // told every piece given, changed or not: a linked block given whole is edited whole.
-  function editPieces(state, ids, edit) {
+  // told every piece given, changed or not: a linked block given whole is edited whole. A caller editing only part of
+  // the selection passes the whole of it as selectedIds, which a refusal's words read.
+  function editPieces(state, ids, edit, selectedIds) {
     const given = state.pieces.filter(isOneOf(ids));
     const edited = given.length ? edit(given) : null;
     if (!edited) return changeWith(state, {});
     const changed = edited.filter((p, i) => p !== given[i] && !isUnchanged(p, given[i]));
-    return piecesChange(state, changed, [], given.map((p) => p.id));
+    return piecesChange(state, changed, [], selectedIds || given.map((p) => p.id));
   }
 
   // As editPieces, edit also given the box around the given pieces. Pieces with no box (the library holds none of
@@ -800,7 +835,7 @@
   function moveBy(state, ids, dx, dy) {
     const whole = wholeGridIds(state, ids);
     if (!whole.size) return editPieces(state, ids, (given) => movePieces(given, dx, dy));
-    const change = editPieces(state, idsOutside(state, ids, whole), (given) => movePieces(given, dx, dy));
+    const change = editPieces(state, idsOutside(state, ids, whole), (given) => movePieces(given, dx, dy), ids);
     if (!change.ok || (!dx && !dy)) return change;
     const tree = withGridsMoved(change.tree, whole, dx, dy), { centre } = tree.layout, was = state.layout.centre;
     const tooBig = (centre.width !== was.width || centre.height !== was.height) && Q.borders.tooBig(centre.width, centre.height);
@@ -949,8 +984,12 @@
     removePieces,
     // Whole grids and Unlink (design §9.1)
     wholeGridIds,
+    // A grid that lays nothing goes with its definition (§7.4), whether a Delete, Change blocks or Remove sashing empties it.
+    withoutEmptyNodes,
     moveRefusal,
     unlinkPieces,
+    // Where Change is found (design §9.3)
+    changeableNode,
     // Moving and turning
     movePieces,
     rotatePieces,

@@ -1,4 +1,5 @@
-/* Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture. Pure: reads Q.sampleQuiltFiles. */
+/* Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture. Pure: reads Q.sampleQuiltFiles.
+ * A sample file is a format 2 file whose pieces are all loose in the layout's centre (scripts/sample-quilts/quiltfile.py keeps it so). */
 (function (Q) {
   'use strict';
 
@@ -6,12 +7,14 @@
   const SOLIDS_MESSAGE = 'A sample quilt holds solid colours only';
   const UNTITLED = 'Untitled quilt';
 
+  const loosePieces = (file) => file.layout.centre.pieces;
+
   // The sample quilts in list order, each with its name, its card line and its size and piece count.
   function cards(data = Q.sampleQuiltFiles) {
     return data.list.map(({ file, line }) => {
-      const sample = data.files[file];
-      const size = `${Q.cutPlan.formatInches(sample.quilt.width)} × ${Q.cutPlan.formatInches(sample.quilt.height)}`;
-      return { file, name: sample.name, line, facts: `${size} · ${sample.pieces.length} pieces` };
+      const sample = data.files[file], { width, height } = Q.layout.quiltSize(sample.layout);
+      const size = `${Q.cutPlan.formatInches(width)} × ${Q.cutPlan.formatInches(height)}`;
+      return { file, name: sample.name, line, facts: `${size} · ${loosePieces(sample).length} pieces` };
     });
   }
 
@@ -37,13 +40,12 @@
     return { fabricFor, made };
   }
 
-  // A file shape is built from its type and sizes when it is typed: a format 2 file holds a typed shape without its
-  // points, and a format 1 file's points must be the outline those sizes build.
-  const isTyped = (s) => (s.points ? Q.v1Upgrade.matchingParams(s) !== null : s.type !== 'custom');
+  // A format 2 file holds a typed shape by its type and sizes and a custom shape by its points.
+  const isTyped = (s) => s.type !== 'custom';
 
   // The library's own shape for each file shape the pieces use, by file id; new ones are listed in `made`.
   function shapesFor(state, file, uid) {
-    const used = new Set(file.pieces.map((p) => p.shapeId));
+    const used = new Set(loosePieces(file).map((p) => p.shapeId));
     const { shapeFor, outlineFor, made } = Q.quiltEdits.shapeMaker(state.shapes, uid);
     const ids = new Map(file.shapes.filter((s) => used.has(s.id)).map((s) => {
       const shape = isTyped(s) ? shapeFor(s.type, { ...s.params }, () => s.name) : outlineFor(s.points, s.name);
@@ -52,10 +54,10 @@
     return { ids, made };
   }
 
-  // The tree a sample lays: its pieces loose in an empty centre of the sample's size, in file order. The file is a format 1
-  // file, its pieces a list beside its quilt's size.
+  // The tree a sample lays: its pieces loose in an empty centre of the sample's size, in file order.
   function sampleTree(file, pieces) {
-    const tree = Q.layout.emptyTree(file.quilt.width, file.quilt.height);
+    const { width, height } = Q.layout.quiltSize(file.layout);
+    const tree = Q.layout.emptyTree(width, height);
     return { ...tree, layout: { ...tree.layout, centre: { ...tree.layout.centre, pieces } }, order: pieces.map((p) => p.id) };
   }
 
@@ -65,13 +67,13 @@
   // `state` and `file` are left alone, and the change holds copies of the file's objects, never the objects themselves.
   function changeFrom(state, file, uid) {
     if (state.pieces.length > 0) return { ok: false, message: EMPTY_QUILT_MESSAGE };
-    const fabricsUsed = new Set(file.pieces.map((p) => p.fabricId));
+    const fabricsUsed = new Set(loosePieces(file).map((p) => p.fabricId));
     const fileFabrics = file.fabrics.filter((f) => fabricsUsed.has(f.id));
     if (fileFabrics.some((f) => f.kind !== 'color')) return { ok: false, message: SOLIDS_MESSAGE };
     const shapes = shapesFor(state, file, uid);
     const { fabricFor, made: fabrics } = fabricMaker(state.fabrics, uid);
     const fabricIds = new Map(fileFabrics.map((f) => [f.id, fabricFor(f).id]));
-    const pieces = file.pieces.map((p) => ({
+    const pieces = loosePieces(file).map((p) => ({
       ...p,
       id: uid('pc'),
       shapeId: shapes.ids.get(p.shapeId),
@@ -90,14 +92,15 @@
   // The sample quilt drawn small for its card: one polygon per piece, in piece order, filled with its fabric's colour.
   function picture(file) {
     const esc = Q.markup.esc;
-    const shapes = new Map(file.shapes.map((s) => [s.id, s]));
+    const shapes = new Map(file.shapes.map((s) => [s.id, isTyped(s) ? { ...s, points: Q.geo.buildShape(s.type, s.params) } : s]));
     const colours = new Map(file.fabrics.map((f) => [f.id, f.color]));
-    const polygons = file.pieces.map((p) => {
+    const polygons = loosePieces(file).map((p) => {
       const points = Q.geo.pieceWorldPoints(p, shapes.get(p.shapeId)).map(([x, y]) => `${esc(Q.geo.round(x))},${esc(Q.geo.round(y))}`);
       const fill = colours.has(p.fabricId) ? colours.get(p.fabricId) : 'none';
       return `<polygon points="${points.join(' ')}" fill="${esc(fill)}"/>`;
     });
-    const viewBox = `0 0 ${esc(file.quilt.width)} ${esc(file.quilt.height)}`;
+    const { width, height } = Q.layout.quiltSize(file.layout);
+    const viewBox = `0 0 ${esc(width)} ${esc(height)}`;
     return `<svg viewBox="${viewBox}" aria-hidden="true" focusable="false">${polygons.join('')}</svg>`;
   }
 

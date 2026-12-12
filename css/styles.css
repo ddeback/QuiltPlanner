@@ -669,6 +669,12 @@ body.locked .piece { cursor: pointer; }
 .block-line, .grid-line { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .block-actions, .grid-actions { display: flex; gap: 6px; }
 .block-actions .btn, .grid-actions .btn { flex: 1; }
+/* A node's Change, leading the Grid section and listed in the Quilt panel: what the node is, in the text colour as the
+   thing named, and its button at the row's end. A long block name wraps rather than push the button off the panel. */
+.change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.change-row { display: flex; align-items: center; gap: 8px; }
+.change-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.change-row .btn { flex: none; }
 /* The canvas's dashed rectangle round a selected piece's placed block, in the selection colour, which the black-and-white
    view leaves alone. Never .sel-box: a move drag finds the selection box by that class. */
 .block-outline { fill: none; stroke: var(--select); stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }

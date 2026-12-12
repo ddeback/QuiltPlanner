@@ -1,5 +1,5 @@
-/* Borders and sashing: works out the change that adds a border round the quilt or sashing between its blocks, and the
- * centre once sashing is taken off. Pure functions of the quilt state; no DOM, no store. All lengths are in inches. */
+/* Borders and sashing: works out the change that adds a border round the quilt or sashing between its blocks, changes,
+ * removes or unlinks that sashing, and the centre once sashing is taken off. Pure functions of the quilt state; no DOM, no store. All lengths are in inches. */
 (function (Q) {
   'use strict';
 
@@ -9,10 +9,18 @@
   const MAX_NEW_PIECES = 5000;
   const PIECE_PREFIX = 'pc';   // what a piece's id starts with, as uid makes it
 
-  const plural = (n, one, many) => (n === 1 ? one : many.replace('N', n));
+  const SASHING_WIDTH_REFUSAL = 'Sashing width: ½″ to 24″';
+
+  // Q.blocks loads before this file and owns the words every Change's line is made of.
+  const { plural, sentences } = Q.blocks;
+  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
   const isWidth = (width) => typeof width === 'number' && Number.isFinite(width) && width >= MIN_WIDTH && width <= MAX_WIDTH;
   const isBlockCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BLOCKS;
+
+  // The refusal of a change that adds more than MAX_NEW_PIECES pieces, or null: Add sashing, Change sashing, Repeat and
+  // Change blocks refuse alike.
+  const newPiecesRefusal = (count) => (count > MAX_NEW_PIECES ? { ok: false, message: `That would add ${count} pieces: use fewer blocks` } : null);
 
   // The step "Snap every" must drop to so pieces a width apart stay on the grid; null when it can stay.
   function loweredSnapStep(step, width) {
@@ -124,19 +132,17 @@
 
   // Refusals that need only the dialog's answers, in the order the quilter is told them.
   function sashingAnswersRefusal({ cols, rows, width, cornerstones }) {
-    if (!isWidth(width)) return { ok: false, message: 'Sashing width: ½″ to 24″' };
+    if (!isWidth(width)) return { ok: false, message: SASHING_WIDTH_REFUSAL };
     if (!isBlockCount(cols) || !isBlockCount(rows)) return { ok: false, message: 'Blocks across and down: whole numbers from 1 to 100' };
     if (cols === 1 && rows === 1)
       return { ok: false, message: 'One block across and one down is the whole quilt: there is nothing to put sashing between' };
-    const count = newSashingCount(cols, rows, cornerstones);
-    if (count > MAX_NEW_PIECES) return { ok: false, message: `That would add ${count} pieces: use fewer blocks` };
-    return null;
+    return newPiecesRefusal(newSashingCount(cols, rows, cornerstones));
   }
 
   // ---------------------------------------------------------------- Add sashing (design §9.2)
   // The one refusal whose words depend on how the quilt is divided, so the dialog's line puts the division before it.
   const CROSSING = 'crossing';
-  const PIECED = 'pieced', ON_POINT = 'onPoint', LOOSE = 'loose';
+  const PIECED = 'pieced', ON_POINT = 'onPoint';
   // How near a grid's size must be to the centre's, and how far past it a loose piece may reach, for the grid to fill
   // the centre (§7.4).
   const FILL_SLACK = 0.01;
@@ -169,19 +175,19 @@
   const fillsCentre = (centre, grid, size) => centre.grids.length === 1 && grid.left === 0 && grid.top === 0 &&
     Math.abs(size.w - centre.width) <= FILL_SLACK && Math.abs(size.h - centre.height) <= FILL_SLACK;
 
-  // The refusal of a centre whose grids Add sashing cannot go on, or null. Two of the texts wait for milestone 2: on
-  // point will point at Change blocks, and a grid with sashing will open Change sashing instead.
+  // The refusal of a centre whose grids Add sashing cannot go on, or null (design §9.2). The Add sashing dialog opens
+  // Change sashing on a grid with sashing instead, so only a caller of the model meets that refusal.
   function gridRefusal(grids) {
     if (grids.length > 1) return { ok: false, message: 'Sashing goes on one grid of blocks: Unlink the others first' };
     const [grid] = grids;
     if (grid && grid.arrangement === ON_POINT)
-      return { ok: false, message: 'Sashing cannot go between blocks set on point: Unlink the grid first, or add a border instead' };
-    if (grid && grid.sashing) return { ok: false, message: 'These blocks have sashing already: to change it, select the whole grid and Unlink it' };
+      return { ok: false, message: 'Sashing cannot go between blocks set on point: use Change blocks to set them straight, or add a border instead' };
+    if (grid && grid.sashing) return { ok: false, message: 'These blocks have sashing already: to change it, click Change sashing' };
     return null;
   }
 
   // The readable items of loose pieces whose box reaches onto `area` ({ left, top, w, h }) by more than BESIDE_SLACK.
-  const looseOn = (items, { left, top, w, h }) => items.filter(({ piece, box }) => piece.origin.kind === LOOSE &&
+  const looseOn = (items, { left, top, w, h }) => items.filter(({ piece, box }) => Q.blocks.isLoose(piece) &&
     box.minX < left + w - BESIDE_SLACK && box.maxX > left + BESIDE_SLACK && box.minY < top + h - BESIDE_SLACK && box.maxY > top + BESIDE_SLACK);
 
   // The refusal naming these items' pieces for Show, in the words for one piece or for N; null when there are none.
@@ -203,8 +209,12 @@
   // new grid of the whole centre does; otherwise the centre grows to take the grid in, and never shrinks (§7.4).
   function centreSizeFor(centre, grid, cells, size) {
     if (!grid || fillsCentre(centre, grid, sashedSize(cells, 0))) return { width: size.w, height: size.h };
-    return { width: Math.max(centre.width, Q.geo.round(grid.left + size.w)), height: Math.max(centre.height, Q.geo.round(grid.top + size.h)) };
+    return centreGrownTo(centre, grid, size);
   }
+
+  // The centre's size once it has taken in a grid that lays `size` from its corner; it never shrinks.
+  const centreGrownTo = (centre, grid, size) =>
+    ({ width: Math.max(centre.width, Q.geo.round(grid.left + size.w)), height: Math.max(centre.height, Q.geo.round(grid.top + size.h)) });
 
   // The centre's loose pieces sorted once into a pieced grid of `cells` from the centre's corner by v0.7.1's rule
   // (Q.laying.cellOfBox): each cell holds its pieces in drawing order, measured from its corner, and a piece with no
@@ -271,10 +281,158 @@
     });
   }
 
+  // ---------------------------------------------------------------- Change, Remove and Unlink sashing (design §9.3)
+  const STRIP = 'strip', CORNERSTONE = 'cornerstone';
+  const GRID_GONE = 'Those blocks are no longer in the quilt';
+  const NO_SASHING = 'These blocks have no sashing: to put some between them, click Add sashing';
+
+  // { grid, cells } of the grid with sashing the id names, cells being its blocks' count and size as Q.laying.sashing
+  // takes them; else { refusal } saying why not.
+  function sashedGridOf(state, gridId) {
+    const grid = state.layout.centre.grids.find((g) => g.id === gridId);
+    const [place] = grid ? Q.layout.placesOf(grid, definitionOf(state, grid)) : [];
+    if (!place) return { refusal: { ok: false, message: GRID_GONE } };
+    if (!grid.sashing) return { refusal: { ok: false, message: NO_SASHING } };
+    return { grid, cells: { across: grid.across, down: grid.down, w: place.w, h: place.h } };
+  }
+
+  // The fabric a field takes under an answer: undefined keeps what the field has, null is Choose later, a string is a
+  // fabric the quilt holds (one it lacks means Choose later too).
+  const answeredFabric = (state, kept, answer) => (answer === undefined ? kept : knownFabric(state, answer));
+
+  // A slot's own entry without the fabric and print placement a quilter gave it, so its field's fabric shows.
+  const unstyled = (entry) => (Q.blocks.hasOwnFabric(entry) ? { id: entry.id } : entry);
+
+  // The sashing's own entries once it lays `laid` (Q.laying.sashing's answer for the new width and cornerstones): a slot
+  // that stays keeps its entry, and its fabric and print placement unless its kind's fabric was answered (`answered`,
+  // by kind); a new slot gets a new id. { own, added, gone }, the ids of the slots that appear and of those that go.
+  // `own` is the sashing's own object when nothing in it changes.
+  function ownAfter(state, was, laid, answered, uid) {
+    const own = {}, added = [];
+    for (const { key, kind } of laid) {
+      const entry = was.own[key];
+      if (entry) {
+        own[key] = answered[kind] ? unstyled(entry) : entry;
+      } else {
+        own[key] = { id: Q.layout.freshId(state, uid) };
+        added.push(own[key].id);
+      }
+    }
+    const gone = Object.keys(was.own).filter((key) => !hasOwn(own, key)).map((key) => was.own[key].id);
+    const isSame = !added.length && !gone.length && laid.every(({ key }) => own[key] === was.own[key]);
+    return { own: isSame ? was.own : own, added, gone };
+  }
+
+  // How many slots of this kind that stay hold a fabric other than `fabric`, or a print placement, of their own, which
+  // the fabric chosen for their kind takes from them (as Change blocks counts them).
+  const overriddenCount = (was, laid, kind, fabric) => laid.filter(({ key, kind: laidKind }) =>
+    laidKind === kind && was.own[key] && Q.blocks.isOverridden(was.own[key], fabric)).length;
+
+  // The line's note on the strips a tick or untick of Cornerstones replaces that held a fabric or print placement of
+  // their own, which goes with them; null when none did. The cornerstones an untick takes go with the box unticked.
+  function lostStripsNote(grid, cells, own) {
+    const was = grid.sashing.own, lost = Q.laying.sashing(grid, cells.w, cells.h).filter(({ key, kind }) =>
+      kind === STRIP && !hasOwn(own, key) && was[key] && Q.blocks.hasOwnFabric(was[key])).length;
+    return lost ? plural(lost, '1 sashing strip with its own fabric will lose it', 'N sashing strips with their own fabric will lose it') : null;
+  }
+
+  // The line's notes on what the answered fabrics take from slots that chose their own, strips first.
+  function overrideNotes(was, laid, answered, fabrics) {
+    const strips = answered[STRIP] ? overriddenCount(was, laid, STRIP, fabrics.fabric) : 0;
+    const corners = answered[CORNERSTONE] ? overriddenCount(was, laid, CORNERSTONE, fabrics.cornerFabric) : 0;
+    return [
+      strips && plural(strips, '1 strip with its own fabric will take this one too', 'N strips with their own fabric will take this one too'),
+      corners && plural(corners, '1 cornerstone with its own fabric will take this one too', 'N cornerstones with their own fabric will take this one too'),
+    ].filter(Boolean);
+  }
+
+  // The centre's size once a grid that laid `was` ({ w, h }) from its corner now lays `size` (§7.4): a grid that filled
+  // the centre keeps filling it, unless a loose piece lies past its new size; otherwise the centre only grows.
+  function centreSizeAfter(state, grid, was, size) {
+    const { centre } = state.layout, keptIds = new Set(centre.pieces.map((piece) => piece.id));
+    const isFilled = fillsCentre(centre, grid, was) && !hasLoosePiecePast(state, keptIds, size.w, size.h);
+    return isFilled ? { width: size.w, height: size.h } : centreGrownTo(centre, grid, size);
+  }
+
+  // Changes a grid's sashing as the Change sashing dialog's answers say: { width, cornerstones, fabricId, cornerFabricId }.
+  // A width or cornerstones left undefined stays; a fabric left undefined keeps each strip's or cornerstone's own, null
+  // is Choose later, and a fabric the quilt holds goes to every one of that kind whatever it had (§9.3). Slots that stay
+  // keep their ids, fabrics and print placements; the slots a width or a cornerstone change adds sit just above the
+  // grid's topmost piece. Loose pieces never move, and the line counts those over the grid. The change carries
+  // `line` (what it takes and leaves, in sentences), `pieceIds` (the loose pieces the line counts, for Show) and, when
+  // it changes nothing, `unchanged`; it carries layout: false when it lays no slot new and moves none, so it applies on
+  // a locked quilt. Only a new width keeps to ½″ to 24″: Resize scales the sashing past that range.
+  function changeSashing(state, gridId, answers, uid) {
+    const found = sashedGridOf(state, gridId);
+    if (found.refusal) return found.refusal;
+    const { grid, cells } = found, was = grid.sashing, { centre } = state.layout;
+    const isNewWidth = answers.width !== undefined && answers.width !== was.width;
+    if (isNewWidth && !isWidth(answers.width)) return { ok: false, message: SASHING_WIDTH_REFUSAL };
+    const width = isNewWidth ? answers.width : was.width;
+    const cornerstones = answers.cornerstones === undefined ? was.cornerstones : Boolean(answers.cornerstones);
+
+    const laid = Q.laying.sashing({ ...grid, sashing: { width, cornerstones } }, cells.w, cells.h);
+    const answered = { [STRIP]: answers.fabricId !== undefined, [CORNERSTONE]: cornerstones && answers.cornerFabricId !== undefined };
+    const fabrics = {
+      fabric: answeredFabric(state, was.fabric, answers.fabricId),
+      cornerFabric: cornerstones ? answeredFabric(state, was.cornerFabric, answers.cornerFabricId) : null,
+    };
+    const slots = ownAfter(state, was, laid, answered, uid);
+    const sashing = { width, fabric: fabrics.fabric, cornerstones, cornerFabric: fabrics.cornerFabric, own: slots.own };
+    const isUnchanged = width === was.width && cornerstones === was.cornerstones && fabrics.fabric === was.fabric &&
+      fabrics.cornerFabric === was.cornerFabric && slots.own === was.own;
+    if (isUnchanged) return Q.blocks.unchangedChange(state);
+
+    const isResized = width !== was.width, size = sashedSize(cells, width);
+    const sized = isResized ? { ...centre, ...centreSizeAfter(state, grid, sashedSize(cells, was.width), size) } : centre;
+    const layout = { ...state.layout, centre: { ...sized, grids: centre.grids.map((g) => (g === grid ? { ...grid, sashing } : g)) } };
+    const quilt = Q.layout.quiltSize(layout);
+    const sizeRefused = (isResized ? tooBig(quilt.width, quilt.height) : null) || newPiecesRefusal(slots.added.length);
+    if (sizeRefused) return sizeRefused;
+    const tree = { blocks: state.blocks, layout, order: Q.blocks.gridOrderAfter(state.order, grid, slots) };
+    const tooMany = slots.added.length ? Q.quiltEdits.countRefusal(Q.layout.view(tree, state.shapes), state) : null;
+    if (tooMany) return { ok: false, message: tooMany };
+
+    const staying = isResized ? looseOn(Q.quiltChecks.readable(state), { left: grid.left, top: grid.top, ...size }) : [];
+    const notes = overrideNotes(was, laid, answered, fabrics);
+    const lost = slots.gone.length ? lostStripsNote(grid, cells, slots.own) : null;
+    if (lost) notes.push(lost);
+    if (staying.length) notes.push(plural(staying.length, '1 piece over the blocks stays where it is', 'N pieces over the blocks stay where they are'));
+    const snapStep = isResized ? loweredSnapStep(state.quilt.snapStep, width) : null;
+    const isRelaid = isResized || slots.added.length > 0 || slots.gone.length > 0;
+    return Q.quiltEdits.changeWith(state, {
+      quilt: snapStep === null ? {} : { snapStep },
+      tree,
+      added: slots.added,
+      line: sentences(notes),
+      pieceIds: staying.map((it) => it.piece.id),
+      ...(isRelaid ? {} : { layout: false }),
+    });
+  }
+
+  // Takes the sashing off a grid and closes the gaps (design §9.3): a block grid keeps its place; a pieced grid returns
+  // its pieces to the centre, ids and drawing order kept; the centre follows §7.4. A grid the sashing alone kept, its
+  // blocks all deleted, then lays nothing and goes with its definition. The tree a Delete of every strip and cornerstone
+  // makes. It mints no id, so it takes no uid.
+  function removeSashing(state, gridId) {
+    const found = sashedGridOf(state, gridId);
+    if (found.refusal) return found.refusal;
+    const { grid } = found, { centre } = state.layout, gone = new Set(Object.values(grid.sashing.own).map((entry) => entry.id));
+    const tidy = Q.quiltEdits.withoutEmptyNodes(state.blocks, centre.grids.map((g) => (g === grid ? { ...grid, sashing: null } : g)));
+    for (const id of tidy.gone) gone.add(id);
+    const order = state.order.filter((id) => !gone.has(id));
+    const closed = gapsClosed(state, { ...centre, grids: tidy.grids });
+    return Q.quiltEdits.changeWith(state, { tree: { blocks: tidy.blocks, layout: { ...state.layout, centre: closed }, order } });
+  }
+
+  // Unlink of the sashing (design §9.3) is Unlink of the whole grid, since the gaps exist only while the sashing does;
+  // its change carries the line that says what it takes.
+  const unlinkSashing = (state, gridId, uid) => Q.blocks.unlinkGrid(state, gridId, uid);
+
   // ---------------------------------------------------------------- sashing taken off (design §9.3, Remove sashing)
   // True when a loose piece of the centre among keptIds, by its readable box in the view, reaches past w × h.
   function hasLoosePiecePast(state, keptIds, w, h) {
-    const loose = state.pieces.filter((piece) => piece.origin.kind === LOOSE && keptIds.has(piece.id));
+    const loose = state.pieces.filter((piece) => Q.blocks.isLoose(piece) && keptIds.has(piece.id));
     return Q.quiltChecks.readable({ ...state, pieces: loose }).some(({ box }) => box.maxX > w + FILL_SLACK || box.maxY > h + FILL_SLACK);
   }
 
@@ -314,6 +472,9 @@
   Q.borders = {
     addBorder,
     addSashing,
+    changeSashing,
+    removeSashing,
+    unlinkSashing,
     // The dialog's line reads how Add sashing divides the quilt, whether the counts are typed, and the refusal kind
     // that depends on them.
     asksForCounts,
@@ -321,9 +482,14 @@
     CROSSING,
     // Q.quiltEdits' piecesChange closes the gaps of the sashing a Delete takes off by it.
     gapsClosed,
+    // Q.blocks' Change blocks sizes the centre, and counts the loose pieces over the blocks, by the rules Change sashing
+    // does (§7.4).
+    centreSizeAfter,
+    looseOn,
     piecesBox,
     // The limits Repeat (Q.blocks) shares with Sashing, so the two tools refuse alike.
     tooBig,
+    newPiecesRefusal,
     MAX_BLOCKS,
     MAX_NEW_PIECES,
     // Repeat's plain blocks and setting triangles take their fabric as a border's strips and the sashing take theirs.
