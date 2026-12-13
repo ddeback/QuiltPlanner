@@ -607,9 +607,9 @@
   function unlinkGrid(state, gridId, uid) {
     const { centre } = state.layout, grid = centre.grids.find((g) => g.id === gridId);
     if (!grid) return Q.quiltEdits.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
-    const inset = Q.layout.bordersWidth(state.layout.borders), laid = state.pieces.filter((piece) => piece.origin.node === gridId);
+    const laid = state.pieces.filter((piece) => piece.origin.node === gridId), laidInCentre = Q.layout.piecesInCentre(state.layout, laid);
     const { shapeIdOf, made } = Q.quiltEdits.libraryShapes(state, laid, uid);
-    const freed = laid.map((piece) => ({ ...storedFrom(piece, inset, inset), shapeId: shapeIdOf(piece) }));
+    const freed = laid.map((piece, i) => ({ ...storedFrom(laidInCentre[i], 0, 0), shapeId: shapeIdOf(piece) }));
     const grids = centre.grids.filter((g) => g !== grid);
     const isNamed = (definition) => grids.some((g) => g.block === definition.id);
     const blocks = definitionsOf(state).filter((definition) => definition.id !== grid.block || isNamed(definition));
@@ -925,7 +925,7 @@
     const tooMany = ids.added.length > ids.gone.length && Q.quiltEdits.countRefusal(Q.layout.view(tree, state.shapes), state);
     if (tooMany) return refusal(tooMany);
     const isGone = !tidy.grids.includes(nextGrid);
-    const items = isGone ? [] : Q.borders.looseInCentre(state);
+    const items = isGone ? [] : Q.layout.looseInCentre(state);
     const overIds = Q.borders.looseOn(items, { left: nextGrid.left, top: nextGrid.top, ...size }).map((item) => item.piece.id);
     const notes = changeNotes({ ...facts, overCount: overIds.length });
     return Q.quiltEdits.changeWith(state, {

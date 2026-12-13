@@ -304,17 +304,16 @@
 
   // ---------------------------------------------------------------- where Change is found (design §9.3)
 
-  // The Change dialog of each node: a border, and a grid's sashing and its blocks.
-  const BORDER = 'border';
-  const CHANGE_TOOLS = { [BORDER]: 'changeBorder', sashing: 'changeSashing', blocks: 'changeBlocks' };
+  // The Change dialog of each kind of node (Q.quiltEdits.changeableNode): a border, and a grid's sashing and its blocks.
+  const CHANGE_TOOLS = { border: 'changeBorder', sashing: 'changeSashing', blocks: 'changeBlocks' };
   const SASHING_NAME = 'Sashing', TRIANGLES_NAME = 'Setting triangles';
 
-  // A node's Change as the side panel and the Quilt panel offer it: { tool, border, name, label } for a border, by its
-  // index, and { tool, gridId, name, label } for a grid's sashing or blocks. `name` says what the node is, and the
+  // A node's Change as the side panel and the Quilt panel offer it: { tool, node, name, label }, node the one string the
+  // view names it by (a grid's id, or 'border:<i>'), which the tool opens on. `name` says what the node is, and the
   // label is its button's, the dialog's title ("Change sashing…").
-  function nodeChange({ node, gridId, border }, name) {
-    const tool = CHANGE_TOOLS[node], label = `${TOOLS[tool].words.title}…`;
-    return node === BORDER ? { tool, border, name, label } : { tool, gridId, name, label };
+  function nodeChange({ kind, node }, name) {
+    const tool = CHANGE_TOOLS[kind];
+    return { tool, node, name, label: `${TOOLS[tool].words.title}…` };
   }
 
   // A border's name counts from the inside (design §9.3): "Inner border", "Border 2 of 4, from the inside", "Outer
@@ -324,7 +323,8 @@
     if (index === 0) return 'Inner border';
     return index === count - 1 ? 'Outer border' : `Border ${index + 1} of ${count}, from the inside`;
   }
-  const borderChange = (state, index) => nodeChange({ node: BORDER, border: index }, borderName(index, state.layout.borders.length));
+  const borderChange = (state, node) =>
+    nodeChange({ kind: 'border', node }, borderName(Q.layout.borderIndexOf(node), state.layout.borders.length));
 
   const definitionOf = (state, grid) => state.blocks.find((definition) => definition.id === grid.block);
 
@@ -340,9 +340,9 @@
   function selectionChange(state, ids) {
     const found = Q.quiltEdits.changeableNode(state, ids);
     if (!found) return null;
-    if (found.node === BORDER) return borderChange(state, found.border);
-    if (found.node === 'sashing') return nodeChange(found, SASHING_NAME);
-    const given = new Set(ids), grid = gridOf(state, found.gridId);
+    if (found.kind === 'border') return borderChange(state, found.node);
+    if (found.kind === 'sashing') return nodeChange(found, SASHING_NAME);
+    const given = new Set(ids), grid = gridOf(state, found.node);
     const isTrianglesOnly = state.pieces.every((piece) => !given.has(piece.id) || piece.origin.kind === 'triangle');
     return nodeChange(found, isTrianglesOnly ? TRIANGLES_NAME : blocksName(definitionOf(state, grid), grid));
   }
@@ -354,11 +354,11 @@
     const grids = state.layout.centre.grids.flatMap((grid) => {
       const definition = grid.arrangement === PIECED ? null : definitionOf(state, grid);
       return [
-        ...(grid.sashing ? [nodeChange({ node: 'sashing', gridId: grid.id }, SASHING_NAME)] : []),
-        ...(definition ? [nodeChange({ node: 'blocks', gridId: grid.id }, blocksName(definition, grid))] : []),
+        ...(grid.sashing ? [nodeChange({ kind: 'sashing', node: grid.id }, SASHING_NAME)] : []),
+        ...(definition ? [nodeChange({ kind: 'blocks', node: grid.id }, blocksName(definition, grid))] : []),
       ];
     });
-    return grids.concat(state.layout.borders.map((border, index) => borderChange(state, index)));
+    return grids.concat(state.layout.borders.map((border, index) => borderChange(state, Q.layout.BORDER_NODE + index)));
   }
 
   const borderText = (state, raw) => borderLine(state, raw).text;
@@ -489,23 +489,23 @@
       change: (state) => Q.borders.addBorder(state,
         { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null }, Q.store.uid),
     },
-    // The border is kept in ui.border, its index, while the dialog is open.
+    // A Change dialog's node is kept in ui.node while it is open; Change border works on its border's index.
     changeBorder: {
       dialog: 'border',
       words: { title: 'Change border', go: 'Apply' },
       isFabricEdit: true,
-      start(state, { border: index }) {
-        const border = state.layout.borders[index];
-        ui.border = index;
+      start(state, { node }) {
+        const border = state.layout.borders[Q.layout.borderIndexOf(node)];
+        ui.node = node;
         el('border-width').value = widthText(border);
         fillNodeFabric(el('border-fabric'), state.fabrics, border.fabric, Object.values(border.own));
         el('border-actions').hidden = false;
       },
-      line: (state) => changeBorderLine(state, ui.border, borderForm()),
-      change: (state) => Q.borders.changeBorder(state, ui.border, changeBorderAnswers(state, ui.border, borderForm())),
-      remove: (state) => Q.borders.removeBorder(state, ui.border),
+      line: (state) => changeBorderLine(state, openBorder(), borderForm()),
+      change: (state) => Q.borders.changeBorder(state, openBorder(), changeBorderAnswers(state, openBorder(), borderForm())),
+      remove: (state) => Q.borders.removeBorder(state, openBorder()),
       removed: 'removeBorder',
-      unlink: (state) => Q.borders.unlinkBorder(state, ui.border, Q.store.uid),
+      unlink: (state) => Q.borders.unlinkBorder(state, openBorder(), Q.store.uid),
     },
     // On loose pieces the counts start empty, for the quilter to type. On a grid the sashing goes between its own blocks,
     // so its counts are shown in the line, not as boxes to type in. A grid with sashing already has it changed instead
@@ -514,7 +514,7 @@
       words: { title: 'Add sashing', go: 'Add sashing' },
       instead(state) {
         const { grids } = state.layout.centre;
-        return grids.length === 1 && grids[0].sashing ? { tool: 'changeSashing', options: { gridId: grids[0].id } } : null;
+        return grids.length === 1 && grids[0].sashing ? { tool: 'changeSashing', options: { node: grids[0].id } } : null;
       },
       start(state) {
         const isTyped = Q.borders.asksForCounts(state), cells = isTyped ? null : Q.borders.sashingCells(state, {});
@@ -537,9 +537,9 @@
       dialog: 'sashing',
       words: { title: 'Change sashing', go: 'Apply' },
       isFabricEdit: true,
-      start(state, { gridId }) {
-        const grid = gridOf(state, gridId), { sashing } = grid;
-        ui.gridId = gridId;
+      start(state, { node }) {
+        const grid = gridOf(state, node), { sashing } = grid;
+        ui.node = node;
         el('sashing-cols').closest('.row').hidden = true;
         el('sashing-width').value = widthText(sashing);
         el('sashing-cornerstones').checked = sashing.cornerstones;
@@ -549,11 +549,11 @@
         el('sashing-actions').hidden = false;
         el('sashing-unlink').hidden = grid.arrangement === PIECED;
       },
-      line: (state) => changeSashingLine(state, ui.gridId, sashingForm()),
-      change: (state) => Q.borders.changeSashing(state, ui.gridId, changeSashingAnswers(state, ui.gridId, sashingForm()), Q.store.uid),
-      remove: (state) => Q.borders.removeSashing(state, ui.gridId),
+      line: (state) => changeSashingLine(state, ui.node, sashingForm()),
+      change: (state) => Q.borders.changeSashing(state, ui.node, changeSashingAnswers(state, ui.node, sashingForm()), Q.store.uid),
+      remove: (state) => Q.borders.removeSashing(state, ui.node),
       removed: 'removeSashing',
-      unlink: (state) => Q.borders.unlinkSashing(state, ui.gridId, Q.store.uid),
+      unlink: (state) => Q.borders.unlinkSashing(state, ui.node, Q.store.uid),
     },
     resize: {
       start(state) {
@@ -586,9 +586,9 @@
       dialog: 'repeat',
       words: { title: 'Change blocks', go: 'Apply' },
       isFabricEdit: true,
-      start(state, { gridId }) {
-        const grid = gridOf(state, gridId), isOnPoint = grid.arrangement === ON_POINT;
-        ui.gridId = gridId;
+      start(state, { node }) {
+        const grid = gridOf(state, node), isOnPoint = grid.arrangement === ON_POINT;
+        ui.node = node;
         el('repeat-across').value = String(grid.across);
         el('repeat-down').value = String(grid.down);
         el('repeat-setting').value = isOnPoint ? ON_POINT : 'straight';
@@ -599,14 +599,16 @@
         el('repeat-actions').hidden = false;
         showRepeatChoices();
       },
-      line: (state) => changeBlocksLine(state, ui.gridId, repeatForm()),
-      change: (state) => Q.blocks.changeBlocks(state, ui.gridId, changeBlocksAnswers(repeatForm()), Q.store.uid),
-      unlink: (state) => Q.blocks.unlinkGrid(state, ui.gridId, Q.store.uid),
+      line: (state) => changeBlocksLine(state, ui.node, repeatForm()),
+      change: (state) => Q.blocks.changeBlocks(state, ui.node, changeBlocksAnswers(repeatForm()), Q.store.uid),
+      unlink: (state) => Q.blocks.unlinkGrid(state, ui.node, Q.store.uid),
     },
   };
 
   // Set by init: the app's follow-ups and the open dialog's state.
   let ui = null;
+  // The index of the border the open Change border dialog works on.
+  const openBorder = () => Q.layout.borderIndexOf(ui.node);
 
   // A refusal turns the refusal colour, and marks the dialog's boxes invalid, only once the quilter has typed in this
   // opening. Apply waits on a refusal and on a quiet line.
@@ -678,8 +680,8 @@
     if (target.matches(BOX)) target.select();
   }
 
-  // options: what the tool needs beyond the quilt: Repeat's { pieceIds }, the pieces to repeat; Change border's
-  // { border }, the index of the border it changes; Change sashing's and Change blocks' { gridId }, the grid. A tool whose `instead` names another for this quilt opens that one. Every tool is a
+  // options: what the tool needs beyond the quilt: Repeat's { pieceIds }, the pieces to repeat; a Change tool's { node },
+  // the node it changes as the view names it ('border:<i>' or a grid's id). A tool whose `instead` names another for this quilt opens that one. Every tool is a
   // layout edit, so none opens while the layout is locked but a Change dialog, which then opens with only its fabric
   // lists to answer (design §9.3).
   function open(tool, options) {
@@ -719,8 +721,7 @@
       if (dialog.open || dialogOf(ui.tool) !== name) return;
       clearTimeout(ui.timer);
       ui.repeatIds = null;
-      ui.border = null;
-      ui.gridId = null;
+      ui.node = null;
     });
     control(name, 'go').addEventListener('click', apply);
     if (show) {
@@ -765,7 +766,7 @@
   // select(pieceIds) shows pieces as the cutting guide's Show does; afterChange(change, opener) follows an applied change,
   // opener being the control that had the focus when the dialog opened, which the change may have taken off the page.
   function init({ select, afterChange }) {
-    ui = { select, afterChange, tool: null, typed: false, timer: 0, pieceIds: null, repeatIds: null, border: null, gridId: null, opener: null };
+    ui = { select, afterChange, tool: null, typed: false, timer: 0, pieceIds: null, repeatIds: null, node: null, opener: null };
     for (const dialog of new Set(Object.keys(TOOLS).map(dialogOf))) bindDialog(dialog);
     bindBorderChoices();
     bindSashingChoices();

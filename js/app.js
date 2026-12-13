@@ -601,7 +601,7 @@
     const { locked } = S();
     if (locked && !changes.length) return '';
     const list = changes.length
-      ? `<ul class="change-list">${changes.map((change) => `<li>${changeRowHtml(change, `q-${change.tool}-${nodeKey(change)}`)}</li>`).join('')}</ul>`
+      ? `<ul class="change-list">${changes.map((change) => `<li>${changeRowHtml(change, `q-${change.tool}-${change.node}`)}</li>`).join('')}</ul>`
       : '';
     const tools = locked ? '' : `
         <button class="btn block" id="q-border" data-tool="border">Add a border</button>
@@ -613,28 +613,20 @@
       </section>`;
   }
 
-  // What tells a node's Change from the others' of its tool (Q.quiltTools.changeList): a border's index, else its grid's id.
-  const isBorderChange = (change) => change.border !== undefined;
-  const nodeKey = (change) => (isBorderChange(change) ? change.border : change.gridId);
-
   // A node's Change as a row: what the node is, and the button that opens its dialog (design §9.3). The button is
   // described by the name, which alone tells two grids' Change blocks… apart, and carries the node its dialog opens on.
   // Its id stays the node's across the panel's rebuilds, so the focus can come back to it (refocusNoteSection).
   function changeRowHtml(change, id) {
-    const { tool, name, label } = change;
-    const node = isBorderChange(change) ? `data-border="${esc(change.border)}"` : `data-grid="${esc(change.gridId)}"`;
+    const { tool, node, name, label } = change;
     return `<div class="change-row">
         <span class="change-name" id="${esc(id)}-name">${esc(name)}</span>
-        <button class="btn sm" id="${esc(id)}" data-change="${esc(tool)}" ${node} aria-describedby="${esc(id)}-name">${esc(label)}</button>
+        <button class="btn sm" id="${esc(id)}" data-change="${esc(tool)}" data-node="${esc(node)}" aria-describedby="${esc(id)}-name">${esc(label)}</button>
       </div>`;
   }
 
   // Each Change button opens its node's dialog, while the layout is locked too.
   function bindChangeButtons(box) {
-    for (const b of $$('[data-change]', box)) {
-      const options = b.dataset.border === undefined ? { gridId: b.dataset.grid } : { border: Number(b.dataset.border) };
-      b.addEventListener('click', () => Q.quiltTools.open(b.dataset.change, options));
-    }
+    for (const b of $$('[data-change]', box)) b.addEventListener('click', () => Q.quiltTools.open(b.dataset.change, { node: b.dataset.node }));
   }
 
   function bindQuilt() {
@@ -838,7 +830,8 @@
       const link = piece.block, placed = link && byDefinition.get(link.id);
       const block = placed && placed.get(link.placed);
       if (block) selectedCount.set(block, (selectedCount.get(block) || 0) + 1);
-      // A grid's plain blocks, setting triangles and sashing go with its blocks, as the Grid section says.
+      // A grid's plain blocks, setting triangles and sashing go with its blocks, as the Grid section says; a border's strips
+      // with their border.
       else if (!LAID_KINDS.has(piece.origin.kind)) plain++;
     }
     const touched = [...selectedCount.keys()];
@@ -914,7 +907,7 @@
   // A piece a grid lays moves only with its whole grid (design §9.1), so a selection touching a grid offers Select the
   // whole grid, which only selects; one holding every piece of the grids it touches says so. The section is led by what
   // laid the selection, with its Change (design §9.3), when the selection is of one node's pieces.
-  const LAID_KINDS = new Set(['plain', 'triangle', 'strip', 'cornerstone']);
+  const LAID_KINDS = new Set(['plain', 'triangle', 'strip', 'cornerstone', 'border']);
   const selectGridButton = (count) => ({ id: 's-select-grid', label: count === 1 ? 'Select the whole grid' : `Select the ${count} whole grids` });
 
   // The grids the selection holds pieces of, by id, in the centre's order.
@@ -962,14 +955,14 @@
 
   // ---------------------------------------------------------------- the side panel's Border section
   // A border's strips stay where it lays them (design §9.4), so a selection holding one is led to its border's Change:
-  // here when the selection is that border's strips alone, else in the Quilt panel, which lists every border's.
-  const BORDERS_REACHED = 'These strips stay where their borders lay them: to change a border, click Change border in the Quilt panel.';
+  // here when the selection is that border's strips alone, else in the Quilt panel, which lists every border's
+  // (Q.quiltEdits.BORDERS_REACHED).
 
   // The Border section's { line, buttons, change }, or null when the selection holds no border strip.
   function borderNote(sel) {
-    if (!sel.some((piece) => Q.layout.borderIndexOf(piece.origin.node) >= 0)) return null;
+    if (!sel.some((piece) => piece.origin.kind === 'border')) return null;
     const change = Q.quiltTools.selectionChange(S(), sel.map((piece) => piece.id));
-    return change ? { line: '', buttons: [], change } : { line: BORDERS_REACHED, buttons: [] };
+    return change ? { line: '', buttons: [], change } : { line: Q.quiltEdits.BORDERS_REACHED, buttons: [] };
   }
 
   // The Block, Grid and Border sections' buttons, and the Change buttons, rebuild the side panel (Unlink and the Select

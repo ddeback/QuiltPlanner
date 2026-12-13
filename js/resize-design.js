@@ -77,7 +77,7 @@
     if (Math.min(centre.width, centre.height) >= min) return null;
     const was = state.layout.centre, side = state.quilt.width * min / Math.min(was.width, was.height);
     const f = Q.cutPlan.formatInches, eighths = Math.ceil(Q.geo.round(side * 8));
-    return refusal(`The borders would take ${f(2 * Q.layout.bordersWidth(layout.borders))}: the quilt must be at least ${f(eighths / 8)} wide`);
+    return refusal(Q.quiltEdits.bordersTakeText(f(2 * Q.layout.bordersWidth(layout.borders)), f(eighths / 8), 'wide', 'would take'));
   }
 
   // The quilt scaled so it comes out the width typed, in one pass (design §9.2): the definitions, the borders, the

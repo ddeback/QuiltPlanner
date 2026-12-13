@@ -31,19 +31,48 @@
 
   // ---------------------------------------------------------------- the centre's frame
   // The tree keeps the centre's loose pieces and grids measured from the centre's own corner; the view lays them inside
-  // the borders (Q.laying.inBorders). These take a place on the quilt, where the view draws it, back to the centre.
-  // bordersWidth is what the borders take on one side, of a layout's or of the ones a resize would give it.
+  // the borders. toQuilt and toCentre are the one conversion between the two: nothing else adds or takes away the
+  // borders' widths from a place. bordersWidth is what the borders take on one side, of a layout's or of the ones a
+  // resize would give it.
   const bordersWidth = (borders) => borders.reduce((sum, border) => sum + border.width, 0);
-  const inCentre = (layout, length) => (layout.borders.length ? Q.geo.round(length - bordersWidth(layout.borders)) : length);
+
+  // Where a centre length shows on the quilt: rounded once per border, as the borders' strips are laid.
+  const toQuilt = (borders, length) => Q.laying.inBorders(borders, length);
+
+  // Where a quilt length is stored in the centre. A place the edit left (`was` shows at `length`) keeps its stored value,
+  // unrounded, so an unmoved piece never drifts by the rounding.
+  function toCentre(borders, length, was) {
+    if (was !== undefined && toQuilt(borders, was) === length) return was;
+    return borders.length ? Q.geo.round(length - bordersWidth(borders)) : length;
+  }
+
+  const inCentre = (layout, length) => toCentre(layout.borders, length);
 
   // View pieces measured in the centre, as new objects; the same array when there is no border.
   const piecesInCentre = (layout, pieces) => (layout.borders.length
     ? pieces.map((piece) => ({ ...piece, x: inCentre(layout, piece.x), y: inCentre(layout, piece.y) }))
     : pieces);
 
+  // The readable items (Q.quiltChecks.readable's, measured on the quilt) of the centre's loose pieces among `items`, as
+  // { piece, box } with the box measured in the centre as the tree stores it: it moves as inCentre moves its
+  // piece's place, so no piece is copied and measured again. A grid's place is in the centre too, so this is what lies
+  // on it.
+  function looseItemsInCentre(layout, items) {
+    const loose = items.filter(({ piece }) => Q.blocks.isLoose(piece));
+    if (!layout.borders.length) return loose;
+    return loose.map(({ piece, box }) => {
+      const dx = inCentre(layout, piece.x) - piece.x, dy = inCentre(layout, piece.y) - piece.y;
+      return { piece, box: { ...box, minX: box.minX + dx, maxX: box.maxX + dx, minY: box.minY + dy, maxY: box.maxY + dy } };
+    });
+  }
+
+  // The same for a state that has not measured its pieces: only the loose pieces are measured.
+  const looseInCentre = (state) =>
+    looseItemsInCentre(state.layout, Q.quiltChecks.readable({ ...state, pieces: state.pieces.filter(Q.blocks.isLoose) }));
+
   // The grid at the place the view lays it: inside the borders. The grid itself with none.
   const gridInQuilt = (borders, grid) => (borders.length
-    ? { ...grid, left: Q.laying.inBorders(borders, grid.left), top: Q.laying.inBorders(borders, grid.top) }
+    ? { ...grid, left: toQuilt(borders, grid.left), top: toQuilt(borders, grid.top) }
     : grid);
 
   // The places of a grid's cells where the view lays them (placesOf, inside the borders), for edits that read its view
@@ -77,7 +106,7 @@
   function framedPieceView(piece, borders, frame) {
     const kept = framedPieceViews.get(piece);
     if (kept && kept.frame === frame) return kept.shown;
-    const shown = { origin: LOOSE_ORIGIN, ...piece, x: Q.laying.inBorders(borders, piece.x), y: Q.laying.inBorders(borders, piece.y) };
+    const shown = { origin: LOOSE_ORIGIN, ...piece, x: toQuilt(borders, piece.x), y: toQuilt(borders, piece.y) };
     framedPieceViews.set(piece, { frame, shown });
     return shown;
   }
@@ -245,6 +274,8 @@
 
   // ---- what the borders lay
   const BORDER_NODE = 'border:';
+  // A border strip's kind: its own, as a sashing strip's is 'strip'.
+  const BORDER_KIND = 'border';
   const BORDER_NODE_NAME = new RegExp(`^${BORDER_NODE}(0|[1-9][0-9]*)$`);
 
   // The index of the border a view piece's node names, else -1. Only BORDER_NODE and a whole number name one: a grid id
@@ -265,7 +296,7 @@
     for (const laid of Q.laying.borderStrips({ centre, borders })) {
       const border = borders[laid.border], entry = border.own[laid.key];
       if (!hasSlotId(entry)) continue;
-      const origin = { node: BORDER_NODE + laid.border, kind: 'strip', slot: laid.key };
+      const origin = { node: BORDER_NODE + laid.border, kind: BORDER_KIND, slot: laid.key };
       const { shown, shape } = slotView(entry, origin, laid, slotFabric(border, 'fabric', laid.key));
       pieces.push(shown);
       slots.push({ piece: shown, shape });
@@ -611,8 +642,12 @@
     placesOf,
     // The centre's frame: the view lays the centre inside the borders, and edits write view places back in the centre.
     bordersWidth,
-    inCentre,
+    toQuilt,
+    toCentre,
     piecesInCentre,
+    looseItemsInCentre,
+    looseInCentre,
+    gridInQuilt,
     placesInQuilt,
     placesCount,
     layoutShapeOf,
