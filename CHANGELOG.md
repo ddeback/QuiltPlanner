@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-19
+
 ### Added
 
 - Directional fabric grainline lock: fabrics now support optional `directional: true` in `.quilt` v2 (`quilt.v2.schema.json`, `Q.store`), `#fabric-dialog` (`#fabric-directional`), library/cutting-guide badges, print-space recipes (`Q.cutPlan`), grain-locked strip/precut packing and strip sharing (`Q.yardage`), and upright single-headed grain-arrow templates (`Q.cuttingPage`).
@@ -375,7 +377,8 @@ The first numbered version.
 
 - Opening a `.quilt` file can no longer run script.
 
-[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/ddeback/QuiltPlanner/compare/v0.6.0...v0.7.0
