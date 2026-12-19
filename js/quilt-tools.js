@@ -777,4 +777,4 @@
     parseInches, parseCount, borderText, resizeText, sashingText, repeatText, changeBorderLine, changeSashingLine, changeBlocksLine,
     doneText, selectionChange, changeList, open, init,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

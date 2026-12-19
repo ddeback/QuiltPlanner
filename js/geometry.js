@@ -45,13 +45,7 @@
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
     }
-    return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
-  }
-
-  // Shift points so the bounding box starts at 0,0 and round off float noise.
-  function normalize(points) {
-    const b = bounds(points);
-    return points.map(([x, y]) => [round(x - b.minX), round(y - b.minY)]);
+    return Object.freeze({ minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY });
   }
 
   function round(v) {
@@ -62,6 +56,13 @@
   // not open again unchanged.
   function roundWithoutMinusZero(v) {
     return round(v) + 0;
+  }
+
+  // Shift points so the bounding box starts at 0,0, round off float noise without -0, and freeze vertices so
+  // WeakMap-cached shapeBounds(shape) can never go stale under accidental mutation.
+  function normalize(points) {
+    const b = bounds(points);
+    return Object.freeze(points.map(([x, y]) => Object.freeze([roundWithoutMinusZero(x - b.minX), roundWithoutMinusZero(y - b.minY)])));
   }
 
   // Rounded to 3 places, then brought into 0 ≤ angle < 360. The sum runs in whole thousandths of a degree, which are
@@ -207,7 +208,7 @@
 
   // A page may set QUILT_GEOMETRY_OPTIONS = { onEdgesMeet } before this file loads: the test page counts with it how
   // often the simple-polygon test compares two edges in full (edgesMeet). The app sets nothing.
-  const onEdgesMeet = (window.QUILT_GEOMETRY_OPTIONS || {}).onEdgesMeet || (() => {});
+  const onEdgesMeet = (globalThis.QUILT_GEOMETRY_OPTIONS || {}).onEdgesMeet || (() => {});
 
   // Each edge of a polygon by its ends, with its box grown by OFFSET_SLACK: the box a point on the edge lies in.
   function polygonEdges(points) {
@@ -618,7 +619,7 @@
     return p;
   }
 
-  function buildShape(type, params) {
+  function buildShape(type, params = {}) {
     const clean = shapeParams(type, params);
     return clean ? normalize(SHAPE_TYPES[type].build(clean)) : null;
   }
@@ -723,4 +724,4 @@
     shapeBounds,
     fabricMatrix,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

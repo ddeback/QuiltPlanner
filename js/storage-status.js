@@ -133,4 +133,4 @@
   }
 
   Q.storageStatus = { init, formatBytes, bannerText, renderBanner, makePersistAsker, storageLine, fillStorageLine };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

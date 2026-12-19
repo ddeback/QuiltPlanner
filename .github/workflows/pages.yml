@@ -40,7 +40,7 @@ jobs:
           LISTING = 'samples/index.json'
           SCRIPT = 'js/sample-quilt-files.js'
           FIRST_LINE = '/* Made from samples/ by scripts/sample-quilts/make.py. Do not edit: change the .quilt files and run it again. */'
-          DATA_PREFIX = '(window.Q = window.Q || {}).sampleQuiltFiles = '
+          DATA_PREFIX = '(globalThis.Q = globalThis.Q || {}).sampleQuiltFiles = '
           DATA_SUFFIX = ';'
           # A script holds no raw line separator: the page's own tools treat U+2028 and U+2029 as line ends.
           LINE_SEPARATOR_ESCAPES = {'\u2028': '\\u2028', '\u2029': '\\u2029'}

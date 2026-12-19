@@ -411,7 +411,7 @@
   // ---------------- persistence ----------------
   // A page may set QUILT_STORE_OPTIONS = { dbName, indexedDB } before this file loads; the test page
   // does, so tests never touch the real autosave. The app sets neither.
-  const storeOptions = window.QUILT_STORE_OPTIONS || {};
+  const storeOptions = globalThis.QUILT_STORE_OPTIONS || {};
   const DB_NAME = storeOptions.dbName || 'quilt-designer';
   // Version 2 holds the record in file format 2. Opening at 2 closes a v0.7.x tab's connection (its versionchange),
   // and that tab's next open, at 1, fails, so it can never write a format 1 record over this one.
@@ -424,7 +424,7 @@
   function db() {
     if (!dbPromise) {
       const opening = new Promise((resolve, reject) => {
-        const factory = 'indexedDB' in storeOptions ? storeOptions.indexedDB : window.indexedDB;
+        const factory = 'indexedDB' in storeOptions ? storeOptions.indexedDB : globalThis.indexedDB;
         if (!factory) throw new Error('This browser has no IndexedDB storage.');
         const req = factory.open(DB_NAME, DB_VERSION);
         // A database from version 1 already has both stores, rows in them; createObjectStore throws for one that exists.
@@ -1343,4 +1343,4 @@
     removeFabric,
     defaultShapes,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

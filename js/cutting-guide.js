@@ -577,4 +577,4 @@
   }
 
   Q.cuttingGuide = { checkSettingBox, pictureDpi, pictureUrl, releasePicture, drawPicture, shouldRerender, fillPrintArea, clearPrintArea, print, printTemplates, init };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

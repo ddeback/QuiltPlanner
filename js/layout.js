@@ -647,4 +647,4 @@
     promoted,
     unbackedCount,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

@@ -242,6 +242,40 @@
   const shapeLibraryFocusKeeper = () => libraryFocusKeeper($('#shape-library'), $('#btn-new-shape'));
 
   // ---------------------------------------------------------------- shape library
+  function initShapeLibrary() {
+    const lib = $('#shape-library');
+    const shapeOfItem = (item) => item && store.shapeById(item.dataset.shapeId);
+    lib.addEventListener('click', (e) => {
+      if (!(e.target instanceof Element)) return;
+      const item = e.target.closest('.shape-item');
+      const shape = shapeOfItem(item);
+      if (!shape) return;
+      const act = e.target.closest('[data-act]');
+      if (act && editor.layoutLocked()) return;
+      if (act && act.dataset.act === 'edit') return editShape(shape);
+      if (act && act.dataset.act === 'delete') return deleteShape(shape);
+      editor.addPiece(shape.id);
+    });
+    // A key on one of the row's buttons does only that button's job.
+    lib.addEventListener('keydown', (e) => {
+      if (!(e.target instanceof Element)) return;
+      const item = e.target.closest('.shape-item');
+      if (item && e.target === item && (e.key === 'Enter' || e.key === ' ')) {
+        const shape = shapeOfItem(item);
+        if (!shape) return;
+        e.preventDefault();
+        editor.addPiece(shape.id);
+      }
+    });
+    lib.addEventListener('dragstart', (e) => {
+      if (!(e.target instanceof Element)) return;
+      const item = e.target.closest('.shape-item');
+      if (!item || !item.dataset.shapeId) return;
+      e.dataTransfer.setData('application/x-quilt-shape', item.dataset.shapeId);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+  }
+
   function renderShapeLibrary() {
     const lib = $('#shape-library');
     const focus = libraryFocus(lib);
@@ -251,6 +285,7 @@
       const b = Q.geo.bounds(shape.points);
       const item = document.createElement('div');
       item.className = 'shape-item';
+      item.setAttribute('data-shape-id', shape.id);
       item.draggable = true;
       item.tabIndex = 0;
       item.title = `Add ${shape.name}`;
@@ -263,25 +298,6 @@
       actions.className = 'item-actions';
       actions.innerHTML = html`<button class="icon-btn xs" data-act="edit" data-tip="Edit shape" aria-label="Edit shape">${icon('pencil')}</button><button class="icon-btn xs" data-act="delete" data-tip="Remove from library" aria-label="Remove from library">${icon('trash')}</button>`;
       item.append(actions);
-
-      item.addEventListener('click', (e) => {
-        const act = e.target.closest('[data-act]');
-        if (act && editor.layoutLocked()) return;
-        if (act && act.dataset.act === 'edit') return editShape(shape);
-        if (act && act.dataset.act === 'delete') return deleteShape(shape);
-        editor.addPiece(shape.id);
-      });
-      // A key on one of the row's buttons does only that button's job.
-      item.addEventListener('keydown', (e) => {
-        if (e.target === item && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          editor.addPiece(shape.id);
-        }
-      });
-      item.addEventListener('dragstart', (e) => {
-        e.dataTransfer.setData('application/x-quilt-shape', shape.id);
-        e.dataTransfer.effectAllowed = 'copy';
-      });
       lib.append(item);
     }
     refocusLibrary(lib, focus, $('#btn-new-shape'));
@@ -315,6 +331,34 @@
     return `background-image:url(${a.url});background-size:${px}px auto`;
   }
 
+  function initFabricLibrary() {
+    const lib = $('#fabric-library');
+    const fabricOfItem = (item) => item && store.fabricById(item.dataset.fabricId);
+    lib.addEventListener('click', (e) => {
+      if (!(e.target instanceof Element)) return;
+      const item = e.target.closest('.fabric-item');
+      const f = fabricOfItem(item);
+      if (!f) return;
+      if (e.target.closest('.edit')) return openFabricDialog(f);
+      if (!editor.applyFabric(f.id)) toast('Select one or more pieces first, then click a fabric');
+    });
+    lib.addEventListener('keydown', (e) => {
+      if (!(e.target instanceof Element)) return;
+      const item = e.target.closest('.fabric-item');
+      if (item && e.target === item && e.key === 'Enter') {
+        const f = fabricOfItem(item);
+        if (f) editor.applyFabric(f.id) || toast('Select one or more pieces first');
+      }
+    });
+    lib.addEventListener('dragstart', (e) => {
+      if (!(e.target instanceof Element)) return;
+      const item = e.target.closest('.fabric-item');
+      if (!item || !item.dataset.fabricId) return;
+      e.dataTransfer.setData('application/x-quilt-fabric', item.dataset.fabricId);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+  }
+
   function renderFabricLibrary() {
     if (typedFieldChanging) {
       fabricsStale = true;
@@ -328,21 +372,11 @@
     for (const f of S().fabrics) {
       const item = document.createElement('div');
       item.className = 'fabric-item' + (selFabrics.has(f.id) ? ' active' : '');
+      item.setAttribute('data-fabric-id', f.id);
       item.draggable = true;
       item.tabIndex = 0;
       item.title = f.name;
       item.innerHTML = html`<div class="swatch" style="${swatchStyle(f)}"></div><span>${f.name}</span>${f.directional && html`<small class="fabric-dir">directional</small>`}<button class="icon-btn xs edit" data-tip="Edit fabric" aria-label="Edit fabric">${icon('pencil')}</button>`;
-      item.addEventListener('click', (e) => {
-        if (e.target.closest('.edit')) return openFabricDialog(f);
-        if (!editor.applyFabric(f.id)) toast('Select one or more pieces first, then click a fabric');
-      });
-      item.addEventListener('keydown', (e) => {
-        if (e.target === item && e.key === 'Enter') editor.applyFabric(f.id) || toast('Select one or more pieces first');
-      });
-      item.addEventListener('dragstart', (e) => {
-        e.dataTransfer.setData('application/x-quilt-fabric', f.id);
-        e.dataTransfer.effectAllowed = 'copy';
-      });
       lib.append(item);
     }
     refocusLibrary(lib, focus, $('#btn-add-solid'));
@@ -1476,6 +1510,8 @@
 
   async function boot() {
     initTooltips();
+    initShapeLibrary();
+    initFabricLibrary();
     editor.init($('#stage'));
     Q.builder.init();
     Q.patternImport.init();
@@ -1500,4 +1536,4 @@
   }
 
   boot();
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

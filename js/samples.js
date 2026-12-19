@@ -113,4 +113,4 @@
   }
 
   Q.samples = { makeSampleFabrics };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

@@ -296,4 +296,4 @@
   }
 
   Q.exporter = { renderCanvas, exportImage, buildPdf, exportPdf, print, maxDpi, download, safeFilename, PAGE_SIZES };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

@@ -840,4 +840,4 @@
   }
 
   Q.patternImport = { init, analyse, detectGrid, colourName, importChange };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

@@ -1410,4 +1410,4 @@
     sewnSets, sewnCut, sewnPieces,
     sewingRules: SEWING_RULES, sewingOf, isCuttingFirst,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

@@ -200,17 +200,49 @@
     return { cutW: along, cutH: across, lastEnd, fullEnds, perFullEnd, cuts: lastEnd + Math.min(rest, fullEnds * perFullEnd), ends: (lastEnd ? 1 : 0) + fullEnds };
   }
 
-  // What taker would take from what is left of giver's strips, or null when nothing fits. The cut may lie either way
-  // round, one way for the whole take: the way that takes more cuts, then the one using fewer strips, then the way the
-  // taker's cuts lie in its own strips (along it, its strips' height across).
-  function takeFrom(giver, taker) {
-    const left = stripsLeft(giver), along = alongStrip(taker);
+  // At most three smaller rows cut from one giving row's strip tails, so rotary-cutter sub-cuts stay clear at the mat.
+  const MAX_TAKERS_PER_GIVER = 3;
+
+  // All give entries on a planned row, in the order they are cut left to right from what is left of its strips.
+  const givesOfRow = (row) => (row && row.gives ? [row.gives, ...(row.moreGives || [])] : []);
+
+  // What taker would take from `left` (by default what is left of giver's strips), or null when nothing fits. The cut
+  // may lie either way round (unless directional), one way for the whole take: the way that takes more cuts, then the
+  // one using fewer strips, then the way the taker's cuts lie in its own strips (along it, its strips' height across).
+  function takeFrom(giver, taker, left = stripsLeft(giver)) {
+    if (!left || (left.lastW <= EPS && (left.full === 0 || left.fullW <= EPS))) return null;
+    const along = alongStrip(taker);
     const own = takeOneWay(left, taker.cuts, along, taker.stripHeight);
     if (taker.directional) return own.cuts > 0 ? { ...own, left } : null;
     const turned = takeOneWay(left, taker.cuts, taker.stripHeight, along);
     const isTurnedBetter = turned.cuts > own.cuts || (turned.cuts === own.cuts && turned.ends < own.ends);
     const take = isTurnedBetter ? turned : own;
     return take.cuts > 0 ? { ...take, left } : null;
+  }
+
+  // What remains of `left` past `take`'s vertical columns of cuts, so another smaller row can cut from the remaining
+  // width to the right. When a partial take across multiple full strips leaves some full strips untouched, those
+  // untouched full strips carry on from `fullStart`.
+  function leftAfterTake(left, take) {
+    const perCol = Q.cutPlan.fitsAcross(left.height, take.cutH);
+    if (perCol < 1) return null;
+    const lastCols = take.lastEnd > 0 ? Math.ceil(take.lastEnd / perCol) : 0;
+    const lastW = Math.max(0, left.lastW - lastCols * take.cutW);
+    let full = left.full, fullW = left.fullW, fullStart = left.fullStart || 0;
+    if (take.fullEnds > 0) {
+      const fullCuts = take.cuts - take.lastEnd;
+      const maxCols = Q.cutPlan.fitsAcross(left.fullW, take.cutW);
+      const tailCuts = fullCuts - (take.fullEnds - 1) * take.perFullEnd;
+      const tailCols = Math.ceil(tailCuts / perCol);
+      if (take.fullEnds === left.full && (left.full === 1 || tailCols === maxCols)) {
+        fullW = Math.max(0, left.fullW - tailCols * take.cutW);
+      } else {
+        full = left.full - take.fullEnds;
+        fullStart += take.fullEnds;
+        if (full <= 0) fullW = 0;
+      }
+    }
+    return lastW > EPS || (full > 0 && fullW > EPS) ? { fullW, full, lastW, height: left.height, fullStart } : null;
   }
 
   // The taker's strips once some of its cuts come from another row's: the rest in its own strips, the same way round as
@@ -224,12 +256,24 @@
   // cut down to the cuts' height first; with two or more rows across nothing is trimmed.
   function givesOf(take, takerAt, takerRecipe, takerDirectional) {
     const { left } = take, isOneRowAcross = Q.cutPlan.fitsAcross(left.height, take.cutH) === 1;
+    const fullStart = left.fullStart || 0;
     return {
       to: takerAt, name: cutName(takerRecipe), cutW: take.cutW, cutH: take.cutH, endW: left.fullW, endH: left.height,
       lastEnd: take.lastEnd, lastEndW: left.lastW, fullEnds: take.fullEnds, perFullEnd: take.perFullEnd, cuts: take.cuts,
       trimTo: isOneRowAcross && left.height - take.cutH > EPS ? take.cutH : null,
       ...(takerDirectional ? { directional: true } : {}),
+      ...(fullStart > 0 && take.fullEnds > 0 ? { fullStart } : {}),
     };
+  }
+
+  // Whether two give records on the same giving row share at least one physical strip.
+  function givesShareStrip(a, b) {
+    if (a.lastEnd > 0 && b.lastEnd > 0) return true;
+    if (a.fullEnds > 0 && b.fullEnds > 0) {
+      const aStart = a.fullStart || 0, bStart = b.fullStart || 0;
+      return aStart < bStart + b.fullEnds && bStart < aStart + a.fullEnds;
+    }
+    return false;
   }
 
   // Taller strips give first; then rows with more cuts; then the planned order.
@@ -239,24 +283,43 @@
   }
 
   // One fabric's planned rows, all in one unit, with smaller cuts taken from what is left of larger rows' strips where
-  // that saves the taking row a strip. New rows in the same order; the rows given are left alone. Going down the giving
-  // order, each row with strips offers what is left of them to each later row that has not taken yet, and the first
-  // whose length would fall takes as many cuts as fit. A row takes from one row and gives to one row; a row that took
-  // gives from the strips it has left. The giver gains `gives` (to: the taker's index) and no used width; the taker
-  // gains `takes` (from: the giver's index; ends: the strips it takes from) and its lowered strips.
+  // that saves each taking row at least one strip (First-Fit Decreasing, up to MAX_TAKERS_PER_GIVER takers per giver).
+  // Single-taker givers carry `gives` alone; multi-taker givers carry `gives` for the first taker and `moreGives` for
+  // subsequent takers so existing 1-to-1 callers and golden snapshots stay unchanged.
   function shareStrips(rows) {
     const shared = rows.map((row) => ({ ...row }));
     const order = givingOrder(shared);
     order.forEach((giverAt, place) => {
       if (shared[giverAt].strips === 0) return;
+      let left = stripsLeft(shared[giverAt]);
+      const given = [];
       for (const takerAt of order.slice(place + 1)) {
-        const giver = shared[giverAt], taker = shared[takerAt];
-        const take = taker.takes ? null : takeFrom(giver, taker);
+        if (!left || given.length >= MAX_TAKERS_PER_GIVER) break;
+        const taker = shared[takerAt];
+        if (taker.takes) continue;
+        const take = takeFrom(shared[giverAt], taker, left);
         const after = take && stripsAfterTaking(taker, take.cuts);
         if (!after || after.lengthUsed >= taker.lengthUsed - EPS) continue;
         shared[takerAt] = { ...taker, ...after, takes: { from: giverAt, cuts: take.cuts, ends: take.ends } };
-        shared[giverAt] = { ...giver, usedWidth: null, gives: givesOf(take, takerAt, taker.recipe, taker.directional) };
-        return;
+        given.push(givesOf(take, takerAt, taker.recipe, taker.directional));
+        left = leftAfterTake(left, take);
+      }
+      if (given.length) {
+        // A give that shares a physical strip with a later taker cannot tell the quilter to trim the whole strip tail
+        // down to its height: doing so would cut away height the later taker still needs.
+        for (let i = 0; i < given.length - 1; i++) {
+          if (given[i].trimTo === null) continue;
+          if (given.slice(i + 1).some((later) => givesShareStrip(given[i], later))) {
+            given[i] = { ...given[i], trimTo: null };
+          }
+        }
+        const [first, ...more] = given;
+        shared[giverAt] = {
+          ...shared[giverAt],
+          usedWidth: null,
+          gives: first,
+          ...(more.length ? { moreGives: more } : {}),
+        };
       }
     });
     return shared;
@@ -503,5 +566,5 @@
     };
   }
 
-  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, planRow, planFabric, shareStrips, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, quiltBox, backingOptions, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
-})((window.Q = window.Q || {}));
+  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, planRow, planFabric, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, quiltBox, backingOptions, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
+})((globalThis.Q = globalThis.Q || {}));

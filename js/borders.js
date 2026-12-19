@@ -599,4 +599,4 @@
     // Repeat's plain blocks and setting triangles take their fabric as a border's strips and the sashing take theirs.
     knownFabric,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

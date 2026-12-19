@@ -162,27 +162,45 @@
     });
   }
 
-  // One fabric's rows with each row that takes straight after the row it takes from, so the guide can say "the row
-  // above" and "the row below" (Call C-4); every other row keeps its place. gives.to and takes.from then name places in
-  // this list.
+  // Formatted cut size for a square or rectangle (longer side first unless directional, which keeps print-space order).
+  function cutSizeText(name, cutW, cutH, directional) {
+    if (name === 'square') return F(cutW);
+    return directional ? F(cutW) + ' × ' + F(cutH) : F(Math.max(cutW, cutH)) + ' × ' + F(Math.min(cutW, cutH));
+  }
+
+  // Short cut label for naming a non-adjacent giving row when one strip feeds several rows below.
+  function giverRowLabel(row) {
+    const r = row.recipe, name = Q.yardage.cutName(r);
+    return cutSizeText(name, r.cutW, r.cutH, row.directional) + ' ' + name;
+  }
+
+  // One fabric's rows with each row that takes placed straight after the row it takes from, in the order the giver cuts
+  // them, so a single taker sits immediately below its giver ("the row above" / "the row below", Call C-4) and any
+  // second or third taker follows right after it; every other row keeps its place.
   function takersAfterGivers(rows) {
-    const takers = new Set(rows.filter((r) => r.gives).map((r) => r.gives.to));
+    const givesOf = Q.yardage.givesOfRow;
+    const takers = new Set(rows.flatMap((r) => givesOf(r).map((g) => g.to)));
     const order = [];
     const place = (i) => {
       order.push(i);
-      if (rows[i].gives) place(rows[i].gives.to);
+      for (const g of givesOf(rows[i])) place(g.to);
     };
     rows.forEach((row, i) => {
       if (!takers.has(i)) place(i);
     });
     const placeOf = new Map(order.map((was, now) => [was, now]));
-    return order.map((i) => withSharingPlaces(rows[i], placeOf));
+    return order.map((i, now) => withSharingPlaces(rows[i], rows, placeOf, now));
   }
 
-  function withSharingPlaces(row, placeOf) {
+  function withSharingPlaces(row, rows, placeOf, now) {
     const moved = { ...row };
     if (row.gives) moved.gives = { ...row.gives, to: placeOf.get(row.gives.to) };
-    if (row.takes) moved.takes = { ...row.takes, from: placeOf.get(row.takes.from) };
+    if (row.moreGives) moved.moreGives = row.moreGives.map((g) => ({ ...g, to: placeOf.get(g.to) }));
+    if (row.takes) {
+      const fromNow = placeOf.get(row.takes.from);
+      const aboveName = now - fromNow > 1 ? giverRowLabel(rows[row.takes.from]) : undefined;
+      moved.takes = { ...row.takes, from: fromNow, ...(aboveName ? { aboveName } : {}) };
+    }
     return moved;
   }
 
@@ -746,19 +764,18 @@
     return (n === 2 ? 'both ' : 'all ' + n + ' ') + name + 's';
   }
 
-  // What a taking row cuts from what is left of the row above's strips, then its own strips for the cuts it still needs.
+  // What a taking row cuts from what is left of its giving row's strips, then its own strips for the cuts it still needs.
   function takenText(row) {
     const t = row.takes, name = Q.yardage.cutName(row.recipe);
-    const from = ' from what is left of ' + plural(t.ends, 'strip') + ' in the row above';
+    const where = t.aboveName ? ' in the ' + t.aboveName + ' row above' : ' in the row above';
+    const from = ' from what is left of ' + plural(t.ends, 'strip') + where;
     if (row.strips === 0) return 'cut ' + everyCutText(t.cuts, name) + from;
     return 'cut ' + plural(t.cuts, name) + from + '; for the other ' + (row.cuts - t.cuts) + ': ' + stripText(row);
   }
 
   // A square names its cut size once; a rectangle its cut as cutText does, the longer side first (unless directional,
   // which keeps cutW × cutH in print-space order).
-  const givenCutText = (g) => (g.name === 'square' ? F(g.cutW) : g.directional
-    ? F(g.cutW) + ' × ' + F(g.cutH)
-    : F(Math.max(g.cutW, g.cutH)) + ' × ' + F(Math.min(g.cutW, g.cutH)));
+  const givenCutText = (g) => cutSizeText(g.name, g.cutW, g.cutH, g.directional);
 
   // The cuts given from what is left of `strips` strips, trimmed first to the cuts' height when one row of them fits across.
   function givenCutsText(g, n, strips) {
@@ -767,17 +784,30 @@
     return 'trim ' + (strips > 1 ? 'each ' : 'its ') + F(g.endH) + ' side to ' + F(g.trimTo) + ', then ' + cut;
   }
 
-  // What is left of a giving row's strips and the cuts it gives the row below: from the last strip first, then from full
-  // strips. A row with one strip calls it "the strip", full or not.
-  function givingText(row) {
-    const g = row.gives, isOnlyStrip = row.strips === 1, parts = [];
+  function oneGiveText(g, isOnlyStrip, targetText, onOtherFull) {
+    const parts = [];
     const leftOf = (strips, size) => 'what is left of ' + (isOnlyStrip ? 'the strip' : strips) + ' (' + size + '): ';
     if (g.lastEnd) parts.push(leftOf('the last strip', sizes([g.lastEndW, g.endH])) + givenCutsText(g, g.lastEnd, 1));
     if (g.fullEnds) {
       const each = g.fullEnds > 1 ? ' each' : '';
-      parts.push(leftOf(plural(g.fullEnds, 'strip'), sizes([g.endW, g.endH]) + each) + givenCutsText(g, g.cuts - g.lastEnd, g.fullEnds));
+      const stripsLabel = onOtherFull ? (g.fullEnds === 1 ? 'another strip' : g.fullEnds + ' other strips') : plural(g.fullEnds, 'strip');
+      parts.push(leftOf(stripsLabel, sizes([g.endW, g.endH]) + each) + givenCutsText(g, g.cuts - g.lastEnd, g.fullEnds));
     }
-    return parts.join('; and ') + ' for the row below';
+    return parts.join('; and ') + targetText;
+  }
+
+  // What is left of a giving row's strips and the cuts it gives the row (or rows) below: from the last strip first,
+  // then from full strips. A row with one strip calls it "the strip", full or not.
+  function givingText(row) {
+    const isOnlyStrip = row.strips === 1;
+    if (!row.moreGives || !row.moreGives.length) return oneGiveText(row.gives, isOnlyStrip, ' for the row below', false);
+    const all = Q.yardage.givesOfRow(row);
+    return all.map((g, i) => {
+      const onOtherFull = i > 0 && g.fullEnds > 0 && (g.fullStart || 0) > 0;
+      const prefix = i > 0 && !(onOtherFull && g.lastEnd === 0) ? 'then ' : '';
+      const target = i === 0 ? ' for the row below' : ' for the ' + givenCutText(g) + ' ' + g.name + ' row below';
+      return prefix + oneGiveText(g, isOnlyStrip, target, onOtherFull);
+    }).join('; ');
   }
 
   // The Sew first section's heading, which a sewn row's detail sends the quilter to, and the section's id on screen.
@@ -886,16 +916,33 @@
   // the one what is left of a strip is worked out by, so the picture draws the strips sharing planned.
   const { ownCuts, cutsInLastStrip } = Q.yardage;
 
-  // The strips a band picture shows, as { own, given } cuts: a row with one strip shows it as it is cut; a row with
-  // several shows a full strip, as its first lies, and its last strip too when that one holds fewer cuts. A full strip
-  // gives when any full strip does; full strips that differ among themselves are drawn as the first, since the row's
-  // text carries the counts.
+  // The strips a band picture shows, as { own, segments } where each segment is { g, given, from }: a row with one
+  // strip shows it as it is cut; a row with several shows a full strip, as its first lies, and its last strip too when
+  // that one holds fewer cuts.
   function bandsOf(row) {
-    const g = row.gives;
-    if (row.strips === 1) return [{ own: ownCuts(row), given: g ? g.cuts : 0 }];
-    const bands = [{ own: row.perStrip, given: g && g.fullEnds > 0 ? Math.min(g.perFullEnd, g.cuts - g.lastEnd) : 0 }];
+    const all = Q.yardage.givesOfRow(row);
+    if (row.strips === 1) {
+      const segments = all.filter((g) => g.cuts > 0)
+        .map((g) => ({ g, given: g.cuts, from: row.width - (g.lastEnd > 0 ? g.lastEndW : g.endW) }));
+      return [{ own: ownCuts(row), segments }];
+    }
+    const fullStarts = [...new Set([0, ...all.filter((g) => g.fullEnds > 0).map((g) => g.fullStart || 0)])].sort((a, b) => a - b);
+    const bands = fullStarts.map((k) => ({
+      own: row.perStrip,
+      segments: all
+        .filter((g) => g.fullEnds > 0 && k >= (g.fullStart || 0) && k < (g.fullStart || 0) + g.fullEnds)
+        .map((g) => {
+          const start = g.fullStart || 0;
+          const given = k < start + g.fullEnds - 1 ? g.perFullEnd : (g.cuts - g.lastEnd) - (g.fullEnds - 1) * g.perFullEnd;
+          return { g, given, from: row.width - g.endW };
+        }),
+    }));
     const inLast = cutsInLastStrip(row);
-    if (inLast < row.perStrip) bands.push({ own: inLast, given: g ? g.lastEnd : 0 });
+    if (inLast < row.perStrip) {
+      const lastSegments = all.filter((g) => g.lastEnd > 0)
+        .map((g) => ({ g, given: g.lastEnd, from: row.width - g.lastEndW }));
+      bands.push({ own: inLast, segments: lastSegments });
+    }
     return bands;
   }
 
@@ -931,29 +978,41 @@
 
   const ownCutsSvg = (row, n, y) => (row.recipe.kind === 'strip' ? angledCutsSvg : squareCutsSvg)(row, n, y);
 
-  // The cuts a band gives the row below, in columns from the end of its own cuts: each column holds as many as fit across
-  // the strip from its top down and is filled before the next starts. With trimTo, the band below the cuts is trimmed
-  // off past its own cuts. Returns them, the rectangles left over, and where the last column ends.
-  function givenCutsSvg(row, given, from, y) {
-    const g = row.gives, perColumn = Q.cutPlan.fitsAcross(g.endH, g.cutH), bottom = g.trimTo === null ? row.stripHeight : g.trimTo;
+  // One give segment's cuts on a band, in columns from `from`: each column holds as many as fit across the strip from
+  // top down. When another give segment follows to the right, `trimWidth` trims only this segment's columns; for the
+  // last (or sole) segment on the band, `trimWidth` reaches `row.width` as single-taker strips do.
+  function givenSegmentSvg(row, g, given, from, y, isLastSegment) {
+    const perColumn = Q.cutPlan.fitsAcross(g.endH, g.cutH), bottom = g.trimTo === null ? row.stripHeight : g.trimTo;
     const parts = [], left = [];
+    const end = from + Math.ceil(given / perColumn) * g.cutW;
+    const trimEnd = isLastSegment ? row.width : end;
     for (let column = 0; column * perColumn < given; column++) {
       const x = from + column * g.cutW, inColumn = Math.min(perColumn, given - column * perColumn);
       for (let k = 0; k < inColumn; k++) parts.push(rectSvg('cg-give', x, y + k * g.cutH, g.cutW, g.cutH));
       if (bottom - inColumn * g.cutH > EPS) left.push({ x, y: y + inColumn * g.cutH, w: g.cutW, h: bottom - inColumn * g.cutH });
     }
-    if (g.trimTo !== null) parts.push(rectSvg('cg-trim', from, y + g.trimTo, row.width - from, row.stripHeight - g.trimTo));
-    return { svg: parts.join(''), left, end: from + Math.ceil(given / perColumn) * g.cutW, bottom };
+    if (g.trimTo !== null && trimEnd - from > EPS) {
+      parts.push(rectSvg('cg-trim', from, y + g.trimTo, trimEnd - from, row.stripHeight - g.trimTo));
+    }
+    return { svg: parts.join(''), left, end, bottom };
   }
 
-  // One strip at y: its outline, its own cuts and what it gives. left: the rectangles left over, from the end of its last
-  // cut to the strip's end (down to trimTo when it is trimmed), and under a column of given cuts that does not reach it.
+  // One strip at y: its outline, its own cuts and each give segment left to right. left: the rectangles left over.
   function bandSvg(row, band, y) {
     const own = ownCutsSvg(row, band.own, y);
-    const given = band.given > 0 ? givenCutsSvg(row, band.given, own.end, y) : { svg: '', left: [], end: own.end, bottom: row.stripHeight };
-    const left = [...given.left];
-    if (row.width - given.end > EPS) left.push({ x: given.end, y, w: row.width - given.end, h: given.bottom });
-    return { svg: rectSvg('cg-band', 0, y, row.width, row.stripHeight) + own.svg + given.svg, left };
+    const left = [], svgs = [];
+    let end = own.end, bottom = row.stripHeight;
+    (band.segments || []).forEach((seg, idx, list) => {
+      const start = Math.max(end, seg.from);
+      if (start - end > EPS) left.push({ x: end, y, w: start - end, h: row.stripHeight });
+      const drawn = givenSegmentSvg(row, seg.g, seg.given, start, y, idx === list.length - 1);
+      svgs.push(drawn.svg);
+      left.push(...drawn.left);
+      end = drawn.end;
+      bottom = drawn.bottom;
+    });
+    if (row.width - end > EPS) left.push({ x: end, y, w: row.width - end, h: bottom });
+    return { svg: rectSvg('cg-band', 0, y, row.width, row.stripHeight) + own.svg + svgs.join(''), left };
   }
 
   // One line x − y = c, at 45° running down to the right, across rectangle x, y, w, h: from where it enters to where it
@@ -999,7 +1058,7 @@
   // squares and another row's strips come from it. A cut as big as the square fills it, so it leaves nothing.
   function precutSquareDrawing(row) {
     const side = row.width, shown = Math.min(row.strips, Q.cutPlan.fitsAcross(side, row.stripHeight));
-    const stripAt = (i) => ({ own: i === row.strips - 1 ? cutsInLastStrip(row) : row.perStrip, given: 0 });
+    const stripAt = (i) => ({ own: i === row.strips - 1 ? cutsInLastStrip(row) : row.perStrip, segments: [] });
     const strips = Array.from({ length: shown }, (_, i) => bandSvg(row, stripAt(i), i * row.stripHeight));
     const below = shown * row.stripHeight, left = strips.flatMap((s) => s.left);
     if (!row.sharesPrecuts && side - below > EPS) left.push({ x: 0, y: below, w: side, h: side - below });
@@ -2158,4 +2217,4 @@
     build, rowText, guideHtml, pictureHtml, outlineSvg, acceptSetting, settingOptionsHtml, bindingOptions, stripLine, cutLine, neededTextByFabric,
     acceptOnHand, onHandAfter, buyText, rowKey, cutDoneAfter, clearTicksQuestion, stripSvg, templates, templatePages, templatesHtml,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

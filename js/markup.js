@@ -31,4 +31,4 @@
   }
 
   Q.markup = { esc, raw, html };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

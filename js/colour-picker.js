@@ -135,4 +135,4 @@
   }
 
   Q.colourPicker = { mount, pick, hexToHsl, hslToHex, normaliseHex };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

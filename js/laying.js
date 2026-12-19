@@ -202,4 +202,4 @@
   }
 
   Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, copyPose, plainBlocks, triangleKeys, triangles, sashing, inBorders, borderStrips, layoutShape };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

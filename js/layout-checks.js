@@ -591,4 +591,4 @@
       slotEntry: SLOT_FIELDS,
     }),
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

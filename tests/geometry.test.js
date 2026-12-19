@@ -693,7 +693,7 @@
   // Counted, not timed: run.sh's virtual time stops performance.now(). tests/index.html sets QUILT_GEOMETRY_OPTIONS before
   // geometry.js loads; geometry.js calls its onEdgesMeet each time the simple-polygon test compares two edges in full.
   test('geometry: offsetOutline compares two edges in full only where their boxes meet', () => {
-    const meter = window.QUILT_GEOMETRY_OPTIONS, n = 1000;
+    const meter = globalThis.QUILT_GEOMETRY_OPTIONS, n = 1000;
     const counted = (points) => {
       const before = meter.edgesMeetCalls, line = cuttingLine(points);
       return { line, comparisons: meter.edgesMeetCalls - before };
@@ -725,5 +725,24 @@
     const out = (minX, minY, maxX, maxY) => Q.quiltChecks.reachesOutside({ minX, minY, maxX, maxY }, 36, 30);
     assert.deepEqual([out(0, 0, 36, 30), out(-0.005, -0.005, 36.005, 30.005)], [false, false]);
     assert.deepEqual([out(-0.02, 0, 36, 30), out(0, -0.02, 36, 30), out(0, 0, 36.02, 30), out(0, 0, 36, 30.02)], [true, true, true, true]);
+  });
+
+  test('geometry (R14): buildShape defaults omitted params, freezes normalized vertices and cached bounds', () => {
+    const sq = Q.geo.buildShape('square');
+    assert.deepEqual(sq, [[0, 0], [3, 0], [3, 3], [0, 3]]);
+    assert.equal(Object.isFrozen(sq), true, 'outer points array is frozen');
+    assert.equal(sq.every((pt) => Object.isFrozen(pt)), true, 'every [x, y] vertex tuple is frozen');
+    const shape = { id: 's1', type: 'square', params: { size: 3 }, points: sq };
+    const b = Q.geo.shapeBounds(shape);
+    assert.equal(Object.isFrozen(b), true, 'cached shapeBounds result is frozen');
+    let threwPt = false, threwBox = false;
+    try { sq[0][0] = 99; } catch (e) { threwPt = e instanceof TypeError; }
+    try { b.w = 99; } catch (e) { threwBox = e instanceof TypeError; }
+    assert.equal(threwPt, true, 'mutating frozen vertex throws TypeError');
+    assert.equal(threwBox, true, 'mutating frozen bounds throws TypeError');
+    // Normalized negative-zero input becomes +0 (plain round((-0) - 0) yields -0; roundWithoutMinusZero yields +0).
+    const nz = Q.geo.normalize([[0, 0], [-0, 2], [2, 0]]);
+    assert.equal(Object.is(nz[1][0], -0), false, 'no -0 in normalized points');
+    assert.equal(Object.is(nz[1][0], 0), true, 'normalized -0 becomes +0');
   });
 })();

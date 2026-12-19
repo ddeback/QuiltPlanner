@@ -531,4 +531,4 @@
   }
 
   Q.builder = { init, open, thumb };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

@@ -138,4 +138,4 @@
   }
 
   Q.resizeDesign = { resize, preview };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

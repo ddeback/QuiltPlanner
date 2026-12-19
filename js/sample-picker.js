@@ -101,4 +101,4 @@
   }
 
   Q.samplePicker = { init };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

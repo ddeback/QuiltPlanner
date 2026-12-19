@@ -3121,4 +3121,56 @@
     const stHst = fx.state({ shapes: [hst], fabrics: [fDirA, fDirB], pieces: [fx.at(hst, 0, 0, { fabricId: 'a' }), fx.at(hst, 0, 0, { rotation: 180, fabricId: 'b' })] });
     assert.equal(CP.build(stHst).sewing.offered, false, 'all-directional HST quilt does not offer Sew first');
   });
+
+  test('guide (R11): multi-taker giver orders both takers below it, names non-adjacent giver row, and draws abutting SVG columns', () => {
+    const st = shareState([['square', { size: 12 }, 2], ['square', { size: 5 }, 2], ['square', { size: 3.5 }, 6]]);
+    const g = CP.build(st);
+    const rows = g.fabrics[0].rows;
+    assert.equal(rows.length, 3);
+    const details = rows.map((r) => CP.rowText(r, g.settings).detail);
+    assert.ok(details[0].includes('cut 2 squares 5½″ for the row below'), details[0]);
+    assert.ok(details[0].includes('then what is left of the strip (9½″ × 12½″): trim its 12½″ side to 4″') === false,
+      '3 rows of 4″ fit across 12½″ so no trim needed: ' + details[0]);
+    assert.ok(details[0].includes('then what is left of the strip (9½″ × 12½″): cut 6 squares 4″ for the 4″ square row below'), details[0]);
+    assert.equal(details[1], 'cut both squares from what is left of 1 strip in the row above');
+    assert.equal(details[2], 'cut all 6 squares from what is left of 1 strip in the 12½″ square row above');
+    assert.deepEqual(classesOf(st), ['', 'cg-takes', 'cg-takes']);
+
+    const svg = picture(rows[0]);
+    const givenBoxes = all(svg, 'cg-give').map(box);
+    assert.equal(givenBoxes.length, 8, '2 squares of 5.5″ + 6 squares of 4″');
+    assert.ok(near(givenBoxes[0], [25, 0, 5.5, 5.5]), JSON.stringify(givenBoxes[0]));
+    assert.ok(near(givenBoxes[2], [30.5, 0, 4, 4]), JSON.stringify(givenBoxes[2]));
+  });
+
+  test('guide (R11): shared-strip trim omission, multi-strip fullStart SVG + wording, and transitive chain ordering', () => {
+    // 1. Non-final taker on same strip emits no trim instruction and no cg-trim SVG rect.
+    const stTrim = shareState([['square', { size: 12 }, 2], ['square', { size: 7 }, 1], ['square', { size: 5 }, 2]]);
+    const gTrim = CP.build(stTrim);
+    const dTrim = CP.rowText(gTrim.fabrics[0].rows[0], gTrim.settings).detail;
+    assert.equal(dTrim.includes('trim'), false, 'non-final shared-strip give must not tell quilter to trim whole tail: ' + dTrim);
+    const svgTrim = picture(gTrim.fabrics[0].rows[0]);
+    assert.equal(all(svgTrim, 'cg-trim').length, 0, 'no cg-trim rect on shared strip when trimTo is cleared');
+    assert.equal(all(svgTrim, 'cg-give').length, 3, '1 square 7.5″ + 2 squares 5.5″');
+
+    // 2. Multi-strip fullStart > 0 draws both full-strip layouts and phrases the second as "another strip".
+    const stMulti = shareState([['square', { size: 14.5 }, 4], ['square', { size: 5.5 }, 2], ['square', { size: 3.5 }, 3]]);
+    const gMulti = CP.build(stMulti);
+    const rowsMulti = gMulti.fabrics[0].rows;
+    const dMulti = CP.rowText(rowsMulti[0], gMulti.settings).detail;
+    assert.ok(dMulti.includes('what is left of another strip (10″ × 15″)'), dMulti);
+    assert.equal(dMulti.includes('then what is left of another strip'), false, dMulti);
+    const svgMulti = picture(rowsMulti[0]);
+    assert.equal(all(svgMulti, 'cg-band').length, 2, 'draws both distinct full strips (strip 0 and strip 1)');
+    assert.equal(all(svgMulti, 'cg-give').length, 5, '2 squares of 6″ on strip 0 + 3 squares of 4″ on strip 1');
+
+    // 3. Transitive chain: A -> B -> C, then A's second taker D naming A explicitly.
+    const stChain = shareState([['square', { size: 12 }, 2], ['square', { size: 10 }, 4], ['square', { size: 4 }, 2], ['square', { size: 3.5 }, 2]]);
+    const gChain = CP.build(stChain);
+    const dChain = gChain.fabrics[0].rows.map((r) => CP.rowText(r, gChain.settings).detail);
+    assert.deepEqual(classesOf(stChain), ['', 'cg-takes', 'cg-takes', 'cg-takes']);
+    assert.ok(dChain[1].includes('in the row above'), dChain[1]);
+    assert.ok(dChain[2].includes('in the row above'), dChain[2]);
+    assert.ok(dChain[3].includes('in the 12½″ square row above'), dChain[3]);
+  });
 })();

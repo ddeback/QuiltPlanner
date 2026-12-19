@@ -105,4 +105,4 @@
   }
 
   Q.sampleQuilts = { cards, changeFrom, picture };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

@@ -553,4 +553,4 @@
     // Q.sampleQuilts reads a sample's v1 shapes by it until the sample files are format 2.
     matchingParams,
   };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

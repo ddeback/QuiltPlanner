@@ -30,9 +30,45 @@
   let spaceDown = false;
   const touches = new Map(); // active touch pointers: id -> [clientX, clientY]
   let clipboard = null;
+  // Cached stage bounding client rect, invalidated on resize/scroll and refreshed on press so drags/pinches avoid reflows.
+  let stageRect = null;
+  // Leading-edge + rAF trailing pointermove coalescer: first move in a frame runs immediately; bursts coalesce to frame end.
+  let moveRaf = 0;
+  let queuedMove = null;
   // The quilt's placed blocks by linked piece id, and the piece list and definitions they were worked out from: a press,
   // every move of a box drag and every overlay drawing read them, and Q.blocks.placedBlocks reads every piece.
   let linked = null;
+
+  function invalidateStageRect() {
+    stageRect = null;
+  }
+
+  function getStageRect() {
+    return stageRect || (stageRect = stage.getBoundingClientRect());
+  }
+
+  function clearMoveQueue() {
+    if (moveRaf) {
+      cancelAnimationFrame(moveRaf);
+      moveRaf = 0;
+    }
+    queuedMove = null;
+  }
+
+  function drainQueuedMove() {
+    if (!queuedMove) return;
+    const pending = queuedMove;
+    queuedMove = null;
+    applyPointerMove(pending);
+  }
+
+  function flushQueuedMove() {
+    if (moveRaf) {
+      cancelAnimationFrame(moveRaf);
+      moveRaf = 0;
+    }
+    drainQueuedMove();
+  }
 
   const S = () => Q.store.state;
   const fmt = (v) => +v.toFixed(2);
@@ -61,9 +97,12 @@
     // The first sight of the stage's size fits the quilt to it, unless a fit has already run: a saved quilt can load,
     // and a notice fit the quilt below it, before the first layout.
     new ResizeObserver(() => {
+      invalidateStageRect();
       if (!editor._fitted) fit(); // fit() waits for a stage with a size
       updateViewBox();
     }).observe(stage);
+    window.addEventListener('resize', invalidateStageRect, { passive: true });
+    window.addEventListener('scroll', invalidateStageRect, { capture: true, passive: true });
 
     svg.addEventListener('pointerdown', onPointerDown);
     svg.addEventListener('pointermove', onPointerMove);
@@ -111,6 +150,7 @@
       const fabricId = e.dataTransfer.getData('application/x-quilt-fabric');
       if (shapeId) {
         e.preventDefault();
+        invalidateStageRect();
         addPiece(shapeId, clientToWorld(e));
       } else if (fabricId) {
         e.preventDefault();
@@ -127,7 +167,10 @@
       const held = new Map(S().pieces.map((p) => [p.id, p]));
       // Dropped before anything is drawn (fit() may draw the overlay, and render() below always does), and not drawn
       // back: render() draws the quilt as it now is. A drag the notice left alone keeps showing its preview.
-      if (isDragOutdated(held)) drag = null;
+      if (isDragOutdated(held)) {
+        clearMoveQueue();
+        drag = null;
+      }
       if (reason === 'load') {
         editor.selection.clear();
         fit();
@@ -209,7 +252,7 @@
   }
 
   function zoomAt(factor, clientX, clientY) {
-    const r = stage.getBoundingClientRect();
+    const r = getStageRect();
     const cx = clientX == null ? r.width / 2 : clientX - r.left;
     const cy = clientY == null ? r.height / 2 : clientY - r.top;
     const v = editor.view;
@@ -236,7 +279,7 @@
   }
 
   function clientToWorld(e) {
-    const r = stage.getBoundingClientRect();
+    const r = getStageRect();
     const v = editor.view;
     return [v.x + (e.clientX - r.left) / v.scale, v.y + (e.clientY - r.top) / v.scale];
   }
@@ -708,6 +751,8 @@
     if (b && extra && extra.angle != null) {
       const t = el('text', { x: b.minX + b.w / 2, y: b.maxY + 24 / scale, 'font-size': 12 / scale, 'stroke-width': 3 / scale, class: 'angle-label' }, overlayG);
       t.textContent = `${Math.round(extra.angle)}°`;
+    } else if (drag && drag.mode === 'rotate') {
+      drag.drawnDeg = undefined;
     }
     overlayScale = scale;
   }
@@ -716,21 +761,53 @@
     el('circle', { cx: x, cy: y, r: 5 / editor.view.scale, class: 'snap-dot' }, overlayG);
   }
 
+  function overlayChild(cls) {
+    for (let i = 0; i < overlayG.children.length; i++) {
+      const node = overlayG.children[i];
+      if (node.classList.contains(cls)) return node;
+    }
+    return null;
+  }
+
   // After a move drag's first move only what moves is redrawn: the outline group's shift, the box and the snap dot.
   // Found among the overlay's few children: the outline group holds two paths per moved piece, so no search enters it.
   function shiftMoveOverlay(d, snapPoint) {
-    const child = (cls) => [...overlayG.children].find((n) => n.classList.contains(cls));
-    child('sel-move').setAttribute('transform', moveTransform(d.offset));
+    overlayChild('sel-move').setAttribute('transform', moveTransform(d.offset));
     const b = movedBounds(d);
-    const box = child('sel-box');
+    const box = overlayChild('sel-box');
     if (b && box) {
       const pad = SEL_BOX_PAD_PX / editor.view.scale;
       box.setAttribute('x', b.minX - pad);
       box.setAttribute('y', b.minY - pad);
     }
-    const dot = child('snap-dot');
-    if (dot) dot.remove();
-    if (snapPoint) drawSnapDot(snapPoint);
+    const dot = overlayChild('snap-dot');
+    if (snapPoint) {
+      if (dot) {
+        dot.setAttribute('cx', snapPoint[0]);
+        dot.setAttribute('cy', snapPoint[1]);
+        dot.setAttribute('r', 5 / editor.view.scale);
+      } else {
+        drawSnapDot(snapPoint);
+      }
+    } else if (dot) {
+      dot.remove();
+    }
+  }
+
+  function shiftMarqueeOverlay(r) {
+    const rect = overlayChild('marquee');
+    if (!rect) return false;
+    rect.setAttribute('x', r.x);
+    rect.setAttribute('y', r.y);
+    rect.setAttribute('width', r.width);
+    rect.setAttribute('height', r.height);
+    return true;
+  }
+
+  function sameSet(a, b) {
+    if (a.size !== b.size) return false;
+    for (const id of a) if (!b.has(id)) return false;
+    return true;
   }
 
   // Draws each piece where the quilt has it, or moved from there by `offset` [dx, dy]: a move drag makes no new pieces.
@@ -839,6 +916,8 @@
 
   // ---------------------------------------------------------------- pointer interaction
   function onPointerDown(e) {
+    clearMoveQueue();
+    invalidateStageRect();
     svg.focus({ preventScroll: true });
     const isTouch = e.pointerType === 'touch';
     if (isTouch) {
@@ -923,6 +1002,7 @@
   // finger): pieces are drawn back where the quilt has them, a box puts back the selection it started from, and the
   // view stays where it is. Returns whether there was a gesture to end.
   function cancelDrag() {
+    clearMoveQueue();
     const d = drag;
     if (!d) return false;
     drag = null;
@@ -953,7 +1033,7 @@
 
   function startPinch() {
     const p = pinchState();
-    const r = stage.getBoundingClientRect();
+    const r = getStageRect();
     const v = editor.view;
     // World point under the fingers' midpoint stays under it while zooming.
     const anchor = [v.x + (p.mid[0] - r.left) / v.scale, v.y + (p.mid[1] - r.top) / v.scale];
@@ -995,11 +1075,25 @@
       cancelDrag();
       return;
     }
+    const snap = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey, shiftKey: e.shiftKey };
+    if (!moveRaf) {
+      applyPointerMove(snap);
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        drainQueuedMove();
+      });
+    } else {
+      queuedMove = snap;
+    }
+  }
+
+  function applyPointerMove(e) {
+    if (!drag) return;
     const world = clientToWorld(e);
     if (drag.mode === 'pinch') {
       if (touches.size < 2) return;
       const p = pinchState();
-      const r = stage.getBoundingClientRect();
+      const r = getStageRect();
       const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (drag.scale * p.dist) / drag.dist));
       editor.view = { scale, x: drag.anchor[0] - (p.mid[0] - r.left) / scale, y: drag.anchor[1] - (p.mid[1] - r.top) / scale };
       updateViewBox();
@@ -1034,8 +1128,10 @@
       const a = Math.atan2(world[1] - c[1], world[0] - c[0]);
       let deg = ((a - drag.startAngle) * 180) / Math.PI;
       deg = e.shiftKey ? Math.round(deg) : Math.round(deg / 15) * 15;
+      if (drag.drawnDeg === deg) return;
       // Turned back to 0° the drag shows, and on release applies, nothing.
       drag.deg = deg;
+      drag.drawnDeg = deg;
       drag.preview = deg !== 0 ? Q.quiltEdits.rotatePieces(drag.pieces, c, deg) : null;
       const shown = drag.preview || drag.pieces;
       noteDrawnAway(drag);
@@ -1050,12 +1146,15 @@
         drag.outlinesOf = S().pieces;
       }
       const box = { minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height };
-      editor.selection = boxedSelection(drag.base, box, drag.outlines);
-      renderOverlay({ marquee: r });
+      const next = boxedSelection(drag.base, box, drag.outlines);
+      const unchanged = sameSet(next, editor.selection);
+      editor.selection = next;
+      if (!unchanged || !shiftMarqueeOverlay(r)) renderOverlay({ marquee: r });
     }
   }
 
   function onPointerUp(e) {
+    flushQueuedMove();
     touches.delete(e.pointerId);
     if (!drag) return;
     const d = drag;
@@ -1252,4 +1351,4 @@
     valueView: () => valueView,
   });
   Q.editor = editor;
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

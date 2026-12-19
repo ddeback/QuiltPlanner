@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- Strip-end sharing (`Q.yardage`, `Q.cuttingPage`) now packs up to 3 smaller taking rows across wide leftover strip tails (First-Fit Decreasing) instead of stopping after the first taker, while keeping single-taker row data, wording, and golden snapshots unchanged.
+- Canvas pointer drags and pinches (`js/editor.js`) now cache the stage bounding rectangle across frames, coalesce high-rate `pointermove` bursts per animation frame with synchronous release flushes, reuse snap-dot and marquee SVG overlay nodes in place, and delegate shape/fabric library events (`js/app.js`) to their two container elements.
+- Consolidated all 7 scattered `@media print` blocks in `css/styles.css` into one unified flat-selector `@media print` stylesheet with zero CSS `&` nesting while preserving `.tpl-page`'s `1px` Chromium PDF stroke-clip calibration.
+- Hardened `Q.geo.normalize`, `Q.geo.bounds`, and `Q.geo.buildShape` (`js/geometry.js`) with frozen vertex tuples/bounding boxes (protecting `shapeBounds`'s `WeakMap` cache), omitted-`params` defaults, and `globalThis.Q` / `globalThis.QUILT_*_OPTIONS` root bindings across all 28 `js/*.js` files so non-DOM modules run in pure Node or Web Workers without a `window` shim.
+
 ## [0.7.3] - 2026-12-19
 
 ### Added

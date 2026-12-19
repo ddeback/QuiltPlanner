@@ -283,4 +283,4 @@
 
   // readable and reachesOutside are shared with the border tools, so their refusals agree with these checks.
   Q.quiltChecks = { run, readable: (state) => prepare(state).readable, reachesOutside };
-})((window.Q = window.Q || {}));
+})((globalThis.Q = globalThis.Q || {}));

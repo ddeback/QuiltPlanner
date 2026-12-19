@@ -476,22 +476,36 @@
       }
     });
     rows.forEach((r, i) => {
-      if (!r.gives) return;
-      const g = r.gives, taker = rows[g.to].recipe;
-      if (!(g.cutW === taker.cutW && g.cutH === taker.cutH) && !(g.cutW === taker.cutH && g.cutH === taker.cutW)) problems.push('row ' + i + ' gives another cut');
-      const fill = (strip, most) => {
-        const columns = Q.cutPlan.fitsAcross(W - strip.used, g.cutW), across = Q.cutPlan.fitsAcross(strip.h, g.cutH);
-        let n = 0;
-        for (let q = 0; q < columns && n < most; q++) for (let p = 0; p < across && n < most; p++, n++) {
-          rects.push({ x: strip.used + q * g.cutW, y: strip.y + p * g.cutH, w: g.cutW, h: g.cutH });
+      const gives = Y.givesOfRow(r);
+      if (!gives.length) return;
+      const strips = stripsOf[i];
+      const full = Y.cutsInLastStrip(r) === r.perStrip ? strips : strips.slice(0, -1);
+      for (const g of gives) {
+        const taker = rows[g.to].recipe;
+        if (!(g.cutW === taker.cutW && g.cutH === taker.cutH) && !(g.cutW === taker.cutH && g.cutH === taker.cutW)) {
+          problems.push('row ' + i + ' gives another cut');
         }
-        return n;
-      };
-      const strips = stripsOf[i], full = g.lastEnd ? strips.slice(0, -1) : strips;
-      let left = g.cuts - (g.lastEnd ? fill(strips[strips.length - 1], g.lastEnd) : 0);
-      for (let k = 0; k < g.fullEnds && left > 0; k++) left -= fill(full[k], Math.min(left, g.perFullEnd));
-      if (left !== 0) problems.push('row ' + i + ' gives ' + g.cuts + ' but ' + left + ' do not fit');
-      counts[g.to] += g.cuts - left;
+        const fill = (strip, most) => {
+          const across = Q.cutPlan.fitsAcross(strip.h, g.cutH);
+          const columns = Q.cutPlan.fitsAcross(W - strip.used, g.cutW);
+          let n = 0;
+          for (let q = 0; q < columns && n < most; q++) {
+            for (let p = 0; p < across && n < most; p++, n++) {
+              rects.push({ x: strip.used + q * g.cutW, y: strip.y + p * g.cutH, w: g.cutW, h: g.cutH });
+            }
+          }
+          if (n > 0) {
+            strip.used += Math.ceil(n / across) * g.cutW;
+            if (g.trimTo !== null) strip.h = Math.min(strip.h, g.trimTo);
+          }
+          return n;
+        };
+        let left = g.cuts - (g.lastEnd ? fill(strips[strips.length - 1], g.lastEnd) : 0);
+        const start = g.fullStart || 0;
+        for (let k = 0; k < g.fullEnds && left > 0; k++) left -= fill(full[start + k], Math.min(left, g.perFullEnd));
+        if (left !== 0) problems.push('row ' + i + ' gives ' + g.cuts + ' but ' + left + ' do not fit');
+        counts[g.to] += g.cuts - left;
+      }
     });
     rows.forEach((r, i) => { if (counts[i] !== r.cuts) problems.push('row ' + i + ' has ' + counts[i] + ' rectangles for ' + r.cuts + ' cuts'); });
     for (const q of rects) if (q.x < -EPS || q.y < -EPS || q.x + q.w > W + EPS || q.y + q.h > y + EPS) problems.push('outside: ' + JSON.stringify(q));
@@ -598,5 +612,59 @@
     assert.ok(dirAllowed[0].gives, 'directional shares upright take');
     assert.deepEqual([dirAllowed[0].gives.cutW, dirAllowed[0].gives.cutH, dirAllowed[0].gives.directional], [2.5, 6.5, true]);
     assert.equal(dirAllowed[1].strips, 0);
+  });
+
+  test('sharing (R11): one wide strip tail feeds multiple smaller rows without overlap, capped at 3 takers', () => {
+    // At W=40″: 2 squares of 12″ (cut 12.5″) use 25″ of one 12.5″ strip, leaving 15″ × 12.5″.
+    // Taker 1: 2 squares of 5″ (cut 5.5″) -> 1 column (5.5″ × 11″), leaving 9.5″ × 12.5″.
+    // Taker 2: 6 squares of 3.5″ (cut 4″) -> 2 columns (8″ × 12″), leaving 1.5″ × 12.5″.
+    const twoTakers = shared(byYard([rowOf(2, 12), rowOf(2, 5), rowOf(6, 3.5)]));
+    const [giver, t1, t2] = twoTakers.rows;
+    assert.equal(Y.givesOfRow(giver).length, 2, 'giver feeds two takers');
+    assert.deepEqual([giver.gives.to, giver.gives.cuts, giver.moreGives[0].to, giver.moreGives[0].cuts], [1, 2, 2, 6]);
+    assert.deepEqual([t1.strips, t1.takes], [0, { from: 0, cuts: 2, ends: 1 }]);
+    assert.deepEqual([t2.strips, t2.takes], [0, { from: 0, cuts: 6, ends: 1 }]);
+    assert.equal(twoTakers.amount.usedInches, 12.5, 'all three rows cut from the single 12.5″ strip (unshared 22″)');
+    assert.deepEqual(layoutProblems(twoTakers.rows), []);
+
+    // Cap at MAX_TAKERS_PER_GIVER (3): 1 square of 12″ leaves 27.5″ × 12.5″; four tiny rows each fit in 1 column,
+    // so the first 3 take from the giver and the 4th keeps its own strip (unless one of the others takes or gives).
+    const fourCandidates = Y.planFabric([rowOf(1, 12), rowOf(2, 4.5), rowOf(2, 3.5), rowOf(2, 2.5), rowOf(2, 1.5)], settings, 'yd');
+    assert.equal(Y.givesOfRow(fourCandidates[0]).length, 3, 'capped at 3 takers per giver');
+    assert.equal(fourCandidates[4].takes, undefined, '4th candidate is not packed onto the same giver strip');
+    assert.deepEqual(layoutProblems(fourCandidates), []);
+  });
+
+  test('sharing (R11): multi-taker trimTo clears on shared strip, multi-strip fullStart, directional multi-taker, and transitive chain', () => {
+    // 1. Non-final taker on same strip must not trim whole tail down to 7.5″ when Taker 2 needs 2 × 5.5″ = 11″ height.
+    const trimmed = shared(byYard([rowOf(2, 12), rowOf(1, 7), rowOf(2, 5)]));
+    assert.equal(Y.givesOfRow(trimmed.rows[0]).length, 2, 'both takers share the 12.5″ strip tail');
+    assert.equal(trimmed.rows[0].gives.trimTo, null, 'non-final shared-strip give omits whole-tail trimTo');
+    assert.deepEqual(layoutProblems(trimmed.rows), []);
+
+    // 2. Multi-strip giver: 4 × 14.5″ (cut 15″) = 2 full strips, each leaving 10″ × 15″.
+    // Taker 1 takes full strip 0 (fullStart omitted); Taker 2 takes full strip 1 (fullStart = 1) and keeps its trimTo.
+    const multiStrip = shared(byYard([rowOf(4, 14.5), rowOf(2, 5.5), rowOf(3, 3.5)]));
+    const [mg, mt1, mt2] = multiStrip.rows;
+    assert.equal(Y.givesOfRow(mg).length, 2);
+    assert.equal(mg.gives.fullStart, undefined);
+    assert.equal(mg.moreGives[0].fullStart, 1);
+    assert.deepEqual([mt1.strips, mt2.strips], [0, 0]);
+    assert.deepEqual(layoutProblems(multiStrip.rows), []);
+
+    // 3. Directional multi-taker: both takers keep directional: true and upright cutW × cutH.
+    const dirMulti = Y.planFabric([row({ cutW: 12.5, cutH: 12.5 }, 2), row({ cutW: 3.5, cutH: 6.5 }, 1), row({ cutW: 3.5, cutH: 4.5 }, 2)], S(), 'yd', { directional: true });
+    assert.equal(Y.givesOfRow(dirMulti[0]).length, 2);
+    assert.deepEqual([dirMulti[0].gives.cutW, dirMulti[0].gives.cutH, dirMulti[0].gives.directional], [3.5, 6.5, true]);
+    assert.deepEqual([dirMulti[0].moreGives[0].cutW, dirMulti[0].moreGives[0].cutH, dirMulti[0].moreGives[0].directional], [3.5, 4.5, true]);
+    assert.equal(dirMulti[0].gives.trimTo, null, 'non-final directional taker on shared strip omits trimTo');
+    assert.deepEqual(layoutProblems(dirMulti), []);
+
+    // 4. Transitive chain: A gives to B and D; B (after taking 1 from A) still has 1 strip and gives to C.
+    const chain = shared(byYard([rowOf(2, 12), rowOf(4, 10), rowOf(2, 4), rowOf(2, 3.5)]));
+    assert.deepEqual(Y.givesOfRow(chain.rows[0]).map((g) => g.to), [1, 2]);
+    assert.deepEqual(Y.givesOfRow(chain.rows[1]).map((g) => g.to), [3]);
+    assert.deepEqual([chain.rows[1].strips, chain.rows[2].strips, chain.rows[3].strips], [1, 0, 0]);
+    assert.deepEqual(layoutProblems(chain.rows), []);
   });
 })();

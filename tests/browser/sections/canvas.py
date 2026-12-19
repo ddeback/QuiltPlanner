@@ -978,6 +978,85 @@ def canvas_move_of_only_a_shapeless_piece_does_not_start(run):
               console=run.record["console"][seen:])
 
 
+def canvas_r12_coalesce_and_overlay_reuse(run):
+    """R12: queued pointermove flushes synchronously on pointerup, outdated-drag abort drops stale queuedMove, and
+    .marquee / .snap-dot SVG overlay nodes are reused in place."""
+    start_canvas(run, [])
+    ox, oy = piece_middle(run, "sq1")
+    before_x = run.js("() => Q.store.state.pieces.find((p) => p.id === 'sq1').x")
+    # Real press establishes active pointer capture; synthetic same-frame moves + pointerup test flushQueuedMove.
+    press_at(run, (ox, oy))
+    burst = run.js("""([ox, oy, bx]) => {
+      const svg = document.querySelector('.quilt-canvas');
+      const fire = (type, x, y, buttons) => svg.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons,
+        clientX: x, clientY: y,
+      }));
+      fire('pointermove', ox + 30, oy, 1);
+      fire('pointermove', ox + 60, oy, 1);
+      fire('pointermove', ox + 120, oy, 1);
+      fire('pointerup', ox + 120, oy, 0);
+      const after = Q.store.state.pieces.find((p) => p.id === 'sq1');
+      return { dx: after.x - bx, scale: Q.editor.view.scale };
+    }""", [ox, oy, before_x])
+    run.page.mouse.up()
+    expected_dx = 120 / burst["scale"]
+    run.check("canvas (R12): synchronous pointerup flushes coalesced final pointermove",
+              abs(burst["dx"] - expected_dx) <= 0.6, burst=burst, expected_dx=expected_dx)
+
+    # Stale queuedMove after outdated-drag abort (store undo mid-drag) must not move a new drag started in the same frame.
+    ox1, oy1 = piece_middle(run, "sq1")
+    s0x, s0y = run.js("() => { const p = Q.store.state.pieces.find((q) => q.id === 'sq0'); return [p.x, p.y]; }")
+    s0cx, s0cy = piece_middle(run, "sq0")
+    press_at(run, (ox1, oy1))
+    run.js("""([ox, oy]) => {
+      const svg = document.querySelector('.quilt-canvas');
+      const fire = (x, y) => svg.dispatchEvent(new PointerEvent('pointermove', {
+        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1,
+        clientX: x, clientY: y,
+      }));
+      // 1st move runs leading-edge and arms moveRaf; 2nd queues a large move while moveRaf is pending; undo outdates drag.
+      fire(ox + 20, oy);
+      fire(ox + 220, oy + 120);
+      Q.store.undo();
+    }""", [ox1, oy1])
+    run.page.mouse.up()
+    press_at(run, (s0cx, s0cy))
+    run.js("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    release(run)
+    stale = run.js("""([x0, y0]) => {
+      const p = Q.store.state.pieces.find((q) => q.id === 'sq0');
+      return { movedX: p.x - x0, movedY: p.y - y0 };
+    }""", [s0x, s0y])
+    run.check("canvas (R12): outdated-drag abort clears queuedMove before a new drag",
+              abs(stale["movedX"]) < 0.01 and abs(stale["movedY"]) < 0.01, stale=stale)
+
+    # Marquee SVG overlay reuse across moves that leave selection unchanged.
+    mx, my = run.js("() => { const r = document.querySelector('.quilt-canvas').getBoundingClientRect(); return [r.left + 8, r.top + 8]; }")
+    press_at(run, (mx, my))
+    run.page.mouse.move(mx + 20, my + 20)
+    run.wait_until(MARQUEE_SHOWN)
+    run.js("() => { window.__r12Marquee = document.querySelector('.overlay .marquee'); }")
+    run.page.mouse.move(mx + 35, my + 30)
+    marquee_reused = run.js("() => { const m = document.querySelector('.overlay .marquee'); const ok = !!(m && m === window.__r12Marquee && m.isConnected); delete window.__r12Marquee; return ok; }")
+    release(run)
+
+    # Snap-dot SVG overlay reuse across consecutive snapped moves (using SNAP_PROJECT where sq0 snaps to static).
+    start_fixture(run, SNAP_PROJECT, [])
+    px, py = piece_middle(run, "g12-2")
+    tx, ty = client_at(run, [13.5, 2.5])
+    press_at(run, (px, py))
+    run.page.mouse.move(tx, ty)
+    run.wait_until("() => !!document.querySelector('.overlay .snap-dot')")
+    run.js("() => { window.__r12Dot = document.querySelector('.overlay .snap-dot'); }")
+    run.page.mouse.move(tx + 2, ty + 1)
+    run.js("() => new Promise((r) => requestAnimationFrame(r))")
+    snap_reused = run.js("() => { const d = document.querySelector('.overlay .snap-dot'); const ok = !!(d && d === window.__r12Dot && d.isConnected); delete window.__r12Dot; return ok; }")
+    release(run)
+    run.check("canvas (R12): .marquee and .snap-dot overlay nodes are reused in place",
+              marquee_reused and snap_reused, marquee_reused=marquee_reused, snap_dot_reused=snap_reused)
+
+
 def run(run):
     run.open_app()
     canvas_escape_move(run)
@@ -1007,6 +1086,7 @@ def run(run):
     canvas_release_keeps_pieces(run)
     canvas_release_builds_overlay_once(run)
     canvas_keyed_svg_patching_reuses_nodes(run)
+    canvas_r12_coalesce_and_overlay_reuse(run)
     canvas_move_undo_redo_drawn(run)
     canvas_fabric_then_move(run)
     canvas_look_then_move(run)
