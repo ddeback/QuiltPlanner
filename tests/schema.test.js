@@ -494,6 +494,35 @@
     ]);
   });
 
+  test('schema: image fabric dataUrl allows only raster base64 MIME types', () => {
+    const withImage = (dataUrl) => (f) => {
+      f.fabrics.push({ id: 'img1', name: 'Print', kind: 'image', dataUrl, imgW: 16, imgH: 16, widthIn: 4 });
+    };
+    assertSchemaVerdicts([
+      ['image/png', withImage('data:image/png;base64,AAAA'), 'meets'],
+      ['image/jpeg', withImage('data:image/jpeg;base64,AAAA'), 'meets'],
+      ['image/webp', withImage('data:image/webp;base64,AAAA'), 'meets'],
+      ['image/gif', withImage('data:image/gif;base64,AAAA'), 'meets'],
+      ['image/svg+xml', withImage('data:image/svg+xml;base64,PHN2Zy8+'), 'fails'],
+      ['text/html', withImage('data:text/html;base64,PGgxPnhzczwvaDE+'), 'fails'],
+      ['empty data:,', withImage('data:,'), 'fails'],
+      ['uppercase MIME', withImage('data:IMAGE/PNG;base64,AAAA'), 'fails'],
+    ]);
+  });
+
+  storeTest('schema: non-object quilt, active MIME dataUrl, and uppercase raster MIME all save meeting the schema', () => {
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    assertSavedFilesMeetSchema([
+      ['non-object quilt string', changed((f) => { f.quilt = 'corrupted'; })],
+      ['svg fabric repaired to grey solid', changed((f) => {
+        f.fabrics.push({ id: 'evil', name: 'Evil', kind: 'image', dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+', imgW: 16, imgH: 16, widthIn: 4 });
+      })],
+      ['uppercase raster MIME normalized', changed((f) => {
+        f.fabrics.push({ id: 'upper', name: 'Upper', kind: 'image', dataUrl: `DATA:IMAGE/PNG;BASE64,${b64}`, imgW: 1, imgH: 1, widthIn: 4 });
+      })],
+    ]);
+  });
+
   test('schema: order names each piece once', () => {
     assertSchemaVerdicts([
       ['as written', asWritten, 'meets'],

@@ -25,10 +25,12 @@
   function memoryIndexedDB() {
     const databases = new Map(); // name -> { version, stores: Map(storeName -> { keyPath, rows: Map }) }
     const connections = [];
+    let failWriteOn = null;
     function connect(stores) {
       const connection = {
         closed: false,
         wrote: [],
+        transactions: [],
         objectStoreNames: { contains: (name) => stores.has(name) },
         createObjectStore(name, { keyPath } = {}) {
           if (stores.has(name)) throw new DOMException(`An object store named ${name} already exists.`, 'ConstraintError');
@@ -36,8 +38,12 @@
         },
         transaction(names, mode) {
           if (connection.closed) throw new DOMException('The database connection is closing.', 'InvalidStateError');
-          if (mode === 'readwrite') connection.wrote.push(...[].concat(names));
-          const staged = new Map([].concat(names).map((n) => [n, new Map(stores.get(n).rows)]));
+          const list = [].concat(names);
+          if (mode === 'readwrite') {
+            connection.wrote.push(...list);
+            connection.transactions.push(list);
+          }
+          const staged = new Map(list.map((n) => [n, new Map(stores.get(n).rows)]));
           const t = { error: null, abort() {} };
           t.objectStore = (name) => {
             const { keyPath } = stores.get(name);
@@ -67,6 +73,11 @@
             };
           };
           setTimeout(() => {
+            if (mode === 'readwrite' && failWriteOn && failWriteOn(list)) {
+              t.error = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+              t.onabort();
+              return;
+            }
             for (const [name, rows] of staged) stores.get(name).rows = rows;
             t.oncomplete();
           });
@@ -113,6 +124,9 @@
       },
       databaseNames: () => [...databases.keys()],
       versionOf: (name) => databases.get(name).version,
+      setFailWriteOn(fn) {
+        failWriteOn = fn;
+      },
     };
   }
 
@@ -277,6 +291,38 @@
     assert.deepEqual(await store().saveNow(), { ok: true }, 'the next save rewrites the library');
     await store().load();
     assert.ok(store().fabricById(f.id), 'the fabric reached the database');
+  });
+
+  storeTest('store: newProject and importProjectFile write kv and fabrics in one atomic transaction and roll back on quota error', async () => {
+    await fresh();
+    const txCountBefore = () => memory.connections.reduce((n, c) => n + c.transactions.length, 0);
+    const txsSince = (before) => memory.connections.flatMap((c) => c.transactions).slice(before);
+    const baseline = await stored();
+
+    memory.setFailWriteOn((names) => names.includes('fabrics'));
+    const beforeImport = txCountBefore();
+    store().importProjectFile(JSON.stringify({
+      app: 'quilt-designer', version: 2, name: 'Imported Quilt', quilt: {}, shapes: [],
+      fabrics: [{ id: 'imp1', name: 'Teal', kind: 'color', color: '#008080' }],
+      blocks: [], layout: { centre: { width: 20, height: 20, pieces: [], grids: [] }, borders: [] }, order: [],
+    }));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(txsSince(beforeImport), [['kv', 'fabrics']], 'importProjectFile uses one atomic transaction');
+    assert.deepEqual(await stored(), baseline, 'aborted transaction leaves both stores untouched');
+    assert.equal(store().saveStatus().ok, false);
+    assert.equal(store().saveStatus().reason, 'quota');
+
+    memory.setFailWriteOn(null);
+    const beforeRecover = txCountBefore();
+    assert.deepEqual(await store().saveNow(), { ok: true });
+    assert.deepEqual(txsSince(beforeRecover), [['kv', 'fabrics']], 'recovery rewrites both stores together');
+    assert.equal((await stored()).project.name, 'Imported Quilt');
+
+    const beforeNew = txCountBefore();
+    store().newProject(false);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(txsSince(beforeNew), [['kv', 'fabrics']], 'newProject uses one atomic transaction');
+    assert.equal(store().saveStatus().ok, true);
   });
 
   // The browser closes a connection itself when site data is cleared: it refuses transactions, then fires close.
@@ -828,6 +874,49 @@
     const width = S().quilt.width;
     store().setCuttingSettings({ width: 1 });
     assert.equal(S().quilt.width, width);
+    await store().saveNow();
+  });
+
+  storeTest('cutting: setCuttingSettings clamps values at write time and ignores non-plain objects', async () => {
+    await fresh();
+    store().setCuttingSettings({
+      seamAllowance: 999,
+      fabricWidth: -10,
+      copies: 'banana',
+      wastePercent: '25',
+      backingOverage: 50,
+      bindingStripWidth: 9,
+    });
+    assert.deepEqual(cuttingOf(S().quilt), {
+      seamAllowance: 0.25,
+      fabricWidth: 20,
+      wastePercent: 25,
+      backingOverage: 12,
+      bindingStripWidth: 2.5,
+      copies: 1,
+    });
+    const exported = JSON.parse(store().exportProjectFile()).quilt;
+    assert.deepEqual(cuttingOf(exported), cuttingOf(S().quilt));
+    for (const bad of [null, undefined, 'invalid', [1, 2]]) {
+      store().setCuttingSettings(bad);
+      store().setGuideState(bad);
+    }
+    assert.equal(S().quilt.wastePercent, 25);
+    await store().saveNow();
+  });
+
+  storeTest('quilt: a non-object quilt field opens with defaults and never spreads numeric keys', async () => {
+    await fresh();
+    for (const badQuilt of ['hello', [9, 8, 7], 42, true, null]) {
+      store().importProjectFile(JSON.stringify({
+        app: 'quilt-designer', version: 2, name: 'Malformed Quilt', quilt: badQuilt,
+        shapes: [], fabrics: [], blocks: [],
+        layout: { centre: { width: 20, height: 20, pieces: [], grids: [] }, borders: [] }, order: [],
+      }));
+      assert.ok(!Object.keys(S().quilt).some((k) => /^[0-9]+$/.test(k)), `state.quilt for ${JSON.stringify(badQuilt)}`);
+      const exported = JSON.parse(store().exportProjectFile());
+      assert.ok(!Object.keys(exported.quilt).some((k) => /^[0-9]+$/.test(k)), `exported.quilt for ${JSON.stringify(badQuilt)}`);
+    }
     await store().saveNow();
   });
 
@@ -2264,6 +2353,11 @@
       'an image with no dataUrl': withFabric(noPicture),
       'dataUrl 7': withFabric(printFabric({ id: 'f3', name: 'Gone', dataUrl: 7 })),
       "dataUrl 'x'": withFabric(printFabric({ id: 'f3', name: 'Gone', dataUrl: 'x' })),
+      'svg dataUrl': withFabric(printFabric({ id: 'f3', name: 'Gone', dataUrl: 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIi8+' })),
+      'html dataUrl': withFabric(printFabric({ id: 'f3', name: 'Gone', dataUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==' })),
+      'js dataUrl': withFabric(printFabric({ id: 'f3', name: 'Gone', dataUrl: 'data:application/javascript;base64,YWxlcnQoMSk=' })),
+      'non-base64 png': withFabric(printFabric({ id: 'f3', name: 'Gone', dataUrl: 'data:image/png,AAAA' })),
+      'empty data:,': withFabric(printFabric({ id: 'f3', name: 'Gone', dataUrl: 'data:,', imgW: 1600, imgH: 0 })),
       'imgW -1': withFabric(printFabric({ id: 'f3', name: 'Gone', imgW: -1 })),
       'imgH -1': withFabric(printFabric({ id: 'f3', name: 'Gone', imgH: -1 })),
       "imgW '5'": withFabric(printFabric({ id: 'f3', name: 'Gone', imgW: '5' })),
@@ -2274,6 +2368,28 @@
     const grey = { message: 'opened', untouched: false, fabrics: ['f1', 'f2', { id: 'f3', name: 'Gone', kind: 'color', color: '#bdbdbd' }],
       pieceFabrics: ['f3'], repairs: repairs({ picturesLost: 1 }) };
     assert.deepEqual(attemptsAt(files, withRepairs(look)), allAs(files, grey));
+    assert.equal(store().fabricAsset(store().fabricById('f3')), null, 'downgraded fabric mints no blob asset');
+    await store().saveNow();
+  });
+
+  storeTest('store: raster image dataUrls open cleanly and uppercase headers normalize to lowercase', async () => {
+    await fresh();
+    const b64 = PNG.slice(PNG.indexOf(',') + 1);
+    const fabrics = [
+      printFabric({ id: 'p1', name: 'PNG', dataUrl: `data:image/png;base64,${b64}` }),
+      printFabric({ id: 'p2', name: 'JPEG', dataUrl: `data:image/jpeg;base64,${b64}` }),
+      printFabric({ id: 'p3', name: 'WEBP', dataUrl: `data:image/webp;base64,${b64}` }),
+      printFabric({ id: 'p4', name: 'GIF', dataUrl: `data:image/gif;base64,${b64}` }),
+      printFabric({ id: 'p5', name: 'UPPER', dataUrl: `DATA:IMAGE/PNG;BASE64,${b64}` }),
+    ];
+    store().importProjectFile(libraryFile(goodShapes(), fabrics));
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
+    for (const f of fabrics) {
+      const opened = store().fabricById(f.id);
+      assert.equal(opened.kind, 'image', f.name);
+      assert.ok(store().fabricAsset(opened).url.startsWith('blob:'), f.name);
+    }
+    assert.equal(store().fabricById('p5').dataUrl, `data:image/png;base64,${b64}`, 'header normalized to lowercase');
     await store().saveNow();
   });
 
@@ -2552,8 +2668,8 @@
     Q.quiltEdits.applyChange(Q.quiltEdits.addShape(S(), fx.custom([[0, 0], [4, 0], [2, 3]], 'Drawn', 'drawn'), store().uid));
     store().addFabric({ name: 'Plain', kind: 'color', color: '#123456' });
     store().addFabric({ name: 'Print', kind: 'image', widthIn: 8, dataUrl: PNG, imgW: 1, imgH: 1 });
-    // A picture 4000 px wide and 1 px high, as loadImageFile stores it: its height rounds to 0 and the canvas gives 'data:,'.
-    store().addFabric({ name: 'Thin print', kind: 'image', widthIn: 8, dataUrl: 'data:,', imgW: 1600, imgH: 0 });
+    // A picture 4000 px wide and 1 px high, as loadImageFile stores it (clamped to at least 1 px high).
+    store().addFabric({ name: 'Thin print', kind: 'image', widthIn: 8, dataUrl: PNG, imgW: 1600, imgH: 1 });
     const written = store().exportProjectFile();
     const library = JSON.stringify([S().shapes, S().fabrics]);
     await fresh();

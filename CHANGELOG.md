@@ -7,6 +7,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- A Drunkard's Path shape whose curve radius reaches its square size now draws without duplicate corners, so its printable template and cutting line work cleanly.
+- Opening a quilt file or starting a new quilt now saves the quilt and its fabric library together in one browser storage transaction, so a full-storage error cannot leave them out of sync.
+- Uploaded fabric photos with extreme aspect ratios now stay at least 1 px on each side instead of saving an empty image, and a quilt file whose `quilt` settings field is not an object opens cleanly with the default settings.
+
+### Security
+
+- Opening a quilt file now accepts only raster base64 fabric images (`PNG`, `JPEG`, `WebP`, `GIF`); active or non-raster data URLs (such as `SVG` or `HTML`) are refused and replaced with a grey solid fabric.
+
 ## [0.7.2] - 2026-12-12
 
 ### Added

@@ -355,8 +355,8 @@
         const max = 1600;
         const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
         const c = document.createElement('canvas');
-        c.width = Math.round(img.naturalWidth * s);
-        c.height = Math.round(img.naturalHeight * s);
+        c.width = Math.max(1, Math.round(img.naturalWidth * s));
+        c.height = Math.max(1, Math.round(img.naturalHeight * s));
         const ctx = c.getContext('2d');
         ctx.fillStyle = '#fff';
         ctx.fillRect(0, 0, c.width, c.height);

@@ -174,9 +174,36 @@
   // Each image fabric gets an object URL (cheap to reference from SVG) and a decoded Image.
   const fabricAssets = new Map(); // id -> { url, img, ready }
 
+  // Only passive raster formats may be turned into same-origin blob: URLs; active document types such as
+  // text/html or image/svg+xml are refused with TypeError so isReadableDataUrl rejects them on import/open.
+  const RASTER_IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+  const RASTER_MIME_SET = new Set(RASTER_IMAGE_MIMES);
+  const RASTER_DATA_URL_HEAD = /^data:([^;,]+);base64$/i;
+  const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/;
+
+  function parsedRasterDataUrl(dataUrl) {
+    if (typeof dataUrl !== 'string') throw new TypeError('Fabric image dataUrl must be a string.');
+    const comma = dataUrl.indexOf(',');
+    if (comma < 0) throw new TypeError('Fabric image dataUrl has no body.');
+    const match = RASTER_DATA_URL_HEAD.exec(dataUrl.slice(0, comma));
+    const mime = match ? match[1].toLowerCase() : '';
+    if (!RASTER_MIME_SET.has(mime)) throw new TypeError('Unsupported fabric image MIME type.');
+    const body = dataUrl.slice(comma + 1);
+    if (!BASE64_BODY.test(body)) throw new TypeError('Fabric image dataUrl body is not valid base64.');
+    return { mime, body };
+  }
+
+  function normalizedDataUrl(dataUrl) {
+    try {
+      const { mime, body } = parsedRasterDataUrl(dataUrl);
+      return `data:${mime};base64,${body}`;
+    } catch (_) {
+      return dataUrl;
+    }
+  }
+
   function dataUrlToBlob(dataUrl) {
-    const [head, body] = dataUrl.split(',');
-    const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/png';
+    const { mime, body } = parsedRasterDataUrl(dataUrl);
     const bin = atob(body);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -229,7 +256,8 @@
 
   // The quilt's own fields: its width and height are the tree's (the view's), and format 2 keeps no blocks on it.
   function quiltFieldsOf(quilt) {
-    const { width, height, blocks, ...fields } = quilt || {};
+    if (!isPlainObject(quilt)) return {};
+    const { width, height, blocks, ...fields } = quilt;
     return fields;
   }
 
@@ -506,7 +534,9 @@
 
   // The record is the file's fields (§7.1) less the fabrics, which have a store of their own, plus their order and the
   // starting level.
-  function saveProject() {
+  function saveProject(options = {}) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
     const project = {
       version: FORMAT,
       name: state.name,
@@ -519,7 +549,7 @@
       fabricOrder: state.fabrics.map((f) => f.id),
       starterLevel: STARTER_LEVEL,
     };
-    const rewriteFabrics = fabricsUnsaved;
+    const rewriteFabrics = Boolean((isPlainObject(options) && options.rewriteFabrics) || fabricsUnsaved);
     fabricsUnsaved = false; // a failed rewrite sets it again
     return write(rewriteFabrics ? ['kv', 'fabrics'] : 'kv', (kv, t) => {
       kv.put(project, 'project');
@@ -530,7 +560,6 @@
   // Writes the project now instead of after the autosave delay, and resolves with saveStatus() once
   // every write started so far has finished.
   async function saveNow() {
-    clearTimeout(saveTimer);
     saveProject();
     await Promise.all(writesInFlight);
     return saveStatus();
@@ -547,10 +576,6 @@
   function putAllFabrics(fabricStore, fabrics) {
     fabricStore.clear();
     for (const f of fabrics) fabricStore.put(f);
-  }
-
-  function replaceAllFabrics(fabrics) {
-    return write('fabrics', (s) => putAllFabrics(s, fabrics));
   }
 
   // Number(value) when it is finite (and, for positiveOr, above 0), else fallback.
@@ -684,7 +709,7 @@
   // counted.
   function repairQuilt(quilt, repairs) {
     const fallback = defaultQuilt();
-    const repaired = { ...fallback, ...quilt };
+    const repaired = { ...fallback, ...(isPlainObject(quilt) ? quilt : {}) };
     for (const key of ['width', 'height']) {
       const side = cuttableOr(repaired[key], fallback[key]);
       if (side > MAX_STORED_SIDE) repairs.sidesReduced += 1;
@@ -780,7 +805,7 @@
     const fields = { ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]), name: nameOr(fabric.name, UNNAMED_FABRIC) };
     if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
     if (fabric.kind === 'color') return { ...fields, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
-    return { ...fields, widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
+    return { ...fields, dataUrl: normalizedDataUrl(fabric.dataUrl), widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
   }
 
   // An id that is not an Identifier is refused rather than remapped. A piece may have no fabric, and one without a shape
@@ -1082,8 +1107,7 @@
       if (opened.ok && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen || opened.isUpgrade)) {
         // A repair is one write of the record and the library, so a failure leaves neither half repaired; an upgrade or
         // a level that was behind, on its own, writes the record alone.
-        if (wasRepaired(repairsAtOpen)) fabricsUnsaved = true;
-        saveProject();
+        saveProject({ rewriteFabrics: wasRepaired(repairsAtOpen) });
       }
     }
     resetHistory();
@@ -1093,8 +1117,7 @@
   function newProject(keepLibrary) {
     openBlankQuilt(keepLibrary);
     resumeWrites();
-    replaceAllFabrics(state.fabrics);
-    saveProject();
+    saveProject({ rewriteFabrics: true });
     resetHistory();
     emit('load');
   }
@@ -1155,8 +1178,7 @@
     shapesAddedAtOpen = 0;
     isLevelBehindAtOpen = false;
     resumeWrites();
-    replaceAllFabrics(state.fabrics);
-    saveProject();
+    saveProject({ rewriteFabrics: true });
     resetHistory();
     emit('load');
   }
@@ -1169,7 +1191,13 @@
   }
 
   function setCuttingSettings(changes) {
-    for (const key of CUTTING_FIELDS) if (hasOwn(changes, key)) state.quilt[key] = changes[key];
+    if (!isPlainObject(changes)) return;
+    const raw = {};
+    for (const key of CUTTING_FIELDS) if (hasOwn(changes, key)) raw[key] = unquoted(changes[key]);
+    const used = Q.cutPlan.settings(raw);
+    for (const { field, key } of Q.cutPlan.settingFields) {
+      if (hasOwn(raw, field)) state.quilt[field] = used[key];
+    }
     saveProject();
     emit('cutting');
   }
@@ -1181,6 +1209,7 @@
   // Each field of the guide's state that `changes` names is put on the quilt, or removed when its value is empty. Like
   // the guide's settings it is saved at once and is no undo step, and it may change while the layout is locked.
   function setGuideState(changes) {
+    if (!isPlainObject(changes)) return;
     for (const key of GUIDE_STATE_FIELDS) if (hasOwn(changes, key)) putGuideField(state.quilt, key, guideValueWritten(key, changes[key]));
     saveProject();
     emit('cutting');

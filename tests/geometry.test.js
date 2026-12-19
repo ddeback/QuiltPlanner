@@ -543,6 +543,47 @@
     assert.deepEqual(Q.geo.shapeParams('square', { size: 0 }), { size: 3 });
     assert.deepEqual(Q.geo.shapeParams('square', { size: '4' }), { size: 4 });
     assert.equal(Q.geo.shapeParams('custom', null), null); assert.equal(Q.geo.shapeParams('square', null), null);
+    assert.equal(Q.geo.shapeParams('square', [4]), null);
+    assert.equal(Q.geo.shapeParams('square', 'x'), null);
+    assert.equal(Q.geo.buildShape('unknownShape', {}), null);
+    assert.equal(Q.geo.buildShape('__proto__', {}), null);
+    assert.equal(Q.geo.buildShape('square', null), null);
+    assert.equal(Q.geo.buildShape('square', [4]), null);
+  });
+
+  test('geometry: drunkardsPath omits duplicate corners when r reaches or rounds to size', () => {
+    const normal = geo.buildShape('drunkardsPath', { size: 4, r: 2.5 });
+    assert.equal(normal.length, 28);
+    assert.ok(geo.offsetOutline(normal, 0.25).points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+    for (const r of [4, 6, 3.99999]) {
+      const full = geo.buildShape('drunkardsPath', { size: 4, r });
+      assert.equal(full.length, 26, `r=${r}`);
+      for (let i = 0; i < full.length; i++) {
+        const a = full[i], b = full[(i + 1) % full.length];
+        assert.ok(Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-6, `r=${r}, zero-length edge at ${i}`);
+      }
+      const cut = geo.offsetOutline(full, 0.25);
+      assert.ok(cut, `r=${r}: cutting line exists`);
+      assert.ok(cut.points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)), `r=${r}: finite points`);
+    }
+  });
+
+  test('geometry: offsetOutline and isSimplePolygon clean or reject degenerate and invalid inputs', () => {
+    const dupSquare = geo.offsetOutline([[0, 0], [0, 0], [4, 0], [4, 4], [0, 4]], 0.25);
+    assert.ok(dupSquare && dupSquare.points.length === 4);
+    assert.ok(dupSquare.points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+    const closedTri = geo.offsetOutline([[0, 0], [10, 0], [10, 5], [0, 0]], 0.25);
+    assert.ok(closedTri && closedTri.points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+    const sq = [[0, 0], [4, 0], [4, 4], [0, 4]];
+    for (const badDistance of [0, -0.25, NaN, Infinity, '0.25']) assert.equal(geo.offsetOutline(sq, badDistance), null, `distance ${badDistance}`);
+    assert.equal(geo.offsetOutline([[0, 0], [2, 0], [4, 0]], 0.25), null, 'collinear');
+    assert.equal(geo.offsetOutline([[0, 0], [NaN, 0], [4, 4]], 0.25), null, 'NaN point');
+    assert.equal(geo.offsetOutline(null, 0.25), null, 'non-array');
+    assert.equal(geo.isSimplePolygon(sq), true);
+    assert.equal(geo.isSimplePolygon([[NaN, NaN], [4, 0], [4, 4]]), false, 'NaN vertex');
+    assert.equal(geo.isSimplePolygon([[0, 0], [0, 0], [4, 0], [4, 4]]), false, 'zero-length edge');
+    assert.equal(geo.isSimplePolygon([[0, 0], [2, 0], [4, 0]]), false, 'collinear triangle');
+    assert.equal(geo.isSimplePolygon(null), false, 'non-array');
   });
 
   test('geometry: signedArea is positive anticlockwise and negative clockwise', () => {

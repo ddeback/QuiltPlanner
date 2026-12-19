@@ -231,7 +231,7 @@ Some sizes reach past ±100,000″ together, each under its limit: an `angleDiam
 | `star` | `{ "points": 5, "outer": 3, "inner": 1.3 }` | `2 × points` alternating vertices; template |
 | `circle` | `{ "d": 4 }` | 72-vertex polygon approximation; template |
 | `quarterCircle` | `{ "r": 4 }` | 26 vertices (origin + 24-step quarter arc); template |
-| `drunkardsPath` | `{ "size": 4, "r": 2.5 }` | 28 vertices (`size × size` square with `min(r, size)` curved cutout); template |
+| `drunkardsPath` | `{ "size": 4, "r": 2.5 }` | 28 vertices (`26` when `r` reaches or rounds to `size`; `size × size` square with `min(r, size)` curved cutout); template |
 | `custom` | none (`points` instead) | User-drawn polygon; rectangle cut if 4 right corners, 30° strip cut if the outline is a half diamond, 60° strip cut if it is a half hexagon, else template |
 
 ---
@@ -265,8 +265,8 @@ Precut planning sizes when `boughtAs` is set:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `dataUrl` | `string` | Yes | Base64 data URL (`data:image/<type>;base64,...`). Uploaded photos are resized to `<= 1600 px` on the longest side and encoded as `image/jpeg` (quality `0.88`); built-in sample prints are `256 × 256` `image/png`. |
-| `imgW` | `integer` (`>= 0`) | Yes | Encoded image width in pixels. Write `1` or more: `0` is accepted on open only because Quilt Designer itself stores `0` for a picture several thousand times longer than it is wide, and such a print does not draw properly. |
+| `dataUrl` | `string` | Yes | Base64 raster image data URL (`data:image/<png\|jpeg\|webp\|gif>;base64,...`). Non-raster, active, or empty data URLs (such as `image/svg+xml`, `text/html`, or `data:,`) are refused and repaired to a grey solid (`picturesLost`). Uploaded photos are resized to `<= 1600 px` on the longest side (at least `1 px` on each side) and encoded as `image/jpeg` (quality `0.88`); built-in sample prints are `256 × 256` `image/png`. |
+| `imgW` | `integer` (`>= 0`) | Yes | Encoded image width in pixels. Write `1` or more; earlier versions could store `0` with `data:,` for very thin uploads, which now repair to a grey solid on open. |
 | `imgH` | `integer` (`>= 0`) | Yes | Encoded image height in pixels. Same note as `imgW`. |
 | `widthIn` | `number` (`> 0`) | Yes | Real-world width of fabric shown across the image, in inches (defaults to `8″` on upload; UI minimum `0.25″`). A value that is missing or does not read as a number above `0` opens as `6″`, silently; a quoted number is read as its number. |
 
@@ -562,7 +562,7 @@ These repairs, made at steps 3, 6 and 8 to each loose piece and part and at step
 - **Repaired on open, silently:**
   - A field this page does not name is not kept. That holds on the file's top level, `layout` and the centre, and on each shape, fabric, loose piece, part, definition, grid, cell, copy, sashing, setting triangles, border, slot entry and plain block. Two records keep fields this version does not know, as written: the quilt's settings (`quilt`) and a print placement (`fill`).
   - Numbers in `layout`, `blocks`, cells and slots are read as a piece's are, through `Number()`: a quoted `"2"` becomes `2`, and a value that is not finite or not in its range takes its row's repair. A key named `__proto__`, `constructor` or `prototype` in `own`, `ids`, `onHand` or `cutDone` is skipped.
-  - Quoted numbers on `quilt` grid/snap steps, cutting settings and piece transforms (e.g. `"36"`) are converted to numbers.
+  - A `quilt` field that is missing or not a plain object opens with the default settings; quoted numbers on `quilt` grid/snap steps, cutting settings and piece transforms (e.g. `"36"`) are converted to numbers.
   - A non-positive or non-numeric scale falls back to `1`; non-finite `x`/`y`/`rotation` fall back to `0`; `flipX`/`flipY` become `-1` if `< 0`, else `1`.
   - A non-numeric `gridSize` or `snapStep`, or one under `1/64″` (`0.015625`), opens as the default (`1`, `0.5`).
   - Non-hex colours on `quilt.background`, `quilt.seamColor`, and solid `fabric.color` are replaced with `#fbfaf7`, `#2b2b2b`, and `#bdbdbd` respectively. A 3-digit colour is expanded, each digit doubled as written: `#fA0` opens as `#ffAA00`.

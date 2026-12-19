@@ -236,27 +236,54 @@
       isOnEdge(s, tA, t.ax, t.ay) || isOnEdge(s, tB, t.bx, t.by) || isOnEdge(t, sA, s.ax, s.ay) || isOnEdge(t, sB, s.bx, s.by);
   }
 
-  // Three corners or more, and no two edges that do not share a corner cross, touch or overlap. Two edges whose boxes
-  // do not meet cannot meet, so only the few pairs whose boxes do are compared in full.
+  const isFinitePoint = (p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+
+  // Strips consecutive duplicate corners (within OFFSET_SLACK) and a closing repeat of the first corner; null when any
+  // coordinate is not finite or fewer than three distinct corners remain.
+  function withoutZeroEdges(points) {
+    if (!Array.isArray(points)) return null;
+    const kept = [];
+    for (const p of points) {
+      if (!isFinitePoint(p)) return null;
+      if (!kept.length || Math.hypot(p[0] - kept[kept.length - 1][0], p[1] - kept[kept.length - 1][1]) > OFFSET_SLACK) {
+        kept.push([p[0], p[1]]);
+      }
+    }
+    if (kept.length > 1 && Math.hypot(kept[0][0] - kept[kept.length - 1][0], kept[0][1] - kept[kept.length - 1][1]) <= OFFSET_SLACK) {
+      kept.pop();
+    }
+    return kept.length >= 3 ? kept : null;
+  }
+
+  // Three corners or more, finite coordinates, positive area, non-zero edges, and no two edges that do not share a
+  // corner cross, touch or overlap. Two edges whose boxes do not meet cannot meet, so only the few pairs whose boxes
+  // do are compared in full.
   function isSimplePolygon(points) {
+    if (!Array.isArray(points) || points.length < 3 || !points.every(isFinitePoint)) return false;
+    if (!(Math.abs(signedArea(points)) > OFFSET_SLACK)) return false;
     const n = points.length, edges = polygonEdges(points);
-    if (n < 3) return false;
     for (let i = 0; i < n; i++) {
+      if (Math.hypot(edges[i].bx - edges[i].ax, edges[i].by - edges[i].ay) <= OFFSET_SLACK) return false;
       // The last edge shares the first edge's first corner.
       for (let j = i + 2; j < (i === 0 ? n - 1 : n); j++) if (boxesMeet(edges[i], edges[j]) && edgesMeet(edges[i], edges[j])) return false;
     }
     return true;
   }
 
-  // The cutting line: a clean outline (as Q.cutPlan.cleanOutline gives it) moved out by distance, above 0, as
-  // { points, flats }: its corners in the outline's own direction, starting where the first edge it keeps starts, and
-  // how many points it cut flat. Null when the moved outline overlaps itself.
+  // The cutting line: an outline moved out by distance (finite and above OFFSET_SLACK) as { points, flats }: its
+  // corners in the outline's own direction, starting where the first edge it keeps starts, and how many points it cut
+  // flat. Null when the input is degenerate, distance is not positive, or the moved outline overlaps itself.
   function offsetOutline(points, distance) {
-    const sign = Math.sign(signedArea(points));
-    const corners = cleanedCorners(offsetEdges(points, distance, sign), distance, sign);
+    if (!(typeof distance === 'number' && Number.isFinite(distance) && distance > OFFSET_SLACK)) return null;
+    const clean = withoutZeroEdges(points);
+    if (!clean) return null;
+    const area = signedArea(clean);
+    if (!(Math.abs(area) > OFFSET_SLACK)) return null;
+    const sign = Math.sign(area);
+    const corners = cleanedCorners(offsetEdges(clean, distance, sign), distance, sign);
     if (!corners) return null;
-    const cutting = corners.flatMap((c) => c.points);
-    return isSimplePolygon(cutting) ? { points: cutting, flats: corners.filter((c) => c.isFlat).length } : null;
+    const cutting = withoutZeroEdges(corners.flatMap((c) => c.points));
+    return cutting && isSimplePolygon(cutting) ? { points: cutting, flats: corners.filter((c) => c.isFlat).length } : null;
   }
 
   // ---- Snapping: the static corner nearest to any moving corner ----
@@ -534,7 +561,10 @@
       ],
       build: ({ size, r }) => {
         const rr = Math.min(r, size);
-        return [[rr, 0], [size, 0], [size, size], [0, size], [0, rr], ...arc(0, 0, rr, 90, 0, 24).slice(1, -1)];
+        const outer = round(rr) < round(size)
+          ? [[rr, 0], [size, 0], [size, size], [0, size], [0, rr]]
+          : [[size, 0], [size, size], [0, size]];
+        return [...outer, ...arc(0, 0, rr, 90, 0, 24).slice(1, -1)];
       },
     },
   };
@@ -574,7 +604,7 @@
   // number from MIN_SHAPE_COUNT to MAX_SHAPE_COUNT; a size with choices is one of them, else its default.
   function shapeParams(type, params) {
     const def = Object.prototype.hasOwnProperty.call(SHAPE_TYPES, type) ? SHAPE_TYPES[type] : null;
-    if (!def || !params) return null;
+    if (!def || !isPlainObject(params)) return null;
     const p = {};
     for (const prm of def.params) {
       if (prm.choices) {
@@ -589,7 +619,8 @@
   }
 
   function buildShape(type, params) {
-    return normalize(SHAPE_TYPES[type].build(shapeParams(type, params)));
+    const clean = shapeParams(type, params);
+    return clean ? normalize(SHAPE_TYPES[type].build(clean)) : null;
   }
 
   // Points within this of each other, each way, make the same outline.
@@ -668,6 +699,7 @@
     nearestSnap,
     polygonArea,
     signedArea,
+    isSimplePolygon,
     offsetOutline,
     OFFSET_MITRE_LIMIT,
     SHAPE_TYPES,

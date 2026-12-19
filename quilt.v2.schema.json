@@ -1202,8 +1202,8 @@
         },
         "dataUrl": {
           "type": "string",
-          "pattern": "^data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/]+={0,2}$",
-          "description": "Base64-encoded image data URL. Uploaded photos are scaled to at most 1600 px and stored as image/jpeg; built-in sample prints are 256x256 image/png."
+          "pattern": "^data:image/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$",
+          "description": "Base64-encoded raster image data URL (image/png, image/jpeg, image/webp, or image/gif). Uploaded photos are scaled to at most 1600 px (at least 1 px each side) and stored as image/jpeg; built-in sample prints are 256x256 image/png."
         },
         "imgW": {
           "type": "integer",
