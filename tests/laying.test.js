@@ -233,4 +233,40 @@
     assert.equal(L().cellOfBox(g, places, boxFrom([5, 19, 17, 29])), 2);
     assert.equal(L().cellOfBox(g, places, boxFrom([17.5, 7, 18.5, 8])), null);
   });
+
+  test('laying: borderStrips with mitred: true lays four 45° trapezoids, alone and nested with butted or mitred borders', () => {
+    const mitred = (width) => ({ width, fabric: null, mitred: true, own: {} });
+    const trap = (top, bottom, h) => ({ type: 'trapezoid', params: { top, bottom, h }, word: 'Mitred border', mitredBorder: true });
+
+    const single = L().borderStrips({ centre, borders: [mitred(2)] });
+    assert.deepEqual(single.map((s) => [s.border, s.key]), [[0, 'left'], [0, 'right'], [0, 'top'], [0, 'bottom']]);
+    assert.deepEqual(single.map((s) => s.shape), [trap(48, 52, 2), trap(48, 52, 2), trap(36, 40, 2), trap(36, 40, 2)]);
+    assert.deepEqual(single.map((s) => s.pose), [pose(1, 26, 90), pose(39, 26, 270), pose(20, 1, 180), pose(20, 51, 0)]);
+
+    const mitredThenButted = L().borderStrips({ centre, borders: [mitred(2), border(3)] });
+    assert.deepEqual(mitredThenButted.slice(0, 4).map((s) => s.pose), [pose(4, 29, 90), pose(42, 29, 270), pose(23, 4, 180), pose(23, 54, 0)]);
+    assert.deepEqual(mitredThenButted.slice(0, 4).map((s) => s.shape), [trap(48, 52, 2), trap(48, 52, 2), trap(36, 40, 2), trap(36, 40, 2)]);
+    assert.deepEqual(mitredThenButted.slice(4).map((s) => s.pose), [strip(0, 3, 3, 52), strip(43, 3, 3, 52), strip(0, 0, 46, 3), strip(0, 55, 46, 3)]);
+    assert.deepEqual(mitredThenButted.slice(4).map((s) => s.shape), [rectangle('Border', 52, 3), rectangle('Border', 52, 3), rectangle('Border', 46, 3), rectangle('Border', 46, 3)]);
+
+    const bothMitred = L().borderStrips({ centre, borders: [mitred(2), mitred(3)] });
+    assert.deepEqual(bothMitred.slice(0, 4).map((s) => s.pose), [pose(4, 29, 90), pose(42, 29, 270), pose(23, 4, 180), pose(23, 54, 0)]);
+    assert.deepEqual(bothMitred.slice(4).map((s) => s.shape), [trap(52, 58, 3), trap(52, 58, 3), trap(40, 46, 3), trap(40, 46, 3)]);
+    assert.deepEqual(bothMitred.slice(4).map((s) => s.pose), [pose(1.5, 29, 90), pose(44.5, 29, 270), pose(23, 1.5, 180), pose(23, 56.5, 0)]);
+  });
+
+  test('laying: layoutShape marks mitred border trapezoids with lay:mitred: prefix and mitredBorder flag', () => {
+    const shape = L().layoutShape('trapezoid', { top: 36, bottom: 40, h: 2 }, 'Mitred border', { mitredBorder: true });
+    assert.deepEqual(shape, {
+      id: 'lay:mitred:trapezoid:36x40x2',
+      name: 'Mitred border 36×40×2',
+      type: 'trapezoid',
+      params: { top: 36, bottom: 40, h: 2 },
+      points: Q.geo.buildShape('trapezoid', { top: 36, bottom: 40, h: 2 }),
+      layout: true,
+      mitredBorder: true,
+    });
+    const plainTrap = L().layoutShape('trapezoid', { top: 36, bottom: 40, h: 2 }, 'Trapezoid');
+    assert.deepEqual([plainTrap.id, 'mitredBorder' in plainTrap], ['lay:trapezoid:36x40x2', false]);
+  });
 })();

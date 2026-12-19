@@ -15,30 +15,55 @@ jobs:
     name: Syntax, Manifest, Release Stamp & Module Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
-      - name: Check JavaScript syntax across app and tests
+      - name: Check JavaScript syntax across app, scripts and tests
         run: |
-          for f in js/*.js sw.js tests/*.js scripts/run-browser-tests.mjs; do
+          for f in js/*.js sw.js tests/*.js tests/*.mjs scripts/*.mjs; do
             node --check "$f"
           done
+
+      - name: Enforce acyclic Q.* module DAG and topological script load order
+        run: |
+          node scripts/check-module-dag.mjs --self-test
+          node scripts/check-module-dag.mjs
+
+      - name: Run headless module, store, manifest and API surface invariants
+        run: node tests/headless-invariants.test.mjs
+
+      - name: Run standalone Format 1 converter tests
+        run: node tests/upgrade-v1-quilt.test.mjs
 
       - name: Check offline cache manifest and test
         run: |
           bash tests/check-offline-cache.test.sh
           bash tests/check-offline-cache.sh
 
-      - name: Check release stamp step against pages.yml
+      - name: Check release stamp and sample quilts steps against pages.yml
         run: |
-          python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml
+          # Note: tests/release.test.sh and tests/sample-quilts-deploy.test.sh invoke gitignored local-only
+          # scripts (scripts/release.sh, scripts/sample-quilts/make.py) and stay local; here we run every
+          # check whose inputs are tracked in git, including pages.yml's own sample-quilts parity step.
+          python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml==6.0.3
           bash tests/release-stamp.test.sh
+          step_script="$(mktemp)"
+          trap 'rm -f "$step_script"' EXIT
+          python3 - "$step_script" <<'PY'
+          import pathlib, sys, yaml
+          steps = yaml.safe_load(open('.github/workflows/pages.yml', encoding='utf-8'))['jobs']['deploy']['steps']
+          pathlib.Path(sys.argv[1]).write_text(
+              next(s['run'] for s in steps if s.get('name') == 'Check the sample quilts'),
+              encoding='utf-8',
+          )
+          PY
+          bash -e "$step_script"
 
       - name: Install lightweight browser driver
-        run: npm install --no-save --no-package-lock playwright-core
+        run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.1
 
       - name: Run headless browser module test page
         run: node scripts/run-browser-tests.mjs tests/index.html
@@ -48,11 +73,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Full history is required by tests/browser/sections/storage_reconnect.py (git archive 3d425a1).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
@@ -69,7 +94,7 @@ jobs:
 
       - name: Upload failure screenshots and logs on error
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: browser-e2e-diagnostics
           path: tests/browser/out/

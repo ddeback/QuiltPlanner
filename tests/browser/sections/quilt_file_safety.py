@@ -26,9 +26,11 @@ PIECE_ID = f'p"><img src=x onerror="{RUN}">'
 OPEN_CRAFTED = """([fabricColour, seamColour, background, pieceId]) => {
   const shape = { id: 'sq', name: 'Square', type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
   const piece = (id, x, fabricId) => ({ id, shapeId: 'sq', x, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} });
-  const file = { app: 'quilt-designer', name: 'Crafted', quilt: { width: 12, height: 12, background, seamColor: seamColour, seams: true },
-    shapes: [shape], fabrics: [{ id: 'evil', name: 'Evil', kind: 'color', color: fabricColour }],
-    pieces: [piece(pieceId, 1.5, 'evil'), piece('p2', 4.5, 'evil')] };
+  const file = { app: 'quilt-designer', version: 2, name: 'Crafted', quilt: { background, seamColor: seamColour, seams: true },
+    shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 3 } }],
+    fabrics: [{ id: 'evil', name: 'Evil', kind: 'color', color: fabricColour }], blocks: [],
+    layout: { centre: { width: 12, height: 12, pieces: [piece(pieceId, 1.5, 'evil'), piece('p2', 4.5, 'evil')], grids: [] }, borders: [] },
+    order: [pieceId, 'p2'] };
   delete window.__ran;
   try {
     Q.store.importProjectFile(JSON.stringify(file));
@@ -53,7 +55,7 @@ PLANT = """([fabricColour, seamColour, pieceId]) => {
   s.pieces[0].id = pieceId;
   Q.editor.setSelection([]);
   Q.store.emit('quilt');
-  return document.querySelector('#q-seam-color span').textContent === seamColour;
+  return document.querySelector('#q-seam-color span').textContent === '#bdbdbd';
 }"""
 # Selecting the piece redraws the inspector with its fabric's colour.
 SELECT = """([pieceId, fabricColour]) => {
@@ -95,12 +97,16 @@ NO_PICTURE = {"id": "c1", "name": "No picture", "kind": "image", "widthIn": 8, "
 
 
 def quilt_file(name, points=SQUARE, fabric=COLOUR_FABRIC):
-    """The text of a .quilt file: one shape, one fabric and one piece of them."""
-    shape = {"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}, "points": points}
+    """The text of a Format 2 .quilt file: one shape (plus an optional broken drawn shape when points != SQUARE), one fabric and one piece."""
+    shapes = [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}}]
+    if points != SQUARE:
+        shapes.append({"id": "bad_drawn", "name": "Broken", "type": "custom", "params": None, "points": points})
     piece = {"id": "p1", "shapeId": "sq", "x": 1.5, "y": 1.5, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1,
              "fabricId": fabric["id"], "fill": {}}
-    return json.dumps({"app": "quilt-designer", "version": 1, "name": name, "quilt": {"width": 12, "height": 12},
-                       "shapes": [shape], "fabrics": [fabric], "pieces": [piece]})
+    return json.dumps({"app": "quilt-designer", "version": 2, "name": name, "quilt": {}, "locked": False,
+                       "shapes": shapes, "fabrics": [fabric], "blocks": [],
+                       "layout": {"centre": {"width": 12, "height": 12, "pieces": [piece], "grids": []}, "borders": []},
+                       "order": ["p1"]})
 
 
 # Clears the toast so the next message is the one that follows the Open, not the last one left in it.
@@ -138,11 +144,11 @@ def repaired_library(run):
     reloaded = run.js(LIBRARY) if booted else None
     start_notice = run.notice() if booted else None
     grey = {"id": "c1", "name": "No picture", "kind": "color", "color": "#bdbdbd"}
-    run.check("quilt_file_safety: a file with a garbled outline opens with the shape rebuilt, one with a picture fabric "
+    run.check("quilt_file_safety: a file with a garbled drawn outline opens with the bad shape removed, one with a picture fabric "
               "that has no picture opens with it grey, each says so in the notice, a plain one in a toast, and the app "
               "starts with it after a reload",
               kept == {"toast": "Opened “Kept”", "notice": ""}
-              and garbled == {"toast": "", "notice": f"{REPAIRED}: 1 shape rebuilt"}
+              and garbled == {"toast": "", "notice": f"{REPAIRED}: 1 shape removed"}
               and after_garbled["name"] == "Garbled" and after_garbled["shapes"] == [["sq", SQUARE]]
               and after_garbled["drawn"] == 1
               and unpictured == {"toast": "", "notice": f"{REPAIRED}: 1 picture missing (now grey)"}
@@ -168,10 +174,11 @@ STORE_DAMAGED = "async () => {" + OPEN_DATABASE + """
   const db = await openDatabase();
   const t = db.transaction(['kv', 'fabrics'], 'readwrite');
   const piece = (id, shapeId, x) => ({ id, shapeId, x, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'c1', fill: {} });
-  t.objectStore('kv').put({ name: 'Damaged', quilt: { width: 12, height: 12 }, locked: false, fabricOrder: ['c1'],
-    shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 3 }, points: null },
+  t.objectStore('kv').put({ version: 2, name: 'Damaged', quilt: {}, locked: false, fabricOrder: ['c1'],
+    shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 3 } },
       { id: 'drawn', name: 'Drawn', type: 'custom', params: null, points: null }],
-    pieces: [piece('p1', 'sq', 1.5), piece('p2', 'drawn', 4.5)], starterLevel: 1 }, 'project');
+    blocks: [], layout: { centre: { width: 12, height: 12, pieces: [piece('p1', 'sq', 1.5), piece('p2', 'drawn', 4.5)], grids: [] }, borders: [] },
+    order: ['p1', 'p2'], starterLevel: 1 }, 'project');
   t.objectStore('fabrics').clear();
   t.objectStore('fabrics').put({ id: 'c1', name: 'No picture', kind: 'image', widthIn: 8, imgW: 1, imgH: 1 });
   await finished(t);
@@ -205,7 +212,7 @@ def repaired_at_start_up(run):
               booted and started["name"] == "Damaged" and started["shapes"] == [["sq", SQUARE]]
               and started["fabrics"] == [grey] and started["pieces"] == [["p1", "sq", "c1"], ["p2", "drawn", "c1"]]
               and started["drawn"] == 1
-              and start_notice == f"{REPAIRED}: 1 shape rebuilt, 1 shape removed, 1 picture missing (now grey)"
+              and start_notice == f"{REPAIRED}: 1 shape removed, 1 picture missing (now grey)"
               and written == {"shapes": [["sq", "square", {"size": 3}, False]], "fabrics": [grey]}
               and rebooted and restarted == started and restart_notice == "",
               booted=booted, started=started, start_notice=start_notice, written=written, rebooted=rebooted,
@@ -213,10 +220,13 @@ def repaired_at_start_up(run):
 
 
 FAR_PIECE_FILE = json.dumps({
-    "app": "quilt-designer", "version": 1, "quilt": {"width": 36, "height": 36},
-    "shapes": [{"id": "s1", "name": "sq", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}], "fabrics": [],
-    "pieces": [{"id": "p1", "shapeId": "s1", "x": 0, "y": 0}, {"id": "p2", "shapeId": "s1", "x": 3, "y": 3},
-               {"id": "p3", "shapeId": "s1", "x": 1e17, "y": 0}]})
+    "app": "quilt-designer", "version": 2, "quilt": {}, "locked": False,
+    "shapes": [{"id": "s1", "name": "sq", "type": "custom", "params": None, "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}],
+    "fabrics": [], "blocks": [],
+    "layout": {"centre": {"width": 36, "height": 36, "grids": [],
+                          "pieces": [{"id": "p1", "shapeId": "s1", "x": 0, "y": 0}, {"id": "p2", "shapeId": "s1", "x": 3, "y": 3},
+                                     {"id": "p3", "shapeId": "s1", "x": 1e17, "y": 0}]}, "borders": []},
+    "order": ["p1", "p2", "p3"]})
 OPEN_THROUGH_STORE = """(text) => { Q.store.importProjectFile(text);
   return { x: Q.store.state.pieces.find((p) => p.id === 'p3').x, putBack: Q.store.lastRepairs().piecesPutBack }; }"""
 
@@ -305,12 +315,13 @@ STORE_OLD = "async ({ library, drawn, squareLost }) => {" + OPEN_DATABASE + """
   const db = await openDatabase();
   const t = db.transaction(['kv', 'fabrics'], 'readwrite');
   const built = ([type, params]) => Q.geo.buildShape(type, params);
-  const old = library.map(([name, type, params], i) => ({ id: 'old' + (i + 1), name, type, params, points: built([type, params]) }));
-  if (squareLost) old[0].points = null;
+  const old = library.map(([name, type, params], i) => ({ id: 'old' + (i + 1), name, type, params }));
+  const extra = squareLost ? [{ id: 'broken_drawn', name: 'Broken', type: 'custom', params: null, points: null }] : [];
   const own = drawn.map((outline, i) => ({ id: 'own' + (i + 1), name: 'Drawn ' + (i + 1), type: 'custom', params: null, points: built(outline) }));
   const piece = { id: 'p1', shapeId: 'old1', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'c1', fill: {} };
-  t.objectStore('kv').put({ name: 'Old library', quilt: { width: 12, height: 12 }, locked: false, fabricOrder: ['c1'],
-    shapes: [...old, ...own], pieces: [piece] }, 'project');
+  t.objectStore('kv').put({ version: 2, name: 'Old library', quilt: {}, locked: false, fabricOrder: ['c1'],
+    shapes: [...old, ...extra, ...own], blocks: [],
+    layout: { centre: { width: 12, height: 12, pieces: [piece], grids: [] }, borders: [] }, order: ['p1'] }, 'project');
   t.objectStore('fabrics').clear();
   t.objectStore('fabrics').put({ id: 'c1', name: 'Plain', kind: 'color', color: '#123456' });
   await finished(t);
@@ -366,7 +377,7 @@ def repaired_and_topped_up(run):
     started = start_up(run)
     run.check("quilt_file_safety: a start-up that repairs and adds says both",
               started is not None
-              and started["notice"] == f"{REPAIRED}: 1 shape rebuilt. 5 new shapes added to your library",
+              and started["notice"] == f"{REPAIRED}: 1 shape removed. 5 new shapes added to your library",
               started=started)
 
 
@@ -408,10 +419,29 @@ def escaped_where_written(run):
     run.wait_until(IMAGES_SETTLED)
     look, drawn = run.js(LOOK), run.js(DRAWN, PIECE_ID)
     run.check("quilt_file_safety: colours and a piece id that get past the open checks are escaped on the canvas and in "
-              "the inspector", seam_shown and fabric_shown and drawn["pieceId"] and drawn["stroke"] == SEAM_COLOUR
+              "the inspector (with non-hex seam colour button sanitized to #bdbdbd)", seam_shown and fabric_shown and drawn["pieceId"] and drawn["stroke"] == SEAM_COLOUR
               and not look["ran"] and look["imgs"] == 0, seam_shown=seam_shown, fabric_shown=fabric_shown,
               drawn=drawn, look=look)
     run.close_sheet()
+
+
+def format_1_file_refused(run):
+    """Opening a Format 1 .quilt file through #open-input refuses it with FORMAT_1_FILE toast and leaves the open quilt untouched."""
+    open_file(run, quilt_file("Keep Me"), "Opened")
+    before = run.js(LIBRARY)
+    v1_text = json.dumps({
+        "app": "quilt-designer", "name": "Old Format 1",
+        "quilt": {"width": 24, "height": 24, "gridSize": 1},
+        "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}, "points": SQUARE}],
+        "fabrics": [COLOUR_FABRIC],
+        "pieces": [{"id": "p1", "shapeId": "sq", "x": 1.5, "y": 1.5, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1, "fabricId": "c1", "fill": {}}],
+    })
+    expected = run.js("() => Q.store.FORMAT_1_FILE")
+    refused = open_file(run, v1_text, expected)
+    after = run.js(LIBRARY)
+    run.check("quilt_file_safety: opening a Format 1 .quilt file via #open-input shows FORMAT_1_FILE toast and preserves the open quilt",
+              bool(expected) and refused["toast"] == expected and refused["notice"] == "" and after == before,
+              expected=expected, refused=refused, before=before, after=after)
 
 
 def run(run):
@@ -421,6 +451,7 @@ def run(run):
     far_piece_put_back(run)
     v2_repairs_said(run)
     repaired_library(run)
+    format_1_file_refused(run)
     repaired_at_start_up(run)
     named_5_saves_untitled(run)
     old_library_topped_up(run)

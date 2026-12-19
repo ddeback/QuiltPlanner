@@ -129,7 +129,7 @@
   // turns are each placed block's, read from its laid pieces, in cell order.
   test('blocks: sashing added to a turned layout keeps every block intact and turned', async () => {
     try {
-      Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...ARROW }));
+      Q.store.importProjectFile(JSON.stringify(fx.v2File(ARROW)));
       assert.deepEqual(Q.quiltEdits.applyChange(laidAs(Q.store.state, 2, 2, 'turned')), { applied: true });
       const TURNS = [0, 90, 270, 180], turns = () => Object.values(turnsOf(Q.store.state));
       assert.deepEqual(turns(), TURNS, 'turned as a pinwheel before the sashing');
@@ -607,11 +607,11 @@
       const fixture = GATE()[name];
       assert.ok(fixture, 'tests/run-page.py hands the page the gate fixtures');
       const { start, answers, saved } = fixture;
-      const state = v2({ name: start.name, quilt: { ...start.quilt }, shapes: start.shapes, fabrics: start.fabrics, pieces: start.pieces, locked: false });
+      const state = fx.viewFile(start), savedView = fx.viewFile(saved);
       const change = B().repeat(state, ids(state.pieces), answers, uid2), laid = after(state, change);
       assert.equal(change.ok, true, change.message);
-      assert.deepEqual([laid.quilt.width, laid.quilt.height], [saved.quilt.width, saved.quilt.height]);
-      assert.deepEqual(laid.pieces.map((p) => comparable(p, laid.shapes)), saved.pieces.map((p) => comparable(p, saved.shapes)));
+      assert.deepEqual([laid.quilt.width, laid.quilt.height], [savedView.quilt.width, savedView.quilt.height]);
+      assert.deepEqual(laid.pieces.map((p) => comparable(p, laid.shapes)), savedView.pieces.map((p) => comparable(p, savedView.shapes)));
     });
   }
 
@@ -697,8 +697,8 @@
   // A gate start quilt Repeated with its answers, as the v0.7.0 comparison above lays it.
   function gateLaid(name) {
     const { start, answers } = GATE()[name];
-    const state = v2({ name: start.name, quilt: { ...start.quilt }, shapes: start.shapes, fabrics: start.fabrics, pieces: start.pieces, locked: false });
-    return after(state, B().repeat(state, ids(state.pieces), answers, uid2));
+    const opened = fx.viewFile(start);
+    return after(opened, B().repeat(opened, ids(opened.pieces), answers, uid2));
   }
   // The copy each change leaves in cell `index`, each change applied to `state` on its own.
   const copiesAfter = (state, index, changes) => changes.map((change) => {
@@ -1000,7 +1000,7 @@
   const S2 = () => Q.store.state;
   const snapshot2 = () => JSON.stringify({ pieces: S2().pieces, shapes: S2().shapes, size: [S2().quilt.width, S2().quilt.height] });
   function openNineOnPoint2(triangleFabricId = null) {
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...fx.nine() }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.nine())));
     const opened = snapshot2();
     const change = B().repeat(S2(), ids(S2().pieces), { name: '', across: 3, down: 3, setting: 'onPoint', triangleFabricId }, Q.store.uid);
     assert.deepEqual(Q.quiltEdits.applyChange(change), { applied: true }, 'NINE set on point 3 by 3');
@@ -1401,7 +1401,7 @@
 
   test('change blocks: while the layout is locked a fabric-only change applies, and Undo takes it back', async () => {
     try {
-      Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...fx.ninePatch(6) }));
+      Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.ninePatch(6))));
       const S = () => Q.store.state;
       assert.deepEqual(Q.quiltEdits.applyChange(repeat2(S(), { across: 3, down: 3, setting: 'onPoint', triangleFabricId: 'teal' })), { applied: true });
       assert.deepEqual(Q.quiltEdits.applyChange(Q.resizeDesign.resize(S(), 30.05)), { applied: true });
@@ -1437,5 +1437,74 @@
     assert.deepEqual([gridIn(bare).cells.every((cell) => !cell.copy), Boolean(gridIn(bare).triangles)], [true, true], 'the triangles keep the grid');
     const change = changed(bare, { triangleFabricId: 'off' });
     assert.deepEqual([change.ok, change.line, change.tree.layout.centre.grids, change.tree.blocks, change.tree.order], [true, 'The grid goes.', [], [], []]);
+  });
+
+  test("editCore: gridOrderAfter keeps replacement sashing strips at the grid's old topmost slot", () => {
+    const grid = {
+      cells: [{ copy: STRAIGHT_COPY, ids: { p1: 'b1' } }, { copy: STRAIGHT_COPY, ids: { p1: 'b2' } }],
+      sashing: { own: { 'u:r0:c0': { id: 'v0' }, 'a:r0': { id: 'a:r0' } } },
+    };
+    const order = ['b1', 'b2', 'v0', 'L1', 'a:r0'];
+    const added = ['a:r0:c0', 'a:r0:c1', 'k:r0:c0'];
+    assert.deepEqual(
+      Q.editCore.gridOrderAfter(order, grid, { added, gone: ['a:r0'] }),
+      ['b1', 'b2', 'v0', 'L1', ...added],
+      "replacement strips stay after L1 at a:r0's old topmost slot"
+    );
+    assert.deepEqual(
+      B().gridOrderAfter(order, grid, { added, gone: ['a:r0'] }),
+      ['b1', 'b2', 'v0', 'L1', ...added],
+      'Q.blocks.gridOrderAfter delegates to Q.editCore.gridOrderAfter'
+    );
+    const sashingOnly = { cells: [{}, {}], sashing: { own: { 'a:r0': { id: 'a:r0' } } } };
+    assert.deepEqual(
+      Q.editCore.gridOrderAfter(['a:r0', 'L1'], sashingOnly, { added: ['a:r0:c0', 'a:r0:c1'], gone: ['a:r0'] }),
+      ['a:r0:c0', 'a:r0:c1', 'L1'],
+      'sashing-only grid keeps replacement strips before L1'
+    );
+    assert.equal(Q.editCore.gridOrderAfter(order, grid, { added: [], gone: [] }), order, 'no-op returns same array');
+  });
+
+  test('blockMath: blockTurnOf reads cell.copy.rotation lazily without scanning state.pieces', () => {
+    const state = arrowLaid(2, 2, 'turned');
+    let pieceReads = 0;
+    const guarded = {
+      blocks: state.blocks,
+      layout: state.layout,
+      get pieces() {
+        pieceReads += 1;
+        return state.pieces;
+      },
+    };
+    const turnOf = Q.blockMath.blockTurnOf(guarded);
+    assert.equal(pieceReads, 0, 'constructing blockTurnOf does not scan state.pieces');
+    const p1 = partPiece(state, 1, 'p1');
+    assert.equal(turnOf(p1), 90);
+    assert.equal(turnOf(partPiece(state, 0, 'p1')), 0);
+    assert.equal(turnOf(v2(fx.nine()).pieces[0]), 0, 'loose piece');
+    assert.equal(turnOf({ ...p1, origin: { ...p1.origin, node: 'grd_missing' } }), 0, 'missing grid');
+    assert.equal(turnOf({ ...p1, origin: { ...p1.origin, cell: 99 } }), 0, 'missing cell');
+    assert.equal(pieceReads, 0, 'grid-backed lookup never scans state.pieces');
+    const { state: onPoint } = onPointState(6, 3, 3);
+    assert.equal(Q.blockMath.blockTurnOf(onPoint)(partPiece(onPoint, 5, 'p2')), 45, 'on point');
+  });
+
+  test('blockMath: placedBlocks, isIntact, definitionFrom and isInsideBlock are authoritative and delegated by Q.blocks', () => {
+    assert.equal(Q.blockMath.isIntact({ id: 'd0', name: 'Empty', width: 3, height: 3, parts: [] }, []), false, '0-part definition is never intact');
+    const state = twoNines2(), [def] = state.blocks;
+    const stray = { ...state.pieces[0], id: 'stray', block: { id: def.id, placed: 'grd_1:0', part: 'p_missing' } };
+    const withStray = { ...state, pieces: [...state.pieces, stray] };
+    const group = Q.blockMath.placedBlocks(withStray).get(`${def.id}|grd_1:0`);
+    assert.equal(group.pieces.length, 10, 'unknown-part piece is preserved so isIntact rejects it');
+    assert.equal(Q.blockMath.isIntact(def, group.pieces), false);
+    assert.equal(Q.blockMath.isInsideBlock(def, def.parts[0], state.shapes), true, 'accepts shapes array');
+    assert.equal(Q.blockMath.isInsideBlock(def, { ...def.parts[0], shapeId: 'missing' }, state.shapes), true, 'missing shape stays inside');
+    const built = Q.blockMath.definitionFrom(fx.nine(10, 10).pieces, { minX: 10, minY: 10, w: 9.00001, h: 9.00001 }, { id: 'blk', name: 'B' });
+    assert.deepEqual([built.width, built.height], [9.00001, 9.00001], 'matches Q.blocks.definitionFrom box dimensions');
+    assert.equal(B().placedBlocks, Q.blockMath.placedBlocks);
+    assert.equal(B().isIntact, Q.blockMath.isIntact);
+    assert.equal(B().definitionFrom, Q.blockMath.definitionFrom);
+    assert.equal(B().isInsideBlock, Q.blockMath.isInsideBlock);
+    assert.equal(B().blockTurnOf, Q.blockMath.blockTurnOf);
   });
 })();

@@ -255,24 +255,26 @@ def probe_file_a_with_a_duplicate():
     b1…b12, 27″ × 36″, pieces pc_<b>_p<k>; plus a 109th piece, a copy of pc_1_p5 at (7.5, 4.5) with the same link, as an
     older version's Duplicate leaves it."""
     parts = [{"id": f"p{k + 1}", "shapeId": "shp_sq3", "x": 1.5 + 3 * (k % 3), "y": 1.5 + 3 * (k // 3), "rotation": 0,
-              "flipX": 1, "flipY": 1, "scale": 1} for k in range(9)]
-    pieces = []
-    for b in range(1, 13):
-        col, row = (b - 1) % 3, (b - 1) // 3
-        for part in parts:
-            pieces.append({"id": f"pc_{b}_{part['id']}", "shapeId": "shp_sq3",
-                           "fabricId": "fab_navy" if part["id"] in ("p1", "p3", "p5", "p7", "p9") else "fab_cream",
-                           "x": part["x"] + 9 * col, "y": part["y"] + 9 * row, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1,
-                           "fill": {}, "block": {"id": "blk_9p", "placed": f"b{b}", "part": part["id"]}})
-    copy = dict(next(p for p in pieces if p["id"] == "pc_1_p5"), id="pc_1_p5_copy", x=7.5, y=4.5)
+              "flipX": 1, "flipY": 1, "scale": 1,
+              "fabricId": "fab_navy" if f"p{k + 1}" in ("p1", "p3", "p5", "p7", "p9") else "fab_cream", "fill": {}}
+             for k in range(9)]
+    cells = [{"copy": {"rotation": 0, "flipX": 1, "flipY": 1},
+              "ids": {part["id"]: f"pc_{b}_{part['id']}" for part in parts}} for b in range(1, 13)]
+    order = [cell["ids"][part["id"]] for cell in cells for part in parts]
+    bad_part = {"id": "p_bad", "shapeId": "shp_gone", "x": 1.5, "y": 1.5, "rotation": 0, "flipX": 1, "flipY": 1,
+                "scale": 1, "fabricId": "fab_navy", "fill": {}}
     return json.dumps({
-        "app": "quilt-designer", "version": 1, "name": "A quilt.blocks",
-        "quilt": {"width": 27, "height": 36, "blocks": [{"id": "blk_9p", "name": "Nine Patch", "width": 9, "height": 9, "parts": parts}]},
-        "shapes": [{"id": "shp_sq3", "name": "Square 3", "type": "square", "params": {"size": 3},
-                    "points": [[0, 0], [3, 0], [3, 3], [0, 3]]}],
+        "app": "quilt-designer", "version": 2, "name": "A quilt.blocks", "quilt": {}, "locked": False,
+        "shapes": [{"id": "shp_sq3", "name": "Square 3", "type": "square", "params": {"size": 3}}],
         "fabrics": [{"id": "fab_navy", "name": "Navy", "kind": "color", "color": "#22344f"},
                     {"id": "fab_cream", "name": "Cream", "kind": "color", "color": "#f3ead8"}],
-        "pieces": pieces + [copy], "locked": False}, indent=1)
+        "blocks": [{"id": "blk_9p", "name": "Nine Patch", "width": 9, "height": 9, "parts": parts + [bad_part]}],
+        "layout": {"centre": {"width": 27, "height": 36, "pieces": [],
+                              "grids": [{"id": "grd_1", "left": 0, "top": 0, "block": "blk_9p",
+                                         "arrangement": "straight", "across": 3, "down": 4, "cells": cells,
+                                         "plainFabric": None, "triangles": None, "sashing": None}]},
+                   "borders": []},
+        "order": order}, indent=1)
 
 
 def repair_notice_names_unlinked_pieces(run):
@@ -280,9 +282,9 @@ def repair_notice_names_unlinked_pieces(run):
                                                     "buffer": probe_file_a_with_a_duplicate().encode()}])
     shown = run.wait_until(NOTICE_SAYS, arg="Opened with repairs:")
     notice, quilt = run.notice(), run.js(QUILT)
-    run.check("blocks: opening a file with a duplicate of a linked piece says Opened with repairs: 1 piece unlinked from its block",
-              shown and notice == "Opened with repairs: 1 piece unlinked from its block"
-              and quilt["pieces"] == 109 and quilt["linked"] == 108, notice=notice, quilt=quilt)
+    run.check("blocks: opening a Format 2 file with a damaged block part says Opened with repairs: 1 piece removed from Nine Patch",
+              shown and notice == "Opened with repairs: 1 piece removed from Nine Patch"
+              and quilt["pieces"] == 108 and quilt["linked"] == 108, notice=notice, quilt=quilt)
 
 
 def undo_repeat(run):
@@ -315,10 +317,13 @@ HEAD_IS = "(text) => { const h = document.querySelector('#inspector .insp-head h
 # A file whose one piece f1 is cut from a shape of three points in a line: the open keeps it with no repair, but its
 # outline cannot be read, so Repeat would lay nothing from it.
 FLAT_FILE = json.dumps({
-    "app": "quilt-designer", "version": 1, "name": "Flat", "quilt": {"width": 12, "height": 12},
+    "app": "quilt-designer", "version": 2, "name": "Flat", "quilt": {}, "locked": False,
     "shapes": [{"id": "flat", "name": "Flat", "type": "custom", "params": None, "points": [[0, 0], [3, 0], [6, 0]]}],
-    "fabrics": [], "pieces": [{"id": "f1", "shapeId": "flat", "x": 3, "y": 0, "rotation": 0, "flipX": 1, "flipY": 1,
-                               "scale": 1, "fabricId": None, "fill": {}}]})
+    "fabrics": [], "blocks": [],
+    "layout": {"centre": {"width": 12, "height": 12, "grids": [],
+                          "pieces": [{"id": "f1", "shapeId": "flat", "x": 3, "y": 0, "rotation": 0, "flipX": 1, "flipY": 1,
+                                      "scale": 1, "fabricId": None, "fill": {}}]}, "borders": []},
+    "order": ["f1"]})
 
 
 FOCUS_ON_HEAD = "() => document.activeElement === document.querySelector('#inspector .insp-head h3')"

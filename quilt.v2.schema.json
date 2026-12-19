@@ -95,7 +95,7 @@
     },
     "CuttableLength": {
       "type": "number",
-      "minimum": 0.00005,
+      "minimum": 5e-05,
       "description": "A length that can be cut: Quilt Designer keeps lengths to 0.0001, so one under 0.00005 rounds to 0 and is not kept."
     },
     "Point": {
@@ -1907,7 +1907,7 @@
     },
     "Border": {
       "type": "object",
-      "description": "One border, its four strips laid round what is inside it: the left and right strips first, then the top and bottom the full width.",
+      "description": "One border, its four strips laid round what is inside it: by default butted (left and right first, then top and bottom the full width), or mitred at 45° corners when `mitred` is true.",
       "required": [
         "width",
         "fabric",
@@ -1929,6 +1929,11 @@
               "type": "null"
             }
           ]
+        },
+        "mitred": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, the four border strips are laid and cut as 45° mitred trapezoids instead of square-ended butted rectangles. Omitted when false."
         },
         "own": {
           "$ref": "#/$defs/BorderSlots"

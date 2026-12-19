@@ -705,7 +705,7 @@
 
   // Opens NINE in the store as a quilt file, with nothing to undo.
   function openNine() {
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...fx.nine() }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.nine())));
   }
   // Repeats every piece the store's quilt holds, laid straight.
   const repeatAll = (across, down) =>
@@ -873,7 +873,7 @@
   // in place.
   storeTest('blocks: sew first follows a fabric chosen for one part', () => {
     const pinwheel = fx.state({ ...fx.pinwheelBlock(), quilt: { sewing: { triangles: 'sew' } } });
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...pinwheel }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(pinwheel)));
     assert.deepEqual(repeatAll(3, 3), { applied: true }, 'the pinwheel repeated 3 across and 3 down');
     assert.deepEqual([S().pieces.length, S().quilt.width, S().quilt.height], [72, 18, 18]);
     const sewnSets = (state) => Q.cutPlan.sewnSets(state, Q.cutPlan.settings(state.quilt));
@@ -989,7 +989,7 @@
   storeTest('blocks: removing a shape removes its parts', () => {
     const nine = fx.nine(), hst3 = fx.shape('hst', { size: 3 }, 'hst3');
     const withTriangle = { ...nine, shapes: [...nine.shapes, hst3], pieces: nine.pieces.map((p) => (p.id === 'n5' ? { ...p, shapeId: 'hst3' } : p)) };
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...withTriangle }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(withTriangle)));
     assert.deepEqual(repeatAll(2, 1), { applied: true }, 'eight squares and a triangle at p5, repeated 2 across and 1 down');
     assert.equal(S().pieces.length, 18);
     assert.deepEqual(apply(Q.quiltEdits.removeShape(S(), 'hst3')), { applied: true });
@@ -1010,18 +1010,27 @@
   // own fabric or print placement. A copy holds its part's fabric, so that block opens as ordinary pieces, which keep
   // theirs, and the open counts it; the next fabric or print chosen for the part reaches every copy. setFill sets only
   // the keys it is given.
-  storeTest('blocks: a block whose part differs in fabric opens as ordinary pieces, and the next fabric chosen for the part reaches every copy', () => {
-    Q.store.importProjectFile(fx.linkedFile((data) => ({
-      ...data,
-      pieces: data.pieces.map((p) => (p.id === 'pc_3_p1' ? { ...p, fabricId: 'fab_cream', fill: { rotation: 30 } } : p)),
-    })));
+  storeTest('blocks: an unlinked cell keeps its own fabric and print placement while fabric and fill edits reach every linked copy', () => {
+    Q.store.importProjectFile(fx.linkedFile((data) => {
+      const grid = data.layout.centre.grids[0];
+      grid.cells[2] = {};
+      for (const part of data.blocks[0].parts) {
+        data.layout.centre.pieces.push({
+          ...part,
+          id: `pc_3_${part.id}`,
+          x: part.x + 18,
+          fabricId: part.id === 'p1' ? 'fab_cream' : part.fabricId,
+          fill: part.id === 'p1' ? { rotation: 30 } : {},
+        });
+      }
+    }));
     const freed = () => S().pieces.find((p) => p.id === 'pc_3_p1');
-    assert.deepEqual([fabricsOfPart('p1'), 'block' in freed(), freed().fabricId, Q.store.lastRepairs().blocksFreed],
-      [fx.many(11, () => 'fab_navy'), false, 'fab_cream', 1], 'opened with b3 as ordinary pieces, its p1 cream, counted');
+    assert.deepEqual([fabricsOfPart('p1'), 'block' in freed(), freed().fabricId],
+      [fx.many(11, () => 'fab_navy'), false, 'fab_cream'], 'opened with cell 3 as loose pieces, its p1 cream');
     assert.deepEqual(apply(Q.quiltEdits.assignFabric(S(), ['pc_7_p1'], 'fab_cream')), { applied: true });
     assert.deepEqual(fabricsOfPart('p1'), fx.many(11, () => 'fab_cream'));
     assert.deepEqual(apply(Q.quiltEdits.setFill(S(), ['pc_5_p1'], { zoom: 2 })), { applied: true });
-    assert.deepEqual([fillsOfPart('p1'), freed().fill], [fx.many(11, () => ({ zoom: 2 })), { rotation: 30 }], 'the freed piece keeps its print placement');
+    assert.deepEqual([fillsOfPart('p1'), freed().fill], [fx.many(11, () => ({ zoom: 2 })), { rotation: 30 }], 'the loose piece keeps its print placement');
   });
 
   // guard: the paste path never gives a grid an id the quilt holds. Rewritten for format 2: a pasted block's placed id
@@ -1082,7 +1091,7 @@
   // The store holding fx.pinwheelBlock() repeated 2 across and 2 down: b1 is w1…w8, its triangles at 0°, 90°, 180° and
   // 270°, so some of each block's pieces already sit at any quarter turn typed.
   function openPinwheel2x2() {
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...fx.state(fx.pinwheelBlock()) }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.state(fx.pinwheelBlock()))));
     assert.deepEqual(repeatAll(2, 2), { applied: true }, 'the pinwheel repeated 2 across and 2 down');
     assert.equal(S().pieces.length, 32);
   }
@@ -1426,5 +1435,114 @@
     const nearly = quiltOf(max - 1), twin = Q.quiltEdits.duplicate(nearly, ['c0', 'c1', 'c2'], uid);
     assert.deepEqual([gridsIn(twin.tree).length, twin.tree.layout.centre.pieces.length, twin.notice], [max, 2, '2 blocks were left unlinked: the most a quilt can hold is 500 grids']);
     assert.ok(!('notice' in Q.quiltEdits.duplicate(nearly, ['c0'], uid)), 'a change within the limit carries no notice');
+  });
+
+  // Parity tests for bulk loose-edit fast paths (editPlainLooseCentre / copyStandardViewPiece / replaceLoosePieces / isUnchanged).
+  test('bulk loose-edit fast path: key presence, key order and non-standard piece fallbacks', () => {
+    const fabrics = [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')];
+    const p10 = { id: 'p10', shapeId: sq.id, x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null };
+    const p11 = { id: 'p11', shapeId: sq.id, x: 4.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null, fill: {} };
+    const pExtra = { id: 'pExtra', shapeId: sq.id, x: 7.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null, fill: {}, custom: 1 };
+    const pReordered = { id: 'pReord', shapeId: sq.id, y: 1.5, x: 10.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null };
+    const pShort = { id: 'pShort', shapeId: sq.id, x: 13.5, y: 1.5, rotation: 0, flipX: 1, fabricId: null };
+    const pieces = [p10, p11, pExtra, pReordered, pShort];
+    const state = fx.fromTree(
+      { blocks: [], layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) },
+      { shapes: [sq], fabrics }
+    );
+    const allIds = pieces.map((p) => p.id);
+
+    const moved = untouched(state, () => Q.quiltEdits.moveBy(state, allIds, 1, 2));
+    assert.equal(moved.ok, true);
+    const movedById = new Map(centrePieces(moved.tree).map((p) => [p.id, p]));
+    assert.deepEqual(Object.keys(movedById.get('p10')), Object.keys(p10), '10-key piece keeps fill absent');
+    assert.equal('fill' in movedById.get('p10'), false);
+    assert.deepEqual(Object.keys(movedById.get('p11')), Object.keys(p11), '11-key piece preserves key order');
+    assert.deepEqual(Object.keys(movedById.get('pExtra')), Object.keys(pExtra), 'extra-key piece preserves keys & order');
+    assert.equal(movedById.get('pExtra').custom, 1);
+    assert.deepEqual(Object.keys(movedById.get('pReord')), Object.keys(pReordered), 'reordered-key piece preserves y before x');
+    assert.deepEqual(Object.keys(movedById.get('pShort')), Object.keys(pShort), '<10-key piece preserves keys & order');
+    assert.deepEqual([movedById.get('p10').x, movedById.get('p10').y, movedById.get('pReord').x, movedById.get('pReord').y], [2.5, 3.5, 11.5, 3.5]);
+
+    const coloured = untouched(state, () => Q.quiltEdits.assignFabric(state, allIds, 'navy'));
+    assert.deepEqual([coloured.ok, coloured.layout], [true, false]);
+    const colById = new Map(centrePieces(coloured.tree).map((p) => [p.id, p]));
+    for (const orig of pieces) {
+      const next = colById.get(orig.id);
+      assert.deepEqual(Object.keys(next), Object.keys(orig), `assignFabric key order for ${orig.id}`);
+      assert.equal(next.fabricId, 'navy', `assignFabric value for ${orig.id}`);
+    }
+    assert.equal(colById.get('pExtra').custom, 1);
+  });
+
+  test('bulk loose-edit fast path: editPlainLooseCentre selection modes and no-op tree identity', () => {
+    const fabrics = [fx.fabric('Navy', 'navy')];
+    const pieces = [
+      fx.at(sq, 0, 0, { id: 'k1', fabricId: 'navy', fill: {} }),
+      fx.at(sq, 3, 0, { id: 'k2', fabricId: null, fill: {} }),
+      fx.at(sq, 6, 0, { id: 'k3', fabricId: null, fill: {} }),
+    ];
+    const state = fx.fromTree(
+      { blocks: [], layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: ['k1', 'k2', 'k3'] },
+      { shapes: [sq], fabrics }
+    );
+    // ids.length === 1
+    const one = Q.quiltEdits.moveBy(state, ['k2'], 2, 0);
+    assert.deepEqual(centrePieces(one.tree).map((p) => p.x), [1.5, 6.5, 7.5]);
+    assert.equal(centrePieces(one.tree)[0], pieces[0], 'unselected piece keeps object identity');
+    // partial selection
+    const partial = Q.quiltEdits.assignFabric(state, ['k1', 'k3'], 'navy');
+    assert.deepEqual(centrePieces(partial.tree).map((p) => p.fabricId), ['navy', null, 'navy']);
+    assert.equal(centrePieces(partial.tree)[0], pieces[0], 'already-navy piece stays unchanged object');
+    assert.equal(centrePieces(partial.tree)[1], pieces[1], 'unselected piece stays unchanged object');
+    // shuffled n-length array
+    const shuffled = Q.quiltEdits.moveBy(state, ['k3', 'k1', 'k2'], 0, 1);
+    assert.deepEqual(centrePieces(shuffled.tree).map((p) => p.y), [2.5, 2.5, 2.5]);
+    // Set iterable
+    const fromSet = Q.quiltEdits.assignFabric(state, new Set(['k2', 'k3']), 'navy');
+    assert.deepEqual(centrePieces(fromSet.tree).map((p) => p.fabricId), ['navy', 'navy', 'navy']);
+    // empty ids (array and Set), moveBy(0, 0), and same-fabric assignFabric return unchanged tree identity
+    assert.ok(keepsTree(Q.quiltEdits.moveBy(state, [], 5, 5), state), 'empty array moveBy keeps tree');
+    assert.ok(keepsTree(Q.quiltEdits.moveBy(state, new Set(), 5, 5), state), 'empty Set moveBy keeps tree');
+    assert.ok(keepsTree(Q.quiltEdits.assignFabric(state, [], 'navy'), state), 'empty array assignFabric keeps tree');
+    assert.ok(keepsTree(Q.quiltEdits.moveBy(state, ['k1', 'k2', 'k3'], 0, 0), state), 'moveBy(0, 0) keeps tree');
+    assert.ok(keepsTree(Q.quiltEdits.assignFabric(state, ['k1'], 'navy'), state), 'same-fabric assignFabric keeps tree');
+  });
+
+  test('bulk loose-edit fallback: replaceLoosePieces handles aligned and misaligned state.order cleanly', () => {
+    const fabrics = [fx.fabric('Navy', 'navy')];
+    const pieces = [
+      fx.at(sq, 0, 0, { id: 'a1', fabricId: null, fill: {} }),
+      fx.at(sq, 3, 0, { id: 'a2', fabricId: null, fill: {} }),
+      fx.at(sq, 6, 0, { id: 'a3', fabricId: null, fill: {} }),
+    ];
+    // Aligned replaceLoosePieces (border present disables plain-loose fast path, order matches centre.pieces)
+    const bordered = withBorder(
+      fx.fromTree({ blocks: [], layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: ['a1', 'a2', 'a3'] }, { shapes: [sq], fabrics }),
+      2
+    );
+    const alignedMove = Q.quiltEdits.moveBy(bordered, ['a1', 'a2', 'a3'], 1, 2);
+    assert.deepEqual(centrePieces(alignedMove.tree).map((p) => [p.id, p.x, p.y]), [['a1', 2.5, 3.5], ['a2', 5.5, 3.5], ['a3', 8.5, 3.5]]);
+    // Misaligned replaceLoosePieces (state.order differs from centre.pieces order)
+    const reordered = fx.fromTree(
+      { blocks: [], layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: ['a3', 'a1', 'a2'] },
+      { shapes: [sq], fabrics }
+    );
+    const misMove = Q.quiltEdits.moveBy(reordered, ['a3', 'a1', 'a2'], 2, 1);
+    assert.deepEqual(centrePieces(misMove.tree).map((p) => [p.id, p.x, p.y]), [['a1', 3.5, 2.5], ['a2', 6.5, 2.5], ['a3', 9.5, 2.5]]);
+    assert.deepEqual(misMove.tree.order, ['a3', 'a1', 'a2']);
+    const misCol = Q.quiltEdits.assignFabric(reordered, ['a2'], 'navy');
+    assert.deepEqual(centrePieces(misCol.tree).map((p) => [p.id, p.fabricId]), [['a1', null], ['a2', 'navy'], ['a3', null]]);
+  });
+
+  test('isUnchanged: detects added, removed or changed extra key when all 8 mutable fields match', () => {
+    const fill = {};
+    const base = { id: 'p1', shapeId: sq.id, x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null, fill };
+    assert.equal(Q.quiltEdits.isUnchanged({ ...base }, base), true, 'identical copy');
+    assert.equal(Q.quiltEdits.isUnchanged({ ...base, extra: 1 }, base), false, 'added extra key');
+    assert.equal(Q.quiltEdits.isUnchanged({ ...base, extra: undefined }, base), false, 'added undefined extra key');
+    assert.equal(Q.quiltEdits.isUnchanged(base, { ...base, extra: 1 }), false, 'removed extra key');
+    assert.equal(Q.quiltEdits.isUnchanged({ ...base, extra: 2 }, { ...base, extra: 1 }), false, 'changed extra key');
+    assert.equal(Q.quiltEdits.isUnchanged({ ...base, shapeId: 'other' }, base), false, 'changed non-mutable shapeId');
   });
 })();

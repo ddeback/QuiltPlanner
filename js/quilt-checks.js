@@ -99,7 +99,7 @@
   // ---- overlaps: true outlines, split into convex parts, clipped against each other ----
   const LARGE_CELLS = 4096;  // a piece whose box spans more cells than this skips the grid
 
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const cross = Q.geo.cross3;
 
   // Collinear corners (a cross product near zero next to the edge lengths) count as neither turn.
   function turn(o, a, b) {

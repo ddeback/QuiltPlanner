@@ -419,10 +419,10 @@ def border_added_then_changed_in_width_and_fabric_and_undone_step_by_step(run):
     run.check("change_layout: Add border says \"Add a border\" and has no Remove or Unlink; Change border… in the Quilt panel "
               "opens it titled for changing, filled in, and a 3″ width makes the quilt 33″",
               laid and adding["title"] == "Add a border" and adding["go"] == "Add border"
-              and adding["usable"] == ["border-width", "border-fabric"] and said and added["borders"] == [{"width": 2, "fabric": "cream"}]
+              and adding["usable"] == ["border-width", "border-fabric", "border-mitred"] and said and added["borders"] == [{"width": 2, "fabric": "cream"}]
               and added["size"] == [31, 31] and opened and changing["title"] == "Change border" and changing["go"] == "Apply"
               and changing["line"] == "No change yet" and changing["goDisabled"] and not changing["refused"]
-              and changing["usable"] == ["border-width", "border-fabric", "border-remove", "border-unlink"]
+              and changing["usable"] == ["border-width", "border-fabric", "border-mitred", "border-remove", "border-unlink"]
               and changing["focus"] == "border-width" and shown == ["2″", {"value": "cream", "text": "Cream"}] and said_wider
               and wider["borders"] == [{"width": 3, "fabric": "cream"}] and wider["size"] == [33, 33],
               adding=adding, changing=changing, shown=shown, added={k: added[k] for k in ("borders", "size")},
@@ -578,6 +578,94 @@ def border_section_line_for_strips_of_two_borders(run):
     run.js(SELECT, [])
 
 
+def mitred_border_added_reopened_and_toggled_back(run):
+    """Exercises #border-mitred in Add border and Change border: adding a 45° mitred border, reopening Change border
+    to confirm #border-mitred stays checked, toggling back to straight/butted corners, and undoing each step."""
+    border_meta = """() => {
+      const s = Q.store.state, [border] = s.layout.borders;
+      const shapes = new Map(s.shapes.map((sh) => [sh.id, sh]));
+      const strips = s.pieces.filter((p) => p.origin.node === 'border:0').map((p) => {
+        const sh = shapes.get(p.shapeId);
+        return sh ? { type: sh.type, name: sh.name } : null;
+      });
+      return {
+        border: border ? { width: border.width, fabric: border.fabric, hasMitred: Object.prototype.hasOwnProperty.call(border, 'mitred'), mitred: border.mitred } : null,
+        strips,
+      };
+    }"""
+    laid = lay_grid(run, {"across": 3, "down": 3}) > 0
+    run.js(COUNT_TOASTS)
+    start = run.js(NOW)
+    run.js(SELECT, [])
+    run.click("#q-border", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_OPEN, arg="border")
+    started_unchecked = not run.page.is_checked("#border-mitred")
+    butted_hint = run.js("() => document.querySelector('#border-hint').textContent")
+    run.page.select_option("#border-fabric", "cream")
+    run.page.fill("#border-width", "2")
+    run.page.check("#border-mitred")
+    mitred_hint = run.js("() => document.querySelector('#border-hint').textContent")
+    said_mitred = run.wait_until(LINE_IS, arg=["border", "Cut mitred strips 2½″ wide. The quilt becomes 31″ × 31″."])
+    run.page.click("#border-go", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_CLOSED, arg="border")
+    mitred = {**run.js(NOW), **run.js(border_meta)}
+
+    # Inspector cut line & Cutting Guide UI on a mitred border, plus locked-layout fabric-only edit + Undo.
+    run.js(SELECT, run.js(STRIP_IDS, 0)[:1])
+    inspector_cut = run.js("() => { const n = document.querySelector('#inspector .insp-cut'); return n ? n.textContent : ''; }")
+    run.click("#btn-cutting", timeout=SHORT_WAIT)
+    guide_opened = run.wait_until("() => document.querySelector('#cutting-dialog').open")
+    guide_text = run.js("() => document.querySelector('#cutting-dialog .cutting-body').textContent")
+    run.page.click("#cutting-dialog .modal-head [data-close]", timeout=SHORT_WAIT)
+    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+
+    run.js(SET_LOCKED, True)
+    locked_opened = open_dialog(run, "changeBorder", "border")
+    locked_dialog = run.js(DIALOG, "border")
+    run.page.select_option("#border-fabric", "navy")
+    locked_line = run.wait_until(LINE_IS, arg=["border", "Cut mitred strips 2½″ wide."])
+    run.page.click("#border-go", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_CLOSED, arg="border")
+    locked_after = {**run.js(NOW), **run.js(border_meta)}
+    locked_undone = undo(run, mitred["tree"])
+    run.js(SET_LOCKED, False)
+    run.js(COUNT_TOASTS)
+
+    opened = open_dialog(run, "changeBorder", "border")
+    reopened_dialog = run.js(DIALOG, "border")
+    reopened_checked = run.page.is_checked("#border-mitred")
+    run.page.uncheck("#border-mitred")
+    reverted_hint = run.js("() => document.querySelector('#border-hint').textContent")
+    said_straight = run.wait_until(LINE_IS, arg=["border", "Cut strips 2½″ wide."])
+    run.page.click("#border-go", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_CLOSED, arg="border")
+    straight = {**run.js(NOW), **run.js(border_meta)}
+    run.check("change_layout: #border-mitred toggles dialog hint, shows mitred cut line in inspector & cutting guide, allows locked fabric-only edit + Undo, and toggles back to butted rectangles",
+              laid and started_unchecked and "The corners are butted" in butted_hint and "mitred at 45°" in mitred_hint
+              and said_mitred and mitred["size"] == [31, 31]
+              and mitred["border"] == {"width": 2, "fabric": "cream", "hasMitred": True, "mitred": True}
+              and len(mitred["strips"]) == 4 and all(s and s["type"] == "trapezoid" and s["name"].startswith("Mitred border") for s in mitred["strips"])
+              and "45° mitred corners" in inspector_cut
+              and guide_opened and "includes extra length to mitre the 45° corners" in guide_text
+              and locked_opened and locked_dialog["usable"] == ["border-fabric"] and locked_line
+              and locked_after["border"] == {"width": 2, "fabric": "navy", "hasMitred": True, "mitred": True}
+              and locked_undone
+              and opened and reopened_dialog["line"] == "No change yet" and reopened_dialog["goDisabled"] and reopened_checked
+              and "The corners are butted" in reverted_hint
+              and said_straight and straight["size"] == [31, 31]
+              and straight["border"] == {"width": 2, "fabric": "cream", "hasMitred": False, "mitred": None}
+              and len(straight["strips"]) == 4 and all(s and s["type"] == "rectangle" for s in straight["strips"])
+              and straight["toasts"] == ["Border changed — Ctrl+Z to undo"],
+              started_unchecked=started_unchecked, butted_hint=butted_hint, mitred_hint=mitred_hint,
+              said_mitred=said_mitred, mitred={k: mitred[k] for k in ("size", "border", "strips")},
+              inspector_cut=inspector_cut, guide_opened=guide_opened,
+              locked_dialog=locked_dialog, locked_after=locked_after["border"], locked_undone=locked_undone,
+              reopened_dialog=reopened_dialog, reopened_checked=reopened_checked, said_straight=said_straight,
+              straight={k: straight[k] for k in ("size", "border", "strips", "toasts")})
+    steps = [undo(run, mitred["tree"]), undo(run, start["tree"])]
+    run.check("change_layout: undo takes back the mitred-to-butted change, then the mitred border, one step each", all(steps), steps=steps)
+
+
 CHECKS = [
     no_change_waits_with_no_refusal_colour,
     change_sashing_to_one_inch_and_back_then_undo,
@@ -597,6 +685,7 @@ CHECKS = [
     locked_change_border_opens_with_only_its_fabric_list,
     change_button_opens_its_own_border,
     border_section_line_for_strips_of_two_borders,
+    mitred_border_added_reopened_and_toggled_back,
 ]
 
 

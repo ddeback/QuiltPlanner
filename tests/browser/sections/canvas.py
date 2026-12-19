@@ -86,9 +86,10 @@ SNAP_PROJECT = """() => {
   const pieces = [];
   for (let c = 2; c <= 12; c++) for (let r = 2; r <= 12; r++) pieces.push(piece(`g${c}-${r}`, 'one', c + 0.5, r + 0.5));
   pieces.push(piece('static', 'one', 14.5, 1.5), piece('strip', 'long', 12, 20.5));
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'Snap check',
-    quilt: { width: 24, height: 24, gridSize: 1, snapGrid: false, snapPieces: true }, shapes,
-    fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], pieces }));
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Snap check',
+    quilt: { gridSize: 1, snapGrid: false, snapPieces: true }, shapes,
+    fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
+    layout: { centre: { width: 24, height: 24, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) }));
   return pieces.length;
 }"""
 
@@ -97,10 +98,11 @@ SNAP_PROJECT = """() => {
 BORDER_PROJECT = """() => {
   const square = { id: 'six', name: 'Square 6', type: 'square', params: { size: 6 }, points: Q.geo.buildShape('square', { size: 6 }) };
   const piece = (id, x, y) => ({ id, shapeId: 'six', x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} });
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'Border check',
-    quilt: { width: 12, height: 12, gridSize: 1, snapGrid: false, snapPieces: false }, shapes: [square],
-    fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }],
-    pieces: [piece('b0', 3, 3), piece('b1', 9, 3), piece('b2', 3, 9), piece('b3', 9, 9)] }));
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Border check',
+    quilt: { gridSize: 1, snapGrid: false, snapPieces: false }, shapes: [square],
+    fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
+    layout: { centre: { width: 12, height: 12, pieces: [piece('b0', 3, 3), piece('b1', 9, 3), piece('b2', 3, 9), piece('b3', 9, 9)], grids: [] }, borders: [] },
+    order: ['b0', 'b1', 'b2', 'b3'] }));
   const result = Q.quiltEdits.applyChange(Q.borders.addBorder(Q.store.state, { width: 3, fabricId: null }, Q.store.uid));
   if (!result.applied) throw new Error('BORDER_PROJECT: the border was not applied');
   Q.editor.fit();
@@ -160,8 +162,9 @@ MATRICES_OF = """(id) => { const p = Q.store.state.pieces.find((q) => q.id === i
     quilt: Q.geo.pieceMatrix(p, Q.store.shapeById(p.shapeId)) }; }"""
 SCALE_IS_NOT = "(scale) => Q.editor.view.scale !== scale"
 # The quilt reopened with no pieces, so the sample button is enabled; the sample's piece count.
-EMPTY_QUILT = """() => Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'Empty', quilt: { width: 12,
-  height: 12, gridSize: 1, snapGrid: false, snapPieces: false }, shapes: [], fabrics: [], pieces: [] }))"""
+EMPTY_QUILT = """() => Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Empty', quilt: {
+  gridSize: 1, snapGrid: false, snapPieces: false }, shapes: [], fabrics: [], blocks: [],
+  layout: { centre: { width: 12, height: 12, pieces: [], grids: [] }, borders: [] }, order: [] }))"""
 SAMPLE_PIECES = 377
 # The overlay's first child, kept as window.overlayFirst; whether the overlay still has it as its first child.
 KEEP_OVERLAY_FIRST = "() => { window.overlayFirst = document.querySelector('.overlay').firstElementChild; return !!overlayFirst; }"
@@ -1002,7 +1005,7 @@ def canvas_r12_coalesce_and_overlay_reuse(run):
     run.page.mouse.up()
     expected_dx = 120 / burst["scale"]
     run.check("canvas (R12): synchronous pointerup flushes coalesced final pointermove",
-              abs(burst["dx"] - expected_dx) <= 0.6, burst=burst, expected_dx=expected_dx)
+              abs(burst["dx"] - expected_dx) <= 0.05, burst=burst, expected_dx=expected_dx)
 
     # Stale queuedMove after outdated-drag abort (store undo mid-drag) must not move a new drag started in the same frame.
     ox1, oy1 = piece_middle(run, "sq1")
@@ -1050,11 +1053,31 @@ def canvas_r12_coalesce_and_overlay_reuse(run):
     run.wait_until("() => !!document.querySelector('.overlay .snap-dot')")
     run.js("() => { window.__r12Dot = document.querySelector('.overlay .snap-dot'); }")
     run.page.mouse.move(tx + 2, ty + 1)
-    run.js("() => new Promise((r) => requestAnimationFrame(r))")
+    run.js("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
     snap_reused = run.js("() => { const d = document.querySelector('.overlay .snap-dot'); const ok = !!(d && d === window.__r12Dot && d.isConnected); delete window.__r12Dot; return ok; }")
     release(run)
     run.check("canvas (R12): .marquee and .snap-dot overlay nodes are reused in place",
               marquee_reused and snap_reused, marquee_reused=marquee_reused, snap_dot_reused=snap_reused)
+
+    # stageRect invalidation after viewport resize: pointer-to-world stays accurate on subsequent drag.
+    start_canvas(run, [])
+    orig_vp = run.page.viewport_size
+    try:
+        run.page.set_viewport_size({"width": max(800, orig_vp["width"] - 160), "height": max(600, orig_vp["height"] - 120)})
+        run.js("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        rx, ry = piece_middle(run, "sq1")
+        bx = run.js("() => Q.store.state.pieces.find((p) => p.id === 'sq1').x")
+        scale = run.js("() => Q.editor.view.scale")
+        press_at(run, (rx, ry))
+        run.page.mouse.move(rx + 60, ry)
+        run.js("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        release(run)
+        ax = run.js("() => Q.store.state.pieces.find((p) => p.id === 'sq1').x")
+    finally:
+        run.page.set_viewport_size(orig_vp)
+        run.js("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    run.check("canvas (R12): viewport resize invalidates cached stageRect so drag coordinates stay accurate",
+              abs((ax - bx) - 60 / scale) <= 0.05, moved=ax - bx, expected=60 / scale)
 
 
 def run(run):

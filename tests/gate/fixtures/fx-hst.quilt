@@ -1,10 +1,8 @@
 {
  "app": "quilt-designer",
- "version": 1,
+ "version": 2,
  "name": "Test quilt",
  "quilt": {
-  "width": 4,
-  "height": 2,
   "background": "#fbfaf7",
   "gridSize": 1,
   "snapStep": 0.5,
@@ -20,6 +18,7 @@
   "bindingStripWidth": 2.5,
   "copies": 1
  },
+ "locked": false,
  "shapes": [
   {
    "id": "shape67",
@@ -27,21 +26,7 @@
    "type": "hst",
    "params": {
     "size": 1
-   },
-   "points": [
-    [
-     0,
-     0
-    ],
-    [
-     1,
-     0
-    ],
-    [
-     0,
-     1
-    ]
-   ]
+   }
   }
  ],
  "fabrics": [
@@ -58,183 +43,209 @@
    "color": "#e3c35a"
   }
  ],
- "pieces": [
-  {
-   "id": "piece68",
-   "shapeId": "shape67",
-   "x": 0.5,
-   "y": 0.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
+ "blocks": [],
+ "layout": {
+  "centre": {
+   "width": 4,
+   "height": 2,
+   "pieces": [
+    {
+     "id": "piece68",
+     "shapeId": "shape67",
+     "x": 0.5,
+     "y": 0.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece69",
+     "shapeId": "shape67",
+     "x": 0.5,
+     "y": 0.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    },
+    {
+     "id": "piece70",
+     "shapeId": "shape67",
+     "x": 1.5,
+     "y": 0.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece71",
+     "shapeId": "shape67",
+     "x": 1.5,
+     "y": 0.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    },
+    {
+     "id": "piece72",
+     "shapeId": "shape67",
+     "x": 2.5,
+     "y": 0.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece73",
+     "shapeId": "shape67",
+     "x": 2.5,
+     "y": 0.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    },
+    {
+     "id": "piece74",
+     "shapeId": "shape67",
+     "x": 3.5,
+     "y": 0.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece75",
+     "shapeId": "shape67",
+     "x": 3.5,
+     "y": 0.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    },
+    {
+     "id": "piece76",
+     "shapeId": "shape67",
+     "x": 0.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece77",
+     "shapeId": "shape67",
+     "x": 0.5,
+     "y": 1.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    },
+    {
+     "id": "piece78",
+     "shapeId": "shape67",
+     "x": 1.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece79",
+     "shapeId": "shape67",
+     "x": 1.5,
+     "y": 1.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    },
+    {
+     "id": "piece80",
+     "shapeId": "shape67",
+     "x": 2.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece81",
+     "shapeId": "shape67",
+     "x": 2.5,
+     "y": 1.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    },
+    {
+     "id": "piece82",
+     "shapeId": "shape67",
+     "x": 3.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f1"
+    },
+    {
+     "id": "piece83",
+     "shapeId": "shape67",
+     "x": 3.5,
+     "y": 1.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "f2"
+    }
+   ],
+   "grids": []
   },
-  {
-   "id": "piece69",
-   "shapeId": "shape67",
-   "x": 0.5,
-   "y": 0.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  },
-  {
-   "id": "piece70",
-   "shapeId": "shape67",
-   "x": 1.5,
-   "y": 0.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
-  },
-  {
-   "id": "piece71",
-   "shapeId": "shape67",
-   "x": 1.5,
-   "y": 0.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  },
-  {
-   "id": "piece72",
-   "shapeId": "shape67",
-   "x": 2.5,
-   "y": 0.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
-  },
-  {
-   "id": "piece73",
-   "shapeId": "shape67",
-   "x": 2.5,
-   "y": 0.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  },
-  {
-   "id": "piece74",
-   "shapeId": "shape67",
-   "x": 3.5,
-   "y": 0.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
-  },
-  {
-   "id": "piece75",
-   "shapeId": "shape67",
-   "x": 3.5,
-   "y": 0.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  },
-  {
-   "id": "piece76",
-   "shapeId": "shape67",
-   "x": 0.5,
-   "y": 1.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
-  },
-  {
-   "id": "piece77",
-   "shapeId": "shape67",
-   "x": 0.5,
-   "y": 1.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  },
-  {
-   "id": "piece78",
-   "shapeId": "shape67",
-   "x": 1.5,
-   "y": 1.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
-  },
-  {
-   "id": "piece79",
-   "shapeId": "shape67",
-   "x": 1.5,
-   "y": 1.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  },
-  {
-   "id": "piece80",
-   "shapeId": "shape67",
-   "x": 2.5,
-   "y": 1.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
-  },
-  {
-   "id": "piece81",
-   "shapeId": "shape67",
-   "x": 2.5,
-   "y": 1.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  },
-  {
-   "id": "piece82",
-   "shapeId": "shape67",
-   "x": 3.5,
-   "y": 1.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f1"
-  },
-  {
-   "id": "piece83",
-   "shapeId": "shape67",
-   "x": 3.5,
-   "y": 1.5,
-   "rotation": 180,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "f2"
-  }
- ],
- "locked": false
+  "borders": []
+ },
+ "order": [
+  "piece68",
+  "piece69",
+  "piece70",
+  "piece71",
+  "piece72",
+  "piece73",
+  "piece74",
+  "piece75",
+  "piece76",
+  "piece77",
+  "piece78",
+  "piece79",
+  "piece80",
+  "piece81",
+  "piece82",
+  "piece83"
+ ]
 }

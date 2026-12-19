@@ -7,13 +7,30 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Five new sample quilts (13 total, all using default solid fabrics with zero guide warnings): Half Log Cabin (turned 2×2 nested squares from 2½″-wide strips, fits a jelly roll), Pinwheel (4×4 at 10″, pure HSTs, 8 exact 8-at-a-time sets), Hunter's Star (turned two-colour 8-point stars, 16 exact 8-at-a-time sets), Card Trick (4×4, 16 three-fabric hourglasses and 64 HST pairs with 0 spare under Sew first), and Irish Chain On Point (45° setting with trimmed side and corner setting triangles).
+- Optional 45° mitred borders (`border.mitred: true` in Format 2 / `quilt.v2.schema.json`, `#border-mitred` in Add/Change border dialogs, 45° trapezoid layout shapes, and WOF/LOF rectangular strip-cut mitre length planning in `Q.cutPlan` / `Q.borders` / `Q.laying`).
+- Standalone zero-dependency Node CLI/library (`scripts/upgrade-v1-quilt.mjs`, tested by `tests/upgrade-v1-quilt.test.mjs`) to convert legacy Format 1 `.quilt` files to Format 2 (`--in-place`, `--stdin`, `<in> [out]`).
+- Acyclic `Q.*` module-DAG and topological `<script>` load-order gate (`scripts/check-module-dag.mjs`, wired into `.github/workflows/test.yml` with a single-pass JS lexer handling URLs, apostrophes, regex literals, template `${...}` expressions, and HTML comments) plus `tests/headless-invariants.test.mjs` verifying all 20 domain modules load in pure Node, pre-`load()` `36″ × 36″` store dimensions, `manifest.webmanifest` icon splits, and `Q.cuttingPage` / `Q.geo` exports.
+- Service Worker update-readiness watcher (`Q.swStatus` in `js/ui.js`) showing a non-blocking reload toast when a new release finishes installing (deduplicated `controllerchange` attached before `window.load`, keeping `update-ready` intact when a superseded worker transitions `activated → redundant`).
+
 ### Changed
 
-- Sped up bulk loose-piece edits in `Q.quiltEdits` (`js/quilt-edits.js`) by adding a mutable-field fast path in `isUnchanged`, standard-order literal copying in `withoutOrigin`, single-pass partitioning with loose-only short-circuits in `piecesChange`/`editPieces`, and a single-pass plain loose-centre path for `assignFabric` and `moveBy`.
+- Sped up bulk loose-piece edits in `Q.quiltEdits` (`js/quilt-edits.js`) by adding a mutable-field fast path in `isUnchanged`, standard-order literal copying in `withoutOrigin` / `copyStandardViewPiece` (with `hasOwn` guard), single-pass partitioning with loose-only short-circuits in `piecesChange`/`editPieces`, and a single-pass plain loose-centre path for `assignFabric` and `moveBy`.
+- Decomposed `js/cutting-page.js` (`cutting-svg.js`, `cutting-templates.js`, `cutting-views.js`, `cutting-page.js`), `js/editor.js` (`editor-stage.js`, `editor.js`), and `js/app.js` (`ui.js`, `inspector.js`, `app.js`), and extracted `Q.blockMath` (`js/block-math.js`, lazy O(1) `blockTurnOf` and reconciled single-owner helpers), `Q.editCore` (`js/edit-core.js`, reused by `blocks.js`, `borders.js`, and `quilt-edits.js`), `Q.recordChecks` (`js/record-checks.js`), and `Q.shapeLabels` (`js/shape-labels.js`) across an acyclic 37-script DAG (44 cached `sw.js` `CORE` files), preserving `Q.cuttingPage` and `Q.editor` exports.
+- Unified 2D vector helpers (`dot`, `cross`, `cross3`, `dist`, `unit`) on `Q.geo` (`js/geometry.js`), updated `README.md` project layout, `QUILT_FORMAT.md`, and `ast-grep` rules (`quilt-edits-no-commit` includes `js/editor-stage.js`; `no-es-modules` ignores Node `tests/*.mjs`), split `"any"` and `"maskable"` icon entries in `manifest.webmanifest`, unified keyboard focus rings on `var(--select)`, synced `aria-expanded` on mobile sheet toggles and `#btn-more`, and pinned GitHub Actions SHAs, `playwright-core@1.66.1`, and `pyyaml==6.0.3` in `.github/workflows/{test,pages}.yml`.
+
+### Removed
+
+- **BREAKING:** Retired in-browser Format 1 (`js/v1-upgrade.js`, `repairBlocks` in `js/blocks.js`, and Format 1 fallback branches in `js/store.js`) from the active runtime. `Q.store.importProjectFile` now refuses Format 1 files with `Q.store.FORMAT_1_FILE` and `Q.store.load()` holds writes (`reason: 'unread'`, leaving IndexedDB untouched) on legacy non-v2 records; convert Format 1 `.quilt` files offline with `node scripts/upgrade-v1-quilt.mjs`.
 
 ### Fixed
 
 - Widened `.pane-basic`'s side column in `css/styles.css` (`300px` → `320px`) so the Shape Builder's `#basic-strip` line stays single-line under wider sans-serif fallbacks such as DejaVu Sans, and added a DejaVu Sans height guard to `tests/browser/sections/angled_shapes.py`.
+- Fixed reopened mitred-border key order in `js/layout-checks.js` (`readBorders` puts `mitred` before `own`, matching `Q.borders`) so layout-locked Undo succeeds after fabric-only edits; fixed `Q.editCore.gridOrderAfter` z-order insertion, `Q.cuttingTemplates.templates` early empty return, `Q.cuttingViews.givingText` 3rd-taker strip-1 wording, joined mitred-border legend/hint contradictions (`cutting-views.js`, `quilt-tools.js`, `index.html`), and `onPointerMove` rAF coalescing (`js/editor.js`).
+- Capped `hatchLines` density (`MAX_HATCH_LINES = 500`) and `hasStripPicture` height (`400″`) in `js/cutting-svg.js` against single-file directional-fabric OOM hangs; made `normalizedDataUrl` fail closed and validated/allowlisted `addFabric`/`updateFabric` (`js/record-checks.js`, `js/store.js`); stripped own prototype keys in `repairQuilt`/`repairFill` and enforced `isOwnId` across ID boundaries; guarded null `#notice` / `fabricAsset` and non-hex swatch colours (`js/ui.js`, `js/app.js`, `js/inspector.js`); revoked object URLs on `img.onerror` (`js/pattern-import.js`).
+- Hardened `scripts/upgrade-v1-quilt.mjs` for schema and runtime parity (`boughtAs`, `onHand` `0..1000`, `cutDone` `|` key, base64 padding, `version > 2` refusal, `shapeParams`/`isOutline`/`normAngle`/`libraryEntries`), strict CLI flag parsing, bounded reads, symlink checks, and atomic `--in-place` writes.
 
 ## [0.7.4] - 2026-12-19
 

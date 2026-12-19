@@ -177,10 +177,8 @@
   }
 
   // ---------------------------------------------------------------- outline measurements
-  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const unit = (x, y) => { const len = Math.hypot(x, y); return [x / len, y / len]; };
-  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const { dist, cross, dot } = Q.geo;
+  const unit = (x, y) => Q.geo.unit([x, y]);
 
   // The directions of the edges arriving at and leaving vertex i.
   function edgesAt(pts, i) {
@@ -464,6 +462,46 @@
     };
   }
 
+  // ---------------------------------------------------------------- 45° mitred border strips
+  // Rotary cutting allowance for 45° mitred border strips: inner + 2·borderWidth + 3″ (or 2(1 + √2)·seam when wider),
+  // matching the border dialog's +3″ rule while leaving generic library trapezoids on templates.
+  const MITRE_EXTRA = 3;
+
+  function mitredBorderAllowance(seam) {
+    return Math.max(MITRE_EXTRA, 2 * (1 + Math.SQRT2) * seam);
+  }
+
+  function mitredBorderRecipe(shape, params, scale, seam) {
+    const inner = snapEighth(params.top * scale), outer = snapEighth(params.bottom * scale), width = snapEighth(params.h * scale);
+    const exactW = outer + mitredBorderAllowance(seam), exactH = width + 2 * seam;
+    const cutW = roundUp(exactW, EIGHTH_INCH), cutH = cutSize(width, seam);
+    const finished = [outer, width];
+    return {
+      kind: 'rect', key: 'mitre|' + cutW + '|' + cutH + '|' + finished.join('x'),
+      shapeType: shape.type, name: 'mitred border strip', mitredBorder: true, innerLength: inner,
+      finished, measures: [], cutW, cutH, exactW, exactH, piecesPerCut: 1,
+      odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
+    };
+  }
+
+  function directionalMitredBorderRecipe(shape, params, scale, qt, seam) {
+    const base = mitredBorderRecipe(shape, params, scale, seam);
+    if (qt % 2 === 0) {
+      return { ...base, key: 'mitre|dir|' + base.cutW + '|' + base.cutH + '|' + base.finished.join('x'), directional: true };
+    }
+    const finished = [base.finished[1], base.finished[0]];
+    return {
+      ...base,
+      key: 'mitre|dir|' + base.cutH + '|' + base.cutW + '|' + finished.join('x'),
+      finished,
+      cutW: base.cutH,
+      cutH: base.cutW,
+      exactW: base.exactH,
+      exactH: base.exactW,
+      directional: true,
+    };
+  }
+
   // ---------------------------------------------------------------- recipes and rows
   function recipeFor(shape, scale, seam) {
     const clean = cleanOutline(shape.points);
@@ -471,6 +509,7 @@
     // A typed shape's outline is always the one its sizes build (format 2 builds it from them, §7.2), so they are its
     // measures; a drawn shape has none.
     const params = Q.geo.shapeParams(shape.type, shape.params);
+    if (shape.mitredBorder === true && shape.type === 'trapezoid' && params) return mitredBorderRecipe(shape, params, scale, seam);
     const typed = params && TYPED_RECIPES[shape.type];
     const recipe = typed ? typed(shape, params, scale, seam) : null;
     if (recipe) return recipe;
@@ -583,6 +622,9 @@
     const scale = Q.geo.pieceScale(piece), fx = flipSign(piece.flipX), fy = flipSign(piece.flipY);
     const fillRot = fillRotationFor(piece, fabric), qt = quarterTurn(fillRot);
     const params = Q.geo.shapeParams(shape.type, shape.params);
+    if (shape.mitredBorder === true && shape.type === 'trapezoid' && params && qt !== null) {
+      return directionalMitredBorderRecipe(shape, params, scale, qt, seam);
+    }
     if (params && (shape.type === 'square' || shape.type === 'rectangle') && qt !== null) {
       const rawW = shape.type === 'square' ? params.size * scale : params.w * scale;
       const rawH = shape.type === 'square' ? params.size * scale : params.h * scale;
@@ -1406,7 +1448,7 @@
 
   Q.cutPlan = {
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
-    fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
+    mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
     sewnSets, sewnCut, sewnPieces,
     sewingRules: SEWING_RULES, sewingOf, isCuttingFirst,
   };

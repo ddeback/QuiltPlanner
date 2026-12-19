@@ -36,7 +36,7 @@ files you save.
   onto the quilt.
 - **New shapes**: build one from a basic shape with exact measurements, or draw it point to
   point on a snapping grid. Shapes can be edited later.
-- **Sample quilts**: on an empty quilt, *Pick a sample quilt* offers eight, from plain patchwork
+- **Sample quilts**: on an empty quilt, *Pick a sample quilt* offers thirteen, from plain patchwork
   squares to Tumbling Blocks, each with real sizes for the cutting guide. A sample just laid says
   what to do next, with Fabrics and Cutting guide buttons.
 - **Arrange**: drag to move (snaps to the grid and to corners of other pieces), box-select,
@@ -248,24 +248,34 @@ css/styles.css            All styling
 icons/                    App icons
 samples/                  The sample quilts as .quilt files, and index.json: their order and card lines
 js/markup.js              Escapes values written into HTML and SVG markup
-js/geometry.js            Matrices, shape generators, piece transforms
+js/shape-labels.js        Human-readable names and dimension labels for built-in and custom shapes
+js/geometry.js            Matrices, shape generators, piece transforms, and 2D vector helpers
 js/samples.js             Sample prints
-js/store.js               State, undo/redo, autosave, project files
+js/record-checks.js       Pure project/shape/fabric/piece validators, repairs, and default libraries
+js/store.js               State, undo/redo, autosave, Format 2 project files
 js/storage-status.js      Save-failure banner, asks the browser to keep data, storage use
-js/editor.js              Quilt canvas: rendering, selection, drag/snap/rotate, zoom/pan
+js/ui.js                  Shared UI primitives: notices, toasts, confirm dialogs, tooltips, swatches, and SW update status
+js/editor-stage.js        SVG canvas stage: viewport pan/zoom, value-view filter, pattern fill sync, and selection overlays
+js/editor.js              Quilt canvas controller: selection, pointer/touch gestures, snapping, clipboard, and transforms
 js/builder.js             New/edit shape dialog (basic shapes + point-to-point drawing)
 js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
-js/blocks.js              Linked blocks: definitions, Repeat, Change blocks and Unlink, and the repair on open
+js/block-math.js          Pure block-grid geometry, cell/setting math, and block transform helpers
+js/edit-core.js           Shared layout, block, border, resize, and piece-edit domain helpers
+js/blocks.js              Linked blocks: definitions, Repeat, Change blocks and Unlink
 js/layout.js              The quilt stored as a tree: its size, piece ids and drawing order, and the view every reader draws from
 js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from
 js/layout-checks.js       Opening a saved tree: what refuses it, and the repairs that make the rest whole
-js/v1-upgrade.js          Upgrades a quilt saved in file format 1 to the tree, its v0.7.0 linked blocks to block grids
+scripts/upgrade-v1-quilt.mjs  Standalone offline CLI/library converter from legacy Format 1 .quilt files to Format 2
+scripts/check-module-dag.mjs  Static Tarjan SCC and topological <script> load-order gate for js/*.js
 js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
-js/cutting-page.js        Cutting guide page: the guide's rows, wording and HTML, the inspector's cut and amount lines, the setting lists and refusal messages
+js/cutting-svg.js         Cutting guide SVG builders: shape outlines, scaled strip diagrams, and sharing bands
+js/cutting-templates.js   Printable full-size template pagination, seam/cut outlines, grain arrows, and calibration square
+js/cutting-views.js       Cutting guide HTML/text views: supplies, fabric tables, sew-first rows, and finishing sections
+js/cutting-page.js        Cutting guide facade: orchestrates the guide's rows, wording, inspector cut/amount lines, and settings
 js/cutting-guide.js       Cutting guide: the dialog, its settings boxes, the quilt picture and printing
 js/borders.js             Borders and sashing: works out the changes that add, change, remove or unlink a border or sashing
 js/resize-design.js       Resize: works out the change to a new quilt width, and previews the sizes it makes
@@ -274,7 +284,8 @@ js/quilt-tools.js         Whole-quilt dialogs (border, sashing, resize, Repeat) 
 js/sample-quilt-files.js  The sample quilts' data, made from samples/ (do not edit)
 js/sample-quilts.js       Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture
 js/sample-picker.js       Sample quilt picker: the dialog, its cards, laying the chosen sample
-js/app.js                 UI wiring: libraries, inspector, toolbar, keyboard shortcuts
+js/inspector.js           Side-panel inspector: quilt settings, whole-quilt Change list, piece fields, and print placement
+js/app.js                 UI wiring: libraries, dialogs, toolbar, keyboard shortcuts, and boot
 ```
 
 The page cannot read a `.quilt` file when it is opened from disk, so `js/sample-quilt-files.js` holds the

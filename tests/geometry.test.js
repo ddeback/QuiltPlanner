@@ -745,4 +745,19 @@
     assert.equal(Object.is(nz[1][0], -0), false, 'no -0 in normalized points');
     assert.equal(Object.is(nz[1][0], 0), true, 'normalized -0 becomes +0');
   });
+
+  test('geometry (R17): unified 2D vector primitives dot, cross, cross3, dist, unit and separated Q.shapeLabels', () => {
+    assert.equal(Q.geo.dot([3, 4], [2, -1]), 2);
+    assert.equal(Q.geo.cross([3, 0], [0, 4]), 12);
+    assert.equal(Q.geo.cross([0, 4], [3, 0]), -12);
+    assert.equal(Q.geo.cross3([1, 1], [4, 1], [4, 5]), 12);
+    assert.equal(Q.geo.dist([1, 2], [4, 6]), 5);
+    assert.pointsNear([Q.geo.unit([3, 4])], [[0.6, 0.8]], 1e-9);
+    assert.deepEqual(Q.geo.unit([0, 0]), [0, 0], 'zero vector unit fallback is [0, 0]');
+
+    assert.ok(Q.shapeLabels && typeof Q.shapeLabels.hydrateShapeTypes === 'function', 'Q.shapeLabels module loaded');
+    assert.equal(Q.shapeLabels.labels.hst.label, 'Half-square triangle');
+    assert.equal(Q.shapeLabels.labels.trapezoid.params.top, 'Top');
+    assert.equal(Q.geo.SHAPE_TYPES.hst.label, Q.shapeLabels.labels.hst.label);
+  });
 })();

@@ -6,6 +6,8 @@ section uses the suite's normal file:// page. Every file:// page of one browser 
 v0.7.1 copy, unpacked from git into a temp folder, opens the same one.
 """
 
+import atexit
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -91,33 +93,56 @@ def old_release_copy():
     archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", OLD_RELEASE],
                              check=True, capture_output=True).stdout
     folder = Path(tempfile.mkdtemp(prefix="quilt-old-release-"))
+    atexit.register(shutil.rmtree, folder, True)
     with tarfile.open(fileobj=BytesIO(archive)) as tar:
         tar.extractall(folder, filter="data")
     return (folder / "index.html").as_uri()
 
 
 def old_tab_left_open(run):
-    """A v0.7.1 tab saves a v1 record; this version opens it in another tab, upgrading the database and the record.
-    The old tab's next save then fails, says so in its banner, and leaves the upgraded record as it was."""
+    """A v0.7.1 tab saves a Format 1 record; this version opens the database at version 2, holds writes so it never
+    overwrites the Format 1 record, and the old tab's next save fails cleanly on the upgraded database version."""
     context = run.new_context()
     old = run.open_app(context, old_release_copy())
     saved_old = old.evaluate(RENAME_AND_SAVE, "Saved by v0.7.1")
     before = old.evaluate(READ_RECORD)
     new = run.open_app(context)
-    opened = new.evaluate("() => Q.store.state.name")
-    upgraded = new.evaluate(READ_RECORD)
+    status = new.evaluate("() => Q.store.saveStatus()")
+    new_shown = new.evaluate(QUILT)
+    held_record = new.evaluate(READ_RECORD)
     failed = old.evaluate(RENAME_AND_SAVE, "Saved by v0.7.1 again")
     shown = old.evaluate(QUILT)
     after = new.evaluate(READ_RECORD)
-    run.check("storage_reconnect: a v0.7.1 tab left open when this version upgrades the database saves nothing, says "
-              "the browser is not letting it save, and the upgraded record stays as it was",
+    # Cancelling New quilt while unread keeps writesHeld and leaves the v0.7.1 record intact; confirming lifts writesHeld.
+    new.click("#btn-new")
+    new.wait_for_selector("dialog[open] [value=no]")
+    new.click("dialog[open] [value=no]")
+    new.wait_for_selector("dialog .confirm-text", state="detached")
+    after_cancel_status = new.evaluate("() => Q.store.saveStatus()")
+    after_cancel_record = new.evaluate(READ_RECORD)
+    new.click("#btn-new")
+    new.wait_for_selector("dialog[open] [value=yes]")
+    new.click("dialog[open] [value=yes]")
+    new.wait_for_selector("dialog .confirm-text", state="detached")
+    new.evaluate("() => Q.store.saveNow()")
+    after_confirm_status = new.evaluate("() => Q.store.saveStatus()")
+    after_confirm_record = new.evaluate(READ_RECORD)
+    run.check("storage_reconnect: a v0.7.1 record is held unread with a warning banner without overwriting, the old tab left open "
+              "saves nothing, and New quilt asks before lifting the write hold",
               saved_old == {"ok": True} and before == {"version": None, "name": "Saved by v0.7.1"}
-              and opened == "Saved by v0.7.1" and upgraded == {"version": 2, "name": "Saved by v0.7.1"}
+              and status.get("ok") is False and status.get("reason") == "unread"
+              and new_shown["name"] == "Untitled quilt" and bool(new_shown["banner"])
+              and held_record == before
               and failed.get("ok") is False and failed.get("reason") == "unavailable"
               and shown["banner"].startswith("This browser isn't letting the quilt save itself")
-              and after == upgraded,
-              saved_old=saved_old, before=before, opened=opened, upgraded=upgraded, failed=failed, shown=shown,
-              after=after)
+              and after == before
+              and after_cancel_status.get("ok") is False and after_cancel_status.get("reason") == "unread"
+              and after_cancel_record == before
+              and after_confirm_status.get("ok") is True and after_confirm_record.get("version") == 2,
+              saved_old=saved_old, before=before, status=status, new_shown=new_shown, held_record=held_record,
+              failed=failed, shown=shown, after=after,
+              after_cancel_status=after_cancel_status, after_cancel_record=after_cancel_record,
+              after_confirm_status=after_confirm_status, after_confirm_record=after_confirm_record)
 
 
 def run(run):

@@ -14,9 +14,14 @@
     { file: 'nine-patch', name: 'Nine Patch', line: 'Squares only: nine make a block.', width: 36, height: 48, pieces: 60, period: 24 },
     { file: 'rail-fence', name: 'Rail Fence', line: 'Strips only, and no seams to match between blocks.', width: 36, height: 48, pieces: 144, period: 12 },
     { file: 'log-cabin', name: 'Log Cabin', line: 'Strips sewn round a square: nothing to match.', width: 36, height: 48, pieces: 108, period: 12 },
+    { file: 'half-log-cabin', name: 'Half Log Cabin', line: 'Turned half log cabins: strips build four nested squares.', width: 40, height: 40, pieces: 144, period: 20 },
+    { file: 'pinwheel', name: 'Pinwheel', line: 'Triangles only: four half-square triangles spin into a pinwheel.', width: 40, height: 40, pieces: 128, period: 10 },
     { file: 'churn-dash', name: 'Churn Dash', line: 'Adds triangles: two triangles make a square.', width: 36, height: 36, pieces: 153, period: 12 },
     { file: 'sawtooth-star', name: 'Sawtooth Star', line: 'Adds flying geese: one big triangle with two small ones.', width: 36, height: 36, pieces: 153, period: 12 },
+    { file: 'hunters-star', name: "Hunter's Star", line: 'Two colours, turned blocks: squares and triangles form eight-point stars.', width: 48, height: 48, pieces: 384, period: 24 },
     { file: 'ohio-star', name: 'Ohio Star', line: 'Harder: four triangles meet in the middle of a square.', width: 36, height: 36, pieces: 189, period: 12 },
+    { file: 'card-trick', name: 'Card Trick', line: 'Four overlapping cards: mixes half- and quarter-square triangles.', width: 48, height: 48, pieces: 384, period: 12 },
+    { file: 'irish-chain-on-point', name: 'Irish Chain On Point', line: 'Blocks turned on point, with setting triangles along the edges.', width: 42.4264, height: 42.4264, pieces: 241, period: null },
     { file: 'tumbling-blocks', name: 'Tumbling Blocks', line: 'Hard, not a first quilt: three seams meet at a point.', width: 34.641, height: 36, pieces: 377, period: null },
   ];
   const GRID_SAMPLES = SAMPLES.filter((s) => s.period !== null);
@@ -136,7 +141,7 @@
   };
 
   // ---------------- the sample files ----------------
-  test('sample quilt files: the list holds the eight sample quilts in order, with their card lines', () => {
+  test('sample quilt files: the list holds the thirteen sample quilts in order, with their card lines', () => {
     assert.deepEqual(data().list, SAMPLES.map(({ file, line }) => ({ file, line })));
     assert.deepEqual(Object.keys(data().files), SAMPLES.map((s) => s.file));
   });
@@ -171,6 +176,29 @@
     for (const sample of GRID_SAMPLES) assert.deepEqual(twinProblems(data().files[sample.file], sample.period), [], sample.file);
   });
 
+  test('sample quilt files: Irish Chain On Point has on-point squares and setting triangles with no quilt checks', () => {
+    const file = data().files['irish-chain-on-point'];
+    const shapes = byId(file.shapes);
+    const counts = {};
+    for (const p of piecesOf(file)) {
+      const name = shapes.get(p.shapeId).name;
+      counts[name] = (counts[name] || 0) + 1;
+      if (shapes.get(p.shapeId).type === 'square') assert.equal(p.rotation, 45, `${p.id} square is turned 45°`);
+    }
+    assert.deepEqual(counts, {
+      'Square 2″': 225,
+      'Square 10″': 4,
+      'Side setting triangle': 8,
+      'Corner setting triangle': 4,
+    });
+    Q.store.importProjectFile(JSON.stringify(file));
+    try {
+      assert.deepEqual(Q.quiltChecks.run(Q.store.state, Q.cutPlan.settings(Q.store.state.quilt)), []);
+    } finally {
+      Q.store.newProject(false);
+    }
+  });
+
   test('sample quilt files: Churn Dash, Sawtooth Star and Ohio Star are 36″ × 36″ with no Sashing, Cornerstone or Border shape', () => {
     for (const slug of BLOCK_SAMPLES) {
       const file = data().files[slug];
@@ -179,17 +207,18 @@
     }
   });
 
-  // The three 44″ files are kept as v0.7.1 wrote them (tests/gate/fixtures/v1-samples/, handed to the page by
-  // tests/run-page.py): they still open, as the same pieces they show themselves. The gate's capture compares the rest.
-  test('sample quilt files: the three old v1 sample files upgrade with the same pieces as the v1 file itself shows', () => {
+  // The three 44″ sashed & bordered gate sample files in tests/gate/fixtures/ are stored in Format 2 (their Format 1
+  // originals live in tests/gate/fixtures/v1-samples/ and are verified by tests/upgrade-v1-quilt.test.mjs).
+  test('sample quilt files: the three 44″ gate sample files open cleanly in format 2 with 0 repairs', () => {
     for (const slug of BLOCK_SAMPLES) {
-      const v1 = structuredClone(window.GATE_FIXTURES[slug].saved);
-      const { quilt, shapes, tree } = Q.v1Upgrade.fromV1({ quilt: v1.quilt, shapes: v1.shapes, pieces: v1.pieces }, { ...Q.store.NO_REPAIRS });
-      const seen = Q.layout.view(tree, shapes);
-      assert.deepEqual([v1.version, v1.quilt.width, v1.quilt.height], [1, V1_SAMPLE_SIZE, V1_SAMPLE_SIZE], `${slug} is the v1 file`);
-      assert.deepEqual(seen.pieces.map(({ origin, ...piece }) => piece), v1.pieces, `${slug}: the pieces`);
-      assert.deepEqual([seen.width, seen.height], [V1_SAMPLE_SIZE, V1_SAMPLE_SIZE], `${slug}: the size`);
-      assert.ok(!('width' in quilt) && !('height' in quilt), `${slug}: the quilt keeps no size`);
+      const saved = structuredClone(window.GATE_FIXTURES[slug].saved);
+      assert.equal(saved.version, 2, `${slug} gate fixture is format 2`);
+      const repairs = { ...Q.store.NO_REPAIRS };
+      const read = Q.layoutChecks.readTree(saved, saved.shapes, repairs);
+      assert.equal(read.ok, true, slug);
+      assert.deepEqual(repairs, Q.store.NO_REPAIRS, `${slug}: 0 repairs`);
+      const seen = Q.layout.view(read.tree, read.shapes);
+      assert.deepEqual([seen.width, seen.height], [V1_SAMPLE_SIZE, V1_SAMPLE_SIZE], `${slug}: 44″ × 44″`);
     }
   });
 

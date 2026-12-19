@@ -10,12 +10,12 @@ The page cannot read files, so this runner hands it quilt.v2.schema.json, parsed
 the page's scripts run (tests/schema.test.js reads it). The file is read from the folder above tests/; when it is
 missing nothing is set. The page opened by hand, without this runner, shows that one test failing by design.
 
-It hands the page the gate's fixtures the same way, as window.GATE_FIXTURES: every quilt v0.7.0 saved in
-tests/gate/fixtures, and the three 44″ sample quilts v0.7.1 shipped in tests/gate/fixtures/v1-samples (not its other folders),
-parsed, by name as { saved }, and for each of GATE_REPEATS also the start quilt
-and Repeat's answers, as { start, answers, saved }. tests/blocks.test.js checks that format 2's Repeat lays the same
-pieces. The sashed fixture's file was saved after Repeat and then Add sashing; tests/borders.test.js checks format 2's
-Add sashing against it. tests/v1-upgrade.test.js opens every saved quilt through the upgrade.
+It hands the page the gate's fixtures the same way, as window.GATE_FIXTURES: every Format 2 quilt file in
+tests/gate/fixtures (not its subdirectories), parsed, by name as { saved }, and for each of GATE_REPEATS also the start
+quilt and Repeat's answers, as { start, answers, saved }. tests/blocks.test.js checks that format 2's Repeat lays the
+same pieces. The sashed fixture's file was saved after Repeat and then Add sashing; tests/borders.test.js checks
+format 2's Add sashing against it. Legacy Format 1 fixtures live in tests/gate/fixtures/v1-samples and are tested
+offline by tests/upgrade-v1-quilt.test.mjs.
 """
 import json
 import sys
@@ -27,7 +27,6 @@ from playwright.sync_api import sync_playwright
 RESULT_TIMEOUT_MS = 60_000
 SCHEMA_FILE = Path(__file__).resolve().parent.parent / "quilt.v2.schema.json"
 GATE_FIXTURES = Path(__file__).resolve().parent / "gate" / "fixtures"
-V1_SAMPLES = GATE_FIXTURES / "v1-samples"
 GATE_REPEATS = ("straight", "turned", "alternate", "onpoint", "sashed")
 RESULT_SHOWN = "/^RESULT: (PASS|FAIL)/.test(document.getElementById('summary').textContent)"
 
@@ -50,7 +49,7 @@ def read_json(path):
 
 def gate_init_script():
     """JavaScript that sets window.GATE_FIXTURES from the gate's fixtures, or None when a Repeat fixture's file is missing."""
-    files = {path.stem: {"saved": read_json(path)} for path in sorted([*GATE_FIXTURES.glob("*.quilt"), *V1_SAMPLES.glob("*.quilt")])}
+    files = {path.stem: {"saved": read_json(path)} for path in sorted(GATE_FIXTURES.glob("*.quilt"))}
     for name in GATE_REPEATS:
         paths = {"start": GATE_FIXTURES / "start" / f"{name}.quilt", "answers": GATE_FIXTURES / "start" / f"{name}.answers.json",
                  "saved": GATE_FIXTURES / f"{name}.quilt"}

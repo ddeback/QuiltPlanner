@@ -141,8 +141,22 @@
     assert.equal(rejected.message, 'The picture could not be made.');
   });
 
-  test('renderCanvas caches one CanvasPattern per image fabric across multiple pieces', async () => {
-    const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  test('renderCanvas caches one CanvasPattern per image fabric across multiple pieces and applies distinct transforms per piece', async () => {
+    // 2×2 multi-color PNG tile: (0,0)=red, (1,0)=green, (0,1)=blue, (1,1)=yellow
+    const tile = document.createElement('canvas');
+    tile.width = 2;
+    tile.height = 2;
+    const tctx = tile.getContext('2d');
+    tctx.fillStyle = '#ff0000';
+    tctx.fillRect(0, 0, 1, 1);
+    tctx.fillStyle = '#00ff00';
+    tctx.fillRect(1, 0, 1, 1);
+    tctx.fillStyle = '#0000ff';
+    tctx.fillRect(0, 1, 1, 1);
+    tctx.fillStyle = '#ffff00';
+    tctx.fillRect(1, 1, 1, 1);
+    const PNG_2X2 = tile.toDataURL('image/png');
+
     const saved = Q.store.exportProjectFile();
     const proto = CanvasRenderingContext2D.prototype;
     const realCreatePattern = proto.createPattern;
@@ -159,8 +173,8 @@
         quilt: {},
         shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 2 } }],
         fabrics: [
-          { id: 'f_img1', name: 'Print 1', kind: 'image', dataUrl: PNG_1PX, imgW: 1, imgH: 1, widthIn: 4 },
-          { id: 'f_img2', name: 'Print 2', kind: 'image', dataUrl: PNG_1PX, imgW: 1, imgH: 1, widthIn: 6 },
+          { id: 'f_img1', name: 'Print 1', kind: 'image', dataUrl: PNG_2X2, imgW: 2, imgH: 2, widthIn: 2 },
+          { id: 'f_img2', name: 'Print 2', kind: 'image', dataUrl: PNG_2X2, imgW: 2, imgH: 2, widthIn: 4 },
         ],
         blocks: [],
         layout: {
@@ -168,9 +182,11 @@
             width: 12,
             height: 4,
             pieces: [
+              // Three consecutive 2×2 squares sharing f_img1 with distinct fill offsets so local (1.5, 1.5)
+              // lands squarely on distinct texel centers: red, green, and blue.
               { id: 'p1', shapeId: 'sq', fabricId: 'f_img1', x: 1, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: {} },
-              { id: 'p2', shapeId: 'sq', fabricId: 'f_img1', x: 3, y: 1, rotation: 45, flipX: 1, flipY: 1, scale: 1, fill: { zoom: 1.5 } },
-              { id: 'p3', shapeId: 'sq', fabricId: 'f_img1', x: 5, y: 1, rotation: 90, flipX: -1, flipY: 1, scale: 1, fill: { offsetX: 1 } },
+              { id: 'p2', shapeId: 'sq', fabricId: 'f_img1', x: 3, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: { offsetX: 1 } },
+              { id: 'p3', shapeId: 'sq', fabricId: 'f_img1', x: 5, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: { offsetY: 1 } },
               { id: 'p4', shapeId: 'sq', fabricId: 'f_img2', x: 7, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: {} },
               { id: 'p5', shapeId: 'sq', fabricId: 'f_img2', x: 9, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: { zoom: 2 } },
             ],
@@ -180,8 +196,19 @@
         },
         order: ['p1', 'p2', 'p3', 'p4', 'p5'],
       }));
-      await Q.exporter.renderCanvas({ dpi: 20, seams: true });
+      const dpi = 20;
+      const canvas = await Q.exporter.renderCanvas({ dpi, seams: false });
       assert.equal(createPatternCalls, 2, 'two image fabrics across five pieces create exactly two CanvasPatterns');
+
+      // Sample the center of each piece's bottom-right quadrant (local (1.5, 1.5) -> world (x + 0.5, y + 0.5))
+      const ctx = canvas.getContext('2d');
+      const pixelAt = (wx, wy) => Array.from(ctx.getImageData(Math.round(wx * dpi), Math.round(wy * dpi), 1, 1).data);
+      const px1 = pixelAt(1.5, 1.5);
+      const px2 = pixelAt(3.5, 1.5);
+      const px3 = pixelAt(5.5, 1.5);
+      assert.ok(px1[0] > 200 && px1[1] < 50 && px1[2] < 50, `p1 samples red texel, got ${px1}`);
+      assert.ok(px2[1] > 200 && px2[0] < 50 && px2[2] < 50, `p2 samples green texel (offsetX=1), got ${px2}`);
+      assert.ok(px3[2] > 200 && px3[0] < 50 && px3[1] < 50, `p3 samples blue texel (offsetY=1), got ${px3}`);
     } finally {
       proto.createPattern = realCreatePattern;
       Q.store.importProjectFile(saved);

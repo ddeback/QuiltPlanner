@@ -8,9 +8,14 @@
     { file: 'nine-patch', name: 'Nine Patch', line: 'Squares only: nine make a block.', width: 36, height: 48, pieces: 60, facts: '36″ × 48″ · 60 pieces' },
     { file: 'rail-fence', name: 'Rail Fence', line: 'Strips only, and no seams to match between blocks.', width: 36, height: 48, pieces: 144, facts: '36″ × 48″ · 144 pieces' },
     { file: 'log-cabin', name: 'Log Cabin', line: 'Strips sewn round a square: nothing to match.', width: 36, height: 48, pieces: 108, facts: '36″ × 48″ · 108 pieces' },
+    { file: 'half-log-cabin', name: 'Half Log Cabin', line: 'Turned half log cabins: strips build four nested squares.', width: 40, height: 40, pieces: 144, facts: '40″ × 40″ · 144 pieces' },
+    { file: 'pinwheel', name: 'Pinwheel', line: 'Triangles only: four half-square triangles spin into a pinwheel.', width: 40, height: 40, pieces: 128, facts: '40″ × 40″ · 128 pieces' },
     { file: 'churn-dash', name: 'Churn Dash', line: 'Adds triangles: two triangles make a square.', width: 36, height: 36, pieces: 153, facts: '36″ × 36″ · 153 pieces' },
     { file: 'sawtooth-star', name: 'Sawtooth Star', line: 'Adds flying geese: one big triangle with two small ones.', width: 36, height: 36, pieces: 153, facts: '36″ × 36″ · 153 pieces' },
+    { file: 'hunters-star', name: "Hunter's Star", line: 'Two colours, turned blocks: squares and triangles form eight-point stars.', width: 48, height: 48, pieces: 384, facts: '48″ × 48″ · 384 pieces' },
     { file: 'ohio-star', name: 'Ohio Star', line: 'Harder: four triangles meet in the middle of a square.', width: 36, height: 36, pieces: 189, facts: '36″ × 36″ · 189 pieces' },
+    { file: 'card-trick', name: 'Card Trick', line: 'Four overlapping cards: mixes half- and quarter-square triangles.', width: 48, height: 48, pieces: 384, facts: '48″ × 48″ · 384 pieces' },
+    { file: 'irish-chain-on-point', name: 'Irish Chain On Point', line: 'Blocks turned on point, with setting triangles along the edges.', width: 42.4264, height: 42.4264, pieces: 241, facts: 'about 42⅜″ × about 42⅜″ · 241 pieces' },
     { file: 'tumbling-blocks', name: 'Tumbling Blocks', line: 'Hard, not a first quilt: three seams meet at a point.', width: 34.641, height: 36, pieces: 377, facts: 'about 34⅝″ × 36″ · 377 pieces' },
   ];
   const TUMBLING_BLOCKS_CHECK = 'info: 4 pieces need a template (Quarter diamond): print it at full size with Print templates';
@@ -68,7 +73,7 @@
   const checksOf = (state) => Q.quiltChecks.run(state, Q.cutPlan.settings(state.quilt));
 
   // ---------------------------------------------------------------- cards
-  test('sample quilts: the cards are the eight sample quilts in list order, with their names, lines and facts', () => {
+  test('sample quilts: the cards are the thirteen sample quilts in list order, with their names, lines and facts', () => {
     assert.deepEqual(Q.sampleQuilts.cards(), SAMPLES.map(({ file, name, line, facts }) => ({ file, name, line, facts })));
   });
 
@@ -101,7 +106,7 @@
     });
   }
 
-  test('sample quilts: the Cream, Navy and Terracotta samples bring no fabric to the default library', () => {
+  test('sample quilts: the default-palette samples bring no fabric to the default library', () => {
     const state = defaultLibrary();
     for (const sample of SAMPLES.filter((s) => s.file !== 'tumbling-blocks')) {
       assert.deepEqual(changeFrom(state, fileOf(sample.file)).fabrics, [], sample.file);
@@ -427,5 +432,66 @@
         assert.pointsNear(shape.points, Q.geo.buildShape(fileShape.type, fileShape.params), 1e-3, `${slug}: ${shape.name}'s outline`);
       }
     }
+  });
+
+  // ---------------------------------------------------------------- cutting and sew-first coverage for the five new samples
+  test('sample quilts: Pinwheel cuts 64 HST pairs into 8 eight-at-a-time sets with 0 spare', () => {
+    const state = defaultLibrary(), after = next(state, changeFrom(state, fileOf('pinwheel')));
+    const settings = Q.cutPlan.settings(after.quilt);
+    const sets = Q.cutPlan.sewnSets(after, settings);
+    assert.equal(sets.triangleSquares.length, 64);
+    const planned = Q.cutPlan.rows(after, settings, { triangles: 'sew', triangleSquares: 'eightAtATime' });
+    assert.deepEqual(planned.sewn.sets.map((s) => [s.set, s.way, s.needed, s.sewings, s.made, s.spare]), [['triangleSquares', 'eightAtATime', 64, 8, 64, 0]]);
+    assert.ok(planned.rows.every((r) => r.sewn && r.sewn.spare === 0));
+    assert.deepEqual(checkLines(after), []);
+  });
+
+  test('sample quilts: Half Log Cabin cuts every piece 2½″ wide (fits a jelly roll)', () => {
+    const state = defaultLibrary(), after = next(state, changeFrom(state, fileOf('half-log-cabin')));
+    const g = Q.cuttingPage.build(after);
+    assert.deepEqual(checkLines(after), []);
+    for (const f of g.fabrics) {
+      for (const row of f.rows) assert.equal(row.recipe.cutH, 2.5, `${f.name}: ${row.recipe.name}`);
+    }
+    const jelly = { ...after, fabrics: after.fabrics.map((f) => ({ ...f, boughtAs: 'jellyRoll' })) };
+    const jg = Q.cuttingPage.build(jelly);
+    assert.ok(jg.fabrics.every((f) => f.amount.unit === 'jellyRoll'), 'every fabric counts in jelly rolls with no fallback to yardage');
+  });
+
+  test("sample quilts: Hunter's Star cuts 128 HST pairs into 16 eight-at-a-time sets with 0 spare", () => {
+    const state = defaultLibrary(), after = next(state, changeFrom(state, fileOf('hunters-star')));
+    const settings = Q.cutPlan.settings(after.quilt);
+    const sets = Q.cutPlan.sewnSets(after, settings);
+    assert.equal(sets.triangleSquares.length, 128);
+    const planned = Q.cutPlan.rows(after, settings, { triangles: 'sew', triangleSquares: 'eightAtATime' });
+    assert.deepEqual(planned.sewn.sets.map((s) => [s.set, s.way, s.needed, s.sewings, s.made, s.spare]), [['triangleSquares', 'eightAtATime', 128, 16, 128, 0]]);
+    assert.ok(planned.rows.filter((r) => r.sewn).every((r) => r.sewn.spare === 0));
+    assert.deepEqual(checkLines(after), []);
+  });
+
+  test('sample quilts: Card Trick finds 16 three-fabric hourglasses and 64 triangle squares with 0 spare under Sew first', () => {
+    const state = defaultLibrary(), after = next(state, changeFrom(state, fileOf('card-trick')));
+    const settings = Q.cutPlan.settings(after.quilt);
+    const sets = Q.cutPlan.sewnSets(after, settings);
+    assert.equal(sets.threeFabricHourglasses.length, 16);
+    assert.equal(sets.triangleSquares.length, 64);
+    const nameOf = (id) => after.fabrics.find((f) => f.id === id).name;
+    for (const hg of sets.threeFabricHourglasses) {
+      assert.equal(nameOf(hg.sharedFabricId), 'Navy');
+      assert.deepEqual(hg.fabricIds.map(nameOf).sort(), ['Mustard', 'Terracotta']);
+    }
+    const planned = Q.cutPlan.rows(after, settings, { triangles: 'sew', triangleSquares: 'eightAtATime' });
+    assert.ok(planned.rows.filter((r) => r.sewn).every((r) => r.sewn.spare === 0), '0 spare on every sewn row');
+    assert.deepEqual(checkLines(after), []);
+  });
+
+  test('sample quilts: Irish Chain On Point marks its 8 side and 4 corner setting triangles to trim, with no template', () => {
+    const state = defaultLibrary(), after = next(state, changeFrom(state, fileOf('irish-chain-on-point')));
+    const g = Q.cuttingPage.build(after);
+    assert.deepEqual(checkLines(after), []);
+    const allRows = g.fabrics.flatMap((f) => f.rows);
+    assert.ok(allRows.every((r) => !r.flags.template), 'no template rows');
+    const trimmed = allRows.filter((r) => r.recipe.trim).map((r) => [r.recipe.diagonal, r.count]).sort();
+    assert.deepEqual(trimmed, [['once', 4], ['twice', 8]]);
   });
 })();

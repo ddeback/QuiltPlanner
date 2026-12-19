@@ -84,14 +84,16 @@
   // Apply's count of the pieces the view would hold runs here too, so the line never promises a border Apply refuses. The
   // border adds its strips and moves nothing else in or out, so the count is the quilt's and the strips': the view is
   // not laid just to count them.
-  function borderLine(state, raw) {
+  function borderLine(state, raw, options = {}) {
     const width = parseInches(raw);
     if (width === null) return refusalLine(TYPE_A_SIZE);
-    const change = Q.borders.addBorder(state, { width, fabricId: null }, lineUid);
+    const mitred = options && options.mitred === true;
+    const change = Q.borders.addBorder(state, { width, fabricId: null, mitred }, lineUid);
     if (!change.ok) return refusalLine(change.message, change.pieceIds);
-    const tooMany = Q.quiltEdits.pieceCountRefusal(state.pieces.length + change.added.length, state);
+    const tooMany = Q.editCore.pieceCountRefusal(state.pieces.length + change.added.length, state);
     if (tooMany) return refusalLine(tooMany);
-    return plainLine(anotherBorderText(state) + cutText(state, 'strips', width, change.tree.layout) + piecesGapText(state));
+    const what = mitred ? 'mitred strips' : 'strips';
+    return plainLine(anotherBorderText(state) + cutText(state, what, width, change.tree.layout) + piecesGapText(state));
   }
 
   function rulerText({ sizes, offRuler, width }) {
@@ -156,7 +158,7 @@
   }
 
   // "1 block", "5 blocks", "1 plain block", "4 plain blocks": counted as the Change lines count (Q.blocks loads first).
-  const { countText } = Q.blocks;
+  const { countText } = Q.editCore;
 
   // Only On point lays setting triangles, and it always lays the four corners.
   const isSetOnPoint = (change) => change.cornerCount > 0;
@@ -238,8 +240,11 @@
   const widthAnswer = (node, typed) => (node && typed === widthText(node) ? undefined : parseInches(typed));
 
   // The Change border dialog's answers, read for Q.borders.changeBorder.
-  const changeBorderAnswers = (state, index, form) =>
-    ({ width: widthAnswer(state.layout.borders[index], form.width), fabricId: listAnswer(form.fabricId) });
+  const changeBorderAnswers = (state, index, form) => ({
+    width: widthAnswer(state.layout.borders[index], form.width),
+    fabricId: listAnswer(form.fabricId),
+    ...(form.mitred === undefined ? {} : { mitred: form.mitred === true }),
+  });
 
   // "1 strip with its own fabric will take this one too. Cut strips 4½″ wide."
   function changeBorderLine(state, index, form) {
@@ -247,8 +252,9 @@
     if (answers.width === null) return refusalLine(TYPE_A_SIZE);
     const change = Q.borders.changeBorder(state, index, answers);
     return changeLine(state, change, () => {
-      const { layout } = change.tree;
-      return cutText(state, 'strips', layout.borders[index].width, layout);
+      const { layout } = change.tree, border = layout.borders[index];
+      const what = border.mitred ? 'mitred strips' : 'strips';
+      return cutText(state, what, border.width, layout);
     });
   }
 
@@ -361,7 +367,7 @@
     return grids.concat(state.layout.borders.map((border, index) => borderChange(state, Q.layout.BORDER_NODE + index)));
   }
 
-  const borderText = (state, raw) => borderLine(state, raw).text;
+  const borderText = (state, raw, options) => borderLine(state, raw, options).text;
   const resizeText = (state, raw) => resizeLine(state, raw).text;
   const sashingText = (state, form) => sashingLine(state, form).text;
   const repeatText = (state, pieceIds, form) => repeatLine(state, pieceIds, form).text;
@@ -439,7 +445,15 @@
   const sashingSlots = (sashing, isCornerstone) =>
     Object.keys(sashing.own).filter((key) => key.startsWith('k:') === isCornerstone).map((key) => sashing.own[key]);
 
-  const borderForm = () => ({ width: el('border-width').value, fabricId: el('border-fabric').value });
+  const BORDER_HINT_BUTTED = "Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length. The corners are butted: each strip ends square against the next. To mitre them instead (a 45° seam at each corner), cut every strip as long as its side of the quilt plus twice the border's width, plus 3″, and buy for that extra length.";
+  const BORDER_HINT_MITRED = "Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length. The corners are mitred at 45°: each strip is counted at the border's outer length plus 3″ for the diagonal corner seams.";
+
+  function refreshBorderHint() {
+    const hint = el('border-hint');
+    if (hint) hint.textContent = el('border-mitred').checked ? BORDER_HINT_MITRED : BORDER_HINT_BUTTED;
+  }
+
+  const borderForm = () => ({ width: el('border-width').value, fabricId: el('border-fabric').value, mitred: el('border-mitred').checked });
 
   const sashingForm = () => ({
     cols: el('sashing-cols').value, rows: el('sashing-rows').value, width: el('sashing-width').value,
@@ -482,12 +496,14 @@
       words: { title: 'Add a border', go: 'Add border' },
       start(state) {
         el('border-width').value = '3';
+        el('border-mitred').checked = false;
+        refreshBorderHint();
         fillFabricChoices(el('border-fabric'), state.fabrics);
         el('border-actions').hidden = true;
       },
-      line: (state) => borderLine(state, el('border-width').value),
+      line: (state) => borderLine(state, el('border-width').value, { mitred: el('border-mitred').checked }),
       change: (state) => Q.borders.addBorder(state,
-        { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null }, Q.store.uid),
+        { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null, mitred: el('border-mitred').checked }, Q.store.uid),
     },
     // A Change dialog's node is kept in ui.node while it is open; Change border works on its border's index.
     changeBorder: {
@@ -498,6 +514,8 @@
         const border = state.layout.borders[Q.layout.borderIndexOf(node)];
         ui.node = node;
         el('border-width').value = widthText(border);
+        el('border-mitred').checked = border.mitred === true;
+        refreshBorderHint();
         fillNodeFabric(el('border-fabric'), state.fabrics, border.fabric, Object.values(border.own));
         el('border-actions').hidden = false;
       },
@@ -737,7 +755,13 @@
 
   // Choosing the border's fabric is not typing: it works the line out again at once, as Change border's line counts the
   // strips a fabric takes their own from.
-  const bindBorderChoices = () => el('border-fabric').addEventListener('change', refreshLine);
+  function bindBorderChoices() {
+    el('border-fabric').addEventListener('change', refreshLine);
+    el('border-mitred').addEventListener('change', () => {
+      refreshBorderHint();
+      refreshLine();
+    });
+  }
 
   // Ticking Cornerstones is not typing: it works the line out again at once, and a refusal it brings keeps the plain
   // colour until a box has been typed in. Choosing a fabric does too, as Change sashing's line counts what a fabric

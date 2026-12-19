@@ -114,6 +114,13 @@ def no_mixed_releases(run, context, server):
       navigator.serviceWorker.addEventListener('controllerchange', () => { window.__controllerChanged = true; });
       return navigator.serviceWorker.getRegistration().then((r) => r.update()); }""")
     run.wait_until(CHANGED, 15000)  # B's worker installed, activated (old caches gone) and claimed this page
+    sw_after = run.js("() => ({ status: Q.swStatus.get(), toast: document.querySelector('#toast').textContent, expected: Q.swStatus.UPDATE_READY_TOAST })")
+    run.check("offline: a live release update sets Q.swStatus to update-ready without redundant error and shows the reload toast",
+              sw_after["status"].get("state") == "update-ready"
+              and sw_after["status"].get("updateReady") is True
+              and sw_after["status"].get("error") is None
+              and sw_after["toast"] == sw_after["expected"],
+              sw_after=sw_after)
     page.close()
     context.set_offline(True)
     run.open_app(context, server.url)
@@ -166,9 +173,9 @@ def fresh_install_offline(run, server):
 
 
 def sample_quilt_offline(run):
-    """With the network off, the sample quilt picker opens with its eight cards and lays one: its script and the
+    """With the network off, the sample quilt picker opens with its thirteen cards and lays one: its script and the
     samples' data came from the worker's cache."""
-    name = "offline: with the network off, the sample quilt button opens the picker with eight cards and lays one"
+    name = "offline: with the network off, the sample quilt button opens the picker with thirteen cards and lays one"
     if not run.js("() => !!document.querySelector('#sample-dialog')"):
         run.check(name, False, dialog=None)
         return
@@ -178,7 +185,7 @@ def sample_quilt_offline(run):
     run.page.click("#sample-dialog .sample-card")
     run.wait_until("() => Q.store.state.pieces.length > 0")
     laid = run.js("() => ({ pieces: Q.store.state.pieces.length, open: !!document.querySelector('dialog[open]') })")
-    run.check(name, cards == 8 and laid["pieces"] > 0 and not laid["open"], cards=cards, laid=laid)
+    run.check(name, cards == 13 and laid["pieces"] > 0 and not laid["open"], cards=cards, laid=laid)
 
 
 def context_under_a(run, server):

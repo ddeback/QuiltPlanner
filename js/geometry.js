@@ -134,7 +134,9 @@
   const times = (a, k) => [a[0] * k, a[1] * k];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
-  const unit = (a) => times(a, 1 / Math.hypot(a[0], a[1]));
+  const cross3 = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const unit = (a) => { const len = Math.hypot(a[0], a[1]); return len ? [a[0] / len, a[1] / len] : [0, 0]; };
 
   // Where two lines { p, u } that are not parallel cross.
   const lineCrossing = (a, b) => plus(a.p, times(a.u, cross(minus(b.p, a.p), b.u) / cross(a.u, b.u)));
@@ -408,52 +410,43 @@
 
   // Each type: label, params [{key, label, def, integer, choices, unit}], build(params) -> points. A size marked `integer`
   // is a count; one with `choices` may take only the values listed; `unit: 'deg'` marks an angle, which always has choices.
-  const SHAPE_TYPES = {
+  const SHAPE_SPECS = {
     square: {
-      label: 'Square',
-      params: [{ key: 'size', label: 'Size', def: 3 }],
+      params: [{ key: 'size', def: 3 }],
       build: ({ size }) => [[0, 0], [size, 0], [size, size], [0, size]],
     },
     rectangle: {
-      label: 'Rectangle',
-      params: [{ key: 'w', label: 'Width', def: 6 }, { key: 'h', label: 'Height', def: 3 }],
+      params: [{ key: 'w', def: 6 }, { key: 'h', def: 3 }],
       build: ({ w, h }) => [[0, 0], [w, 0], [w, h], [0, h]],
     },
     hst: {
-      label: 'Half-square triangle',
-      params: [{ key: 'size', label: 'Size', def: 3 }],
+      params: [{ key: 'size', def: 3 }],
       build: ({ size }) => [[0, 0], [size, 0], [0, size]],
     },
     qst: {
-      label: 'Quarter-square triangle',
-      params: [{ key: 'size', label: 'Square size', def: 6 }],
+      params: [{ key: 'size', def: 6 }],
       build: ({ size }) => [[0, 0], [size, 0], [size / 2, size / 2]],
     },
     rightTriangle: {
-      label: 'Right triangle',
-      params: [{ key: 'w', label: 'Base', def: 4 }, { key: 'h', label: 'Height', def: 3 }],
+      params: [{ key: 'w', def: 4 }, { key: 'h', def: 3 }],
       build: ({ w, h }) => [[0, 0], [w, h], [0, h]],
     },
     isoTriangle: {
-      label: 'Flying geese triangle',
-      params: [{ key: 'w', label: 'Base', def: 6 }, { key: 'h', label: 'Height', def: 3 }],
+      params: [{ key: 'w', def: 6 }, { key: 'h', def: 3 }],
       build: ({ w, h }) => [[0, h], [w / 2, 0], [w, h]],
     },
     equilateral: {
-      label: 'Equilateral triangle',
-      params: [{ key: 'size', label: 'Side', def: 4 }],
+      params: [{ key: 'size', def: 4 }],
       build: ({ size }) => [[0, (size * Math.sqrt(3)) / 2], [size / 2, 0], [size, (size * Math.sqrt(3)) / 2]],
     },
     diamond: {
-      label: 'Diamond',
-      params: [{ key: 'w', label: 'Width', def: 3 }, { key: 'h', label: 'Height', def: 5 }],
+      params: [{ key: 'w', def: 3 }, { key: 'h', def: 5 }],
       build: ({ w, h }) => [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]],
     },
     angleDiamond: {
-      label: 'Diamond (side, angle)',
       params: [
-        { key: 'side', label: 'Side', def: 2 },
-        { key: 'angle', label: 'Angle', def: 60, choices: [30, 45, 60], unit: 'deg' },
+        { key: 'side', def: 2 },
+        { key: 'angle', def: 60, choices: [30, 45, 60], unit: 'deg' },
       ],
       build: ({ side, angle }) => {
         const half = (angle * Math.PI) / 360, w = 2 * side * Math.sin(half), h = 2 * side * Math.cos(half);
@@ -461,30 +454,26 @@
       },
     },
     halfDiamond: {
-      label: 'Half diamond',
-      params: [{ key: 'side', label: 'Diamond side', def: 2 }],
+      params: [{ key: 'side', def: 2 }],
       build: ({ side }) => [[0, 0], [side * Math.sqrt(3), 0], [(side * Math.sqrt(3)) / 2, side / 2]],
     },
     quarterDiamond: {
-      label: 'Quarter diamond',
-      params: [{ key: 'side', label: 'Diamond side', def: 2 }],
+      params: [{ key: 'side', def: 2 }],
       build: ({ side }) => [[0, 0], [(side * Math.sqrt(3)) / 2, 0], [0, side / 2]],
     },
     parallelogram: {
-      label: 'Parallelogram',
       params: [
-        { key: 'w', label: 'Width', def: 4 },
-        { key: 'h', label: 'Height', def: 2 },
-        { key: 'slant', label: 'Slant', def: 2 },
+        { key: 'w', def: 4 },
+        { key: 'h', def: 2 },
+        { key: 'slant', def: 2 },
       ],
       build: ({ w, h, slant }) => [[slant, 0], [w + slant, 0], [w, h], [0, h]],
     },
     trapezoid: {
-      label: 'Trapezoid',
       params: [
-        { key: 'top', label: 'Top', def: 3 },
-        { key: 'bottom', label: 'Bottom', def: 6 },
-        { key: 'h', label: 'Height', def: 1.5 },
+        { key: 'top', def: 3 },
+        { key: 'bottom', def: 6 },
+        { key: 'h', def: 1.5 },
       ],
       build: ({ top, bottom, h }) => {
         const o = (bottom - top) / 2;
@@ -492,46 +481,40 @@
       },
     },
     hexagon: {
-      label: 'Hexagon',
-      params: [{ key: 'side', label: 'Side', def: 2 }],
+      params: [{ key: 'side', def: 2 }],
       build: ({ side }) => regular(6, side, 0),
     },
     halfHexagon: {
-      label: 'Half hexagon',
-      params: [{ key: 'side', label: 'Side', def: 2 }],
+      params: [{ key: 'side', def: 2 }],
       build: ({ side }) => {
         const h = (side * Math.sqrt(3)) / 2;
         return [[side / 2, 0], [1.5 * side, 0], [2 * side, h], [0, h]];
       },
     },
     octagon: {
-      label: 'Octagon',
-      params: [{ key: 'side', label: 'Side', def: 2 }],
+      params: [{ key: 'side', def: 2 }],
       build: ({ side }) => regular(8, side, 22.5),
     },
     polygon: {
-      label: 'Regular polygon',
       params: [
-        { key: 'sides', label: 'Sides', def: 5, integer: true },
-        { key: 'side', label: 'Side', def: 2 },
+        { key: 'sides', def: 5, integer: true },
+        { key: 'side', def: 2 },
       ],
       build: ({ sides, side }) => regular(Math.max(3, Math.round(sides)), side, -90),
     },
     kite: {
-      label: 'Kite',
       params: [
-        { key: 'w', label: 'Width', def: 3 },
-        { key: 'h', label: 'Height', def: 5 },
-        { key: 'cross', label: 'Crossbar from top', def: 1.5 },
+        { key: 'w', def: 3 },
+        { key: 'h', def: 5 },
+        { key: 'cross', def: 1.5 },
       ],
       build: ({ w, h, cross }) => [[w / 2, 0], [w, cross], [w / 2, h], [0, cross]],
     },
     star: {
-      label: 'Star',
       params: [
-        { key: 'points', label: 'Points', def: 5, integer: true },
-        { key: 'outer', label: 'Outer radius', def: 3 },
-        { key: 'inner', label: 'Inner radius', def: 1.3 },
+        { key: 'points', def: 5, integer: true },
+        { key: 'outer', def: 3 },
+        { key: 'inner', def: 1.3 },
       ],
       build: ({ points, outer, inner }) => {
         const n = Math.max(3, Math.round(points));
@@ -545,20 +528,17 @@
       },
     },
     circle: {
-      label: 'Circle',
-      params: [{ key: 'd', label: 'Diameter', def: 4 }],
+      params: [{ key: 'd', def: 4 }],
       build: ({ d }) => arc(d / 2, d / 2, d / 2, 0, 360, 72).slice(0, -1),
     },
     quarterCircle: {
-      label: 'Quarter circle',
-      params: [{ key: 'r', label: 'Radius', def: 4 }],
+      params: [{ key: 'r', def: 4 }],
       build: ({ r }) => [[0, 0], ...arc(0, 0, r, 0, 90, 24)],
     },
     drunkardsPath: {
-      label: "Drunkard's path (L piece)",
       params: [
-        { key: 'size', label: 'Square size', def: 4 },
-        { key: 'r', label: 'Curve radius', def: 2.5 },
+        { key: 'size', def: 4 },
+        { key: 'r', def: 2.5 },
       ],
       build: ({ size, r }) => {
         const rr = Math.min(r, size);
@@ -569,6 +549,15 @@
       },
     },
   };
+
+  const SHAPE_TYPES = Q.shapeLabels
+    ? Q.shapeLabels.hydrateShapeTypes(SHAPE_SPECS)
+    : Object.fromEntries(
+        Object.entries(SHAPE_SPECS).map(([type, spec]) => [
+          type,
+          { label: type, params: spec.params.map((prm) => ({ ...prm, label: prm.key })), build: spec.build },
+        ])
+      );
 
   // The fewest and most corners a count param (a polygon's sides, a star's points) may ask for. The top limit keeps a
   // damaged file from asking buildShape for a billion of them.
@@ -687,6 +676,11 @@
 
   Q.M = M;
   Q.geo = {
+    dot,
+    cross,
+    cross3,
+    dist,
+    unit,
     bounds,
     normalize,
     round,

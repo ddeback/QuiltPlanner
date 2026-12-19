@@ -449,7 +449,6 @@
   }
 
   // The library shape for each kind of unit piece at this cell size, found by outline or made once.
-  // Q.quiltEdits loads after this file, so its shape rule is read when an import is worked out.
   function unitShapesAt(cellSize, shapes, uid) {
     const { shapeFor, made } = Q.quiltEdits.shapeMaker(shapes, uid);
     const ids = new Map();
@@ -682,7 +681,10 @@
       setHasImage(true);
       autoDetect();
     };
-    img.onerror = () => Q.ui.toast("Couldn't read that image");
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      Q.ui.toast("Couldn't read that image");
+    };
     img.src = url;
   }
 

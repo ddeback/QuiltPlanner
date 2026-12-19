@@ -26,22 +26,22 @@
   const recordOf = (value) => (isPlainObject(value) ? value : {});
   const recordsOf = (value) => listOf(value).filter(isPlainObject);
   const isOwnId = (id) => isIdentifier(id) && !isPrototypeName(id);
-  const fabricOr = (id) => (isIdentifier(id) ? id : null);
+  const fabricOr = (id) => (isOwnId(id) ? id : null);
   const flipOf = (value) => (Number(value) < 0 ? -1 : 1);
   const keyOf = (laid) => laid.key;
-  // A record's own fields that the format stores on it (Q.store.knownFieldsOf), for the repaired copy of a record the
+  // A record's own fields that the format stores on it (Q.recordChecks.knownFieldsOf), for the repaired copy of a record the
   // file holds. The fields each record of the tree holds, but a definition's and a piece's, which Q.store keeps for the
   // v1 upgrade's tree too:
-  const fieldsOf = (record, known) => Q.store.knownFieldsOf(record, known);
+  const fieldsOf = (record, known) => Q.recordChecks.knownFieldsOf(record, known);
   const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'plainFabric', 'triangles', 'sashing']);
   const CELL_FIELDS = Object.freeze({ copy: Object.freeze(['copy', 'ids']), plain: Object.freeze(['plain']), pieces: Object.freeze(['pieces']) });
   const TURN_FIELDS = Object.freeze(['rotation', 'flipX', 'flipY']);
   const SASHING_FIELDS = Object.freeze(['width', 'fabric', 'cornerstones', 'cornerFabric', 'own']);
   const TRIANGLES_FIELDS = Object.freeze(['fabric', 'own']);
-  const BORDER_FIELDS = Object.freeze(['width', 'fabric', 'own']);
+  const BORDER_FIELDS = Object.freeze(['width', 'fabric', 'mitred', 'own']);
   const SLOT_FIELDS = Object.freeze(['id', 'fabricId', 'fill']);
 
-  const blockNameOf = (definition) => (Q.blocks.isBlockName(definition.name) ? definition.name : null);
+  const blockNameOf = (definition) => (Q.blockMath.isBlockName(definition.name) ? definition.name : null);
 
   // Each Named list's entries by block name, kept beside the repairs so they stay plain data.
   const entriesByName = new WeakMap();
@@ -121,11 +121,11 @@
   }
 
   // A piece the file stores (a loose piece of the centre or of a cell, or a part) repaired as v1 repairs a piece, then
-  // as the format stores it (Q.store.pieceAsStored), uncounted. That drops any `block` field: format 2 links a block
+  // as the format stores it (Q.recordChecks.pieceAsStored), uncounted. That drops any `block` field: format 2 links a block
   // through its grid's cells, never on a piece, so one there is stray, and the view would pass it on to every reader as a
   // link. A piece already so is the object the repair made.
   function storedPiece(piece, repairs) {
-    return Q.store.pieceAsStored(Q.store.repairPiece(piece, repairs));
+    return Q.recordChecks.pieceAsStored(Q.recordChecks.repairPiece(piece, repairs));
   }
 
   // The loose pieces of the centre and of the grids' cells, as the file holds them.
@@ -139,9 +139,9 @@
   // (centre or cell), a shape or a fabric, which refuses the file as v1 refuses one.
   function readLibrary(raw, libraryShapes, repairs) {
     const pieces = loosePiecesOf(raw.layout), shapes = shapesToRead(libraryShapes, repairs);
-    if (!Q.store.isReadableLibrary(pieces, shapes, raw.fabrics)) return null;
-    const library = Q.store.repairLibrary(pieces, shapes, raw.fabrics, repairs);
-    return { shapes: library.shapes, fabrics: library.fabrics.map(Q.store.repairFabric) };
+    if (!Q.recordChecks.isReadableLibrary(pieces, shapes, raw.fabrics)) return null;
+    const library = Q.recordChecks.repairLibrary(pieces, shapes, raw.fabrics, repairs);
+    return { shapes: library.shapes, fabrics: library.fabrics.map(Q.recordChecks.repairFabric) };
   }
 
   // ---------------------------------------------------------------- rows 3 and 4: definitions
@@ -150,20 +150,20 @@
   function readParts(definition, shapeIds, repairs) {
     const ids = new Set(), parts = [], given = listOf(definition.parts);
     for (const part of given) {
-      if (!Q.store.isReadablePiece(part) || isPrototypeName(part.id) || ids.has(part.id) || !shapeIds.has(part.shapeId)) continue;
+      if (!Q.recordChecks.isReadablePiece(part) || ids.has(part.id) || !shapeIds.has(part.shapeId)) continue;
       ids.add(part.id);
       parts.push(storedPiece(part, repairs));
     }
     const removed = given.length - parts.length;
     if (removed) countByName(repairs, 'blockPiecesRemoved', removed, { name: blockNameOf(definition), pieces: removed });
-    return { ...fieldsOf(definition, Q.store.recordFields.definition), parts };
+    return { ...fieldsOf(definition, Q.recordChecks.recordFields.definition), parts };
   }
 
-  // A definition's side, read through Number(): one that can be cut (Q.store.isCuttable) and at most LIMITS.side, else
+  // A definition's side, read through Number(): one that can be cut (Q.recordChecks.isCuttable) and at most LIMITS.side, else
   // null. A thinner side lays its parts on a block of no size.
   function sideOf(value) {
     const side = Number(value);
-    return Q.store.isCuttable(side) && side <= Q.blocks.LIMITS.side ? side : null;
+    return Q.recordChecks.isCuttable(side) && side <= Q.blockMath.LIMITS.side ? side : null;
   }
 
   // Row 4: v1's rules for a definition, its sides read through Number(): its own id, a block name, both sides and 1 to
@@ -172,20 +172,25 @@
   function readDefinitions(definitions) {
     const kept = new Map();
     for (const definition of definitions) {
-      if (!isPlainObject(definition) || !isOwnId(definition.id) || kept.has(definition.id) || !Q.blocks.isBlockName(definition.name)) continue;
+      if (!isPlainObject(definition) || !isOwnId(definition.id) || kept.has(definition.id) || !Q.blockMath.isBlockName(definition.name)) continue;
       const width = sideOf(definition.width), height = sideOf(definition.height), count = definition.parts.length;
-      if (width && height && count >= 1 && count <= Q.blocks.LIMITS.parts) kept.set(definition.id, { ...definition, width, height });
+      if (width && height && count >= 1 && count <= Q.blockMath.LIMITS.parts) kept.set(definition.id, { ...definition, width, height });
     }
     return [...kept.values()];
   }
 
   // ---------------------------------------------------------------- rows 5 and 6: borders and centre
-  // Row 5: a border is kept when its width reads as a number that can be cut (Q.store.isCuttable), then the first
+  // Row 5: a border is kept when its width reads as a number that can be cut (Q.recordChecks.isCuttable), then the first
   // MAX_BORDERS, the outer ones dropped. Its fabric is an id or none.
   function readBorders(given, repairs) {
-    const isBorder = (border) => isPlainObject(border) && Q.store.isCuttable(Number(border.width));
+    const isBorder = (border) => isPlainObject(border) && Q.recordChecks.isCuttable(Number(border.width));
     const borders = listOf(given).filter(isBorder).slice(0, Q.layout.MAX_BORDERS)
-      .map((border) => ({ ...fieldsOf(border, BORDER_FIELDS), width: Number(border.width), fabric: fabricOr(border.fabric), own: recordOf(border.own) }));
+      .map((border) => ({
+        width: Number(border.width),
+        fabric: fabricOr(border.fabric),
+        ...(border.mitred === true ? { mitred: true } : {}),
+        own: recordOf(border.own),
+      }));
     repairs.bordersRemoved += listOf(given).length - borders.length;
     return borders;
   }
@@ -195,13 +200,13 @@
   // borders go only when they leave it no room. Its loose pieces are repaired as v1 repairs a piece.
   function readCentre(centre, given, repairs) {
     let borders = given;
-    while (borders.length && 2 * Q.layout.bordersWidth(borders) >= Q.store.MAX_STORED_SIDE) {
+    while (borders.length && 2 * Q.layout.bordersWidth(borders) >= Q.recordChecks.MAX_STORED_SIDE) {
       borders = borders.slice(0, -1);
       repairs.bordersRemoved += 1;
     }
-    const room = Q.geo.round(Q.store.MAX_STORED_SIDE - 2 * Q.layout.bordersWidth(borders)), fallback = Q.store.defaultQuilt();
+    const room = Q.geo.round(Q.recordChecks.MAX_STORED_SIDE - 2 * Q.layout.bordersWidth(borders)), fallback = Q.recordChecks.defaultQuilt();
     const sideIn = (key) => {
-      const side = Q.store.cuttableOr(centre[key], fallback[key]);
+      const side = Q.recordChecks.cuttableOr(centre[key], fallback[key]);
       if (side <= room) return side;
       repairs.sidesReduced += 1;
       return room;
@@ -215,8 +220,8 @@
   function gridContext(blocks, definitions, repairs) {
     const kept = new Map(definitions.map((definition) => [definition.id, definition]));
     const names = new Map();
-    for (const definition of recordsOf(listOf(blocks).slice(0, Q.blocks.LIMITS.definitions))) {
-      if (!names.has(definition.id) && Q.blocks.isBlockName(definition.name)) names.set(definition.id, definition.name);
+    for (const definition of recordsOf(listOf(blocks).slice(0, Q.blockMath.LIMITS.definitions))) {
+      if (!names.has(definition.id) && Q.blockMath.isBlockName(definition.name)) names.set(definition.id, definition.name);
     }
     return {
       repairs,
@@ -234,16 +239,16 @@
   }
 
   function coordinateOf(value) {
-    const n = Q.store.finiteOr(value, 0);
+    const n = Q.recordChecks.finiteOr(value, 0);
     return isCoordinate(n) ? n : 0;
   }
 
   function blockCountOf(value) {
     const n = Number(value);
-    return Number.isInteger(n) && n >= 1 && n <= Q.borders.MAX_BLOCKS ? n : 1;
+    return Number.isInteger(n) && n >= 1 && n <= Q.blockMath.MAX_BLOCKS ? n : 1;
   }
 
-  const isSquare = (definition) => Math.abs(definition.width - definition.height) <= Q.blocks.NEAR;
+  const isSquare = (definition) => Math.abs(definition.width - definition.height) <= Q.blockMath.NEAR;
 
   function arrangementOf(grid, definition) {
     if (!definition) return PIECED;
@@ -256,7 +261,7 @@
   function sashingOf(sashing) {
     if (!isPlainObject(sashing)) return null;
     const width = Number(sashing.width);
-    if (!Q.store.isCuttable(width) || width > Q.store.MAX_STORED_SIDE) return null;
+    if (!Q.recordChecks.isCuttable(width) || width > Q.recordChecks.MAX_STORED_SIDE) return null;
     const { fabric, cornerstones, cornerFabric, own } = sashing;
     return { ...fieldsOf(sashing, SASHING_FIELDS), width, fabric: fabricOr(fabric), cornerstones: cornerstones === true, cornerFabric: fabricOr(cornerFabric), own: recordOf(own) };
   }
@@ -309,7 +314,7 @@
       }
       let id = grid.id;
       if (!isOwnId(id) || id === Q.layout.CENTRE || used.has(id)) {
-        do id = Q.store.uid(GRID_ID_PREFIX); while (taken.has(id) || used.has(id));
+        do id = Q.recordChecks.uid(GRID_ID_PREFIX); while (taken.has(id) || used.has(id));
       }
       used.add(id);
       grids.push(readGridFields(grid, definition, id));
@@ -326,15 +331,15 @@
   // fabric is, so the slot has none of its own (a print placement is an object).
   function slotEntry(entry) {
     const { fabricId, fill, ...fields } = fieldsOf(entry, SLOT_FIELDS);
-    const isOwnFabric = hasOwn(entry, 'fabricId') && (fabricId === null || isIdentifier(fabricId));
-    return { ...fields, ...(isOwnFabric ? { fabricId } : {}), ...(isPlainObject(fill) ? { fill: Q.store.repairFill(fill) } : {}) };
+    const isOwnFabric = hasOwn(entry, 'fabricId') && (fabricId === null || isOwnId(fabricId));
+    return { ...fields, ...(isOwnFabric ? { fabricId } : {}), ...(isPlainObject(fill) ? { fill: Q.recordChecks.repairFill(fill) } : {}) };
   }
 
   // Each kind of cell as it fits its grid, else null.
   const CELL_READERS = {
     copy(cell, grid, definition) {
       const { copy } = cell, rotation = isPlainObject(copy) ? Number(copy.rotation) : NaN;
-      if (!definition || !Number.isFinite(rotation) || Q.blocks.coveringTurn(grid.arrangement, definition, rotation) === null) return null;
+      if (!definition || !Number.isFinite(rotation) || Q.blockMath.coveringTurn(grid.arrangement, definition, rotation) === null) return null;
       return { ...fieldsOf(cell, CELL_FIELDS.copy), copy: { ...fieldsOf(copy, TURN_FIELDS), rotation, flipX: flipOf(copy.flipX), flipY: flipOf(copy.flipY) }, ids: recordOf(cell.ids) };
     },
     plain(cell, grid, definition) {
@@ -401,7 +406,7 @@
       const cell = grid.cells[place.index];
       if (hasOwn(cell, 'copy')) {
         const placement = Q.laying.copyPose(definition, place, cell);
-        return definition.parts.map((part) => Q.blocks.lay(definition, part, placement));
+        return definition.parts.map((part) => Q.blockMath.lay(definition, part, placement));
       }
       return listOf(cell.pieces).map((piece) => ({ x: place.left + piece.x, y: place.top + piece.y }));
     };
@@ -437,7 +442,7 @@
   function idsHeld(centre, borders) {
     const held = new Set();
     const hold = (id) => {
-      if (isIdentifier(id)) held.add(id);
+      if (isOwnId(id)) held.add(id);
     };
     const valuesOf = (map) => Object.keys(map).filter((key) => !isPrototypeName(key)).map((key) => map[key]);
     const holdOwn = (own) => valuesOf(own).filter(isPlainObject).forEach((entry) => hold(entry.id));
@@ -461,8 +466,8 @@
     const claimed = [], given = new Set();
     const claim = (id) => {
       let kept = id;
-      if (!isIdentifier(kept) || given.has(kept)) {
-        do kept = Q.store.uid(PIECE_ID_PREFIX); while (held.has(kept) || given.has(kept));
+      if (!isOwnId(kept) || given.has(kept)) {
+        do kept = Q.recordChecks.uid(PIECE_ID_PREFIX); while (held.has(kept) || given.has(kept));
       }
       given.add(kept);
       claimed.push(kept);
@@ -550,7 +555,7 @@
     if (!library) return null;
     const { shapes, fabrics } = library;
     const shapeIds = new Set(shapes.map((shape) => shape.id));
-    const read = listOf(raw.blocks).slice(0, Q.blocks.LIMITS.definitions).map((d) => (isPlainObject(d) ? readParts(d, shapeIds, repairs) : d));
+    const read = listOf(raw.blocks).slice(0, Q.blockMath.LIMITS.definitions).map((d) => (isPlainObject(d) ? readParts(d, shapeIds, repairs) : d));
     const definitions = readDefinitions(read);
     const layout = recordOf(raw.layout);
     const fitted = readCentre(recordOf(layout.centre), readBorders(layout.borders, repairs), repairs);
@@ -567,13 +572,13 @@
   // A v2 file or stored record read for opening: { ok: true, tree, shapes, fabrics }, or { ok: false, error } when §11.1
   // refuses it or v1 cannot read an id. `raw` holds version, blocks, layout and order, and fabrics: a stored record's
   // are the fabric store's. libraryShapes is the library as stored. Each repair is counted into `repairs`, a copy of
-  // Q.store.NO_REPAIRS; a refused file's counts mean nothing.
+  // Q.recordChecks.NO_REPAIRS; a refused file's counts mean nothing.
   function readTree(raw, libraryShapes, repairs) {
     const file = recordOf(raw);
     const refusal = refusalOf(file, libraryShapes);
     if (refusal) return { ok: false, error: new Error(refusal) };
     const read = readRows(file, libraryShapes, repairs);
-    return read ? { ok: true, ...read } : { ok: false, error: new Error(Q.store.UNREADABLE_ID) };
+    return read ? { ok: true, ...read } : { ok: false, error: new Error(Q.recordChecks.UNREADABLE_ID) };
   }
 
   Q.layoutChecks = {

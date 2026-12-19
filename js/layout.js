@@ -5,7 +5,7 @@
   'use strict';
 
   // Layout shapes' ids start with this, so a library shape may not (design §7.6).
-  const LAYOUT_PREFIX = 'lay:';
+  const { LAYOUT_PREFIX } = Q.blockMath;
   // The most pieces an edit may bring a quilt to. A quilt already past it still opens: only edits that add pieces refuse.
   // Measured (plan task 1.5): a loose-piece move, applied and redrawn, takes 8.1 ms at 10,000 pieces, within the 10.5 ms a
   // part move of a 3,600-piece linked quilt took in v0.7.1, and 15.7 ms at 20,000.
@@ -58,7 +58,7 @@
   // piece's place, so no piece is copied and measured again. A grid's place is in the centre too, so this is what lies
   // on it.
   function looseItemsInCentre(layout, items) {
-    const loose = items.filter(({ piece }) => Q.blocks.isLoose(piece));
+    const loose = items.filter(({ piece }) => Q.blockMath.isLoose(piece));
     if (!layout.borders.length) return loose;
     return loose.map(({ piece, box }) => {
       const dx = inCentre(layout, piece.x) - piece.x, dy = inCentre(layout, piece.y) - piece.y;
@@ -68,7 +68,7 @@
 
   // The same for a state that has not measured its pieces: only the loose pieces are measured.
   const looseInCentre = (state) =>
-    looseItemsInCentre(state.layout, Q.quiltChecks.readable({ ...state, pieces: state.pieces.filter(Q.blocks.isLoose) }));
+    looseItemsInCentre(state.layout, Q.quiltChecks.readable({ ...state, pieces: state.pieces.filter(Q.blockMath.isLoose) }));
 
   // The grid at the place the view lays it: inside the borders. The grid itself with none.
   const gridInQuilt = (borders, grid) => (borders.length
@@ -112,7 +112,7 @@
   }
 
   // The borders' widths as one key: the view's place for everything inside them follows from it alone.
-  const frameOf = (borders) => borders.map((border) => border.width).join(' ');
+  const frameOf = (borders) => borders.map((border) => border.width + (border.mitred ? 'm' : '')).join(' ');
 
   // ---- what a grid lays
   const PIECED = 'pieced';
@@ -146,11 +146,11 @@
   // One shape object per layout shape and the word that names it, so the pieces of one outline share it and the view's
   // shapes stay the same objects from one tree to the next.
   const layoutShapes = new Map();
-  function layoutShapeOf({ type, params, word }) {
-    const key = type + '|' + JSON.stringify(params) + '|' + word;
+  function layoutShapeOf({ type, params, word, mitredBorder }) {
+    const key = type + '|' + JSON.stringify(params) + '|' + word + '|' + (mitredBorder === true ? '1' : '0');
     let shape = layoutShapes.get(key);
     if (!shape) {
-      shape = Q.laying.layoutShape(type, params, word);
+      shape = Q.laying.layoutShape(type, params, word, { mitredBorder });
       layoutShapes.set(key, shape);
     }
     return shape;
@@ -165,7 +165,7 @@
       origin: { node, kind: PART, slot: part.id, cell: index },
       block: { id: definition.id, placed: node + ':' + index, part: part.id },
       id,
-      ...Q.blocks.lay(definition, part, placement),
+      ...Q.blockMath.lay(definition, part, placement),
       fabricId: part.fabricId ?? null,
       ...(part.fill ? { fill: part.fill } : {}),
     };

@@ -541,14 +541,6 @@
     file.layout.centre.pieces.push(loosePiece(over));
     file.order.push('lp');
   };
-  // A file as Quilt Designer 0.7.1 wrote one, holding one loose piece and the quilt's own fields.
-  const v1File = (pieceOver, quiltOver = {}) => ({
-    app: 'quilt-designer', version: 1, name: 'Old', quilt: { width: 20, height: 20, ...quiltOver },
-    shapes: [{ id: 'sq3', name: 'Square 3', type: 'square', params: { size: 3 }, points: [[0, 0], [3, 0], [3, 3], [0, 3]] }],
-    fabrics: [{ id: 'navy', name: 'Navy', kind: 'color', color: '#22344f' }],
-    pieces: [loosePiece(pieceOver)],
-  });
-
   // Each case is [what, file]. One assertion shows the errors of every case's file as the app saves it after opening it.
   function assertSavedFilesMeetSchema(cases) {
     assert.ok(window.QUILT_SCHEMA, 'schema not given: run tests/run.sh');
@@ -563,9 +555,6 @@
       ['fill zoom -1', changed(withLoosePiece({ fill: { zoom: -1 } }))],
       ['fill zoom 0', changed(withLoosePiece({ fill: { zoom: 0, rotation: 30 } }))],
       ['a field the format lacks', changed(withLoosePiece({ note: 'mine' }))],
-      ['v1: fill null', v1File({ fill: null })],
-      ['v1: fill zoom -1', v1File({ fill: { zoom: -1 } })],
-      ['v1: a field the format lacks', v1File({ note: 'mine' })],
     ]);
   });
 
@@ -603,7 +592,6 @@
       ['a drawn shape with sizes', changed((f) => { f.shapes.push({ id: 'drawn', name: 'Drawn', type: 'custom', params: { size: 3 }, points: [[0, 0], [2, 0], [1, 2]] }); })],
       ['a fabric bought as 5', changed((f) => { f.fabrics[0].boughtAs = 5; })],
       ['a centre 0.00004″ wide', changed((f) => { f.layout.centre.width = 0.00004; })],
-      ['v1: a quilt 0.00004″ high', v1File({}, { height: 0.00004 })],
     ]);
   });
 
@@ -726,14 +714,13 @@
     assert.deepEqual(Q.store.lastRepairs(), Q.store.NO_REPAIRS);
   });
 
-  // Task 4.5, A9: a v0.7.x quilt's linked blocks are saved as the format holds them. A definition's or a part's field the
-  // format lacks is dropped, and a definition with a side that cannot be cut is one v1 cannot use, so its blocks' pieces
-  // lose their links, counted as v1 counts any such piece, and stay where they lie as loose pieces.
-  storeTest('schema: a v1 quilt whose block definition or part holds a field the format lacks, or whose definition is too thin to cut, is saved meeting the schema', () => {
+  // Task 4.5, A9 (Format 2): a definition or part with a field the format lacks drops it, and a definition too thin to cut
+  // drops the definition and its grid while keeping loose pieces meeting the schema.
+  storeTest('schema: a Format 2 quilt whose block definition or part holds a field the format lacks, or whose definition is too thin to cut, is saved meeting the schema', () => {
     assert.ok(window.GATE_FIXTURES, 'fixtures not given: run tests/run.sh');
     const straight = (change) => {
       const file = structuredClone(window.GATE_FIXTURES.straight.saved);
-      change(file.quilt.blocks[0]);
+      change(file.blocks[0]);
       return file;
     };
     const tiny = straight((definition) => { definition.width = 0.00001; definition.height = 0.00001; });
@@ -742,39 +729,23 @@
       ['a part with a field the format lacks', straight((definition) => { definition.parts[0].note = 'mine'; })],
       ['a definition 0.00001″ on a side', tiny],
     ]);
-    const saved = savedAfterOpening(tiny), linked = tiny.pieces.filter((piece) => piece.block).length;
-    assert.deepEqual([saved.blocks, saved.layout.centre.grids, saved.layout.centre.pieces.length], [[], [], tiny.pieces.length], 'every piece loose');
-    assert.deepEqual(Q.store.lastRepairs(), { ...Q.store.NO_REPAIRS, blockPiecesUnlinked: linked });
   });
 
-  // Task 4.5, A10: what the app keeps, it saves meeting the schema. A piece without a shape or fabric has none (null); a
-  // built-in size up to its cap, which is not rounded, builds an outline in range; a shape's or fabric's name that is
-  // not text opens as the name the app gives one left unnamed.
+  // Task 4.5, A10: what the app keeps, it saves meeting the schema.
   storeTest('schema: a piece without a shape or fabric, a square just inside ±100,000″, and a shape or fabric whose name is not text are saved meeting the schema', () => {
     const withoutOnLoosePiece = (key) => (f) => {
       withLoosePiece({})(f);
       delete f.layout.centre.pieces[f.layout.centre.pieces.length - 1][key];
     };
-    const v1Without = (key) => {
-      const file = v1File({});
-      delete file.pieces[0][key];
-      return file;
-    };
     const bigSquare = { id: 'big', name: 'Big', type: 'square', params: { size: 100000.00004 } };
-    const v1Big = v1File({});
-    v1Big.shapes.push({ ...bigSquare, points: [[0, 0], [100000, 0], [100000, 100000], [0, 100000]] });
     assertSavedFilesMeetSchema([
       ['a loose piece without a fabric', changed(withoutOnLoosePiece('fabricId'))],
       ['a loose piece without a shape', changed(withoutOnLoosePiece('shapeId'))],
-      ['v1: a piece without a fabric', v1Without('fabricId')],
-      ['v1: a piece without a shape', v1Without('shapeId')],
       ['a square 100,000.00004″', changed((f) => { f.shapes.push(bigSquare); })],
-      ['v1: a square 100,000.00004″', v1Big],
       ['a shape whose name is a number', changed((f) => { f.shapes[0].name = 5; })],
       ['a shape without a name', changed((f) => { delete f.shapes[0].name; })],
       ['a fabric whose name is null', changed((f) => { f.fabrics[0].name = null; })],
       ['a fabric without a name', changed((f) => { delete f.fabrics[0].name; })],
-      ['v1: a shape and a fabric whose names are numbers', { ...v1File({}), shapes: [{ ...v1File({}).shapes[0], name: 5 }], fabrics: [{ ...v1File({}).fabrics[0], name: 6 }] }],
     ]);
     const unnamed = savedAfterOpening(changed((f) => { f.shapes[0].name = 5; f.fabrics[0].name = null; }));
     assert.deepEqual([unnamed.shapes[0].name, unnamed.fabrics[0].name, Q.store.lastRepairs()], ['Shape', 'Fabric', Q.store.NO_REPAIRS], 'named as the app names them, uncounted');
@@ -807,6 +778,24 @@
       ['quilt.blocks', (f) => { f.quilt.blocks = []; }, 'fails'],
       ['a field this version does not know', (f) => { f.quilt.futureSetting = { on: true }; }, 'meets'],
     ]);
+  });
+
+  storeTest('schema (R18c): Border.mitred accepts boolean in raw schema, rejects non-boolean, and exports true while omitting false or non-boolean', () => {
+    assertSchemaVerdicts([
+      ['border mitred true', (f) => { f.layout.borders[0].mitred = true; }, 'meets'],
+      ['border mitred false', (f) => { f.layout.borders[0].mitred = false; }, 'meets'],
+      ['border mitred string', (f) => { f.layout.borders[0].mitred = 'yes'; }, 'fails'],
+      ['border mitred number', (f) => { f.layout.borders[0].mitred = 1; }, 'fails'],
+    ]);
+    const savedTrue = savedAfterOpening(changed((f) => { f.layout.borders[0].mitred = true; }));
+    const savedFalse = savedAfterOpening(changed((f) => { f.layout.borders[0].mitred = false; }));
+    const savedString = savedAfterOpening(changed((f) => { f.layout.borders[0].mitred = 'yes'; }));
+    assert.deepEqual(errorsOf(savedTrue), [], 'mitred true saved meets schema');
+    assert.deepEqual(errorsOf(savedFalse), [], 'mitred false saved meets schema');
+    assert.deepEqual(errorsOf(savedString), [], 'mitred string saved meets schema');
+    assert.equal(savedTrue.layout.borders[0].mitred, true, 'exports mitred: true');
+    assert.equal(Object.prototype.hasOwnProperty.call(savedFalse.layout.borders[0], 'mitred'), false, 'omits mitred when false');
+    assert.equal(Object.prototype.hasOwnProperty.call(savedString.layout.borders[0], 'mitred'), false, 'omits mitred when non-boolean');
   });
 
   test('schema: a fabric directional flag is an optional boolean on solid and image fabrics', () => {

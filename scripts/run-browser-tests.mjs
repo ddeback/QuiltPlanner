@@ -10,7 +10,6 @@ const TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS || 120_000);
 
 const SCHEMA_FILE = path.join(ROOT, 'quilt.v2.schema.json');
 const GATE_FIXTURES_DIR = path.join(ROOT, 'tests', 'gate', 'fixtures');
-const V1_SAMPLES_DIR = path.join(GATE_FIXTURES_DIR, 'v1-samples');
 const GATE_REPEATS = ['straight', 'turned', 'alternate', 'onpoint', 'sashed'];
 
 const MIME = {
@@ -41,14 +40,11 @@ function loadSchema() {
 function loadGateFixtures() {
   if (!fs.existsSync(GATE_FIXTURES_DIR)) return null;
   const files = {};
-  for (const dir of [GATE_FIXTURES_DIR, V1_SAMPLES_DIR]) {
-    if (!fs.existsSync(dir)) continue;
-    for (const entry of fs.readdirSync(dir).sort()) {
-      if (!entry.endsWith('.quilt')) continue;
-      const full = path.join(dir, entry);
-      if (!fs.statSync(full).isFile()) continue;
-      files[path.basename(entry, '.quilt')] = { saved: readJson(full) };
-    }
+  for (const entry of fs.readdirSync(GATE_FIXTURES_DIR).sort()) {
+    if (!entry.endsWith('.quilt')) continue;
+    const full = path.join(GATE_FIXTURES_DIR, entry);
+    if (!fs.statSync(full).isFile()) continue;
+    files[path.basename(entry, '.quilt')] = { saved: readJson(full) };
   }
   for (const name of GATE_REPEATS) {
     const startPath = path.join(GATE_FIXTURES_DIR, 'start', `${name}.quilt`);

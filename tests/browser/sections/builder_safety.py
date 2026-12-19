@@ -38,9 +38,12 @@ BUILDER_NOW = """() => { const dlg = document.querySelector('#shape-dialog');
 L_SHAPE = [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]]
 LIBRARY_PROJECT = """(outline) => {
   const shape = (id, name, type) => ({ id, name, type, params: null, points: outline });
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'Builder safety', quilt: { width: 36, height: 36, gridSize: 1 },
-    shapes: [shape('ctor', 'Constructor L', 'constructor'), shape('drawn', 'Drawn L', 'custom')],
-    fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], pieces: [] }));
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Builder safety', quilt: { gridSize: 1 },
+    shapes: [shape('ctor', 'Constructor L', 'custom'), shape('drawn', 'Drawn L', 'custom')],
+    fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
+    layout: { centre: { width: 36, height: 36, pieces: [], grids: [] }, borders: [] }, order: [] }));
+  Q.store.state.shapes[0].type = 'constructor';
+  Q.store.emit('shapes');
 }"""
 
 DRAG = [(8, 8), (20, 20)]  # finger moves, in client pixels from where it went down

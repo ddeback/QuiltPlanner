@@ -1,4 +1,4 @@
-"""Section sample: the "Pick a sample quilt" button on an empty quilt opens the sample quilts picker, eight cards in a
+"""Section sample: the "Pick a sample quilt" button on an empty quilt opens the sample quilts picker, thirteen cards in a
 dialog; choosing a card lays that sample in one undo step, and leaves the canvas under the hidden button alone.
 
 The checks run in the order of a first visit, each one starting from the state the one before left: a fresh app, the
@@ -40,7 +40,7 @@ POINTER_STOP_MS = 500
 NOTICE_GAP = 8  # px kept clear between the notice's column and the quilt fitted under it
 
 Sample = namedtuple("Sample", "file name line facts quilt pieces")
-# The eight samples in list order, as the plan's Global Constraints give them.
+# The thirteen samples in list order, as samples/index.json gives them.
 SAMPLES = [
     Sample("patchwork-squares", "Patchwork squares", "A good first quilt: squares only.",
            "36″ × 45″ · 80 pieces", [36, 45], 80),
@@ -49,12 +49,22 @@ SAMPLES = [
            "36″ × 48″ · 144 pieces", [36, 48], 144),
     Sample("log-cabin", "Log Cabin", "Strips sewn round a square: nothing to match.",
            "36″ × 48″ · 108 pieces", [36, 48], 108),
+    Sample("half-log-cabin", "Half Log Cabin", "Turned half log cabins: strips build four nested squares.",
+           "40″ × 40″ · 144 pieces", [40, 40], 144),
+    Sample("pinwheel", "Pinwheel", "Triangles only: four half-square triangles spin into a pinwheel.",
+           "40″ × 40″ · 128 pieces", [40, 40], 128),
     Sample("churn-dash", "Churn Dash", "Adds triangles: two triangles make a square.",
            "36″ × 36″ · 153 pieces", [36, 36], 153),
     Sample("sawtooth-star", "Sawtooth Star", "Adds flying geese: one big triangle with two small ones.",
            "36″ × 36″ · 153 pieces", [36, 36], 153),
+    Sample("hunters-star", "Hunter's Star", "Two colours, turned blocks: squares and triangles form eight-point stars.",
+           "48″ × 48″ · 384 pieces", [48, 48], 384),
     Sample("ohio-star", "Ohio Star", "Harder: four triangles meet in the middle of a square.",
            "36″ × 36″ · 189 pieces", [36, 36], 189),
+    Sample("card-trick", "Card Trick", "Four overlapping cards: mixes half- and quarter-square triangles.",
+           "48″ × 48″ · 384 pieces", [48, 48], 384),
+    Sample("irish-chain-on-point", "Irish Chain On Point", "Blocks turned on point, with setting triangles along the edges.",
+           "about 42⅜″ × about 42⅜″ · 241 pieces", [42.4264, 42.4264], 241),
     Sample("tumbling-blocks", "Tumbling Blocks", "Hard, not a first quilt: three seams meet at a point.",
            "about 34⅝″ × 36″ · 377 pieces", [34.641, 36], 377),
 ]
@@ -300,7 +310,7 @@ def fresh_app(run):
 
 
 def picker_opens(run):
-    """A click opens the picker: its name, its eight cards in order, their pictures, names and descriptions, the focus
+    """A click opens the picker: its name, its thirteen cards in order, their pictures, names and descriptions, the focus
     on the first card and the columns. Leaves a screenshot of it in the suite's output folder, then closes it."""
     run.click(BUTTON)
     if not run.js(f"() => !!document.querySelector('{DIALOG}')"):
@@ -316,12 +326,12 @@ def picker_opens(run):
     got = [{k: c[k] for k in ("file", "name", "facts", "line")} for c in picker["cards"]]
     pictures = [{"file": c["file"], "hidden": c["hidden"], "width": c["width"], "polygons": c["polygons"]}
                 for c in picker["cards"]]
-    run.check("sample: a click opens the picker “Sample quilts”, a list of the eight samples in order with their names, "
+    run.check("sample: a click opens the picker “Sample quilts”, a list of the thirteen samples in order with their names, "
               "facts and lines, the focus on the first",
-              picker["open"] and dialog_name == [DIALOG_NAME] and picker["list"] == "OL" and picker["items"] == 8
+              picker["open"] and dialog_name == [DIALOG_NAME] and picker["list"] == "OL" and picker["items"] == len(SAMPLES)
               and got == want and picker["focusFirst"], dialog_name=dialog_name, picker=picker)
     run.check("sample: each card's picture is hidden from screen readers, wider than 60 px, one polygon per piece",
-              len(pictures) == 8 and all(p["hidden"] == "true" and p["width"] > 60 for p in pictures)
+              len(pictures) == len(SAMPLES) and all(p["hidden"] == "true" and p["width"] > 60 for p in pictures)
               and [p["polygons"] for p in pictures] == [s.pieces for s in SAMPLES], pictures=pictures)
     run.check("sample: a card's name is the sample's name, and its description its facts and its line",
               named == [{"name": s.name, "description": f"{s.facts} {s.line}"} for s in SAMPLES], named=named)
@@ -689,7 +699,7 @@ def every_sample(run):
         lay(run, sample)
         state = counts(run.state())
         again.append({"file": sample.file, "fabrics": state["fabrics"], "shapes": state["shapes"]})
-    run.check("sample: a second pass over the eight adds no fabric and no shape",
+    run.check("sample: a second pass over the thirteen adds no fabric and no shape",
               all(a["fabrics"] == library["fabrics"] and a["shapes"] == library["shapes"] for a in again),
               library=library, again=again)
 

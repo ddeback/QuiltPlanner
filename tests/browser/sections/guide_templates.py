@@ -21,10 +21,10 @@ BUTTON = "#cutting-templates"
 # The quilt file a quilter opens, built from its shapes' types and params; pieces is a list of [shapeId, x, y, fabricId],
 # x and y the piece's box centre.
 LOAD_QUILT = """({ name, shapes, pieces }) => {
-  const built = shapes.map((s) => ({ ...s, points: Q.geo.buildShape(s.type, s.params) }));
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name, quilt: { width: 36, height: 36, gridSize: 1 }, shapes: built,
+  const loose = pieces.map(([shapeId, x, y, fabricId], i) => ({ id: 'p' + i, shapeId, x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} }));
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name, quilt: { gridSize: 1 }, shapes,
     fabrics: [{ id: 'cream', name: 'Cream', kind: 'color', color: '#f4ecd8' }, { id: 'navy', name: 'Navy', kind: 'color', color: '#1f2a44' }],
-    pieces: pieces.map(([shapeId, x, y, fabricId], i) => ({ id: 'p' + i, shapeId, x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} })) })); }"""
+    blocks: [], layout: { centre: { width: 36, height: 36, pieces: loose, grids: [] }, borders: [] }, order: loose.map((p) => p.id) })); }"""
 HEXAGON_QUILT = {"name": "Hexagon check", "shapes": [{"id": "hex", "name": "Hexagon", "type": "hexagon", "params": {"side": 2}}],
                  "pieces": [["hex", 3, 3, "cream"], ["hex", 8, 3, "cream"], ["hex", 3, 8, "navy"]]}
 SQUARES_QUILT = {"name": "Squares check", "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}}],

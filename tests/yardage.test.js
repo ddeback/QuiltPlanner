@@ -666,5 +666,15 @@
     assert.deepEqual(Y.givesOfRow(chain.rows[1]).map((g) => g.to), [3]);
     assert.deepEqual([chain.rows[1].strips, chain.rows[2].strips, chain.rows[3].strips], [1, 0, 0]);
     assert.deepEqual(layoutProblems(chain.rows), []);
+
+    // 5. Three-taker multi-strip giver: Taker 1 on strip 0, Taker 2 and Taker 3 sharing strip 1 (both fullStart = 1).
+    const threeTaker = shared(byYard([rowOf(4, 14.5), rowOf(2, 5.5), rowOf(2, 5), rowOf(3, 3.5)]));
+    const [tg] = threeTaker.rows;
+    assert.equal(Y.givesOfRow(tg).length, 3);
+    assert.equal(tg.gives.fullStart, undefined);
+    assert.equal(tg.moreGives[0].fullStart, 1);
+    assert.equal(tg.moreGives[1].fullStart, 1);
+    assert.equal(tg.moreGives[0].trimTo, null, 'Taker 2 shares strip 1 with Taker 3 so its trimTo clears');
+    assert.deepEqual(layoutProblems(threeTaker.rows), []);
   });
 })();

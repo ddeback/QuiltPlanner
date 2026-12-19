@@ -7,8 +7,10 @@
 (function (Q) {
   'use strict';
 
-  // The canvas, and so the quilt, runs from 1″ to 400″ each way. Q.borders and Q.resizeDesign refuse by this range too.
-  const CANVAS_SIDE = { min: 1, max: 400 };
+  const {
+    MIN_CENTRE_SIDE, figureText, bordersTakeText, treeOf, changeWith, withCentre,
+    pieceRefusal, pieceCountRefusal, countRefusal, shapeMaker, layoutOutline, libraryShapes, withoutEmptyNodes,
+  } = Q.editCore;
 
   const refused = (message) => ({ applied: false, reason: 'refused', message });
   const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -45,29 +47,12 @@
     return { applied: true };
   }
 
-  // The tree the state holds, as a change carries it.
-  const treeOf = (state) => ({ blocks: state.blocks, layout: state.layout, order: state.order });
-
   const isStateTree = (tree, state) => tree.blocks === state.blocks && tree.layout === state.layout && tree.order === state.order;
 
-  // Out of reach, so the quilter cannot reach it: a piece's place past Q.geo.MAX_COORDINATE of the canvas's corner each
-  // way, a piece's scale over Q.geo.MAX_PIECE_SCALE, or a shape's point past Q.geo.MAX_COORDINATE.
-  const isPieceFar = (p) => !(Q.geo.isCoordinate(p.x) && Q.geo.isCoordinate(p.y));
-  const isPieceBig = (p) => p.scale > Q.geo.MAX_PIECE_SCALE;
+  // Out of reach, so the quilter cannot reach it: a shape's point past Q.geo.MAX_COORDINATE.
   const isShapeInReach = (s) => !Array.isArray(s.points) || s.points.every((pt) => Q.geo.isCoordinate(pt[0]) && Q.geo.isCoordinate(pt[1]));
   // More corners than an outline may hold: the next open would remove the shape.
   const hasTooManyCorners = (s) => Array.isArray(s.points) && s.points.length > Q.geo.MAX_OUTLINE_POINTS;
-
-  // The message for the pieces' first fault, or null: one pass, and a piece too far anywhere in the list is named
-  // before one too big.
-  function pieceRefusal(pieces) {
-    let tooBig = false;
-    for (const piece of pieces) {
-      if (isPieceFar(piece)) return 'That would put a piece too far from the canvas.';
-      tooBig = tooBig || isPieceBig(piece);
-    }
-    return tooBig ? 'That would make a piece too big.' : null;
-  }
 
   // The message for a change that puts a piece or an outline out of reach, or gives a shape too many corners, or null,
   // checked in that order: pieces, then a shape's points, then its corners. The pieces are those of `seen`, the view of
@@ -81,21 +66,6 @@
     const tooManyCorners = shapes.some(hasTooManyCorners) || replacedShapes.some(hasTooManyCorners);
     return tooManyCorners ? 'That shape has too many corners.' : null;
   }
-
-  // A count as the refusals write it, its figure with thousands commas: 20,001.
-  const figureText = (count) => count.toLocaleString('en-GB');
-
-  // The message for a change that makes the quilt hold `count` pieces, more than Q.layout.MAX_LAID_PIECES, or null. A
-  // quilt already past it still opens, and its pieces still move, turn and go: only a change that makes the quilt hold
-  // more pieces is refused. A dialog that knows how many pieces its change adds asks this, and so does not lay the view.
-  function pieceCountRefusal(count, state) {
-    const max = Q.layout.MAX_LAID_PIECES;
-    if (count <= max || count <= state.pieces.length) return null;
-    return `That would make ${figureText(count)} pieces: the most a quilt can hold is ${figureText(max)}`;
-  }
-
-  // The same for the view `seen` the change makes.
-  const countRefusal = (seen, state) => pieceCountRefusal(seen.pieces.length, state);
 
   // The change's quilt fields laid over the quilt; a field given as undefined is taken off.
   function setQuiltFields(quilt, fields = {}) {
@@ -131,22 +101,13 @@
     return shapes.filter((s) => !removed.has(s.id)).map((s) => replacement.get(s.id) || s).concat(added);
   }
 
-  const isSide = (side) => Number.isFinite(side) && side >= CANVAS_SIDE.min && side <= CANVAS_SIDE.max;
+  const isSide = (side) => Number.isFinite(side) && side >= Q.editCore.CANVAS_SIDE.min && side <= Q.editCore.CANVAS_SIDE.max;
 
   // A side that is not given stays as it is, so it is not checked: an old file's 500″ height still lets the width change.
   function sideRefusal(label, side) {
     if (side === undefined || isSide(side)) return null;
-    return { ok: false, message: `${label}: ${CANVAS_SIDE.min}″ to ${CANVAS_SIDE.max}″` };
+    return { ok: false, message: `${label}: ${Q.editCore.CANVAS_SIDE.min}″ to ${Q.editCore.CANVAS_SIDE.max}″` };
   }
-
-  // The least a centre side may be once the borders take their part of a typed size.
-  const MIN_CENTRE_SIDE = 1;
-
-  // The refusal of a quilt side that leaves the centre under MIN_CENTRE_SIDE inside the borders: "The borders take 8″:
-  // the quilt must be at least 9″ wide". bordersTake and side are written lengths, word says which side ('wide' or
-  // 'tall'), and verb is how the borders take it: Resize, which scales them too, says 'would take'.
-  const bordersTakeText = (bordersTake, side, word, verb = 'take') =>
-    `The borders ${verb} ${bordersTake}: the quilt must be at least ${side} ${word}`;
 
   // The centre's side for a typed whole-quilt side: the side less both sides' borders (design §9.2). Refused when that
   // leaves the centre under MIN_CENTRE_SIDE, saying how much the borders take.
@@ -168,38 +129,6 @@
     const down = height === undefined ? { centre: centre.height } : centreSide(state.layout, height, 'tall');
     if (across.refusal || down.refusal) return across.refusal || down.refusal;
     return changeWith(state, { tree: withCentre(state, { ...centre, width: across.centre, height: down.centre }) });
-  }
-
-  // A change holding only the given fields: the quilt, its shapes and its tree otherwise stay as they are. Q.blocks
-  // works out its changes with it too.
-  const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], tree: treeOf(state), added: [], ...fields });
-
-  // The state's tree with this centre, and this drawing order when one is given.
-  const withCentre = (state, centre, order = state.order) => ({ blocks: state.blocks, layout: { ...state.layout, centre }, order });
-
-  // Finds a library shape by its outline or makes it. shapeFor gives the first of the library shapes among `shapes`
-  // (Q.layout.libraryOf: a piece is cut from a layout shape only where a layout lays it), or of the shapes it has made,
-  // whose points match the outline type and params build; else a new shape named nameOf(points), made once
-  // and listed in `made`. outlineFor does the same for points given directly, matching them once normalized (the same
-  // points in the same order from the same start) and making a custom shape called `name`. A shape whose points are
-  // not an array (a damaged file's) has no outline to match and is passed over. `shapes` itself is left alone.
-  function shapeMaker(shapes, uid) {
-    const known = Q.layout.libraryOf(shapes).slice();
-    const made = [];
-    function findOrMake(points, makeShape) {
-      let shape = known.find((s) => Array.isArray(s.points) && Q.geo.sameOutline(s.points, points));
-      if (!shape) {
-        shape = { id: uid('shp'), ...makeShape(points) };
-        known.push(shape);
-        made.push(shape);
-      }
-      return shape;
-    }
-    const shapeFor = (type, params, nameOf) =>
-      findOrMake(Q.geo.buildShape(type, params), (points) => ({ name: nameOf(points), type, params, points }));
-    const outlineFor = (points, name) =>
-      findOrMake(Q.geo.normalize(points), (normalized) => ({ name, type: 'custom', params: null, points: normalized }));
-    return { shapeFor, outlineFor, made };
   }
 
   // Pure: a new library shape. Not a layout edit, so New shape works while the layout is locked.
@@ -359,7 +288,7 @@
     const placed = withLoosePlaced({ ...centre, grids: centre.grids.concat(grids) }, loose, shapes, state.blocks);
     const grown = grownCentre(placed, grids, state.blocks);
     if (grown.width !== centre.width || grown.height !== centre.height) {
-      const tooBig = Q.borders.quiltTooBig({ ...state.layout, centre: grown });
+      const tooBig = Q.editCore.quiltTooBig({ ...state.layout, centre: grown });
       if (tooBig) return tooBig;
     }
     const added = moved.map((piece) => idOf.get(piece)), notice = pastLimit ? { notice: gridLimitNotice(pastLimit) } : {};
@@ -369,26 +298,6 @@
   // What a change says of the whole blocks it added loose because the quilt holds the most grids it can.
   const gridLimitNotice = (count) =>
     `${figureText(count)} ${count === 1 ? 'block was' : 'blocks were'} left unlinked: the most a quilt can hold is ${figureText(Q.layout.MAX_GRIDS)} grids`;
-
-  // Each piece's shape in the library (design §7.6): its own, or for a piece on a layout shape the library's own of that
-  // outline, else a new one with the layout shape's name, listed in `made`. The outline is the piece's `outline`, as
-  // clipboardOf carries it, else its layout shape's in the quilt. Adding a group (paste, duplicate) and both Unlinks
-  // (a border's, a grid's) cut their pieces from the shapes this gives; `shapeIdOf` takes the piece itself.
-  function libraryShapes(state, pieces, uid) {
-    const { shapeFor, made } = shapeMaker(state.shapes, uid), ids = new Map();
-    for (const piece of pieces) {
-      const outline = piece.outline || layoutOutline(state, piece.shapeId);
-      if (outline) ids.set(piece, shapeFor(outline.type, { ...outline.params }, () => outline.name).id);
-    }
-    return { shapeIdOf: (piece) => (ids.has(piece) ? ids.get(piece) : piece.shapeId), made };
-  }
-
-  // A layout shape's outline as the clipboard carries it, { name, type, params }; null for a library shape.
-  function layoutOutline(state, shapeId) {
-    if (typeof shapeId !== 'string' || !shapeId.startsWith(Q.layout.LAYOUT_PREFIX)) return null;
-    const shape = state.shapes.find((s) => s.id === shapeId);
-    return shape ? { name: shape.name, type: shape.type, params: shape.params } : null;
-  }
 
   // The pieces that make whole linked blocks, intact by the quilt's definitions as they are now, each block's in part
   // order: [{ definition, pieces }]. A copy taken before its definition changed or went is not intact.
@@ -652,28 +561,35 @@
   function standardViewKeyCount(piece) {
     let i = 0;
     for (const key in piece) {
+      if (!hasOwn(piece, key)) continue;
       if (key !== VIEW_PIECE_KEYS[i]) return 0;
       i++;
     }
     return i === 10 || i === 11 ? i : 0;
   }
 
-  function withoutOrigin(piece) {
+  function copyStandardViewPiece(piece, x, y, fabricId) {
     const k = standardViewKeyCount(piece);
     if (k === 10) {
       return {
-        id: piece.id, shapeId: piece.shapeId, x: piece.x, y: piece.y,
+        id: piece.id, shapeId: piece.shapeId, x, y,
         rotation: piece.rotation, flipX: piece.flipX, flipY: piece.flipY,
-        scale: piece.scale, fabricId: piece.fabricId,
+        scale: piece.scale, fabricId,
       };
     }
     if (k === 11) {
       return {
-        id: piece.id, shapeId: piece.shapeId, x: piece.x, y: piece.y,
+        id: piece.id, shapeId: piece.shapeId, x, y,
         rotation: piece.rotation, flipX: piece.flipX, flipY: piece.flipY,
-        scale: piece.scale, fabricId: piece.fabricId, fill: piece.fill,
+        scale: piece.scale, fabricId, fill: piece.fill,
       };
     }
+    return null;
+  }
+
+  function withoutOrigin(piece) {
+    const copied = copyStandardViewPiece(piece, piece.x, piece.y, piece.fabricId);
+    if (copied) return copied;
     const { origin, ...stored } = piece;
     return stored;
   }
@@ -803,26 +719,6 @@
       return pieces.length ? { ...cell, pieces } : {};
     });
     return { ...grid, cells };
-  }
-
-  // True when the grid lays no piece: no copy, plain block or piece in any cell, and no setting triangle or sashing.
-  const laysNothing = (grid) => !grid.triangles && !grid.sashing && grid.cells.every((cell) => !cell.copy && !cell.plain && !cell.pieces);
-
-  // The definitions and grids with what the edit left empty taken away: a grid that lays nothing, and a block grid
-  // whose definition the tree lacks or holds no part, with everything it lays; then a definition no grid names.
-  // { blocks, grids, gone }, gone the ids of the pieces the grids taken away laid. The same arrays when nothing goes.
-  function withoutEmptyNodes(blocks, grids) {
-    const definitions = new Map(blocks.map((definition) => [definition.id, definition]));
-    const hasBlock = (grid) => grid.arrangement === PIECED || Boolean(definitions.get(grid.block) && definitions.get(grid.block).parts.length);
-    const kept = grids.filter((grid) => hasBlock(grid) && !laysNothing(grid));
-    const gone = grids.filter((grid) => !kept.includes(grid)).flatMap(Q.layout.gridIds);
-    const named = new Set(kept.map((grid) => grid.block));
-    const keptBlocks = blocks.filter((definition) => named.has(definition.id));
-    return {
-      blocks: keptBlocks.length === blocks.length ? blocks : keptBlocks,
-      grids: kept.length === grids.length ? grids : kept,
-      gone,
-    };
   }
 
   // Replaces each loose piece in `kept` whose id appears in `looseEdited` via writtenLoose. When every kept piece is
@@ -1131,21 +1027,8 @@
     const direct = editPlainLooseCentre(state, ids, (v) => {
       const nx = Q.geo.round(v.x + dx), ny = Q.geo.round(v.y + dy);
       if (nx === v.x && ny === v.y) return null;
-      const k = standardViewKeyCount(v);
-      if (k === 10) {
-        return {
-          id: v.id, shapeId: v.shapeId, x: nx, y: ny,
-          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
-          scale: v.scale, fabricId: v.fabricId,
-        };
-      }
-      if (k === 11) {
-        return {
-          id: v.id, shapeId: v.shapeId, x: nx, y: ny,
-          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
-          scale: v.scale, fabricId: v.fabricId, fill: v.fill,
-        };
-      }
+      const copied = copyStandardViewPiece(v, nx, ny, v.fabricId);
+      if (copied) return copied;
       const { origin, ...rest } = v;
       return { ...rest, x: nx, y: ny };
     });
@@ -1155,7 +1038,7 @@
     const change = editPieces(state, idsOutside(state, ids, whole), (given) => movePieces(given, dx, dy), ids);
     if (!change.ok || (!dx && !dy)) return change;
     const tree = withGridsMoved(change.tree, whole, dx, dy), { centre } = tree.layout, was = state.layout.centre;
-    const tooBig = (centre.width !== was.width || centre.height !== was.height) && Q.borders.quiltTooBig(tree.layout);
+    const tooBig = (centre.width !== was.width || centre.height !== was.height) && Q.editCore.quiltTooBig(tree.layout);
     return tooBig || { ...change, tree };
   }
 
@@ -1219,21 +1102,8 @@
     if (!held) return { ...changeWith(state, {}), layout: false };
     const direct = editPlainLooseCentre(state, ids, (v) => {
       if (v.fabricId === fabricId) return null;
-      const k = standardViewKeyCount(v);
-      if (k === 10) {
-        return {
-          id: v.id, shapeId: v.shapeId, x: v.x, y: v.y,
-          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
-          scale: v.scale, fabricId,
-        };
-      }
-      if (k === 11) {
-        return {
-          id: v.id, shapeId: v.shapeId, x: v.x, y: v.y,
-          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
-          scale: v.scale, fabricId, fill: v.fill,
-        };
-      }
+      const copied = copyStandardViewPiece(v, v.x, v.y, fabricId);
+      if (copied) return copied;
       const { origin, ...rest } = v;
       return { ...rest, fabricId };
     }, { layout: false });
@@ -1312,7 +1182,8 @@
     // How every refusal writes a count, so Q.borders' refusal of the pieces one change adds writes its count alike.
     figureText,
     canvasSize,
-    canvasSide: CANVAS_SIDE,
+    get canvasSide() { return Q.editCore.CANVAS_SIDE; },
+    set canvasSide(v) { Q.editCore.CANVAS_SIDE = v; },
     // Resize keeps the centre to the side a typed size keeps it to, and words its refusal alike.
     MIN_CENTRE_SIDE,
     bordersTakeText,
@@ -1351,5 +1222,6 @@
     assignFabric,
     setFill,
     removeFabric,
+    isUnchanged,
   };
 })((globalThis.Q = globalThis.Q || {}));

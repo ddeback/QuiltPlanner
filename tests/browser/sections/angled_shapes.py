@@ -77,8 +77,9 @@ STAR_PROJECT = """() => {
   const params = { points: 5, outer: 3, inner: 1.3 };
   const star = { id: 'star', name: 'Star', type: 'star', params, points: Q.geo.buildShape('star', params) };
   const piece = { id: 'p0', shapeId: 'star', x: 4, y: 4, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} };
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'Star check', quilt: { width: 36, height: 36, gridSize: 1 },
-    shapes: [star], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], pieces: [piece] }));
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Star check', quilt: { gridSize: 1 },
+    shapes: [star], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
+    layout: { centre: { width: 36, height: 36, pieces: [piece], grids: [] }, borders: [] }, order: ['p0'] }));
 }"""
 
 ANGLE_OPTIONS = [["30°", "30"], ["45°", "45"], ["60°", "60"]]
@@ -110,8 +111,9 @@ BASIC_TAB = """() => ({ active: [...document.querySelectorAll('#type-grid .type-
 # A quilt file; a shape given no points is built from its type and sizes, as the dialog would draw it.
 LOAD_LIBRARY = """({ shapes, pieces }) => {
   const built = shapes.map((s) => (s.points ? s : { ...s, points: Q.geo.buildShape(s.type, s.params) }));
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'As drawn check', quilt: { width: 36, height: 36, gridSize: 1 },
-    shapes: built, fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], pieces })); }"""
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'As drawn check', quilt: { gridSize: 1 },
+    shapes: built, fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
+    layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) })); }"""
 
 # A drawn L.
 L_OUTLINE = [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]]

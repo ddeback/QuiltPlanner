@@ -1,10 +1,8 @@
 {
  "app": "quilt-designer",
- "version": 1,
+ "version": 2,
  "name": "Test quilt",
  "quilt": {
-  "width": 36,
-  "height": 36,
   "background": "#fbfaf7",
   "gridSize": 1,
   "snapStep": 0.5,
@@ -20,6 +18,7 @@
   "bindingStripWidth": 2.5,
   "copies": 1
  },
+ "locked": false,
  "shapes": [
   {
    "id": "sq3",
@@ -27,25 +26,7 @@
    "type": "square",
    "params": {
     "size": 3
-   },
-   "points": [
-    [
-     0,
-     0
-    ],
-    [
-     3,
-     0
-    ],
-    [
-     3,
-     3
-    ],
-    [
-     0,
-     3
-    ]
-   ]
+   }
   }
  ],
  "fabrics": [
@@ -62,106 +43,125 @@
    "color": "#f3ead3"
   }
  ],
- "pieces": [
-  {
-   "id": "n1",
-   "shapeId": "sq3",
-   "x": 1.5,
-   "y": 1.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "navy"
+ "blocks": [],
+ "layout": {
+  "centre": {
+   "width": 36,
+   "height": 36,
+   "pieces": [
+    {
+     "id": "n1",
+     "shapeId": "sq3",
+     "x": 1.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "navy"
+    },
+    {
+     "id": "n2",
+     "shapeId": "sq3",
+     "x": 4.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "cream"
+    },
+    {
+     "id": "n3",
+     "shapeId": "sq3",
+     "x": 7.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "navy"
+    },
+    {
+     "id": "n4",
+     "shapeId": "sq3",
+     "x": 1.5,
+     "y": 4.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "cream"
+    },
+    {
+     "id": "n5",
+     "shapeId": "sq3",
+     "x": 4.5,
+     "y": 4.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "navy"
+    },
+    {
+     "id": "n6",
+     "shapeId": "sq3",
+     "x": 7.5,
+     "y": 4.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "cream"
+    },
+    {
+     "id": "n7",
+     "shapeId": "sq3",
+     "x": 1.5,
+     "y": 7.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "navy"
+    },
+    {
+     "id": "n8",
+     "shapeId": "sq3",
+     "x": 4.5,
+     "y": 7.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "cream"
+    },
+    {
+     "id": "n9",
+     "shapeId": "sq3",
+     "x": 7.5,
+     "y": 7.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "navy"
+    }
+   ],
+   "grids": []
   },
-  {
-   "id": "n2",
-   "shapeId": "sq3",
-   "x": 4.5,
-   "y": 1.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "cream"
-  },
-  {
-   "id": "n3",
-   "shapeId": "sq3",
-   "x": 7.5,
-   "y": 1.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "navy"
-  },
-  {
-   "id": "n4",
-   "shapeId": "sq3",
-   "x": 1.5,
-   "y": 4.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "cream"
-  },
-  {
-   "id": "n5",
-   "shapeId": "sq3",
-   "x": 4.5,
-   "y": 4.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "navy"
-  },
-  {
-   "id": "n6",
-   "shapeId": "sq3",
-   "x": 7.5,
-   "y": 4.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "cream"
-  },
-  {
-   "id": "n7",
-   "shapeId": "sq3",
-   "x": 1.5,
-   "y": 7.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "navy"
-  },
-  {
-   "id": "n8",
-   "shapeId": "sq3",
-   "x": 4.5,
-   "y": 7.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "cream"
-  },
-  {
-   "id": "n9",
-   "shapeId": "sq3",
-   "x": 7.5,
-   "y": 7.5,
-   "rotation": 0,
-   "flipX": 1,
-   "flipY": 1,
-   "scale": 1,
-   "fabricId": "navy"
-  }
- ],
- "locked": false
+  "borders": []
+ },
+ "order": [
+  "n1",
+  "n2",
+  "n3",
+  "n4",
+  "n5",
+  "n6",
+  "n7",
+  "n8",
+  "n9"
+ ]
 }

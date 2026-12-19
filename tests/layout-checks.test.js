@@ -436,8 +436,8 @@
   // The measure of opening a big quilt: v1's repair already makes each piece a new object, so a piece with no block field
   // is kept as it was made, not copied again.
   test('layout-checks: a piece with no block field is the object the repair made, not a copy of it', () => {
-    const real = Q.store.repairPiece, made = new Set();
-    Q.store.repairPiece = (given, repairs) => {
+    const real = Q.recordChecks.repairPiece, made = new Set();
+    Q.recordChecks.repairPiece = (given, repairs) => {
       const repaired = real(given, repairs);
       made.add(repaired);
       return repaired;
@@ -446,10 +446,57 @@
     try {
       opening = opened(file({ centre: { pieces: [piece('a', 10, 2), piece('b', 8, 2)], grids: [grid()] }, order: ['a', 'b', 'c1a', 'c1b', 'c2a', 'c2b'] }));
     } finally {
-      Q.store.repairPiece = real;
+      Q.recordChecks.repairPiece = real;
     }
     assert.deepEqual(opening.tree.layout.centre.pieces.map((p) => made.has(p)), [true, true]);
     assert.deepEqual(opening.tree.blocks[0].parts.map((p) => made.has(p)), [true, true], 'a block\'s parts too');
+  });
+
+  test('layout-checks (R18c): border mitred flag keeps true and omits false or non-boolean values without counting a repair', () => {
+    const slots = () => ({ left: { id: 'bl' }, right: { id: 'br' }, top: { id: 'bt' }, bottom: { id: 'bb' } });
+    const opening = opened(file({
+      borders: [
+        { width: 2, fabric: 'navy', mitred: true, own: slots() },
+        { width: 2, fabric: 'cream', mitred: false, own: { left: { id: 'cl' }, right: { id: 'cr' }, top: { id: 'ct' }, bottom: { id: 'cb' } } },
+        { width: 2, fabric: null, mitred: 'yes', own: { left: { id: 'dl' }, right: { id: 'dr' }, top: { id: 'dt' }, bottom: { id: 'db' } } },
+      ],
+    }));
+    const [b0, b1, b2] = opening.tree.layout.borders;
+    assert.equal(b0.mitred, true);
+    assert.deepEqual(Object.keys(b0), ['width', 'fabric', 'mitred', 'own'], 'mitred border key order matches Q.borders');
+    assert.equal('mitred' in b1, false);
+    assert.deepEqual(Object.keys(b1), ['width', 'fabric', 'own'], 'butted border key order matches Q.borders');
+    assert.equal('mitred' in b2, false);
+    assert.deepEqual(opening.repairs, NO_REPAIRS());
+    reopens(opening);
+  });
+
+  test('layout-checks: prototype names in fabric references, slot entries, and laid piece ids are rejected or replaced', () => {
+    const sashing = { width: 1, fabric: '__proto__', cornerstones: true, cornerFabric: 'constructor', own: { 'u:r0:c0': { id: 'prototype', fabricId: '__proto__' } } };
+    const onPoint = grid({
+      id: 'grd_2', top: 8, arrangement: 'onPoint', across: 1, down: 1,
+      cells: [{ copy: turn(45), ids: { p1: '__proto__', p2: 'constructor' } }],
+      triangles: { fabric: 'prototype', own: { 'corner:topLeft': { id: 'prototype', fabricId: 'constructor' } } },
+    });
+    const plain = grid({ id: 'grd_1', arrangement: 'alternate', across: 2, down: 1, plainFabric: '__proto__',
+      cells: [copyOf(1), { plain: { id: 'constructor', fabricId: 'prototype' } }], sashing });
+    const borders = [border(2, { fabric: 'constructor', own: { left: { id: '__proto__', fabricId: 'prototype' } } })];
+    const opening = opened(file({ centre: { grids: [plain, onPoint], height: 20 }, borders }));
+    const [g1, g2] = gridsOf(opening.tree), b0 = opening.tree.layout.borders[0];
+    assert.equal(g1.plainFabric, null, 'plainFabric rejects prototype name');
+    assert.equal(g1.sashing.fabric, null, 'sashing.fabric rejects prototype name');
+    assert.equal(g1.sashing.cornerFabric, null, 'sashing.cornerFabric rejects prototype name');
+    assert.equal('fabricId' in g1.sashing.own['u:r0:c0'], false, 'sashing slot fabricId drops prototype name');
+    assert.equal('fabricId' in g1.cells[1].plain, false, 'plain cell fabricId drops prototype name');
+    assert.equal(g2.triangles.fabric, null, 'triangles.fabric rejects prototype name');
+    assert.equal('fabricId' in g2.triangles.own['corner:topLeft'], false, 'triangle slot fabricId drops prototype name');
+    assert.equal(b0.fabric, null, 'border.fabric rejects prototype name');
+    assert.equal('fabricId' in b0.own.left, false, 'border slot fabricId drops prototype name');
+    const allIds = pieceIdsOf(opening.tree);
+    assert.equal(allIds.some(Q.geo.isPrototypeName), false, 'no laid piece id keeps a prototype name');
+    assert.ok(allIds.every(Q.geo.isIdentifier), 'every replacement id is a valid identifier');
+    assert.deepEqual(opening.repairs, NO_REPAIRS());
+    reopens(opening);
   });
 
   test('layout-checks: row 12: order gains missing ids at the end, uncounted', () => {

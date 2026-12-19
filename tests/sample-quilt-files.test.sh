@@ -178,12 +178,12 @@ mkdir "$tmp/built" "$tmp/build-work"
 out="$("$python" "$r/scripts/sample-quilts/build.py" "$r" "$tmp/built" "$tmp/build-work" 2>&1)"; rc=$?
 expect "build.py exits 0" 0 "" "$out" "$rc"
 differing=""
-for slug in patchwork-squares nine-patch rail-fence log-cabin churn-dash sawtooth-star ohio-star; do
+for slug in patchwork-squares nine-patch rail-fence log-cabin half-log-cabin pinwheel churn-dash sawtooth-star hunters-star ohio-star card-trick irish-chain-on-point; do
   cmp -s "$repo/samples/$slug.quilt" "$tmp/built/$slug.quilt" || differing="$differing $slug"
 done
-report "build.py makes the seven files as they are in samples/" "$([[ -z $differing ]] && echo 1 || echo 0)" "differing:$differing"
+report "build.py makes the twelve files as they are in samples/" "$([[ -z $differing ]] && echo 1 || echo 0)" "differing:$differing"
 made="$(ls "$tmp/built" | wc -l)"
-report "build.py makes seven files and no Tumbling Blocks" "$((made == 7))" "$made files"
+report "build.py makes twelve files and no Tumbling Blocks" "$((made == 12))" "$made files"
 
 r="$(make_root rewrite-missing-script)"; rm -f "$r/js/sample-quilt-files.js"
 out="$(run_make "$r")"; rc=$?

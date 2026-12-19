@@ -29,8 +29,9 @@ LAY_QUILT = """() => {
   const piece = (id, x, y, fabricId) => ({ id, shapeId: 'sq3', x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} });
   const pieces = [piece('red', 1.5, 1.5, 'red'), piece('green', 4.5, 1.5, 'green'),
     piece('same1', 1.5, 7.5, solid.id), piece('same2', 4.5, 7.5, solid.id), piece('print', 1.5, 13.5, print.id)];
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, name: 'Value check',
-    quilt: { width: 12, height: 18, background: '#ffffff' }, shapes: [sq], fabrics, pieces }));
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Value check',
+    quilt: { background: '#ffffff' }, shapes: [sq], fabrics, blocks: [],
+    layout: { centre: { width: 12, height: 18, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) }));
 }"""
 LAID = "() => document.querySelectorAll('#stage .piece').length === 5"
 

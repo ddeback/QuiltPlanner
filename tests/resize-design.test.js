@@ -231,10 +231,64 @@
     const fixture = (window.GATE_FIXTURES || {}).straight;
     assert.ok(fixture, 'tests/run-page.py hands the page the gate fixtures');
     const { start, answers, saved } = fixture;
-    const laid = repeated(fx.v2({ name: start.name, quilt: { ...start.quilt }, shapes: start.shapes, fabrics: start.fabrics, pieces: start.pieces, locked: false }),
-      answers.across, answers.down, answers);
-    const after = resized(laid, Q.resizeDesign.resize(laid, 27)), factor = 27 / saved.quilt.width;
-    assert.deepEqual([after.quilt.width, after.quilt.height], [27, Q.geo.round(saved.quilt.height * factor)]);
-    assert.deepEqual(after.pieces.map((p) => comparable(p, after.shapes)), saved.pieces.map((p) => comparable(resizedInV070(p, factor), saved.shapes)));
+    const savedView = fx.viewFile(saved);
+    const laid = repeated(fx.viewFile(start), answers.across, answers.down, answers);
+    const after = resized(laid, Q.resizeDesign.resize(laid, 27)), factor = 27 / savedView.quilt.width;
+    assert.deepEqual([after.quilt.width, after.quilt.height], [27, Q.geo.round(savedView.quilt.height * factor)]);
+    assert.deepEqual(after.pieces.map((p) => comparable(p, after.shapes)), savedView.pieces.map((p) => comparable(resizedInV070(p, factor), savedView.shapes)));
+  });
+
+  test('resize (R18c): scales a mitred border while preserving mitred: true and seam-free corner geometry', () => {
+    const sq10 = fx.shape('square', { size: 10 }, 'sq10');
+    const base = fx.v2(fx.state({ shapes: [sq10], fabrics: [fx.fabric('Navy', 'navy')], quilt: { width: 10, height: 10 }, pieces: [fx.at(sq10, 0, 0, { fabricId: 'navy' })] }));
+    let n = 0;
+    const bordered = fx.applied(base, Q.borders.addBorder(base, { width: 2, fabricId: 'navy', mitred: true }, (p) => p + ++n));
+    const scaled = resized(bordered, Q.resizeDesign.resize(bordered, 28));
+    assert.deepEqual([scaled.quilt.width, scaled.quilt.height], [28, 28]);
+    assert.equal(scaled.layout.borders[0].mitred, true);
+    assert.equal(scaled.layout.borders[0].width, 4);
+    assert.deepEqual(Q.quiltChecks.run(scaled, Q.cutPlan.settings(scaled.quilt)).filter(Boolean), []);
+  });
+
+  test('resize (mitred): rectangular quilt with mitred border scales non-integer factors, previews off-ruler sizes, supports multi-border mitred+butted, and refuses below MIN_CENTRE_SIDE', () => {
+    const sq12 = fx.shape('square', { size: 12 }, 'sq12');
+    const rectBase = fx.v2(fx.state({
+      shapes: [sq12],
+      fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
+      quilt: { width: 12, height: 24 },
+      pieces: [fx.at(sq12, 0, 0, { id: 'a', fabricId: 'navy' }), fx.at(sq12, 0, 12, { id: 'b', fabricId: 'navy' })],
+    }));
+    const rectMitred = fx.applied(rectBase, Q.borders.addBorder(rectBase, { width: 2, fabricId: 'cream', mitred: true }, uid));
+    assert.deepEqual([rectMitred.quilt.width, rectMitred.quilt.height], [16, 28]);
+
+    // Integer scale on W != H preserves distinct horizontal & vertical mitred trapezoid sizes.
+    const doubled = resized(rectMitred, Q.resizeDesign.resize(rectMitred, 32));
+    assert.deepEqual([doubled.quilt.width, doubled.quilt.height, doubled.layout.borders[0].width, doubled.layout.borders[0].mitred], [32, 56, 4, true]);
+    const doubledTraps = doubled.shapes.filter((s) => s.mitredBorder).map((s) => [s.params.top, s.params.bottom, s.params.h]);
+    assert.deepEqual(doubledTraps, [[48, 56, 4], [24, 32, 4]]);
+    assert.deepEqual(Q.quiltChecks.run(doubled, Q.cutPlan.settings(doubled.quilt)).filter(Boolean), []);
+
+    // Non-integer scaling: preview reports off-ruler finished sizes cleanly (16 → 19.2 or 18 → 20 via 3″ border).
+    const preview = Q.resizeDesign.preview(rectMitred, 19.2);
+    assert.equal(preview.ok, true);
+    assert.deepEqual([preview.width, preview.height], [19.2, 33.6]);
+    assert.equal(preview.offRuler, 3, `expected all 3 finished sizes off-ruler, got ${JSON.stringify(preview)}`);
+    const scaledNonInt = resized(rectMitred, Q.resizeDesign.resize(rectMitred, 19.2));
+    assert.equal(scaledNonInt.layout.borders[0].mitred, true);
+    assert.deepEqual(Q.quiltChecks.run(scaledNonInt, Q.cutPlan.settings(scaledNonInt.quilt)).filter(Boolean), []);
+
+    // Multi-border mitred + butted resize preserves both border types.
+    const multi = fx.applied(rectMitred, Q.borders.addBorder(rectMitred, { width: 3, fabricId: 'navy', mitred: false }, uid));
+    assert.deepEqual([multi.quilt.width, multi.quilt.height], [22, 34]);
+    const multiScaled = resized(multi, Q.resizeDesign.resize(multi, 44));
+    assert.deepEqual(multiScaled.layout.borders.map((b) => [b.width, b.mitred === true]), [[4, true], [6, false]]);
+    assert.deepEqual([multiScaled.quilt.width, multiScaled.quilt.height], [44, 68]);
+    assert.deepEqual(Q.quiltChecks.run(multiScaled, Q.cutPlan.settings(multiScaled.quilt)).filter(Boolean), []);
+
+    // Shrinking a mitred-bordered quilt below MIN_CENTRE_SIDE is refused, and allowed at the exact boundary.
+    const small = fx.applied(one(4, 6), Q.borders.addBorder(one(4, 6), { width: 2, fabricId: null, mitred: true }, uid));
+    assert.deepEqual(Q.resizeDesign.resize(small, 1.5), { ok: false, message: 'The borders would take ¾″: the quilt must be at least 2″ wide' });
+    const minOk = Q.resizeDesign.resize(small, 2);
+    assert.deepEqual([minOk.ok, minOk.tree.layout.borders[0].mitred], [true, true]);
   });
 })();

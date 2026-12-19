@@ -1597,9 +1597,9 @@
     assert.equal(isOffered(sampleState('churn-dash')), true);
     assert.equal(isOffered(sampleState('nine-patch')), false);
   });
-  test('guide: the Triangles list is offered for the three samples with triangles cut from squares, and for no other', () => {
+  test('guide: the Triangles list is offered for the six samples with triangles cut from squares, and for no other', () => {
     const offered = Object.keys(Q.sampleQuiltFiles.files).filter((slug) => isOffered(sampleState(slug)));
-    assert.deepEqual(offered.sort(), ['churn-dash', 'ohio-star', 'sawtooth-star']);
+    assert.deepEqual(offered.sort(), ['card-trick', 'churn-dash', 'hunters-star', 'ohio-star', 'pinwheel', 'sawtooth-star']);
   });
   test('guide: a quilt whose only triangles are triangles to trim is not offered the list', () => {
     const rows = rowsOf(trimmedHsts(4));
@@ -2858,7 +2858,7 @@
   const freedOf = (st, ids) => fx.applied(st, Q.blocks.unlink(st, ids));
   const guideOfRows = (st) => { const g = CP.build(st);
     return g.fabrics.map((f) => [f.letter, f.name, f.amount, f.rows.map((row) => [CP.rowText(row, g.settings).main, row.key, row.count])]); };
-  const plainFileState = () => { const { app, version, ...st } = JSON.parse(fx.plainFile()); return st; };
+  const plainFileState = () => fx.plainState();
   const linkedCount = (st) => st.pieces.filter((p) => p.block).length;
   const pinwheels3x3 = () => repeated(fx.state({ ...fx.pinwheelBlock(), quilt: { sewing: { triangles: 'sew' } } }), 3, 3);
 
@@ -3172,5 +3172,98 @@
     assert.ok(dChain[1].includes('in the row above'), dChain[1]);
     assert.ok(dChain[2].includes('in the row above'), dChain[2]);
     assert.ok(dChain[3].includes('in the 12½″ square row above'), dChain[3]);
+  });
+
+  test('strip picture (DoS guard): huge directional strip height omits picture in <50ms, and valid tall/wide row bounds hatch path', () => {
+    const fDir = { ...fx.fabric('Tall Dir', 'fd'), directional: true };
+    const hugeRect = fx.shape('rectangle', { w: 0.01, h: 100000 }, 'huge_rect');
+    const stHuge = fx.state({ shapes: [hugeRect], fabrics: [fDir], pieces: [fx.piece(hugeRect, { fabricId: 'fd', scale: 1000 })] });
+    const t0 = Date.now();
+    const gHuge = CP.build(stHuge);
+    const htmlHuge = CP.guideHtml(gHuge, stHuge, () => '', {});
+    const elapsed = Date.now() - t0;
+    const hugeRow = gHuge.fabrics[0].rows[0];
+    assert.equal(hugeRow.stripHeight, 100000000.5);
+    assert.equal(CP.stripSvg(hugeRow, hugeRow.width), '', 'degenerate >400″ tall strip omits strip SVG');
+    assert.equal(htmlHuge.includes('cg-strip'), false, 'guideHtml omits strip picture for degenerate tall strip');
+    assert.ok(elapsed < 50, 'build + guideHtml on huge directional strip finishes in <50ms (took ' + elapsed + 'ms)');
+
+    // Valid tall row (stripHeight = 350 <= 400): draws quickly, and even when leftover span > 500 hatch lines stay bounded.
+    const tallRect = fx.shape('rectangle', { w: 10, h: 349.5 }, 'tall_rect');
+    const stTall = fx.state({ shapes: [tallRect], fabrics: [fDir], pieces: [fx.piece(tallRect, { fabricId: 'fd' })] });
+    const tallRow = CP.build(stTall).fabrics[0].rows[0];
+    assert.equal(tallRow.stripHeight, 350);
+    const t1 = Date.now();
+    const tallSvg = CP.stripSvg(tallRow, tallRow.width);
+    const wideSvg = CP.stripSvg({ ...tallRow, width: 5000 }, 5000);
+    const hatchElapsed = Date.now() - t1;
+    assert.ok(tallSvg.startsWith('<svg class="cg-strip"'), '350″ tall strip still draws a strip picture');
+    assert.ok(wideSvg.startsWith('<svg class="cg-strip"'), 'wide/tall valid row draws a strip picture');
+    const leftPath = wideSvg.match(/<path class="cg-left" d="([^"]+)"\/>/);
+    assert.ok(leftPath, 'wide/tall valid row includes leftover hatch path');
+    const hatchCount = leftPath[1].split('M').length - 1;
+    assert.ok(hatchCount > 0 && hatchCount <= 505, 'hatchLines caps leftover path segments at ~500 (got ' + hatchCount + ')');
+    assert.ok(hatchElapsed < 50, 'wide/tall stripSvg completes in <50ms (took ' + hatchElapsed + 'ms)');
+  });
+
+  test('templates: returns [] immediately without scanning blockTurnOf when guide has no template rows', () => {
+    const sq = fx.shape('square', { size: 4 });
+    const st = fx.state({ shapes: [sq], fabrics: [fx.fabric('Navy', 'n')], pieces: [fx.piece(sq, { fabricId: 'n' })] });
+    const g = CP.build(st);
+    const origBlockTurnOf = Q.blockMath.blockTurnOf;
+    let calls = 0;
+    Q.blockMath.blockTurnOf = (...args) => { calls += 1; return origBlockTurnOf(...args); };
+    try {
+      assert.deepEqual(CP.templates(g, st), []);
+      assert.equal(calls, 0, 'templates() returns early before calling Q.blockMath.blockTurnOf');
+    } finally {
+      Q.blockMath.blockTurnOf = origBlockTurnOf;
+    }
+  });
+
+  test('guide: 3rd taker sharing fullStart > 0 strip uses "then" instead of "another strip"', () => {
+    const st = shareState([['square', { size: 14.5 }, 4], ['square', { size: 5.5 }, 2], ['square', { size: 5 }, 2], ['square', { size: 3.5 }, 3]]);
+    const g = CP.build(st);
+    const rows = g.fabrics[0].rows;
+    const detail = CP.rowText(rows[0], g.settings).detail;
+    assert.equal(count(detail, 'another strip'), 1, 'only Taker 2 starts "another strip", not Taker 3: ' + detail);
+    assert.ok(detail.includes('what is left of another strip (10″ × 15″): cut 2 squares 5½″'), detail);
+    assert.ok(detail.includes('then what is left of that strip (4½″ × 15″): cut 3 squares 4″ for the 4″ square row below'), detail);
+    assert.equal(detail.includes('another strip (4½″ × 15″)'), false, detail);
+    const svg = picture(rows[0]);
+    assert.equal(all(svg, 'cg-band').length, 2, 'still draws only the 2 distinct full strips');
+    assert.equal(all(svg, 'cg-give').length, 7, '2 on strip 0 + 2 and 3 on strip 1');
+  });
+
+  test('guide: joined mitred border shows mitre note, omits butted-corner legend caveat, and mitred cutLine names 45° corners', () => {
+    const sq38 = fx.shape('square', { size: 38 }, 'sq38');
+    const base = fx.v2(fx.state({
+      shapes: [sq38],
+      fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
+      quilt: { width: 38, height: 38, fabricWidth: 40 },
+      pieces: [fx.at(sq38, 0, 0, { fabricId: 'navy' })],
+    }));
+    let n = 0;
+    const stMitred = fx.applied(base, Q.borders.addBorder(base, { width: 3, fabricId: 'cream', mitred: true }, (p) => p + ++n));
+    const gMitred = CP.build(stMitred);
+    const creamMitred = gMitred.fabrics.find((f) => f.fabricId === 'cream');
+    assert.ok(creamMitred.rows[0].join, '44″ outer + 3″ mitre allowance = 47″ > 40″ WOF is joined');
+    const mitredText = CP.rowText(creamMitred.rows[0], gMitred.settings);
+    assert.ok(mitredText.detail.includes('includes extra length to mitre the 45° corners'), mitredText.detail);
+    const mitredHtml = CP.guideHtml(gMitred, stMitred, () => '', {});
+    assert.equal(mitredHtml.includes('counted with butted corners'), false, 'joined mitred-only quilt must not print butted-corner +3″ legend');
+
+    // Non-mitred joined border still prints the butted-corner legend caveat.
+    const stButted = fx.applied(base, Q.borders.addBorder(base, { width: 3, fabricId: 'cream', mitred: false }, (p) => p + ++n));
+    const gButted = CP.build(stButted);
+    const buttedHtml = CP.guideHtml(gButted, stButted, () => '', {});
+    assert.ok(buttedHtml.includes('counted with butted corners'), 'joined non-mitred border still prints butted-corner legend');
+
+    // Mitred border strip cutLine wording in the inspector.
+    const mitredStrip = stMitred.pieces.find((p) => p.fabricId === 'cream');
+    assert.equal(
+      CP.cutLine(stMitred, [mitredStrip]),
+      'Cut 47″ × 3½″ (includes extra length for 45° mitred corners). It finishes 44″ × 3″ once the ¼″ seams and 45° corners are sewn.'
+    );
   });
 })();

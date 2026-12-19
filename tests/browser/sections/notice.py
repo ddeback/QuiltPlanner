@@ -20,11 +20,14 @@ ACTION = "#notice button.btn"
 # A 24″ quilt holding two 6″ squares, opened through the store as the Open button does.
 SQUARE = [[0, 0], [6, 0], [6, 6], [0, 6]]
 QUILT = json.dumps({
-    "app": "quilt-designer", "version": 1, "name": "Notice", "quilt": {"width": 24, "height": 24},
-    "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 6}, "points": SQUARE}],
+    "app": "quilt-designer", "version": 2, "name": "Notice", "quilt": {}, "locked": False,
+    "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 6}}],
     "fabrics": [{"id": "c1", "name": "Plain", "kind": "color", "color": "#123456"}],
-    "pieces": [{"id": f"p{i}", "shapeId": "sq", "x": x, "y": x, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1,
-                "fabricId": "c1", "fill": {}} for i, x in ((1, 9), (2, 15))]})
+    "blocks": [],
+    "layout": {"centre": {"width": 24, "height": 24, "grids": [], "pieces": [
+        {"id": f"p{i}", "shapeId": "sq", "x": x, "y": x, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1,
+         "fabricId": "c1", "fill": {}} for i, x in ((1, 9), (2, 15))]}, "borders": []},
+    "order": ["p1", "p2"]})
 OPEN_QUILT = "(text) => Q.store.importProjectFile(text)"
 
 NOTICE_SAYS = "(text) => { const t = document.querySelector('#notice-text'); return !!t && t.textContent.includes(text); }"

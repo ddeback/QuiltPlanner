@@ -8,227 +8,33 @@
 (function (Q) {
   'use strict';
 
-  // The repair's caps (side: a definition's largest width or height, in inches), which Repeat keeps to as well.
-  const LIMITS = Object.freeze({ definitions: 500, parts: 5000, side: 1000, nameLength: 60 });
-  // How far a piece may lie from where its placed block puts it and still belong to it: inches, degrees, and scale.
-  const NEAR = 0.01;
-  const NEAR_ANGLE = 0.01;
-  const NEAR_SCALE = 0.001;
-
-  // Flips, angle and scale read as Q.geo reads a piece's: a missing flip is 1, a missing angle 0.
-  const flipOf = (value) => value || 1;
-  const angleOf = (piece) => piece.rotation || 0;
-
-  // A view piece's origin kinds that this file reads: a copy's part, a loose piece of the centre, and a cell's own piece.
-  const PART_KIND = 'part', LOOSE_KIND = 'loose', CELL_KIND = 'cell';
-
-  // ---------------------------------------------------------------- definitions and placements
-  // The pieces, in the given order, as a definition measured from the top left corner of box ({ minX, minY, w, h }),
-  // each part in its piece's fabric and print placement.
-  function definitionFrom(pieces, box, { id, name }) {
-    const parts = pieces.map((piece, i) => ({
-      id: 'p' + (i + 1),
-      shapeId: piece.shapeId,
-      x: Q.geo.round(piece.x - box.minX),
-      y: Q.geo.round(piece.y - box.minY),
-      rotation: angleOf(piece),
-      flipX: flipOf(piece.flipX),
-      flipY: flipOf(piece.flipY),
-      scale: Q.geo.pieceScale(piece),
-      fabricId: piece.fabricId ?? null,
-      ...(piece.fill ? { fill: piece.fill } : {}),
-    }));
-    return { id, name, width: box.w, height: box.h, parts };
-  }
-
-  // Where a part lies from its placed block's centre at a placement's angle and flips: its offset from the block's
-  // centre, mirrored by the flips, then turned as Q.geo.rotateAround turns. Not rounded.
-  function partOffset(definition, part, { rotation, flipX, flipY }) {
-    const offset = [flipX * (part.x - definition.width / 2), flipY * (part.y - definition.height / 2)];
-    return Q.geo.rotateAround(offset, [0, 0], rotation);
-  }
-
-  // The piece a part becomes in a placed block at placement { x, y, rotation, flipX, flipY } (x and y its centre). A
-  // flip turns the part's own angle the other way, as mirroring a turned piece does.
-  function lay(definition, part, placement) {
-    const { flipX, flipY } = placement;
-    const [dx, dy] = partOffset(definition, part, placement);
-    return {
-      shapeId: part.shapeId,
-      x: Q.geo.round(placement.x + dx),
-      y: Q.geo.round(placement.y + dy),
-      rotation: Q.geo.normAngle(placement.rotation + flipX * flipY * part.rotation),
-      flipX: flipX * part.flipX,
-      flipY: flipY * part.flipY,
-      scale: part.scale,
-    };
-  }
-
-  // The placement a piece laid as this part implies: lay read backwards.
-  function placementOf(definition, part, piece) {
-    const flipX = flipOf(piece.flipX) * part.flipX, flipY = flipOf(piece.flipY) * part.flipY;
-    const rotation = Q.geo.normAngle(angleOf(piece) - flipX * flipY * part.rotation);
-    const [dx, dy] = partOffset(definition, part, { rotation, flipX, flipY });
-    return { x: piece.x - dx, y: piece.y - dy, rotation, flipX, flipY };
-  }
-
-  // ---------------------------------------------------------------- placed blocks
-  // The definitions a state's tree holds, or a format 1 quilt's.
-  const definitionsOf = (holder) => holder.blocks || [];
-  const groupKey = (link) => link.id + '|' + link.placed;
-  // Each part's id to its place in the definition's order.
-  const partIndex = (definition) => new Map(definition.parts.map((part, i) => [part.id, i]));
-  // Each part's id to the part.
-  const partsById = (definition) => new Map(definition.parts.map((part) => [part.id, part]));
-
-  // The part with this id in the definition with this id among `definitions` (a Map by id), or undefined. A definition's
-  // parts are indexed the first time one of them is asked for: a quilt may hold 500 definitions of 5,000 parts.
-  function partFinder(definitions) {
-    const indexed = new Map();
-    return (definitionId, partId) => {
-      if (!indexed.has(definitionId)) {
-        const definition = definitions.get(definitionId);
-        indexed.set(definitionId, definition ? partsById(definition) : null);
-      }
-      const parts = indexed.get(definitionId);
-      return parts ? parts.get(partId) : undefined;
-    };
-  }
-
-  // Two angles in degrees, compared round the circle: 0.001 and 359.999 are 0.002 apart.
-  function areAnglesNear(a, b) {
-    const apart = Math.abs(a - b) % 360;
-    return Math.min(apart, 360 - apart) <= NEAR_ANGLE;
-  }
-
-  // True when the piece lies as laid: centre within NEAR each way, angle within NEAR_ANGLE, the same flips, and its scale
-  // within NEAR_SCALE.
-  const liesAs = (piece, laid) =>
-    Math.abs(piece.x - laid.x) <= NEAR &&
-    Math.abs(piece.y - laid.y) <= NEAR &&
-    areAnglesNear(angleOf(piece), laid.rotation) &&
-    flipOf(piece.flipX) === laid.flipX &&
-    flipOf(piece.flipY) === laid.flipY &&
-    Math.abs(Q.geo.pieceScale(piece) - laid.scale) <= NEAR_SCALE;
-
-  // Each piece's part, by its link, when the pieces hold exactly one piece for each part of the definition, each on
-  // that part's shape; else null.
-  function partsOfEachPiece(definition, pieces) {
-    if (pieces.length !== definition.parts.length) return null;
-    const index = partIndex(definition), taken = new Set(), partOfPiece = [];
-    for (const piece of pieces) {
-      const link = piece.block;
-      const i = link && link.id === definition.id ? index.get(link.part) : undefined;
-      const part = definition.parts[i];
-      if (!part || taken.has(i) || piece.shapeId !== part.shapeId) return null;
-      taken.add(i);
-      partOfPiece.push(part);
-    }
-    return partOfPiece;
-  }
-
-  // True when the pieces are one whole placed block of the definition, every piece where the placement read from the
-  // piece of its first part puts it. Fabric does not count. A definition with no parts has no place to read, so holds
-  // no intact block.
-  function isIntact(definition, pieces) {
-    const partOfPiece = partsOfEachPiece(definition, pieces);
-    if (!partOfPiece || !partOfPiece.length) return false;
-    const first = definition.parts[0];
-    const placement = placementOf(definition, first, pieces[partOfPiece.indexOf(first)]);
-    return pieces.every((piece, i) => liesAs(piece, lay(definition, partOfPiece[i], placement)));
-  }
-
-  // Every placed block, by '<definition id>|<placed id>' in the order their first pieces are drawn: { definition,
-  // placedId, pieces }, the pieces in part order. A piece whose link names a definition the quilt does not hold is in
-  // none. Every other linked piece is kept, for isIntact to refuse: one whose part the definition lacks comes last, and a
-  // part's second piece just after its first.
-  function placedBlocks(state) {
-    const definitions = new Map(definitionsOf(state).map((d) => [d.id, d]));
-    const groups = new Map();
-    for (const piece of state.pieces) {
-      const link = piece.block;
-      const definition = link && definitions.get(link.id);
-      if (!definition) continue;
-      const key = groupKey(link), group = groups.get(key);
-      if (group) group.members.push(piece);
-      else groups.set(key, { definition, placedId: link.placed, members: [piece] });
-    }
-    // Indexed once per definition with a placed block: a quilt may hold 500 definitions of 5,000 parts.
-    const indexes = new Map(), found = new Map();
-    for (const [key, { definition, placedId, members }] of groups) {
-      if (!indexes.has(definition)) indexes.set(definition, partIndex(definition));
-      found.set(key, { definition, placedId, pieces: inPartOrder(members, indexes.get(definition)) });
-    }
-    return found;
-  }
-
-  // The members sorted by their part's place in the definition; a part the definition lacks goes last. Stable, so a
-  // part's pieces keep their drawing order.
-  function inPartOrder(members, index) {
-    const rankOf = (piece) => {
-      const i = index.get(piece.block.part);
-      return i === undefined ? index.size : i;
-    };
-    return members.slice().sort((a, b) => rankOf(a) - rankOf(b));
-  }
-
-  // New placed ids, one per call: 'b' and the numbers after the largest among the placed ids written b<n>, so b1 first
-  // when there are none, passing over any already among placedIds. Only a number of up to 15 digits counts: a placed id
-  // from a file may be b and 63 digits, and past 2⁵³ a number is not exact, so counting up from it would repeat.
-  const NUMBERED_PLACED_ID = /^b([1-9]\d{0,14})$/;
-  function placedIdCounter(placedIds) {
-    const inUse = new Set(placedIds);
-    let largest = 0;
-    for (const placedId of inUse) {
-      const match = NUMBERED_PLACED_ID.exec(placedId);
-      if (match) largest = Math.max(largest, Number(match[1]));
-    }
-    return () => {
-      let placedId;
-      do placedId = 'b' + ++largest; while (inUse.has(placedId));
-      return placedId;
-    };
-  }
-
-  // ---------------------------------------------------------------- reading
-  // For readers outside this file that see a linked piece in its copy's own frame, so that only this file reads the
-  // block format.
-
-  // (piece) => the turn of its copy in degrees, as its cell stores it; 0 for any other piece, and for one whose grid or
-  // cell the quilt lacks. The template's grain arrow reads a piece's turn less this (design call D3-21), so a block set
-  // on point is cut as an ordinary block. The quilt's grids are indexed once, when the first copy's piece is asked of,
-  // so a caller asking of many pieces calls this once.
-  function blockTurnOf(state) {
-    let grids = null;
-    return (piece) => {
-      const origin = piece.origin;
-      if (!origin || origin.kind !== PART_KIND) return 0;
-      grids = grids || new Map(state.layout.centre.grids.map((grid) => [grid.id, grid]));
-      const grid = grids.get(origin.node), cell = grid && grid.cells[origin.cell];
-      return cell && cell.copy ? cell.copy.rotation : 0;
-    };
-  }
+  const {
+    LIMITS, NEAR, NEAR_ANGLE, CELL_KIND, STRAIGHT, LAYOUTS, PINWHEEL_TURNS, ON_POINT, ON_POINT_TURN,
+    SIDE_TRIANGLE, CORNER_TRIANGLE, isLoose, isSquare, isSquareBlock, isNameShortEnough, areAnglesNear,
+    definitionsOf, definitionFrom, lay, placementOf, settledPlacement, isIntact, placedBlocks, blockTurnOf,
+    onPointLaying, coveringTurn, coveringGrid, hasNewPose, partFromPiece, isInsideBlock, withoutShapeParts,
+    scaledDefinitions,
+  } = Q.blockMath;
+  const {
+    NO_CHANGE, plural, countText, takesText, sentences, unchangedChange, freshGridId, gridOrderAfter,
+    hasOwnFabric, isOverridden,
+  } = Q.editCore;
 
   // ---------------------------------------------------------------- edits
-  // Repeat and Unlink work out a change with Q.quiltEdits.changeWith, for Q.quiltEdits.applyChange to apply. Q.borders,
+  // Repeat and Unlink work out a change with Q.editCore.changeWith, for Q.quiltEdits.applyChange to apply. Q.borders,
   // Q.quiltChecks and Q.quiltEdits load after this file, so they are read when a change is worked out.
 
   const refusal = (message) => ({ ok: false, message });
   const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
   // A whole number of blocks across or down, in the range Sashing takes.
-  const isBlockCount = (n) => Number.isInteger(n) && n >= 1 && n <= Q.borders.MAX_BLOCKS;
-
-  // True when a block's name holds at most LIMITS.nameLength characters, counted as the format counts them: by
-  // character, not by UTF-16 unit, so an emoji counts once. A character is at most two units, so a longer string is
-  // refused before it is split.
-  const isNameShortEnough = (name) => name.length <= 2 * LIMITS.nameLength && Array.from(name).length <= LIMITS.nameLength;
+  const isBlockCount = (n) => Number.isInteger(n) && n >= 1 && n <= Q.blockMath.MAX_BLOCKS;
 
   // Refusals 1 and 2 of the Repeat dialog, and Change blocks' first: the counts, null for a box left blank or not read
   // as a number.
   function countsRefusal(across, down) {
     if (typeof across !== 'number' || typeof down !== 'number') return 'Type how many blocks across and down';
-    if (!isBlockCount(across) || !isBlockCount(down)) return `Blocks across and down: whole numbers from 1 to ${Q.borders.MAX_BLOCKS}`;
+    if (!isBlockCount(across) || !isBlockCount(down)) return `Blocks across and down: whole numbers from 1 to ${Q.blockMath.MAX_BLOCKS}`;
     return null;
   }
 
@@ -264,18 +70,7 @@
       : { left, top, width: Math.max(width, right), height: Math.max(height, bottom) };
   }
 
-  // The layouts Repeat lays (design section 1.6); any other is laid straight. Turned spins the blocks as a pinwheel in
-  // each two by two, by PINWHEEL_TURNS[row % 2][col % 2]; Alternate puts a plain block, one rectangle piece the block's
-  // size, where row + col is odd.
-  const STRAIGHT = 'straight';
-  const LAYOUTS = [STRAIGHT, 'turned', 'alternate'];
-  const PINWHEEL_TURNS = [[0, 90], [270, 180]];
   const layoutOf = (answers) => (LAYOUTS.includes(answers.layout) ? answers.layout : STRAIGHT);
-
-  // How Repeat sets the blocks: in the layout chosen, or on point (design section 1.8), which lays every block straight
-  // and turned ON_POINT_TURN, whatever the layout (Call D3-13). An arrangement is one of LAYOUTS or ON_POINT.
-  const ON_POINT = 'onPoint';
-  const ON_POINT_TURN = 45;
   const arrangementOf = (answers) => (answers.setting === ON_POINT ? ON_POINT : layoutOf(answers));
 
   // What an arrangement lays at a cell's place, { isPlain, rotation }: a plain block, or a placed block and its turn. On
@@ -297,10 +92,6 @@
     }
     return cells;
   }
-
-  // Square, for a layout that turns blocks: width and height within NEAR, since a box measured round turned pieces
-  // carries float noise.
-  const isSquare = (box) => Math.abs(box.w - box.h) <= NEAR;
 
   // The arrangements that turn blocks, and so need square ones, with the start of their refusal: a rectangle turned a
   // quarter turn would overlap its neighbours, and set on point its corners would not meet theirs.
@@ -333,39 +124,6 @@
     return { left: grid.left, top: grid.top, width: grid.width, height: grid.height, cells, triangles: [] };
   }
 
-  // The setting triangles' kinds: a side one is a quarter-square triangle (qst's long side is its top), a corner one a
-  // half-square triangle (hst's right angle is its top left corner).
-  const SIDE_TRIANGLE = { type: 'qst', word: 'Side setting triangle' };
-  const CORNER_TRIANGLE = { type: 'hst', word: 'Corner setting triangle' };
-
-  // On point (design section 1.8), for a square block w on a side: the blocks turned ON_POINT_TURN, d = w√2 apart,
-  // centred on the outer lattice ((i + ½)d, (j + ½)d) and the inner one (i·d, j·d), row by row of centres from the top.
-  // A side setting triangle, long side d, at each block corner along an edge, its long side on the edge and its box's
-  // centre d/4 in: turned 0 on the top, 90 on the right, 180 on the bottom and 270 on the left. A corner setting
-  // triangle, short sides d/2, in each corner, its box's centre d/4 in each way: turned 0 top left, 90 top right, 180
-  // bottom right and 270 bottom left. The quilt is across·d × down·d.
-  function onPointLaying(box, { across, down }) {
-    const d = box.w * Math.SQRT2, width = across * d, height = down * d, inset = d / 4;
-    const block = (x, y) => ({ placement: { x, y, rotation: ON_POINT_TURN, flipX: 1, flipY: 1 } });
-    const cells = [];
-    for (let row = 0; row < down; row++) {
-      for (let i = 0; i < across; i++) cells.push(block((i + 0.5) * d, (row + 0.5) * d));
-      if (row + 1 < down) for (let i = 1; i < across; i++) cells.push(block(i * d, (row + 1) * d));
-    }
-    const side = (x, y, rotation) => ({ kind: SIDE_TRIANGLE, size: d, x, y, rotation });
-    const corner = (x, y, rotation) => ({ kind: CORNER_TRIANGLE, size: d / 2, x, y, rotation });
-    // The block corners along an edge `count` blocks long, d apart from d.
-    const along = (count, at) => Array.from({ length: count - 1 }, (_, k) => at((k + 1) * d));
-    const triangles = [
-      ...along(across, (x) => side(x, inset, 0)),
-      ...along(down, (y) => side(width - inset, y, 90)),
-      ...along(across, (x) => side(x, height - inset, 180)),
-      ...along(down, (y) => side(inset, y, 270)),
-      corner(inset, inset, 0), corner(width - inset, inset, 90), corner(width - inset, height - inset, 180), corner(inset, height - inset, 270),
-    ];
-    return { width: Q.geo.round(width), height: Q.geo.round(height), cells, triangles };
-  }
-
   // Refusals 5 to 8 of the Repeat dialog, once the block is measured: its size, which the repair on open keeps to,
   // Sashing's limits on the quilt's size and the pieces one change adds, and the caps on definitions and on grids (a grid
   // past the cap is removed, with its pieces, the next time the quilt opens).
@@ -376,10 +134,10 @@
     const f = Q.cutPlan.formatInches;
     if (box.w > LIMITS.side || box.h > LIMITS.side)
       return refusal(`A linked block is at most ${LIMITS.side}″ each way: these pieces span ${f(box.w)} × ${f(box.h)}`);
-    const { layout } = state, tooBig = Q.borders.quiltTooBig({ ...layout, centre: { ...layout.centre, width: laying.width, height: laying.height } });
+    const { layout } = state, tooBig = Q.editCore.quiltTooBig({ ...layout, centre: { ...layout.centre, width: laying.width, height: laying.height } });
     if (tooBig) return tooBig;
     const placedCount = laying.cells.filter(isPlacedBlock).length, plainCount = laying.cells.length - placedCount;
-    const tooManyNew = Q.borders.newPiecesRefusal((placedCount - 1) * blockPieces.length + plainCount + laying.triangles.length);
+    const tooManyNew = Q.editCore.newPiecesRefusal((placedCount - 1) * blockPieces.length + plainCount + laying.triangles.length);
     if (tooManyNew) return tooManyNew;
     if (definitionsOf(state).length >= LIMITS.definitions)
       return refusal(`A quilt holds at most ${LIMITS.definitions} different linked blocks: unlink some first`);
@@ -388,7 +146,7 @@
     return null;
   }
 
-  // The ids of the shapes, among these pieces', whose outline the quilt checks can read: what Q.borders.piecesBox
+  // The ids of the shapes, among these pieces', whose outline the quilt checks can read: what Q.editCore.piecesBox
   // measures by. Whether an outline can be read is the shape's, so one piece of each shape is asked, all in one call;
   // the side panel asks on every redraw.
   function readableShapeIds(state, pieces) {
@@ -400,7 +158,6 @@
 
   // True when Repeat can lay a block from these pieces: at least one is a loose piece of the centre with an outline the
   // quilt checks can read.
-  const isLoose = (piece) => piece.origin.kind === LOOSE_KIND;
   const hasRepeatablePiece = (state, pieces) => readableShapeIds(state, pieces.filter(isLoose)).size > 0;
 
   const NOTHING_TO_REPEAT = 'These pieces have a missing or unreadable shape, so there is no block to repeat';
@@ -453,7 +210,7 @@
     const readable = readableShapeIds(state, loose);
     // Measured in the centre, where the grid and the definition's parts are kept: the view lays them inside the borders.
     const blockPieces = Q.layout.piecesInCentre(state.layout, loose.filter((piece) => readable.has(piece.shapeId)));
-    const box = blockPieces.length ? Q.borders.piecesBox({ ...state, pieces: blockPieces }) : null;
+    const box = blockPieces.length ? Q.editCore.piecesBox({ ...state, pieces: blockPieces }) : null;
     const misshapen = box && blockShapeRefusal(arrangement, box);
     if (misshapen) return misshapen;
     if (blockPieces.length > LIMITS.parts) return refusal(`A linked block holds at most ${LIMITS.parts} pieces: select fewer`);
@@ -466,24 +223,6 @@
     const definition = definitionFrom(blockPieces, box, { id: uid('blk'), name: typedName || nextBlockName(state) });
     const fabrics = { plain: answers.plainFabricId, triangles: answers.triangleFabricId };
     return repeatedChange(state, { blockPieces, definition, laying, arrangement, across, down, fabrics }, uid);
-  }
-
-  // The placement a block laid at `placement` is read back at from its first part (placementsOf): lay rounds to 4
-  // places, so the two can differ by a rounding step: on point at a turn that is not a quarter turn, and at any turn
-  // when the block's box edge sits on a half step. Each copy is laid at this one (Q.laying.copyPose), a fixed point of
-  // laying and reading back, so an edit of a part lays the other parts exactly where they are and keeps them the same
-  // objects.
-  function settledPlacement(definition, placement) {
-    const [first] = definition.parts;
-    return placementOf(definition, first, lay(definition, first, placement));
-  }
-
-  // A grid id no grid of the centre holds, and never the centre's own name.
-  function freshGridId(state, uid) {
-    const taken = new Set(state.layout.centre.grids.map((grid) => grid.id)).add(Q.layout.CENTRE);
-    let id = uid('grd');
-    while (taken.has(id)) id = uid('grd');
-    return id;
   }
 
   // The change Repeat makes from the laying: the definition, and a block grid at the laying's corner whose first cell is
@@ -511,7 +250,7 @@
     });
     const grid = {
       id: freshGridId(state, uid), left: laying.left, top: laying.top, block: definition.id, arrangement, across, down, cells,
-      plainFabric: arrangement === 'alternate' ? Q.borders.knownFabric(state, fabrics.plain) : null,
+      plainFabric: arrangement === 'alternate' ? Q.editCore.knownFabric(state, fabrics.plain) : null,
       triangles: laying.triangles.length ? settingTriangles(state, { across, down }, fabrics.triangles, newId, added) : null,
       sashing: null,
     };
@@ -522,7 +261,7 @@
     };
     const trianglesOf = (kind) => laying.triangles.filter((triangle) => triangle.kind === kind).length;
     const placedCount = laying.cells.filter(isPlacedBlock).length;
-    return Q.quiltEdits.changeWith(state, {
+    return Q.editCore.changeWith(state, {
       tree: { blocks: definitionsOf(state).concat(definition), layout: { ...state.layout, centre: laidCentre }, order: state.order.concat(added) },
       added,
       placedCount,
@@ -540,7 +279,7 @@
       own[key] = { id: newId() };
       added.push(own[key].id);
     }
-    return { fabric: Q.borders.knownFabric(state, fabricId), own };
+    return { fabric: Q.editCore.knownFabric(state, fabricId), own };
   }
 
   // A piece's own fields but its link.
@@ -564,7 +303,7 @@
       if (!freed.has(node)) freed.set(node, new Map());
       freed.get(node).set(cell, pieces);
     }
-    if (!freed.size) return Q.quiltEdits.changeWith(state, {});
+    if (!freed.size) return Q.editCore.changeWith(state, {});
     const { centre } = state.layout, definitions = new Map(definitionsOf(state).map((d) => [d.id, d]));
     const grids = centre.grids.map((grid) => {
       const cells = freed.get(grid.id);
@@ -580,7 +319,7 @@
         }),
       };
     });
-    return Q.quiltEdits.changeWith(state, { tree: { blocks: state.blocks, layout: { ...state.layout, centre: { ...centre, grids } }, order: state.order } });
+    return Q.editCore.changeWith(state, { tree: { blocks: state.blocks, layout: { ...state.layout, centre: { ...centre, grids } }, order: state.order } });
   }
 
   // What Unlink of the whole grid takes, as its line and the question before it name it (design §9.3): "9 linked blocks
@@ -606,15 +345,15 @@
   // every Change line does (changeBlocks); it shows no pieces.
   function unlinkGrid(state, gridId, uid) {
     const { centre } = state.layout, grid = centre.grids.find((g) => g.id === gridId);
-    if (!grid) return Q.quiltEdits.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
+    if (!grid) return Q.editCore.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
     const laid = state.pieces.filter((piece) => piece.origin.node === gridId), laidInCentre = Q.layout.piecesInCentre(state.layout, laid);
-    const { shapeIdOf, made } = Q.quiltEdits.libraryShapes(state, laid, uid);
+    const { shapeIdOf, made } = Q.editCore.libraryShapes(state, laid, uid);
     const freed = laid.map((piece, i) => ({ ...storedFrom(laidInCentre[i], 0, 0), shapeId: shapeIdOf(piece) }));
     const grids = centre.grids.filter((g) => g !== grid);
     const isNamed = (definition) => grids.some((g) => g.block === definition.id);
     const blocks = definitionsOf(state).filter((definition) => definition.id !== grid.block || isNamed(definition));
     const freedCentre = { ...centre, pieces: centre.pieces.concat(freed), grids };
-    return Q.quiltEdits.changeWith(state, {
+    return Q.editCore.changeWith(state, {
       shapes: made, tree: { blocks, layout: { ...state.layout, centre: freedCentre }, order: state.order }, line: unlinkGridLine(grid), pieceIds: [],
     });
   }
@@ -626,8 +365,6 @@
   // changeSashing carries the same): `line`, the sentences of the dialog's line in the order it reads them (what the
   // change overrides first), `pieceIds`, the loose pieces the line's Show selects, and `unchanged` when nothing changes.
 
-  // The line of answers that change nothing: the dialog reads it quietly, and Apply waits.
-  const NO_CHANGE = 'No change yet';
   // The sentence of a change that leaves the grid laying nothing, which takes it away.
   const GRID_GOES = 'The grid goes';
   // The setting triangles' answer that leaves deleted ones off.
@@ -638,10 +375,6 @@
   const TO_ON_POINT = 'On point lays out the whole quilt with square blocks and no sashing';
   const FROM_ON_POINT = 'Setting these blocks straight lays out the whole quilt again';
 
-  // "1 piece over the blocks stays" or "3 pieces over the blocks stay": `one` for 1, else `many` with N the count.
-  const plural = (n, one, many) => (n === 1 ? one : many.replace('N', n));
-  // "1 block", "3 plain blocks".
-  const countText = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
   // "a", "a and b", "a, b and c".
   const listText = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
@@ -784,16 +517,13 @@
   // ---- fabrics (ruling 2): an answer left undefined keeps each slot's own fabric and print placement; null (Choose
   // later) or a fabric goes to the node, and every slot's own goes. `overridden` counts the slots whose own fabric or
   // print placement that changes, for the line.
-  const hasOwnFabric = (entry) => hasOwn(entry, 'fabricId') || hasOwn(entry, 'fill');
-  const isOverridden = (entry, fabricId) =>
-    (hasOwn(entry, 'fabricId') && entry.fabricId !== fabricId) || Object.keys(entry.fill || {}).length > 0;
   const withoutOwnFabric = ({ fabricId, fill, ...entry }) => entry;
 
   // The cells' plain blocks and the grid's plainFabric given the plain blocks' answer: { cells, plainFabric, overridden,
   // isChanged }.
   function withPlainFabric(state, grid, cells, answer) {
     if (answer === undefined) return { cells, plainFabric: grid.plainFabric, overridden: 0, isChanged: false };
-    const plainFabric = Q.borders.knownFabric(state, answer);
+    const plainFabric = Q.editCore.knownFabric(state, answer);
     const owning = new Set(cells.filter((cell) => cell.plain && hasOwnFabric(cell.plain)));
     const overridden = [...owning].filter((cell) => isOverridden(cell.plain, plainFabric)).length;
     const recoloured = owning.size ? cells.map((cell) => (owning.has(cell) ? { ...cell, plain: withoutOwnFabric(cell.plain) } : cell)) : cells;
@@ -804,7 +534,7 @@
   // overridden, isChanged }.
   function withNodeFabric(state, node, answer) {
     if (answer === undefined) return { node, overridden: 0, isChanged: false };
-    const fabric = Q.borders.knownFabric(state, answer), owning = Object.keys(node.own).filter((key) => hasOwnFabric(node.own[key]));
+    const fabric = Q.editCore.knownFabric(state, answer), owning = Object.keys(node.own).filter((key) => hasOwnFabric(node.own[key]));
     if (fabric === node.fabric && !owning.length) return { node, overridden: 0, isChanged: false };
     const own = { ...node.own };
     for (const key of owning) own[key] = withoutOwnFabric(own[key]);
@@ -833,7 +563,7 @@
       return { triangles: null, overridden: 0, isLaid: Boolean(was), isRecoloured: false };
     }
     const own = reconciledOwn(was ? was.own : {}, Q.laying.triangleKeys(counts), ids);
-    if (!was) return { triangles: { fabric: Q.borders.knownFabric(state, answer ?? null), own }, overridden: 0, isLaid: true, isRecoloured: false };
+    if (!was) return { triangles: { fabric: Q.editCore.knownFabric(state, answer ?? null), own }, overridden: 0, isLaid: true, isRecoloured: false };
     const { node, overridden, isChanged } = withNodeFabric(state, own === was.own ? was : { ...was, own }, answer);
     return { triangles: node, overridden, isLaid: false, isRecoloured: isChanged };
   }
@@ -865,33 +595,13 @@
     return { w: Q.geo.round(across * definition.width + (across - 1) * gap), h: Q.geo.round(down * definition.height + (down - 1) * gap) };
   }
 
-  // The drawing order once a change to the grid adds and takes away ids: without the ids that go, and with the new ones
-  // just above the grid's topmost piece, where the quilter sees the grid grow and not where a loose piece drawn after it
-  // hides them (§7.7). The same array when it adds and takes away none.
-  function gridOrderAfter(order, grid, { added, gone }) {
-    if (!added.length && !gone.length) return order;
-    const own = new Set(Q.layout.gridIds(grid)), goneIds = new Set(gone);
-    let top = -1;
-    order.forEach((id, i) => {
-      if (own.has(id)) top = i;
-    });
-    const at = top < 0 ? order.length : top + 1, kept = (ids) => ids.filter((id) => !goneIds.has(id));
-    return [...kept(order.slice(0, at)), ...added, ...kept(order.slice(at))];
-  }
-
   // ---- the line
-  // What a slot with a fabric of its own does under the fabric chosen for its node: Choose later (null) leaves it none.
-  const takesText = (fabricId) => (fabricId === null ? 'will lose it' : 'will take this one too');
-
   // "3 blocks and 2 plain blocks go", "1 block goes"; null when none goes.
   function goneText({ droppedCopies, droppedPlains }) {
     const gone = [droppedCopies && countText(droppedCopies, 'block'), droppedPlains && countText(droppedPlains, 'plain block')].filter(Boolean);
     if (!gone.length) return null;
     return `${listText(gone)} ${droppedCopies + droppedPlains === 1 ? 'goes' : 'go'}`;
   }
-
-  // "1 block goes. 1 piece over the blocks stays where it is."
-  const sentences = (notes) => notes.map((note) => `${note}.`).join(' ');
 
   // The line's sentences: what the change overrides (fabrics, hand turns, holes), then what goes, then the loose pieces
   // over the blocks, which stay where they are.
@@ -915,27 +625,24 @@
   function placedGridChange(state, { grid, nextGrid, definition, ids, facts, isFabricOnly }) {
     const { centre } = state.layout, size = gridSize(nextGrid, definition), wasSize = gridSize(grid, definition);
     const isResized = size.w !== wasSize.w || size.h !== wasSize.h;
-    const sized = isResized ? { ...centre, ...Q.borders.centreSizeAfter(state, grid, wasSize, size) } : centre;
-    const tidy = Q.quiltEdits.withoutEmptyNodes(state.blocks, centre.grids.map((g) => (g === grid ? nextGrid : g)));
+    const sized = isResized ? { ...centre, ...Q.editCore.centreSizeAfter(state, grid, wasSize, size) } : centre;
+    const tidy = Q.editCore.withoutEmptyNodes(state.blocks, centre.grids.map((g) => (g === grid ? nextGrid : g)));
     const layout = { ...state.layout, centre: { ...sized, grids: tidy.grids } };
-    const sizeRefused = Q.borders.quiltTooBig(layout) || Q.borders.newPiecesRefusal(ids.added.length);
+    const sizeRefused = Q.editCore.quiltTooBig(layout) || Q.editCore.newPiecesRefusal(ids.added.length);
     if (sizeRefused) return sizeRefused;
     const order = gridOrderAfter(state.order, grid, { added: ids.added, gone: ids.gone.concat(tidy.gone) });
     const tree = { blocks: tidy.blocks, layout, order };
-    const tooMany = ids.added.length > ids.gone.length && Q.quiltEdits.countRefusal(Q.layout.view(tree, state.shapes), state);
+    const tooMany = ids.added.length > ids.gone.length && Q.editCore.countRefusal(Q.layout.view(tree, state.shapes), state);
     if (tooMany) return refusal(tooMany);
     const isGone = !tidy.grids.includes(nextGrid);
     const items = isGone ? [] : Q.layout.looseInCentre(state);
-    const overIds = Q.borders.looseOn(items, { left: nextGrid.left, top: nextGrid.top, ...size }).map((item) => item.piece.id);
+    const overIds = Q.editCore.looseOn(items, { left: nextGrid.left, top: nextGrid.top, ...size }).map((item) => item.piece.id);
     const notes = changeNotes({ ...facts, overCount: overIds.length });
-    return Q.quiltEdits.changeWith(state, {
+    return Q.editCore.changeWith(state, {
       tree, added: ids.added, line: sentences(isGone ? [...notes, GRID_GOES] : notes), pieceIds: overIds,
       ...(isFabricOnly ? { layout: false } : {}),
     });
   }
-
-  // The change of answers that change nothing, its line NO_CHANGE; a fabric edit, so a locked quilt reads it too.
-  const unchangedChange = (state) => Q.quiltEdits.changeWith(state, { layout: false, unchanged: true, line: NO_CHANGE, pieceIds: [] });
 
   // Change blocks (design §9.3): the grid laid again at the answers' counts, Setting and Layout, with their plain block
   // and setting triangle fabrics; a change, or { ok: false, message, pieceIds? }. Answers that change nothing make the
@@ -979,32 +686,6 @@
 
   const BLOCKS_STAY = 'Blocks stay in their grid: to move one on its own, click Unlink';
   const isLaidId = (id) => typeof id === 'string';
-  const isSquareBlock = (definition) => isSquare({ w: definition.width, h: definition.height });
-
-  // The turns a copy may take and still cover its cell in a grid of this arrangement, { from, step }: on point its 45°
-  // and each quarter turn from it, else a square block's quarter turns and any other block's half turns (§11 step 8).
-  function coveringTurns(arrangement, definition) {
-    if (arrangement === ON_POINT) return { from: ON_POINT_TURN, step: 90 };
-    return { from: 0, step: isSquareBlock(definition) ? 90 : 180 };
-  }
-
-  // The covering turn `rotation` is near, to within NEAR_ANGLE round the circle, as a copy's cell stores it; null when a
-  // copy at that turn leaves its cell. A mirror always covers it.
-  function coveringTurn(arrangement, definition, rotation) {
-    const { from, step } = coveringTurns(arrangement, definition);
-    const turn = Q.geo.normAngle(from + Math.round((rotation - from) / step) * step);
-    return areAnglesNear(rotation, turn) ? turn : null;
-  }
-
-  // The grid one block at this turn can be the copy of, { arrangement, rotation }: straight at a turn that covers a
-  // straight cell, else on point (a square block only); null at any other turn. A whole block pasted or duplicated, and
-  // a lone block of a v1 file, become a 1 × 1 grid by it.
-  function coveringGrid(definition, rotation) {
-    const straight = coveringTurn(STRAIGHT, definition, rotation);
-    if (straight !== null) return { arrangement: STRAIGHT, rotation: straight };
-    const onPoint = isSquareBlock(definition) ? coveringTurn(ON_POINT, definition, rotation) : null;
-    return onPoint === null ? null : { arrangement: ON_POINT, rotation: onPoint };
-  }
 
   // The copy a whole copy's pieces make once edited (in part order), { rotation, flipX, flipY }, its turn snapped to the
   // covering turn it is near; or the refusal of pieces that no longer make the block (RESHAPED) or leave its cell. A new
@@ -1147,243 +828,6 @@
   const ONE_BLOCK_AT_A_TIME = "Change one block's pieces at a time: the change is made in every linked block";
   const RESHAPED = 'Linked blocks keep their size and shape: to make them bigger, use Resize the quilt, or unlink them first.';
 
-  // True when `after` gives the piece a new shape, place, turn, mirror or size, read as Q.geo reads them. A new fabric
-  // or print placement is not a new pose.
-  const hasNewPose = (after, before) =>
-    after.shapeId !== before.shapeId || after.x !== before.x || after.y !== before.y ||
-    angleOf(after) !== angleOf(before) || flipOf(after.flipX) !== flipOf(before.flipX) ||
-    flipOf(after.flipY) !== flipOf(before.flipY) || Q.geo.pieceScale(after) !== Q.geo.pieceScale(before);
-
-  // The part a piece is when laid at this placement: lay read backwards, the placement known. Its id is the part's.
-  function partFromPiece(definition, part, piece, { x, y, rotation, flipX, flipY }) {
-    const [dx, dy] = Q.geo.rotateAround([piece.x - x, piece.y - y], [0, 0], -rotation);
-    return {
-      id: part.id,
-      shapeId: piece.shapeId,
-      x: Q.geo.round(flipX * dx + definition.width / 2),
-      y: Q.geo.round(flipY * dy + definition.height / 2),
-      rotation: Q.geo.normAngle(flipX * flipY * (angleOf(piece) - rotation)),
-      flipX: flipOf(piece.flipX) * flipX,
-      flipY: flipOf(piece.flipY) * flipY,
-      scale: Q.geo.pieceScale(piece),
-    };
-  }
-
-  // True when the part's outline, laid in its block's own frame, lies within the block's rectangle to within NEAR: its
-  // centre alone is not enough, as a 3″ square moved 1″ past the edge keeps its centre inside. A part on a shape the
-  // library lacks is never drawn, so it has nothing to leave the rectangle with.
-  function isInsideBlock(definition, part, shapes) {
-    const shape = shapes.find((s) => s.id === part.shapeId);
-    if (!shape) return true;
-    const box = Q.geo.bounds(Q.geo.pieceWorldPoints(part, shape));
-    return box.minX >= -NEAR && box.minY >= -NEAR && box.maxX <= definition.width + NEAR && box.maxY <= definition.height + NEAR;
-  }
-
-  // ---------------------------------------------------------------- copies, shapes and sizes
-  // What removing a shape from the library and Resize the quilt do to the definitions, for the changes Q.quiltEdits and
-  // Q.resizeDesign work out.
-
-  // The definitions without the parts cut from the shape, as removing it from the library leaves them; a definition left
-  // with no part is dropped. The definitions as given when none has a part cut from it.
-  function withoutShapeParts(blocks, shapeId) {
-    const isOfShape = (part) => part.shapeId === shapeId;
-    const holdsShape = (definition) => definition.parts.some(isOfShape);
-    if (!(blocks || []).some(holdsShape)) return blocks;
-    return blocks
-      .map((definition) => (holdsShape(definition) ? { ...definition, parts: definition.parts.filter((part) => !isOfShape(part)) } : definition))
-      .filter((definition) => definition.parts.length);
-  }
-
-  // The definitions at factor times their size, as Resize the quilt scales every piece: its parts' places rounded with
-  // Q.geo.round, their scales and the block's sides not, so every placed block stays intact, and a plain block or setting
-  // triangle sized by the block cuts as a part of the same size does.
-  function scaledDefinitions(blocks, factor) {
-    const placed = (length) => Q.geo.round(length * factor);
-    return blocks.map((definition) => ({
-      ...definition,
-      width: definition.width * factor,
-      height: definition.height * factor,
-      parts: definition.parts.map((part) => ({ ...part, x: placed(part.x), y: placed(part.y), scale: part.scale * factor })),
-    }));
-  }
-
-  // ---------------------------------------------------------------- opening
-  // A quilt file or saved quilt may come from anywhere, or from an older version whose edits know nothing of links. Its
-  // blocks are checked in four steps, as QUILT_FORMAT.md's Linked blocks section sets out: the definitions, then the
-  // links, then each placed block, then the definitions no placed block uses. Every lookup by an id from the file is a
-  // Map or a Set.
-
-  // Every id is read by the format's Identifier, as Q.store reads them; an id used as a key must also not name an
-  // object's prototype. Q.geo loads before this file.
-  const { isIdentifier, isPrototypeName, isPlainObject } = Q.geo;
-  const isOwnId = (id) => isIdentifier(id) && !isPrototypeName(id);
-
-  const isFlip = (value) => value === 1 || value === -1;
-  // A side that can be cut (Q.store.isCuttable, read when a quilt opens, as Q.store loads after this file): a thinner one
-  // lays its parts on a block of no size, and format 2 holds none.
-  const isSide = (n) => typeof n === 'number' && n <= LIMITS.side && Q.store.isCuttable(n);
-  const isPartScale = (n) => typeof n === 'number' && n > 0 && n <= Q.geo.MAX_PIECE_SCALE;
-  // The schema's rule: text of 1 to LIMITS.nameLength characters, one at least not a space. Kept as written; the Repeat
-  // dialog trims what is typed before it saves a name.
-  const isBlockName = (name) => typeof name === 'string' && isNameShortEnough(name) && /\S/.test(name);
-
-  // A part of a definition, its id not among partIds (the parts before it) and its shape among shapeIds.
-  const isPart = (part, partIds, shapeIds) =>
-    isPlainObject(part) && isOwnId(part.id) && !partIds.has(part.id) && shapeIds.has(part.shapeId) &&
-    Q.geo.isCoordinate(part.x) && Q.geo.isCoordinate(part.y) && Number.isFinite(part.rotation) &&
-    isFlip(part.flipX) && isFlip(part.flipY) && isPartScale(part.scale);
-
-  function arePartsUsable(parts, shapeIds) {
-    if (!Array.isArray(parts) || parts.length < 1 || parts.length > LIMITS.parts) return false;
-    const partIds = new Set();
-    for (const part of parts) {
-      if (!isPart(part, partIds, shapeIds)) return false;
-      partIds.add(part.id);
-    }
-    return true;
-  }
-
-  const isDefinition = (definition, shapeIds) =>
-    isPlainObject(definition) && isOwnId(definition.id) && isBlockName(definition.name) &&
-    isSide(definition.width) && isSide(definition.height) && arePartsUsable(definition.parts, shapeIds);
-
-  // Step 1: the definitions kept, by id, in their order. Only the first LIMITS.definitions entries of the list are read;
-  // a definition is kept whole or dropped whole, and an id is taken by the first definition kept with it.
-  function usableDefinitions(blocks, shapes) {
-    const kept = new Map();
-    if (!Array.isArray(blocks)) return kept;
-    const shapeIds = new Set(shapes.map((shape) => shape.id));
-    for (const definition of blocks.slice(0, LIMITS.definitions)) {
-      if (isDefinition(definition, shapeIds) && !kept.has(definition.id)) kept.set(definition.id, definition);
-    }
-    return kept;
-  }
-
-  // A piece's block field: exactly an id, a placed id and a part id, each an Identifier, the placed id not a prototype
-  // name (definition and part ids are looked up among those kept, which hold none).
-  const LINK_FIELDS = ['id', 'placed', 'part'];
-  const isLink = (link) =>
-    isPlainObject(link) && Object.keys(link).length === LINK_FIELDS.length &&
-    LINK_FIELDS.every((key) => hasOwn(link, key) && isIdentifier(link[key])) && !isPrototypeName(link.placed);
-
-  // Step 2: the pieces whose link names a kept definition and one of its parts, on the piece's own shape, grouped by
-  // placed block in drawing order: '<definition id>|<placed id>' to { definition, placedId, members }, each member
-  // { piece, part }. Every other piece with a block field of its own is unlinked: fates maps it to null.
-  function linkedGroups(pieces, definitions, fates) {
-    const partOf = partFinder(definitions), groups = new Map();
-    for (const piece of pieces) {
-      if (!hasOwn(piece, 'block')) continue;
-      const link = piece.block, definition = isLink(link) ? definitions.get(link.id) : undefined;
-      const part = definition && partOf(link.id, link.part);
-      if (!part || part.shapeId !== piece.shapeId) {
-        fates.set(piece, null);
-        continue;
-      }
-      const key = groupKey(link);
-      if (!groups.has(key)) groups.set(key, { definition, placedId: link.placed, members: [] });
-      groups.get(key).members.push({ piece, part });
-    }
-    return groups;
-  }
-
-  // Two placements agree when their centres lie within NEAR each way, their angles within NEAR_ANGLE round the circle,
-  // and their flips are the same.
-  const agrees = (a, b) =>
-    Math.abs(a.x - b.x) <= NEAR && Math.abs(a.y - b.y) <= NEAR && areAnglesNear(a.rotation, b.rotation) &&
-    a.flipX === b.flipX && a.flipY === b.flipY;
-
-  // A placement's cell: its centre and angle rounded to whole steps of the tolerances, the angle's steps running 0 to
-  // ANGLE_STEPS - 1 round the circle, and its flips. Two placements that agree lie in the same cell or next-door ones,
-  // the angle's last step being next door to its first: NEXT_DOOR is every step of one or none on x, y and the angle.
-  const ANGLE_STEPS = Math.round(360 / NEAR_ANGLE);
-  const ONE_STEP = [-1, 0, 1];
-  const NEXT_DOOR = ONE_STEP.flatMap((dx) => ONE_STEP.flatMap((dy) => ONE_STEP.map((da) => [dx, dy, da])));
-  const cellOf = (placement) => [Math.round(placement.x / NEAR), Math.round(placement.y / NEAR), Math.round(placement.rotation / NEAR_ANGLE) % ANGLE_STEPS];
-  const cellKey = ([x, y, a], { flipX, flipY }) => x + ',' + y + ',' + a + ',' + flipX + ',' + flipY;
-  const nearbyCellKeys = (placement) => {
-    const [x, y, a] = cellOf(placement);
-    return NEXT_DOOR.map(([dx, dy, da]) => cellKey([x + dx, y + dy, (a + da + ANGLE_STEPS) % ANGLE_STEPS], placement));
-  };
-
-  // The members of one placed id in buckets: each joins the earliest bucket whose first member's placement its own agrees
-  // with, searched in its cell and the next-door ones, or starts one. In time that grows with the members, not their
-  // square. Each bucket: { placement, order, members, firsts }, firsts its earliest member for each part id.
-  function bucketsOf(definition, members) {
-    const buckets = [], byCell = new Map();
-    for (const member of members) {
-      const placement = placementOf(definition, member.part, member.piece);
-      let bucket = null;
-      for (const key of nearbyCellKeys(placement)) {
-        for (const found of byCell.get(key) || []) {
-          if ((!bucket || found.order < bucket.order) && agrees(found.placement, placement)) bucket = found;
-        }
-      }
-      if (!bucket) {
-        bucket = { placement, order: buckets.length, members: [], firsts: new Map() };
-        buckets.push(bucket);
-        const key = cellKey(cellOf(placement), placement);
-        byCell.set(key, (byCell.get(key) || []).concat(bucket));
-      }
-      bucket.members.push(member);
-      if (!bucket.firsts.has(member.part.id)) bucket.firsts.set(member.part.id, member);
-    }
-    return buckets;
-  }
-
-  // Step 3 for one placed id. Its buckets are taken most distinct parts first, then by their first member's place in
-  // drawing order. A bucket whose earliest members cover every part and are intact is a placed block: the first keeps
-  // the placed id, each later one takes newPlacedId() (fates maps its members to it). Every other member is unlinked
-  // (fates maps it to null). True when the placed id still has a placed block.
-  function settlePlacedId({ definition, placedId, members }, newPlacedId, fates) {
-    const ranked = bucketsOf(definition, members).sort((a, b) => b.firsts.size - a.firsts.size || a.order - b.order);
-    let isPlaced = false;
-    for (const { members: bucketMembers, firsts } of ranked) {
-      const set = [...firsts.values()];
-      const isBlock = set.length === definition.parts.length && isIntact(definition, set.map((member) => member.piece));
-      const placed = isBlock && (isPlaced ? newPlacedId() : placedId);
-      for (const member of bucketMembers) {
-        if (!isBlock || firsts.get(member.part.id) !== member) fates.set(member.piece, null);
-        else if (placed !== placedId) fates.set(member.piece, placed);
-      }
-      isPlaced = isPlaced || isBlock;
-    }
-    return isPlaced;
-  }
-
-  const withoutBlocks = ({ blocks, ...rest }) => rest;
-
-  // Step 4: the quilt holding only the kept definitions whose ids are in placedIds, in their order, and no blocks key when
-  // there are none. The quilt as given when that is the list it holds.
-  function withPlacedDefinitions(quilt, definitions, placedIds) {
-    const kept = [...definitions.values()].filter((definition) => placedIds.has(definition.id));
-    const { blocks } = quilt;
-    if (!kept.length) return hasOwn(quilt, 'blocks') ? withoutBlocks(quilt) : quilt;
-    const isAsGiven = Array.isArray(blocks) && blocks.length === kept.length && kept.every((definition, i) => definition === blocks[i]);
-    return isAsGiven ? quilt : { ...quilt, blocks: kept };
-  }
-
-  // The quilt's blocks and the pieces' links as an open keeps them, with shapes the library the quilt opens with: the
-  // definitions it can use and that a placed block uses, and the links of placed blocks that are whole and intact, a
-  // second whole block on one placed id (an older version's paste) given a placed id of its own. { quilt, pieces }, each
-  // the one given when nothing in it changed, and each piece the one given when its link did not. Every piece that loses
-  // its link is counted in repairs.blockPiecesUnlinked; nothing else is.
-  function repairBlocks(quilt, pieces, shapes, repairs) {
-    if (!hasOwn(quilt, 'blocks') && !pieces.some((piece) => hasOwn(piece, 'block'))) return { quilt, pieces };
-    const definitions = usableDefinitions(quilt.blocks, shapes);
-    const fates = new Map();
-    const groups = linkedGroups(pieces, definitions, fates);
-    const newPlacedId = placedIdCounter([...groups.values()].map((group) => group.placedId));
-    const placedIds = new Set();
-    for (const group of groups.values()) {
-      if (settlePlacedId(group, newPlacedId, fates)) placedIds.add(group.definition.id);
-    }
-    for (const fate of fates.values()) if (fate === null) repairs.blockPiecesUnlinked += 1;
-    return {
-      quilt: withPlacedDefinitions(quilt, definitions, placedIds),
-      pieces: fates.size ? pieces.map((piece) => (fates.has(piece) ? relinked(piece, fates.get(piece)) : piece)) : pieces,
-    };
-  }
-
   Q.blocks = {
     LIMITS,
     NEAR,
@@ -1396,7 +840,7 @@
     blockTurnOf,
     nextBlockName,
     // Q.layoutChecks reads a stored block's name by the format's rule.
-    isBlockName,
+    isBlockName: Q.blockMath.isBlockName,
     hasRepeatablePiece,
     repeat,
     // Q.laying lays an on-point grid's cells and setting triangles by it, and each copy at its settled placement.
@@ -1440,6 +884,5 @@
     ONE_BLOCK_AT_A_TIME,
     withoutShapeParts,
     scaledDefinitions,
-    repairBlocks,
   };
 })((globalThis.Q = globalThis.Q || {}));

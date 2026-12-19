@@ -22,3 +22,5 @@ __pycache__/
 /docs/plans/
 /scripts/*
 !/scripts/run-browser-tests.mjs
+!/scripts/check-module-dag.mjs
+!/scripts/upgrade-v1-quilt.mjs

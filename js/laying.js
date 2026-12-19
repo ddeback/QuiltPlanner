@@ -9,7 +9,7 @@
 
   const ON_POINT = 'onPoint';
   // What a layout shape's name starts with: the word for what it lays (§7.6).
-  const PLAIN_WORD = 'Plain', SASHING_WORD = 'Sashing', CORNERSTONE_WORD = 'Cornerstone', BORDER_WORD = 'Border';
+  const PLAIN_WORD = 'Plain', SASHING_WORD = 'Sashing', CORNERSTONE_WORD = 'Cornerstone', BORDER_WORD = 'Border', MITRED_BORDER_WORD = 'Mitred border';
 
   const pose = (x, y, rotation) => ({ x, y, rotation, flipX: 1, flipY: 1, scale: 1 });
   const boxPose = ({ left, top, w, h }, rotation) => pose(Q.geo.round(left + w / 2), Q.geo.round(top + h / 2), rotation);
@@ -42,7 +42,7 @@
   // own when the counts change: the outer blocks lie on even ones, the blocks between them on odd ones.
   function onPointPlaces(grid, cellW, cellH) {
     const halfStep = (cellW * Math.SQRT2) / 2;
-    return Q.blocks.onPointLaying({ w: cellW }, grid).cells.map(({ placement: { x, y } }, index) => ({
+    return Q.blockMath.onPointLaying({ w: cellW }, grid).cells.map(({ placement: { x, y } }, index) => ({
       index, row: Math.round(y / halfStep) - 1, col: Math.round(x / halfStep) - 1,
       left: grid.left + x - cellW / 2, top: grid.top + y - cellH / 2, w: cellW, h: cellH,
     }));
@@ -56,7 +56,7 @@
   // flips, which are the truth (§7.4). It is settled as Repeat settled it, so its parts land where Repeat laid them.
   function copyPose(definition, place, { copy }) {
     const placement = { x: place.left + place.w / 2, y: place.top + place.h / 2, rotation: copy.rotation, flipX: copy.flipX, flipY: copy.flipY };
-    return Q.blocks.settledPlacement(definition, placement);
+    return Q.blockMath.settledPlacement(definition, placement);
   }
 
   // The plain blocks of the cells that hold one, keyed by cell index. Each is the size of its cell, rounded as Repeat
@@ -112,7 +112,7 @@
   function triangles(grid, d) {
     if (!grid.triangles) return [];
     const keys = triangleKeys(grid);
-    return Q.blocks.onPointLaying({ w: d / Math.SQRT2 }, grid).triangles.map(({ kind, size, x, y, rotation }, i) => ({
+    return Q.blockMath.onPointLaying({ w: d / Math.SQRT2 }, grid).triangles.map(({ kind, size, x, y, rotation }, i) => ({
       key: keys[i],
       shape: { type: kind.type, params: { size }, word: kind.word },
       pose: pose(Q.geo.round(grid.left + x), Q.geo.round(grid.top + y), rotation),
@@ -161,6 +161,21 @@
     ];
   }
 
+  // 45° mitred border strips round an inner frame width × height: four isosceles trapezoids meeting along the four 45°
+  // corner diagonals from (0, 0) to (b, b) and their mirrors.
+  function mitredBorderLaids(width, height, b) {
+    const fullWidth = Q.geo.round(width + 2 * b), fullHeight = Q.geo.round(height + 2 * b);
+    const horiz = { type: 'trapezoid', params: { top: width, bottom: fullWidth, h: b }, word: MITRED_BORDER_WORD, mitredBorder: true };
+    const vert = { type: 'trapezoid', params: { top: height, bottom: fullHeight, h: b }, word: MITRED_BORDER_WORD, mitredBorder: true };
+    const halfW = Q.geo.round(fullWidth / 2), halfH = Q.geo.round(fullHeight / 2), halfB = Q.geo.round(b / 2);
+    return [
+      ['left', { shape: vert, pose: pose(halfB, halfH, 90) }],
+      ['right', { shape: vert, pose: pose(Q.geo.round(b + width + b / 2), halfH, 270) }],
+      ['top', { shape: horiz, pose: pose(halfW, halfB, 180) }],
+      ['bottom', { shape: horiz, pose: pose(halfW, Q.geo.round(b + height + b / 2), 0) }],
+    ];
+  }
+
   // Where a length measured inside these borders lies on the quilt: v0.7's Add border moved every piece already there in
   // by the new border's width, rounding its place each time, so a place is rounded once per border. Rounding the widths'
   // sum once would put some strips of odd widths 0.0001″ off where v0.7.1 laid them (§12.3: nothing moves).
@@ -174,8 +189,10 @@
     let width = centre.width, height = centre.height;
     borders.forEach((border, i) => {
       const outside = borders.slice(i + 1), movedOut = (length) => inBorders(outside, length);
-      for (const [key, box] of borderBoxes(width, height, border.width)) {
-        const { shape, pose: laid } = laidRectangle(BORDER_WORD, box);
+      const entries = border.mitred === true
+        ? mitredBorderLaids(width, height, border.width)
+        : borderBoxes(width, height, border.width).map(([key, box]) => [key, laidRectangle(BORDER_WORD, box)]);
+      for (const [key, { shape, pose: laid }] of entries) {
         strips.push({ border: i, key, shape, pose: { ...laid, x: movedOut(laid.x), y: movedOut(laid.y) } });
       }
       width = Q.geo.round(width + 2 * border.width);
@@ -188,16 +205,19 @@
   // A layout shape (§7.6): a typed built-in that laid pieces are cut from, never in the library. Its id is its type and
   // sizes, rounded as built outlines are, so pieces of one outline share it. Its name is today's: the word for what it
   // lays (its type's own name when none is given) and its sizes, a square's as both sides, as a strip's are.
-  function layoutShape(type, params, word = Q.geo.SHAPE_TYPES[type].label) {
+  function layoutShape(type, params, word = Q.geo.SHAPE_TYPES[type].label, options = {}) {
     const sizes = Q.geo.SHAPE_TYPES[type].params.map((param) => params[param.key]);
     const nameSizes = type === 'square' ? [params.size, params.size] : sizes;
+    const mitredBorder = options.mitredBorder === true;
+    const prefix = Q.blockMath.LAYOUT_PREFIX + (mitredBorder ? 'mitred:' : '');
     return {
-      id: Q.layout.LAYOUT_PREFIX + type + ':' + sizes.map(Q.geo.round).join('x'),
+      id: prefix + type + ':' + sizes.map(Q.geo.round).join('x'),
       name: word + ' ' + nameSizes.map((size) => +size.toFixed(3)).join('×'),
       type,
       params,
       points: Q.geo.buildShape(type, params),
       layout: true,
+      ...(mitredBorder ? { mitredBorder: true } : {}),
     };
   }
 

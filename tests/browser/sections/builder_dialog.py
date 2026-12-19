@@ -35,8 +35,9 @@ LIBRARY = """(drawnL) => {
   const square = { id: 'sq', name: 'Square 4', type: 'square', params: { size: 4 }, points: Q.geo.buildShape('square', { size: 4 }) };
   const drawn = { id: 'drawn', name: 'Drawn L', type: 'custom', params: null, points: drawnL };
   const piece = { id: 'p0', shapeId: 'sq', x: 2, y: 2, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} };
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'Builder dialog', quilt: { width: 36, height: 36, gridSize: 1 },
-    shapes: [square, drawn], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], pieces: [piece] }));
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Builder dialog', quilt: { gridSize: 1 },
+    shapes: [square, drawn], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
+    layout: { centre: { width: 36, height: 36, pieces: [piece], grids: [] }, borders: [] }, order: ['p0'] }));
 }"""
 SQ, DRAWN = 0, 1  # the library's order
 

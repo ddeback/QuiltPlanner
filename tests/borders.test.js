@@ -363,7 +363,7 @@
     const fixture = (window.GATE_FIXTURES || {}).sashed;
     assert.ok(fixture, 'tests/run-page.py hands the page the sashed gate fixture');
     const { start, answers, saved } = fixture;
-    const opened = fx.v2({ name: start.name, quilt: { ...start.quilt }, shapes: start.shapes, fabrics: start.fabrics, pieces: start.pieces, locked: false });
+    const opened = fx.viewFile(start), savedView = fx.viewFile(saved);
     const repeated = fx.applied(opened, Q.blocks.repeat(opened, opened.pieces.map((p) => p.id), answers, ids()));
     const c = Q.borders.addSashing(repeated, { cols: 3, rows: 3, width: 2, cornerstones: true, fabricId: 'cream', cornerFabricId: 'navy' }, ids());
     assert.equal(c.ok, true, c.message);
@@ -372,8 +372,8 @@
       const { origin, block, id, shapeId, ...rest } = piece, shape = shapes.find((s) => s.id === shapeId);
       return { ...rest, id: /^k\d$/.test(id) ? id : 'new', part: block ? block.part : null, shape: shape && [shape.type, JSON.stringify(shape.params)] };
     };
-    assert.deepEqual([laid.quilt.width, laid.quilt.height, laid.quilt.snapStep], [saved.quilt.width, saved.quilt.height, saved.quilt.snapStep]);
-    assert.deepEqual(laid.pieces.map((p) => comparable(p, laid.shapes)), saved.pieces.map((p) => comparable(p, saved.shapes)));
+    assert.deepEqual([laid.quilt.width, laid.quilt.height, laid.quilt.snapStep], [savedView.quilt.width, savedView.quilt.height, savedView.quilt.snapStep]);
+    assert.deepEqual(laid.pieces.map((p) => comparable(p, laid.shapes)), savedView.pieces.map((p) => comparable(p, savedView.shapes)));
   });
 
   test('borders: loose pieces over the grid\'s cells are refused, and loose pieces beside it stay', () => {
@@ -889,7 +889,7 @@
   // The test page's store holding NINE repeated 3 × 3 and sashed 2″ (two undo steps), its snap step 1.
   function openSashedNine() {
     const nine = fx.nine();
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...nine, quilt: { ...nine.quilt, snapStep: 1 } }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
     const S = () => Q.store.state;
     assert.deepEqual(Q.quiltEdits.applyChange(Q.blocks.repeat(S(), S().pieces.map((p) => p.id), { name: '', across: 3, down: 3 }, Q.store.uid)), { applied: true });
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addSashing(S(), { cols: 3, rows: 3, width: 2, fabricId: 'cream', cornerstones: true, cornerFabricId: null }, Q.store.uid)), { applied: true });
@@ -927,7 +927,7 @@
   // any layout step: refused while locked, and undone only once the layout is unlocked.
   storeTest('borders: Change sashing: a Cornerstones tick on one row of blocks is refused while locked, and undone as a layout step', () => {
     const nine = fx.nine(), S = () => Q.store.state;
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...nine }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(nine)));
     assert.deepEqual(Q.quiltEdits.applyChange(Q.blocks.repeat(S(), S().pieces.map((p) => p.id), { name: '', across: 2, down: 1 }, Q.store.uid)), { applied: true });
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addSashing(S(), { cols: 2, rows: 1, width: 2, fabricId: 'cream', cornerstones: false, cornerFabricId: null }, Q.store.uid)), { applied: true });
     const tick = () => Q.borders.changeSashing(S(), gridOf(S()).id, { width: 2, cornerstones: true, fabricId: undefined, cornerFabricId: undefined }, Q.store.uid);
@@ -1245,7 +1245,7 @@
   // The test page's store holding NINE inside a 2″ border in Cream (one undo step), its snap step 1.
   function openBorderedNine() {
     const nine = fx.nine();
-    Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 1, ...nine, quilt: { ...nine.quilt, snapStep: 1 } }));
+    Q.store.importProjectFile(JSON.stringify(fx.v2File({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addBorder(Q.store.state, { width: 2, fabricId: 'cream' }, Q.store.uid)), { applied: true });
     return () => Q.store.state;
   }
@@ -1271,5 +1271,140 @@
     assert.deepEqual(Q.quiltEdits.applyChange(changed(S(), 0, { width: 3 })), { applied: false, reason: 'locked' });
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.removeBorder(S(), 0)), { applied: false, reason: 'locked' });
     assert.deepEqual(S().layout.borders.map((border) => border.width), [2]);
+  });
+
+  // ================================================================ R18c: 45° Mitred borders
+  test('mitred border: lays four 45° trapezoid strips with zero overlaps or gaps, toggles cleanly, and unlinks in place', () => {
+    const sq12 = fx.shape('square', { size: 12 }, 'sq12');
+    const base = fx.v2(fx.state({
+      shapes: [sq12],
+      fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
+      quilt: { width: 12, height: 24 },
+      pieces: [fx.at(sq12, 0, 0, { id: 'topSq', fabricId: 'navy' }), fx.at(sq12, 0, 12, { id: 'botSq', fabricId: 'navy' })],
+    }));
+
+    const add = Q.borders.addBorder(base, { width: 3, fabricId: 'cream', mitred: true }, ids());
+    assert.equal(add.ok, true, add.message);
+    assert.equal(add.tree.layout.borders[0].mitred, true);
+    const mitredState = fx.applied(base, add);
+    assert.deepEqual([mitredState.quilt.width, mitredState.quilt.height, mitredState.pieces.length], [18, 30, 6]);
+
+    const strips = mitredState.pieces.filter((p) => p.origin && p.origin.node === 'border:0');
+    assert.deepEqual(strips.map((p) => [p.origin.slot, p.rotation]), [['left', 90], ['right', 270], ['top', 180], ['bottom', 0]]);
+    for (const strip of strips) {
+      const shape = mitredState.shapes.find((s) => s.id === strip.shapeId);
+      assert.equal(shape.type, 'trapezoid');
+      assert.equal(shape.name.startsWith('Mitred border '), true);
+    }
+    assert.deepEqual(
+      Q.quiltChecks.run(mitredState, Q.cutPlan.settings(mitredState.quilt)).filter(Boolean),
+      [],
+      'zero overlaps or uncovered gaps at 45° corners'
+    );
+
+    // No-op when mitred is unchanged
+    const same = Q.borders.changeBorder(mitredState, 0, { width: 3, fabricId: undefined, mitred: true });
+    assert.deepEqual([same.ok, same.unchanged, same.line], [true, true, 'No change yet']);
+
+    // Toggling mitred is a layout change (not layout: false), so Q.quiltEdits.applyChange refuses it when locked
+    const mitreChange = Q.borders.changeBorder(mitredState, 0, { width: 3, fabricId: undefined, mitred: false });
+    assert.equal(mitreChange.ok, true);
+    assert.equal(mitreChange.layout === false, false, 'mitre toggle is a layout mutation');
+    const fabricOnlyMitre = Q.borders.changeBorder(mitredState, 0, { width: 3, fabricId: 'navy', mitred: true });
+    assert.equal(fabricOnlyMitre.layout, false, 'fabric-only change on mitred border stays allowed when locked');
+
+    // Override one strip's fabric, then toggle mitred off -> preserves slot IDs and per-strip fabric override
+    const leftId = strips[0].id;
+    const customStripState = fx.applied(mitredState, Q.quiltEdits.assignFabric(mitredState, [leftId], 'navy'));
+    const toButted = Q.borders.changeBorder(customStripState, 0, { width: 3, fabricId: undefined, mitred: false });
+    assert.equal(toButted.ok, true);
+    assert.equal('mitred' in toButted.tree.layout.borders[0], false);
+    const buttedState = fx.applied(customStripState, toButted);
+    assert.equal(buttedState.pieces.find((p) => p.id === leftId).fabricId, 'navy', 'per-strip fabric override preserved across mitre toggle');
+    assert.deepEqual(Q.quiltChecks.run(buttedState, Q.cutPlan.settings(buttedState.quilt)).filter(Boolean), []);
+
+    // Unlink mitred border promotes Mitred border trapezoid shapes to library without moving any corner
+    const cornersOf = (st) => st.pieces.map((p) => [p.id, Q.geo.pieceWorldPoints(p, st.shapes.find((s) => s.id === p.shapeId))]);
+    const unlinked = fx.applied(mitredState, Q.borders.unlinkBorder(mitredState, 0, ids()));
+    assert.equal(unlinked.layout.borders.length, 0);
+    assert.equal(unlinked.shapes.some((s) => s.layout), false, 'all border shapes promoted to library');
+    assert.deepEqual(cornersOf(unlinked), cornersOf(mitredState), 'every unlinked mitred border vertex stays in place');
+  });
+
+  test('mitred border: multi-border mitred and butted combinations toggle independently and unlink outer with inner', () => {
+    const sq12 = fx.shape('square', { size: 12 }, 'sq12');
+    const base = fx.v2(fx.state({
+      shapes: [sq12],
+      fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
+      quilt: { width: 12, height: 24 },
+      pieces: [fx.at(sq12, 0, 0, { id: 'topSq', fabricId: 'navy' }), fx.at(sq12, 0, 12, { id: 'botSq', fabricId: 'navy' })],
+    }));
+    const gen = ids();
+    const innerButted = fx.applied(base, Q.borders.addBorder(base, { width: 2, fabricId: 'cream', mitred: false }, gen));
+    const both = fx.applied(innerButted, Q.borders.addBorder(innerButted, { width: 3, fabricId: 'navy', mitred: true }, gen));
+    assert.deepEqual([both.quilt.width, both.quilt.height, both.layout.borders.length], [22, 34, 2]);
+    assert.deepEqual(both.layout.borders.map((b) => b.mitred === true), [false, true]);
+    assert.deepEqual(Q.quiltChecks.run(both, Q.cutPlan.settings(both.quilt)).filter(Boolean), []);
+
+    // Toggle inner to mitred -> outer stays mitred; toggle outer to butted -> inner stays mitred.
+    const bothMitred = fx.applied(both, Q.borders.changeBorder(both, 0, { mitred: true }));
+    assert.deepEqual(bothMitred.layout.borders.map((b) => b.mitred === true), [true, true]);
+    assert.deepEqual(Q.quiltChecks.run(bothMitred, Q.cutPlan.settings(bothMitred.quilt)).filter(Boolean), []);
+    const innerMitredOnly = fx.applied(bothMitred, Q.borders.changeBorder(bothMitred, 1, { mitred: false }));
+    assert.deepEqual(innerMitredOnly.layout.borders.map((b) => b.mitred === true), [true, false]);
+    assert.deepEqual(Q.quiltChecks.run(innerMitredOnly, Q.cutPlan.settings(innerMitredOnly.quilt)).filter(Boolean), []);
+
+    // Unlink outer (index 1) takes inner (index 0) too without moving any corner.
+    const cornersOf = (st) => st.pieces.map((p) => [p.id, Q.geo.pieceWorldPoints(p, st.shapes.find((s) => s.id === p.shapeId))]);
+    const unlinkChange = Q.borders.unlinkBorder(both, 1, gen);
+    assert.equal(unlinkChange.line, 'Borders 1 and 2 become plain pieces.');
+    const unlinked = fx.applied(both, unlinkChange);
+    assert.deepEqual([unlinked.layout.borders.length, unlinked.quilt.width, unlinked.quilt.height], [0, 22, 34]);
+    assert.deepEqual(cornersOf(unlinked), cornersOf(both), 'every unlinked vertex stays in place');
+  });
+
+  test('mitred border: unlinking promotes trapezoids without mitredBorder flag so they cut as templates', () => {
+    const sq12 = fx.shape('square', { size: 12 }, 'sq12');
+    const base = fx.v2(fx.state({
+      shapes: [sq12],
+      fabrics: [fx.fabric('Navy', 'navy')],
+      quilt: { width: 12, height: 12 },
+      pieces: [fx.at(sq12, 0, 0, { id: 'c1', fabricId: 'navy' })],
+    }));
+    const mitredState = fx.applied(base, Q.borders.addBorder(base, { width: 2, fabricId: 'navy', mitred: true }, ids()));
+    const laidShape = mitredState.shapes.find((s) => s.layout);
+    assert.equal(laidShape.mitredBorder, true);
+    assert.equal(Q.cutPlan.recipeFor(laidShape, 1, 0.25).mitredBorder, true, 'laid mitred border cuts as rotary strip');
+
+    const unlinked = fx.applied(mitredState, Q.borders.unlinkBorder(mitredState, 0, ids()));
+    const promoted = unlinked.shapes.filter((s) => s.type === 'trapezoid');
+    assert.ok(promoted.length > 0, 'promoted trapezoid shapes exist in library');
+    for (const shape of promoted) {
+      assert.equal('mitredBorder' in shape, false, 'promoted library trapezoid has no mitredBorder flag');
+      assert.equal('layout' in shape, false);
+      assert.equal(Q.cutPlan.recipeFor(shape, 1, 0.25).kind, 'template', 'promoted trapezoid cuts as a template');
+    }
+  });
+
+  storeTest('mitred border: locked layout refuses mitred toggle while fabric-only change applies and keeps mitred: true', () => {
+    const nine = fx.nine();
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(nine)));
+    const S = () => Q.store.state;
+    assert.deepEqual(
+      Q.quiltEdits.applyChange(Q.borders.addBorder(S(), { width: 2, fabricId: 'cream', mitred: true }, Q.store.uid)),
+      { applied: true }
+    );
+    assert.equal(S().layout.borders[0].mitred, true);
+    Q.store.setLocked(true);
+    assert.deepEqual(
+      Q.quiltEdits.applyChange(Q.borders.changeBorder(S(), 0, { mitred: false })),
+      { applied: false, reason: 'locked' }
+    );
+    assert.equal(S().layout.borders[0].mitred, true, 'mitred stays true after locked refusal');
+    assert.deepEqual(
+      Q.quiltEdits.applyChange(Q.borders.changeBorder(S(), 0, { fabricId: 'navy' })),
+      { applied: true }
+    );
+    assert.deepEqual([S().layout.borders[0].fabric, S().layout.borders[0].mitred], ['navy', true]);
   });
 })();

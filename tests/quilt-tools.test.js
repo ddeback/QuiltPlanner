@@ -595,4 +595,28 @@
     assert.equal(D('removeBorder', { quilt: {}, pieceIds: ['a'] }), 'Border removed. 1 piece now reaches outside the quilt — Ctrl+Z to undo');
     assert.equal(D('removeBorder', { quilt: {}, pieceIds: ['a', 'b'] }), 'Border removed. 2 pieces now reach outside the quilt — Ctrl+Z to undo');
   });
+
+  test('quilt-tools (R18c): borderLine and changeBorderLine describe 45° mitred border strips', () => {
+    const sq12 = fx.shape('square', { size: 12 }, 'sq12');
+    const base = fx.v2(fx.state({
+      shapes: [sq12],
+      fabrics: [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy')],
+      quilt: { width: 12, height: 12 },
+      pieces: [fx.at(sq12, 0, 0, { fabricId: 'cream' })],
+    }));
+    const addText = Q.quiltTools.borderText(base, '2', { mitred: true });
+    assert.equal(addText, 'Cut mitred strips 2½″ wide. The quilt becomes 16″ × 16″.');
+    let n = 0;
+    const mitredState = fx.applied(base, Q.borders.addBorder(base, { width: 2, fabricId: 'cream', mitred: true }, (p) => p + ++n));
+    const toggleOff = Q.quiltTools.changeBorderLine(mitredState, 0, { width: '2', fabricId: undefined, mitred: false });
+    assert.deepEqual([toggleOff.isRefusal, toggleOff.canApply, toggleOff.text], [false, true, 'Cut strips 2½″ wide.']);
+
+    // While layout is locked on a mitred border: toggling mitred refuses with LOCKED_LINE,
+    // while changing fabric only allows and keeps the mitred strip wording.
+    const lockedMitred = { ...mitredState, locked: true };
+    const lockedToggle = Q.quiltTools.changeBorderLine(lockedMitred, 0, { width: '2″', fabricId: 'cream', mitred: false });
+    assert.deepEqual(lockedToggle, refused(LOCKED_LINE));
+    const lockedFabric = Q.quiltTools.changeBorderLine(lockedMitred, 0, { width: '2″', fabricId: 'navy', mitred: true });
+    assert.deepEqual(lockedFabric, applicable('Cut mitred strips 2½″ wide.'));
+  });
 })();

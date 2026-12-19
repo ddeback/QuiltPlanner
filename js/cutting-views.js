@@ -1,0 +1,1145 @@
+/* Cutting guide row wording, page HTML, Sew-first step copy, side-panel cut lines, and settings checks.
+ * Pure functions; no DOM, no store. */
+(function (Q) {
+  'use strict';
+
+  const { esc } = Q.markup;
+  const {
+    WIDE_BACKING_LABEL,
+    FAT_QUARTER_AS_SOLD,
+    UNIT_WORDS,
+    isPrecutSquare,
+    EPS,
+    F,
+    leansLeft,
+    cutSizeText,
+    templateSize,
+    plural,
+    andList,
+    unitCount,
+    sizes,
+    yards,
+    offRuler,
+    isBindingRow,
+    isSewnRow,
+    outlineFinder,
+    widestBand,
+    stripSvg,
+  } = Q.cuttingSvg;
+  const isCuttingFirst = (choice) => Q.cutPlan.isCuttingFirst(choice);
+
+  const quantity = (value, unit) => (unit === 'yd' ? yards(value) : unitCount(value, unit));
+  // An amount to get, with "at least" when the amount needed is a minimum.
+  const figure = (value, amount) => (amount.atLeast ? 'at least ' : '') + quantity(value, amount.unit);
+  const needed = (amount) => figure(amount.value, amount);
+
+
+  // ---------------------------------------------------------------- row text
+
+  // The finished size as the guide words it: after "finish" in a row and after "finishes" in the side panel's cut line.
+  // Not for a template: its row words its size by templateSize, and its cut line gives none.
+  function finishedText(r) {
+    if (r.kind === 'rect' || r.name === 'parallelogram') return sizes(r.finished);
+    if (r.kind === 'square-cut') return F(r.finished[0]) + (r.diagonal === 'once' ? ' on the short sides' : ' on the long side');
+    if (r.name === 'half diamond') return F(r.finished[0]) + ' on the short sides';
+    if (r.name === 'half hexagon') return F(r.finished[0]) + ' on the short sides, ' + F(r.finished[1]) + ' on the long side';
+    return F(r.finished[0]) + ' on each side';
+  }
+
+  // Between a strip's name and its finished size. A half diamond exists at 60° only, so the 60° is words; its recipe
+  // angle is the ruler line it is cut along. A parallelogram's angle is in its cutting words only.
+  function stripAngleText(r) {
+    if (r.name === 'parallelogram') return '';
+    if (r.name === 'half diamond') return ' (from a 60° diamond)';
+    return ' (' + r.angle + '°)';
+  }
+
+  // A square's cut is one size; a rectangle's both.
+  const rectCutText = (r) => (r.name === 'square' ? F(r.cutW) : F(r.cutW) + ' × ' + F(r.cutH));
+
+  function cutText(row) {
+    const r = row.recipe;
+    if (r.kind === 'rect') return plural(row.count, r.name) + ', cut ' + rectCutText(r) + ' (finish ' + finishedText(r) + ')';
+    if (r.kind === 'square-cut') {
+      return plural(row.count, 'triangle') + ' from ' + plural(row.cuts, 'square') + ' ' + F(r.cutW) + ' (finish ' + finishedText(r) + ')';
+    }
+    if (r.kind === 'strip') return plural(row.count, r.name) + stripAngleText(r) + ', finish ' + finishedText(r);
+    return row.count + ' ' + r.name + ' ' + (row.count === 1 ? 'piece' : 'pieces') + ' (' + templateSize(r) + '): cut with a template';
+  }
+
+  const geeseText = (n) => plural(n, 'flying goose', 'flying geese');
+
+  // A fabric's name without the copy of its letter a pattern's key puts before it: B Navy, lettered B, is Navy (and a
+  // name that is the letter alone is nothing). Case-sensitive, and only the fabric's own letter: b Navy, Bravo and A Navy,
+  // lettered B, are left as they are, and so is a name that is no string (a quilt file's names are not repaired).
+  function nameAfterLetter(letter, name) {
+    if (typeof name !== 'string') return name;
+    if (name === letter) return '';
+    return name.startsWith(letter + ' ') ? name.slice(letter.length + 1) : name;
+  }
+
+  // A fabric in the guide's words: its letter, then its name after it.
+  function fabricWords(f) {
+    const rest = nameAfterLetter(f.letter, f.name);
+    return rest ? f.letter + ' ' + rest : f.letter;
+  }
+
+  // A fabric's letter in its <b class="cg-letter">, so the guide's letters stand in a column, and its name after it.
+  function letteredNameHtml(f) {
+    const rest = nameAfterLetter(f.letter, f.name);
+    return `<b class="cg-letter">${esc(f.letter)}</b>${rest ? ' ' + esc(rest) : ''}`;
+  }
+
+  // A partner of two fabrics' second fabric in the guide's sewing words.
+  const withFabricWords = (p) => fabricWords({ letter: p.withLetter, name: p.withName });
+
+  const hourglassText = (n) => plural(n, 'hourglass square');
+
+  // Fabrics named together: one by its letter and name, several by their letters alone (A, B and C).
+  const fabricsWords = (fabrics) => (fabrics.length === 1 ? fabricWords(fabrics[0]) : andList(fabrics.map((f) => f.letter)));
+
+  // "each with" when several bases have the same sewn on, "with" for one.
+  const withOn = (bases) => (bases > 1 ? 'each with ' : 'with ');
+
+  // The bases a row of corners is sewn on: "25 squares", "1 rectangle", "25 squares and 1 rectangle".
+  const basesText = (bases) => [[bases.squares, 'square'], [bases.rectangles, 'rectangle']].filter(([n]) => n > 0)
+    .map(([n, shape]) => plural(n, shape)).join(' and ');
+
+  // The words of a part that makes sets with its partners, after its cut: how many of what it makes (madeWords), and
+  // each partner's words after its count (partner).
+  const makesWithPartners = (madeWords, partner) => ({
+    use: (row) => ', for ' + madeWords(row.sewn.made) + partnersText(row.sewn, partner),
+    finish: (r) => sizes(r.finished),
+  });
+
+  // What a sewn part's row says after its cut, by kind and part: what its squares are for (use, from the row) and its
+  // finished size (finish, from the recipe). A goose's square makes the geese; a side's square makes their side triangles,
+  // in the goose's fabric. A three-fabric hourglass's shared fabric is sewn with the other two; another of its fabrics with
+  // the shared fabric, on two sides, and the remaining one, so a fabric shared in one and not in another never reads the
+  // same. A base has its corners sewn on; a corner square is sewn on its bases and finishes as a triangle.
+  const SEWN_WORDS = {
+    triangleSquares: { square: makesWithPartners((n) => plural(n, 'triangle square'), (p) => 'with ' + fabricWords(p)) },
+    hourglasses: { square: makesWithPartners(hourglassText, (p) => 'with ' + fabricWords(p)) },
+    threeFabricHourglasses: {
+      shared: makesWithPartners(hourglassText, (p) => 'with ' + fabricWords(p) + ' and ' + withFabricWords(p)),
+      other: makesWithPartners(hourglassText, (p) => 'with ' + fabricWords(p) + ' on two sides and ' + withFabricWords(p)),
+    },
+    geese: {
+      goose: makesWithPartners(geeseText, (p) => 'with side triangles of ' + fabricWords(p)),
+      side: makesWithPartners((n) => 'the side triangles of ' + geeseText(n), (p) => 'in ' + fabricWords(p)),
+    },
+    corners: {
+      base: {
+        use: (row) => ', ' + withOn(row.count) + plural(row.recipe.sewn.corners.count, 'corner') + ' of ' + fabricWords(row.sewn.partners[0]) + ' sewn on',
+        finish: (r) => sizes(r.finished),
+      },
+      corner: {
+        use: (row) => ', for the corners sewn on ' + basesText(row.sewn.bases) + ' of ' + fabricsWords(row.sewn.partners),
+        finish: (r) => F(r.finished[0]) + ' on the short sides',
+      },
+    },
+  };
+
+  // The size a sewn square or goose is trimmed to: one side for a square, both for a rectangle.
+  const trimmedSize = ([w, h]) => (w === h ? F(w) : sizes([w, h]));
+
+  // A sewn row's words where a row's cut words stand: its squares or rectangles and their cut, what they are for, and the
+  // finished size, after what they are trimmed to when they are cut to trim to size, whatever the kind. A spare is said
+  // here, by partner when there are several; its detail never repeats it.
+  function sewnText(row) {
+    const r = row.recipe, words = SEWN_WORDS[row.sewn.set][row.sewn.part];
+    const trimTo = r.sewn.trimmed ? 'trim to ' + trimmedSize(r.sewn.trimTo) + ', ' : '';
+    return plural(row.count, r.name) + ', cut ' + rectCutText(r) + words.use(row) + ' (' + trimTo + 'finish ' + words.finish(r) + ')';
+  }
+
+  function partnersText(s, partner) {
+    if (s.partners.length === 1) return ' ' + partner(s.partners[0]) + (s.spare ? ', ' + s.spare + ' spare' : '');
+    return ': ' + s.partners.map((p) => p.made + ' ' + partner(p) + (p.spare ? ' (' + p.spare + ' spare)' : '')).join(', ');
+  }
+
+  function handText(row) {
+    if (row.join) return ', joined';
+    if (!row.reversed) return '';
+    return row.recipe.kind === 'template' ? ', reversed: turn the template over' : ', reversed';
+  }
+
+  // The second ruler measure of the strips that have one: a parallelogram's slice width, a half hexagon's long side.
+  const SECOND_MEASURE = { parallelogram: 'slice width', 'half hexagon': 'long side' };
+
+  // Angled strips name the measure that is off the ruler; lead + advance is never printed.
+  function oddText(r) {
+    if (!r.odd) return '';
+    if (r.kind === 'strip') {
+      const second = SECOND_MEASURE[r.name], strip = offRuler(r.cutH, r.exactH), other = second && offRuler(r.spacing, r.exactSpacing);
+      if (strip && other) return ' — odd size: the exact strip, ' + F(r.exactH) + ', and ' + second + ', ' + F(r.exactSpacing) + ', are not ruler sizes';
+      if (other) return ' — odd size: the exact ' + second + ', ' + F(r.exactSpacing) + ', is not a ruler size';
+      return ' — odd size: the exact strip, ' + F(r.exactH) + ', is not a ruler size';
+    }
+    const exact = r.name === 'square' ? F(r.exactW) : F(r.exactW) + ' × ' + F(r.exactH);
+    return ' — odd size: the exact cut, ' + exact + ', is not a ruler size';
+  }
+
+  // A half diamond's strip is rounded up to the ruler: the extra lies on the long edge only, so the short sides finish exact.
+  function cutLargeText(r) {
+    return r.cutLarge ? ' — cut a little large: match the wide corners; the extra is on the long edge' : '';
+  }
+
+  // A triangle off the ruler has no exact cut: its square is cut a little large and trimmed after sewing.
+  function trimText(r) {
+    if (!r.trim) return '';
+    return ' — cut large and trim after sewing: the exact square is ' + F(r.exactW);
+  }
+
+  // A single strip is as long as its cuts, read up to the ruler. A giving row has no used width: its one strip is cut
+  // whole, since another row's cuts come from what is left of it (Call C-6).
+  const isOneStrip = (row) => row.strips === 1 && row.usedWidth !== null;
+  const oneStripText = (row) => '1 strip ' + F(row.stripHeight) + ' × ' + F(Q.cutPlan.roundUp(row.usedWidth, Q.cutPlan.eighthInch));
+  const stripsText = (row, length) => plural(row.strips, 'strip') + ' ' + F(row.stripHeight) + ' × ' + length;
+
+  // A giving row's one strip holds its own cuts and another row's, so it gives no count per strip.
+  function perStripText(row) {
+    if (!row.perStrip || (row.gives && row.strips === 1)) return '';
+    return ', ' + (row.recipe.kind === 'square-cut' ? plural(row.perStrip, 'square') : row.perStrip) + ' per strip';
+  }
+
+  // The cut is the whole precut: one to a strip, the strip as tall as the precut and the cut as wide as it. Only a
+  // square or rectangle, or a square cut into triangles, can be; a template never is.
+  function isWholePrecut(row, precut) {
+    const r = row.recipe;
+    if (r.kind !== 'rect' && r.kind !== 'square-cut') return false;
+    return row.perStrip === 1 && Math.abs(row.stripHeight - precut.length) <= EPS && Math.abs(Q.yardage.alongStrip(row) - precut.width) <= EPS;
+  }
+
+  // A charm or layer cake square is used as it is when the cut is the square (a triangle's square is then cut on the
+  // diagonal, which detailText adds); otherwise strips are cut from it.
+  function precutSquareText(row) {
+    const words = UNIT_WORDS[row.unit], precut = Q.yardage.units[row.unit];
+    if (isWholePrecut(row, precut)) {
+      const used = 'use ' + plural(row.strips, words.one, words.many);
+      if (row.recipe.kind !== 'rect') return used;
+      return used + (row.strips === 1 ? ' as it is' : ' as they are');
+    }
+    const source = precutSourceText(row, precut, words);
+    if (isOneStrip(row)) return oneStripText(row) + source;
+    return stripsText(row, F(row.width) + source) + perStripText(row);
+  }
+
+  // The squares a row's strips come from, each giving the whole strips it holds; nothing when its fabric's rows share
+  // their squares, since its section then says how to cut them.
+  function precutSourceText(row, precut, words) {
+    if (row.sharesPrecuts) return '';
+    if (isOneStrip(row)) return ' (from ' + words.withArticle + ')';
+    return ' (' + plural(Q.cutPlan.fitsAcross(precut.length, row.stripHeight), 'strip') + ' from each ' + words.one + ')';
+  }
+
+  // A fat quarter's strips run along its long side.
+  function fatQuarterText(row) {
+    const fatQuarter = UNIT_WORDS.fatQuarter.withArticle;
+    if (isOneStrip(row)) return oneStripText(row) + ' (from ' + fatQuarter + ')';
+    return stripsText(row, F(row.width) + ' (the long side of ' + fatQuarter + ')') + perStripText(row);
+  }
+
+  // By the yard, and from a jelly roll, whose strips are the width of their fabric.
+  function fabricWidthText(row) {
+    if (isOneStrip(row)) return oneStripText(row);
+    return stripsText(row, 'width of fabric') + perStripText(row);
+  }
+
+  function stripText(row) {
+    if (row.unit === 'fatQuarter') return fatQuarterText(row);
+    if (isPrecutSquare(row.unit)) return precutSquareText(row);
+    return fabricWidthText(row);
+  }
+
+  // Pieces sewn end to end lose two seam allowances a join; pieces that join longer than the cut are trimmed. A full
+  // strip is as long as the width the row is planned at: a fat quarter's or a jelly roll strip's, not the fabric width setting.
+  function joinText(row, settings) {
+    const j = row.join, cut = row.recipe.cutW, seams = j.pieces - 1;
+    const joined = j.fullStrips * row.width + (j.pieces - j.fullStrips) * j.endPiece - seams * 2 * settings.seam;
+    const pieces = j.fullStrips
+      ? 'sew ' + plural(j.fullStrips, 'full strip') + ' and 1 piece ' + F(j.endPiece) + ' end to end'
+      : 'cut ' + j.pieces + ' pieces ' + F(j.endPiece) + ' and sew them end to end';
+    const sewn = seams === 1 ? ' with a straight seam' : ' with straight seams';
+    const ending = joined > cut + EPS ? ', then trim to ' + F(cut) : ', ' + F(cut) + ' long when joined';
+    return 'for each piece, ' + pieces + sewn + ending;
+  }
+
+  // How a strip is cut into its pieces; '' for a strip the guide has no words for.
+  function angledText(row, settings) {
+    const r = row.recipe;
+    if (r.name === 'triangle') {
+      // Blunt-tip triangle rulers are made for a ¼″ seam.
+      const blunt = settings.seam === 0.25 ? ' With a blunt-tip 60° triangle ruler, cut the strip ¼″ narrower.' : '';
+      return 'cut with the ' + r.angle + '° line of a straight ruler, turning the ruler after each cut.' + blunt;
+    }
+    if (r.name === 'half diamond') return 'cut with the ' + r.angle + '° line of a straight ruler (not the 60° line), turning the ruler after each cut';
+    if (r.name === 'half hexagon') {
+      return 'trim the strip end at ' + r.angle + '°; from the sharp point measure ' + F(r.spacing) + ' along that edge and cut at ' + r.angle
+        + '° the other way; turn the strip around for the next one';
+    }
+    const slices = 'then cut slices ' + F(r.spacing) + ' wide, measured square to the angled edge';
+    if (r.name === 'diamond') return 'trim the strip end at ' + r.angle + '°, ' + slices;
+    if (r.name !== 'parallelogram') return '';
+    const lean = leansLeft(row) ? 'leaning left ( \\ )' : 'leaning right ( / )';
+    return 'open the strip flat, right side up, one layer; trim the end at ' + r.angle + '° ' + lean + ', ' + slices;
+  }
+
+  // ---------------------------------------------------------------- shared strips
+  // Shared cuts are counted in squares or rectangles, never triangles (Q.yardage.cutName): a giving row by gives.name, a
+  // taking row by its own recipe.
+
+  // Every cut of a taking row that has no strip of its own: 1 square, both squares, all 10 squares.
+  function everyCutText(n, name) {
+    if (n === 1) return plural(n, name);
+    return (n === 2 ? 'both ' : 'all ' + n + ' ') + name + 's';
+  }
+
+  // What a taking row cuts from what is left of its giving row's strips, then its own strips for the cuts it still needs.
+  function takenText(row) {
+    const t = row.takes, name = Q.yardage.cutName(row.recipe);
+    const where = t.aboveName ? ' in the ' + t.aboveName + ' row above' : ' in the row above';
+    const from = ' from what is left of ' + plural(t.ends, 'strip') + where;
+    if (row.strips === 0) return 'cut ' + everyCutText(t.cuts, name) + from;
+    return 'cut ' + plural(t.cuts, name) + from + '; for the other ' + (row.cuts - t.cuts) + ': ' + stripText(row);
+  }
+
+  // A square names its cut size once; a rectangle its cut as cutText does, the longer side first (unless directional,
+  // which keeps cutW × cutH in print-space order).
+  const givenCutText = (g) => cutSizeText(g.name, g.cutW, g.cutH, g.directional);
+
+  // The cuts given from what is left of `strips` strips, trimmed first to the cuts' height when one row of them fits across.
+  function givenCutsText(g, n, strips) {
+    const cut = 'cut ' + plural(n, g.name) + ' ' + givenCutText(g);
+    if (g.trimTo === null) return cut;
+    return 'trim ' + (strips > 1 ? 'each ' : 'its ') + F(g.endH) + ' side to ' + F(g.trimTo) + ', then ' + cut;
+  }
+
+  function oneGiveText(g, isOnlyStrip, targetText, fullStripMode) {
+    const parts = [];
+    const leftOf = (strips, size) => 'what is left of ' + (isOnlyStrip ? 'the strip' : strips) + ' (' + size + '): ';
+    if (g.lastEnd) parts.push(leftOf('the last strip', sizes([g.lastEndW, g.endH])) + givenCutsText(g, g.lastEnd, 1));
+    if (g.fullEnds) {
+      const each = g.fullEnds > 1 ? ' each' : '';
+      const stripsLabel = fullStripMode === 'other'
+        ? (g.fullEnds === 1 ? 'another strip' : g.fullEnds + ' other strips')
+        : fullStripMode === 'same'
+          ? (g.fullEnds === 1 ? 'that strip' : 'those ' + g.fullEnds + ' strips')
+          : plural(g.fullEnds, 'strip');
+      parts.push(leftOf(stripsLabel, sizes([g.endW, g.endH]) + each) + givenCutsText(g, g.cuts - g.lastEnd, g.fullEnds));
+    }
+    return parts.join('; and ') + targetText;
+  }
+
+  // What is left of a giving row's strips and the cuts it gives the row (or rows) below: from the last strip first,
+  // then from full strips. A row with one strip calls it "the strip", full or not.
+  function givingText(row) {
+    const isOnlyStrip = row.strips === 1;
+    if (!row.moreGives || !row.moreGives.length) return oneGiveText(row.gives, isOnlyStrip, ' for the row below', 'first');
+    const all = Q.yardage.givesOfRow(row);
+    let prevFullEnd = -1;
+    return all.map((g, i) => {
+      const start = g.fullStart || 0;
+      const onOtherFull = i > 0 && g.fullEnds > 0 && start > 0 && start > prevFullEnd;
+      const onSameFull = i > 0 && g.fullEnds > 0 && prevFullEnd >= 0 && start <= prevFullEnd;
+      if (g.fullEnds > 0) prevFullEnd = Math.max(prevFullEnd, start + g.fullEnds - 1);
+      const prefix = i > 0 && !(onOtherFull && g.lastEnd === 0) ? 'then ' : '';
+      const target = i === 0 ? ' for the row below' : ' for the ' + givenCutText(g) + ' ' + g.name + ' row below';
+      const fullStripMode = onOtherFull ? 'other' : onSameFull ? 'same' : 'first';
+      return prefix + oneGiveText(g, isOnlyStrip, target, fullStripMode);
+    }).join('; ');
+  }
+
+  // The Sew first section's heading, which a sewn row's detail sends the quilter to, and the section's id on screen.
+  const SEW_FIRST = 'Sew first', SEW_FIRST_ID = 'cg-sew-first';
+  const SEE_SEW_FIRST = 'see ' + SEW_FIRST;
+
+  // Where a sewn row's squares go: to Sew first, sewn there before or instead of being cut on the diagonal.
+  const sewnDetailText = (r) => (r.sewn.cutAfter ? 'sewn first, not cut on the diagonal: ' : 'sewn first: ') + SEE_SEW_FIRST;
+
+  // On screen Sew first in a sewn row's detail is a button that reads as a link and takes the quilter to the section. It
+  // has no address to open elsewhere, and carries its row's key (data-see), so a redraw finds the same row's button
+  // again. On paper the words stay plain.
+  const sewFirstButtonHtml = (row, text) => esc(text).replace(SEE_SEW_FIRST,
+    'see <button type="button" class="cg-see" data-see="' + esc(row.key) + '">' + SEW_FIRST + '</button>');
+
+  // The parts in Call C-8's order: what the row takes, its own strips, its diagonal or sewn, angled, template and spare
+  // words, then what it gives.
+  function detailText(row, settings) {
+    const r = row.recipe;
+    if (row.tooBig) return 'Too big for the fabric width: work this one out by hand. The amount allows ' + F(row.lengthUsed) + ' of length.';
+    const parts = [row.takes ? takenText(row) : stripText(row)];
+    if (row.join) parts.push(joinText(row, settings));
+    if (r.mitredBorder) parts.push('includes extra length to mitre the 45° corners');
+    if (r.kind === 'square-cut') parts.push('cut each square ' + r.diagonal + ' on the diagonal');
+    if (r.sewn) parts.push(sewnDetailText(r));
+    const cutting = r.kind === 'strip' ? angledText(row, settings) : '';
+    if (cutting) parts.push(cutting);
+    if (r.kind === 'template') parts.push('each patch fits ' + F(r.cutW) + ' × ' + F(r.cutH) + ' including the ' + F(settings.seam) + ' seam allowance');
+    if (r.kind !== 'strip' && row.spare > 0) parts.push(row.spare + ' spare');
+    if (row.gives) parts.push(givingText(row));
+    return parts.join('; ');
+  }
+
+  function rowText(row, settings) {
+    if (isBindingRow(row)) return bindingText(row);
+    const r = row.recipe;
+    return { main: (r.sewn ? sewnText(row) : cutText(row)) + handText(row) + oddText(r) + cutLargeText(r) + trimText(r), detail: detailText(row, settings) };
+  }
+
+  // A binding strip is cut on the straight grain; the guide does not plan a bias binding.
+  const BINDING_GRAIN = 'cut straight across the fabric, not on the bias';
+
+  // The binding's strips in the guide's own words for its unit (× width of fabric; × 20″ from a fat quarter). Their
+  // count already allows for the diagonal seams that join them (Q.yardage.binding).
+  function bindingText(row) {
+    const joined = row.strips > 1 ? ', joined into one length with diagonal seams (the seams are allowed for)' : '';
+    return { main: 'Binding: ' + stripText(row) + joined, detail: BINDING_GRAIN };
+  }
+
+
+  // ---------------------------------------------------------------- page
+  const isCountedIn = (guide, unit) => guide.fabrics.some((f) => f.amount.unit === unit);
+  const hasButtedJoinedRow = (guide) => guide.fabrics.some((f) => f.rows.some((row) => row.join && !(row.recipe && row.recipe.mitredBorder)));
+  const hasGivingRow = (guide) => guide.fabrics.some((f) => f.rows.some((row) => row.gives));
+
+  function headerHtml(guide, state) {
+    const s = guide.settings, q = state.quilt, fq = Q.yardage.units.fatQuarter;
+    return `<header class="cg-head">
+        <h1>${esc(state.name)} <small>${F(q.width)} × ${F(q.height)}</small></h1>
+        <p>Cut sizes include a ${F(s.seam)} seam allowance. Amounts assume ${F(s.width)} of usable fabric width.</p>${isCountedIn(guide, 'fatQuarter') ? `
+        <p>Fat quarters are counted at ${F(fq.length)} × ${F(fq.width)} usable (they are sold as ${FAT_QUARTER_AS_SOLD}): measure yours before you cut.</p>` : ''}
+        ${s.copies > 1 ? `<p>Amounts are for ${s.copies} copies of this design.</p>` : ''}
+        <p>These are estimates: check them before you cut.</p>
+      </header>`;
+  }
+
+  // A pack fabric's count is its whole amount, so its cuts show no length.
+  function cutsUseText(amount) {
+    if (amount.unit === 'yd') return F(amount.usedInches);
+    if (amount.unit === 'fatQuarter') return F(amount.usedInches) + ' of ' + F(Q.yardage.units.fatQuarter.width) + ' strips';
+    return '—';
+  }
+
+  // When buying each fabric's packs on its own comes to more than mixing them, the line gives both figures.
+  function packText(p) {
+    const all = UNIT_WORDS[p.unit].packName + ': ' + unitCount(p.pieces, p.unit) + ' in all', mixed = plural(p.packs, 'pack') + ' of ' + p.perPack;
+    if (p.apart > p.packs) return all + ': ' + mixed + ' if mixed, ' + p.apart + ' if each fabric comes from its own packs';
+    return all + ', ' + mixed;
+  }
+
+  // One line per pack type across the table, with no HAVE or BUY box.
+  const packRowsHtml = (guide) => guide.packs.map((p) => `<tr class="cg-pack"><td colspan="5">${esc(packText(p))}</td></tr>`).join('');
+
+  // How NEEDED is worked out for each way a fabric on the page is counted; backing and binding are always by the yard.
+  function legendText(guide) {
+    const s = guide.settings, squaring = F(Q.yardage.squaringInches), units = Q.yardage.units;
+    // At 0% the percentage never beats the squaring allowance, so only the allowance is named.
+    const byTheYard = s.waste === 0
+      ? 'NEEDED adds ' + squaring + ' to what the cuts use.'
+      : 'NEEDED adds ' + s.waste + '% to what the cuts use, or ' + squaring + ' when that is more.';
+    // A quilt that shares no strip keeps the sentence it always had (Call C-5).
+    const ownStrips = hasGivingRow(guide)
+      ? 'Each cut size has its own strips, except where a row says to cut from what is left of the strips in the row above.'
+      : 'Each cut size has its own strips, so a few small cuts can need more fabric than they seem to.';
+    const sentences = [ownStrips,
+      guide.fabrics.every((f) => f.amount.unit === 'yd') ? byTheYard : 'For fabric by the yard, ' + byTheYard];
+    if (isCountedIn(guide, 'fatQuarter')) {
+      sentences.push('Fat-quarter counts include the ' + s.waste + '% and are rounded up to whole fat quarters; no ' + squaring + ' is added.');
+    }
+    if (guide.packs.length) {
+      sentences.push('Packs differ by maker (' + units.charm.perPack + ' squares or ' + units.jellyRoll.perPack + ' strips is common): count the pieces in yours.',
+        'Precuts are counted at full size with no trimming room (measure pinked edges from the peaks), and nothing extra is added.');
+    }
+    // A border strip's piece names its border (origin.node 'border:N'), but the cut plan does not read where a piece came
+    // from, so a non-mitred joined row stands in for a butted border; the words also hold when it is joined sashing.
+    if (hasButtedJoinedRow(guide)) {
+      sentences.push('If a joined strip is a border, it is counted with butted corners: each strip ends square against the next.',
+        'To mitre the corners instead (a 45° seam at each corner), cut every strip as long as that border\'s outer edge, plus 3″, and buy for that extra length.');
+    }
+    return sentences.join(' ');
+  }
+
+  const usedAndNeededCellsHtml = (uses, need) => `<td class="num">${esc(uses)}</td>
+          <td class="num">${esc(need)}</td>`;
+
+  // Batting has no CUTS USE figure: its size takes both columns, so the two number columns share its width instead
+  // of NEEDED growing alone and squeezing the first column on a phone.
+  const spanningCellHtml = (figure) => `<td class="num" colspan="2">${esc(figure)}</td>`;
+
+  // The HAVE and BUY boxes a supply line is written in by hand.
+  const BOX_CELLS_HTML = `
+          <td><span class="cg-box"></span></td>
+          <td><span class="cg-box"></span></td>`;
+
+  // A line counted in another keeps the table's five columns, with nothing to fill in.
+  const EMPTY_CELLS_HTML = `<td class="num"></td>
+          <td class="num"></td>
+          <td></td>
+          <td></td>`;
+
+  // cellsHtml: the four cells after the name.
+  const supplyRowHtml = (cls, name, note, cellsHtml) => `<tr class="${cls}">
+          <td>${esc(name)}${note ? `<small class="cg-note">${esc(note)}</small>` : ''}</td>
+          ${cellsHtml}
+        </tr>`;
+
+  // Names the extra left on the two sides, since only the quilter can say whether that is enough to baste.
+  const fewerBackingText = (fewer) => (fewer
+    ? '; or ' + plural(fewer.panels, 'length') + ' of ' + F(fewer.panelLength) + ' (' + yards(fewer.yards) + ') if ' + F(fewer.extraEachSide) + ' extra on two sides is enough'
+    : '');
+
+  // The packaged size is a note, not the NEEDED figure: makers' sizes differ.
+  const battingNote = (batting) => (batting.size ? batting.size.name + ' size (' + sizes([batting.size.w, batting.size.h]) + ') covers it; sizes differ by maker' : '');
+  const battingNeeded = (batting) => 'at least ' + F(batting.w) + ' × ' + F(batting.h);
+
+  // The fabric whose amount holds the binding (build's bindingFabricId), or undefined when the binding has its own line.
+  const bindingCountedIn = (guide) => (guide.bindingFabricId === null ? undefined : guide.fabrics.find((f) => f.fabricId === guide.bindingFabricId));
+
+  // The binding counted in a fabric is in that fabric's amount, so its own line says where and has no figure or box.
+  // Otherwise the line has its strips and its amount, as today.
+  function bindingLineHtml(guide) {
+    const b = guide.finishing.binding;
+    const counted = bindingCountedIn(guide);
+    if (counted) return supplyRowHtml('', 'Binding', 'counted in ' + fabricWords(counted) + '; ' + BINDING_GRAIN, EMPTY_CELLS_HTML);
+    return supplyRowHtml('', 'Binding', plural(b.strips, 'strip') + ' ' + F(b.stripWidth) + '; ' + BINDING_GRAIN,
+      usedAndNeededCellsHtml(F(b.inches), yards(b.yards)) + BOX_CELLS_HTML);
+  }
+
+  // finishing.backing holds one best option per fabric width, so no option prints twice; wide backing
+  // is offered only when it needs fewer yards than the quilter's own width.
+  function finishingRowsHtml(guide) {
+    const f = guide.finishing, s = guide.settings;
+    if (!f) return '';
+    const std = f.backing.standard, wide = f.backing.wide;
+    const backingNote = plural(std.panels, 'length') + ' of ' + F(std.panelLength) + ', ' + F(s.width) + ' wide' + fewerBackingText(f.backing.fewer) +
+      (wide.yards < std.yards ? '; or ' + yards(wide.yards) + ' of ' + WIDE_BACKING_LABEL : '');
+    return supplyRowHtml('cg-finishing', 'Backing (' + F(s.backingExtra) + ' extra each side)', backingNote,
+      usedAndNeededCellsHtml(F(std.inches), yards(std.yards)) + BOX_CELLS_HTML) +
+      bindingLineHtml(guide) +
+      supplyRowHtml('', 'Batting', battingNote(f.batting), spanningCellHtml(battingNeeded(f.batting)) + BOX_CELLS_HTML);
+  }
+
+  // ---------------------------------------------------------------- HAVE and BUY
+  // The id the refusal line has, which a refused HAVE box names in aria-describedby.
+  const HAVE_MESSAGE_ID = 'cg-have-msg';
+  const OFFCUTS_TEXT = 'HAVE counts one length of fabric at full width: smaller pieces and offcuts do not add up to yards.';
+
+  // The amount on hand as the box shows it: by the yard as the guide writes amounts (1½), in pieces a count.
+  const haveText = (f) => (f.have === null ? '' : f.amount.unit === 'yd' ? Q.cutPlan.formatEighths(f.have) : String(f.have));
+
+  // A text box with its unit after it: yd, or the unit's word for many. refused: this box was refused last.
+  function haveBoxHtml(f, refused) {
+    const byYard = f.amount.unit === 'yd';
+    const invalid = refused ? ` aria-invalid="true" aria-describedby="${HAVE_MESSAGE_ID}"` : '';
+    return `<span class="cg-have"><input type="text" class="cg-have-box" data-have="${esc(f.fabricId)}" value="${esc(haveText(f))}" inputmode="${byYard ? 'decimal' : 'numeric'}" autocomplete="off" aria-label="${esc('On hand: ' + f.name)}"${invalid}><span class="cg-unit">${byYard ? 'yd' : UNIT_WORDS[f.amount.unit].many}</span></span>`;
+  }
+
+  // On screen a fabric's HAVE is a box and BUY what is left to buy; No fabric yet has nothing on hand to count. On paper
+  // HAVE is the amount, or the boxes to fill in by hand when nothing is on hand. page: guideHtml's { print, refusal }.
+  function haveAndBuyCellsHtml(f, page) {
+    if (page.print) return f.have === null ? BOX_CELLS_HTML : `<td>${esc(quantity(f.have, f.amount.unit))}</td><td>${esc(f.buy.text)}</td>`;
+    if (f.fabricId === null) return '<td></td><td></td>';
+    const refused = page.refusal !== null && page.refusal.fabricId === f.fabricId;
+    return `<td>${haveBoxHtml(f, refused)}</td><td>${esc(f.buy.text)}</td>`;
+  }
+
+  // The line that says why a HAVE box was refused; empty, and so hidden, until one is.
+  const refusalLineHtml = (refusal) => `
+      <p class="cg-have-msg" id="${HAVE_MESSAGE_ID}" role="status">${refusal ? esc(refusal.message) : ''}</p>`;
+
+  function fabricRowHtml(f, page) {
+    return `<tr>
+          <td>${letteredNameHtml(f)}${f.warn ? ' <span class="cg-warn" title="See CHECK BEFORE YOU CUT">⚠</span>' : ''}</td>
+          <td class="num">${cutsUseText(f.amount)}</td>
+          <td class="num">${needed(f.amount)}</td>
+          ${haveAndBuyCellsHtml(f, page)}
+        </tr>`;
+  }
+
+  // No <thead> here: guideHtml keeps the only <thead> for the printed header. page: guideHtml's { print, refusal }.
+  function fabricTableHtml(guide, page) {
+    const rows = guide.fabrics.map((f) => fabricRowHtml(f, page)).join('');
+    return `<table class="cg-table">
+        <tr><th scope="col">FABRIC</th><th scope="col" class="num">CUTS USE</th><th scope="col" class="num">NEEDED</th><th scope="col">HAVE</th><th scope="col">BUY</th></tr>
+        ${rows}${packRowsHtml(guide)}${finishingRowsHtml(guide)}
+      </table>${page.print ? '' : refusalLineHtml(page.refusal)}
+      <p class="cg-legend">${legendText(guide)}</p>${isCountedIn(guide, 'yd') ? `
+      <p class="cg-legend">${OFFCUTS_TEXT}</p>` : ''}${guide.finishingNote ? `
+      <p class="cg-legend">${guide.finishingNote}</p>` : ''}`;
+  }
+
+  // ---------------------------------------------------------------- to buy
+  // A fabric's line, when it has something to buy, or may have: its letter, its name and BUY's figure.
+  function fabricBuyLines(f) {
+    const label = fabricWords(f) + ': ';
+    if (f.buy.toBuy > 0) return [label + figure(f.buy.toBuy, f.amount)];
+    if (f.amount.atLeast && f.have !== null) return [label + 'may be enough (the amount needed is a minimum)'];
+    return [];
+  }
+
+  // Backing, the binding when it has its own line, and batting, at their needed amounts; none at Make over 1.
+  function finishingBuyLines(guide) {
+    const f = guide.finishing;
+    if (!f) return [];
+    const binding = bindingCountedIn(guide) ? [] : ['Binding: ' + yards(f.binding.yards)];
+    return ['Backing: ' + yards(f.backing.standard.yards), ...binding, 'Batting: ' + battingNeeded(f.batting)];
+  }
+
+  // What is left to buy, on screen and on paper.
+  function toBuyHtml(guide) {
+    const fabricLines = guide.fabrics.flatMap(fabricBuyLines), lines = [...fabricLines, ...finishingBuyLines(guide)];
+    return `<section class="cg-buy">
+        <h2>TO BUY</h2>
+        <p>A fabric with nothing under HAVE is counted in full.</p>${fabricLines.length ? '' : `
+        <p>You have enough of every fabric.</p>`}${lines.length ? `
+        <ul>${lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
+      </section>`;
+  }
+
+  function swatchHtml(fabric, state, swatchStyle) {
+    const f = fabric.fabricId === null ? null : state.fabrics.find((x) => x.id === fabric.fabricId);
+    return f ? `<i class="mini-swatch" style="${esc(swatchStyle(f))}"></i>` : '<i class="mini-swatch empty"></i>';
+  }
+
+  function fabricHeadingHtml(fabric, state, swatchStyle) {
+    const rest = nameAfterLetter(fabric.letter, fabric.name);
+    const dir = fabric.directional ? ' <span class="cg-dir">Directional</span>' : '';
+    return `<h2><b class="cg-letter">${esc(fabric.letter)}</b> <span class="cg-name">${rest ? esc(rest) : ''}</span> ${swatchHtml(fabric, state, swatchStyle)}${dir}</h2>`;
+  }
+
+  // A row's tick and detail, on screen or on paper: boxHtml(row, name, detailId) writes the tick, detailId(fabricIndex,
+  // rowIndex) is the id of the row's detail for the box to be described by ('' for none), and detailHtml(row, text)
+  // writes the detail's text.
+  // On screen a row's tick is a checkbox named by the row's text, which carries the row's key; the row itself does not.
+  // A row whose count has changed is described by its detail, which says what the count was. The detail's id comes from
+  // the row's place on the page, never from its key, which a quilt file writes.
+  const SCREEN_ROW = {
+    boxHtml: (row, name, detailId) => `<input type="checkbox" class="cg-tick" data-row="${esc(row.key)}" aria-label="${esc(name)}"${
+      detailId ? ` aria-describedby="${detailId}"` : ''}${row.tick.ticked ? ' checked' : ''}>`,
+    detailId: (fabricIndex, rowIndex) => 'cg-was-' + fabricIndex + '-' + rowIndex,
+    detailHtml: (row, text) => (isSewnRow(row) ? sewFirstButtonHtml(row, text) : esc(text)),
+  };
+  // On paper a tick is a glyph, so it prints with background graphics off; there is no box to describe, and no link.
+  const PAPER_ROW = {
+    boxHtml: (row) => `<span class="cg-tick">${row.tick.ticked ? '✓' : ''}</span>`,
+    detailId: () => '',
+    detailHtml: (row, text) => esc(text),
+  };
+  // A tick saved at another count says what that count was.
+  const changedCountText = (tick) => (tick.saved !== null && !tick.ticked ? ' (count changed: was ' + tick.saved + ')' : '');
+
+  // A row that takes names the row above in its words, so on paper its li carries the class that keeps it on that row's page.
+  const takesClass = (row) => (row.takes ? ' class="cg-takes"' : '');
+
+  // medium: SCREEN_ROW or PAPER_ROW, how a row's tick and detail are drawn. The row's strip picture comes last, under its
+  // text, on screen and on paper alike.
+  function rowItemsHtml(fabric, guide, outlineOf, medium) {
+    const fabricIndex = guide.fabrics.indexOf(fabric), widest = widestBand(guide);
+    return fabric.rows.map((row, rowIndex) => {
+      const t = rowText(row, guide.settings), changed = changedCountText(row.tick);
+      const detailId = changed ? medium.detailId(fabricIndex, rowIndex) : '';
+      return `<li${takesClass(row)}>${medium.boxHtml(row, t.main, detailId)}<span class="cg-main">${outlineOf(row)}${esc(t.main)}</span><span class="cg-detail"${
+        detailId ? ` id="${detailId}"` : ''}>${medium.detailHtml(row, t.detail + changed)}</span>${stripSvg(row, widest)}</li>`;
+    });
+  }
+
+  // How many rows are ticked, above the first fabric section, with Clear ticks on screen while a saved tick matches a
+  // row. On paper it shows only once a row is ticked.
+  function progressHtml(guide, print) {
+    const t = guide.ticks;
+    if (print && !t.ticked) return '';
+    const clear = !print && t.matched ? '<button type="button" class="link-btn" data-action="clear-ticks">Clear ticks</button>' : '';
+    return `<div class="cg-progress"><p>${t.ticked} of ${plural(t.rows, 'row')} cut</p>${clear}</div>`;
+  }
+
+  // A fabric whose rows share their squares (the sharesPrecuts flag of Q.yardage.fabricAmounts) is cut in the order
+  // Q.yardage fitted its strips in.
+  const cutOrderHtml = (fabric) => (fabric.sharesPrecuts ? `
+        <p>Cut the widest strips first, and cut each strip from what is left of ${UNIT_WORDS[fabric.amount.unit].withArticle} before you start a new one.</p>` : '');
+
+  // On screen a fabric's rows are one list, so a screen reader announces them together.
+  function sectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
+    return `<section class="cg-fabric">
+        ${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
+        <ul class="cg-rows">${rowItemsHtml(fabric, guide, outlineOf, SCREEN_ROW).join('')}</ul>
+      </section>`;
+  }
+
+  // The heading, any cutting order and the first row print as one unbreakable unit, so no heading sits alone at a page
+  // foot: Firefox and Safari ignore break-after on the heading itself. Only paper splits the list: the print area
+  // is display: none on screen, so no screen reader reaches it.
+  function printSectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
+    const lines = rowItemsHtml(fabric, guide, outlineOf, PAPER_ROW), rest = lines.slice(1).join('');
+    return `<section class="cg-fabric">
+        <div class="cg-keep">${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
+        <ul class="cg-rows">${lines[0]}</ul></div>${rest ? `
+        <ul class="cg-rows">${rest}</ul>` : ''}
+      </section>`;
+  }
+
+  // ---------------------------------------------------------------- Sew first section
+  // The article goes by how the words start when said: a fabric by its letter (an A Cream, a B Navy, an F Multi), a size
+  // by its number (an 8½″ square, an 11″ square, a 10½″ square, a 110″ strip).
+  const withArticle = (words) => (/^([AEFHILMNORSX]|8|1[18](?!\d))/.test(words) ? 'an ' : 'a ') + words;
+
+  // How many sewings make how many, and how many of those are spare: "2 pairs make 4 triangle squares; 1 is spare."
+  function madeText(g, sewing, made, madeMany = made + 's') {
+    return plural(g.sewings, sewing) + (g.sewings === 1 ? ' makes ' : ' make ') + madeAndSpare(g, made, madeMany);
+  }
+
+  // What a block's sewings make, and how many of those are spare: "4 triangle squares; 1 is spare."
+  function madeAndSpare(g, made, madeMany = made + 's') {
+    const spare = g.spare ? '; ' + g.spare + (g.spare === 1 ? ' is' : ' are') + ' spare' : '';
+    return plural(g.made, made, madeMany) + spare + '.';
+  }
+
+  // The heading, and the first step, that the kinds sewn from a pair of squares share (triangle squares, each way, and
+  // hourglass squares): what is made, from which two fabrics, which way; and the pair of squares each sewing starts from.
+  const pairOfSquaresHeading = (g, made, way) => plural(g.needed, made) + ' from ' + fabricWords(g.fabrics[0]) + ' and ' +
+    fabricWords(g.fabrics[1]) + ', ' + way + ' (finish ' + sizes(g.finished) + ')';
+  function pairOfSquaresStep(g) {
+    const square = F(g.parts.square.cutW) + ' square';
+    return 'Put each ' + fabricWords(g.fabrics[0]) + ' ' + square + ' on ' + withArticle(fabricWords(g.fabrics[1])) + ' ' + square + ', right sides together.';
+  }
+
+  // How the words after a count of made things name them: "it" for one, "each" for more.
+  const itOrEach = (count) => (count === 1 ? 'it' : 'each');
+
+  // What the last step of a way gives, pressed open (count, and made as count says it: "2 triangle squares", "1 triangle
+  // square"): each, or the one, at its size with its seam allowance; or, cut to trim to size, trimmed to that size with
+  // the ruler placed as placing says.
+  function pressedOpenText(g, count, made, placing) {
+    const size = trimmedSize(g.trimTo);
+    if (g.trimmed) return count + ' ' + made + '. Trim ' + itOrEach(count) + ' to ' + size + ', ' + placing + '.';
+    return count + ' ' + made + ', ' + (count === 1 ? '' : 'each ') + size + ' with its seam allowance.';
+  }
+
+  // Where the ruler goes to trim a triangle square, an hourglass square and a flying goose.
+  const TRIANGLE_SQUARE_PLACING = 'with the ruler\'s 45° line on the seam';
+  const hourglassPlacing = (g) => 'the seams crossing at the centre, ' + F(g.centre) + ' from each side';
+  const goosePlacing = (g, seam) => 'keeping the point ' + F(seam) + ' below the top edge, at the middle (' + F(g.centre) + ' from each side)';
+
+  // The last step of an hourglass of two fabrics or three: two triangle squares sewn across their seam and cut apart.
+  const hourglassLastStep = (g, seam) => 'Draw a line from corner to corner across the seam, sew ' + F(seam) +
+    ' from it on both sides, cut on the line and press open: ' + pressedOpenText(g, 2, 'hourglass squares', hourglassPlacing(g));
+
+  // A flying geese block's heading: how many, the goose's fabric with the sides', which way.
+  const geeseHeading = (g, way) => geeseText(g.needed) + ', ' + fabricWords(g.fabrics[0]) + ' with side triangles of ' + fabricWords(g.fabrics[1]) +
+    ', ' + way + ' (finish ' + sizes(g.finished) + ')';
+
+  // A part's cut as the steps name it: "3½″ square", "6½″ × 3½″ rectangle".
+  const cutWords = (part) => (part.cutW === part.cutH ? F(part.cutW) + ' square' : F(part.cutW) + ' × ' + F(part.cutH) + ' rectangle');
+
+  // The step stitch and flip repeats after each seam.
+  const flipStep = (seam) => 'Trim away the corner, leaving ' + F(seam) + ' past the seam, and press the triangle open.';
+
+  // The corners after the first, each trimmed and pressed before the next is sewn: on a square in a square the corner
+  // squares overlap, and a seam run through a flap not yet pressed sews it down.
+  function otherCornersSteps(corners) {
+    if (corners === 1) return [];
+    if (corners === 2) return ['Do the same on its other corner.'];
+    return ['Do the same on its other ' + (corners - 1) + ' corners, one at a time.'];
+  }
+
+  // A base's shape, by its cut: of a corners block (build's sewing.groups) or of a corners cut (sewnCut's).
+  const baseShape = (g) => (g.parts.base.cutW === g.parts.base.cutH ? 'square' : 'rectangle');
+
+  // Each kind and way's block: its heading, its numbered steps and its closing line, from the group (build's
+  // sewing.groups) and the seam allowance.
+  const SEW_STEPS = {
+    triangleSquares: {
+      twoAtATime: {
+        heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'two at a time'),
+        steps: (g, seam) => [
+          pairOfSquaresStep(g),
+          'Draw a line from corner to corner on the back of the lighter square.',
+          'Sew ' + F(seam) + ' from the line on both sides.',
+          'Cut on the line and press open: ' + pressedOpenText(g, 2, 'triangle squares', TRIANGLE_SQUARE_PLACING),
+        ],
+        closing: (g) => madeText(g, 'pair', 'triangle square'),
+      },
+      eightAtATime: {
+        heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'eight at a time'),
+        steps: (g, seam) => [
+          pairOfSquaresStep(g),
+          'Draw both lines from corner to corner on the back of the lighter square.',
+          'Sew ' + F(seam) + ' from both lines on both sides.',
+          'Cut the square in half across and down, then on both lines, and press open: ' + pressedOpenText(g, 8, 'triangle squares', TRIANGLE_SQUARE_PLACING),
+        ],
+        closing: (g) => madeText(g, 'pair', 'triangle square'),
+      },
+      // Sewn on the line, as stitch and flip is, but its own words: two squares of one size have no single corner to trim,
+      // so step 3 cuts through both on one side of the seam (either works) and presses the top square open over it.
+      oneAtATime: {
+        heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'one at a time'),
+        steps: (g, seam) => [
+          pairOfSquaresStep(g),
+          'Draw a line from corner to corner on the back of the lighter square, and sew on the line.',
+          'Cut through both squares ' + F(seam) + ' from the seam, on either side, and throw away the two triangles you cut off. Press the top square open over the seam: ' +
+            pressedOpenText(g, 1, 'triangle square', TRIANGLE_SQUARE_PLACING),
+        ],
+        closing: (g) => madeText(g, 'pair', 'triangle square'),
+      },
+    },
+    hourglasses: {
+      twoAtATime: {
+        heading: (g) => pairOfSquaresHeading(g, 'hourglass square', 'two at a time'),
+        steps: (g, seam) => {
+          const [a, b] = g.fabrics.map(fabricWords);
+          return [
+            pairOfSquaresStep(g),
+            'Draw a line from corner to corner on the back of the lighter square, sew ' + F(seam) + ' from the line on both sides, cut on the line and press open: 2 triangle squares.',
+            'Put two of them right sides together, ' + a + ' on ' + b + ', the seams nested.',
+            hourglassLastStep(g, seam),
+          ];
+        },
+        closing: (g) => madeText(g, 'pair', 'hourglass square'),
+      },
+    },
+    threeFabricHourglasses: {
+      // The group's fabrics: the shared one (a), then the other two. Each sewing is two pairs, a with b and a with c. The
+      // seams nest only when both triangle squares are pressed away from a (or both towards it), so step 2 says which.
+      twoAtATime: {
+        heading: (g) => hourglassText(g.needed) + ' from ' + andList(g.fabrics.map(fabricWords)) + ', two at a time (finish ' + sizes(g.finished) + ')',
+        steps: (g, seam) => {
+          const [a, b, c] = g.fabrics.map(fabricWords), square = F(g.parts.shared.cutW) + ' square';
+          return [
+            'Put ' + withArticle(a + ' ' + square) + ' on each ' + b + ' ' + square + ' and on each ' + c + ' ' + square + ', right sides together.',
+            'Draw a line from corner to corner on the back of the lighter square, sew ' + F(seam) + ' from the line on both sides, cut on the line, ' +
+              'open each triangle square and press its seam towards ' + b + ' or ' + c + ', never ' + a + ': 2 triangle squares from each pair.',
+            'Put a triangle square of ' + a + ' and ' + c + ' on one of ' + a + ' and ' + b + ', right sides together, its ' + a + ' on the ' + b + ', the seams nested.',
+            hourglassLastStep(g, seam),
+          ];
+        },
+        closing: (g) => {
+          const [a, b, c] = g.fabrics.map(fabricWords);
+          return plural(2 * g.sewings, 'pair') + ', ' + g.sewings + ' of ' + a + ' with ' + b + ' and ' + g.sewings + ' of ' + a + ' with ' + c +
+            ', make ' + madeAndSpare(g, 'hourglass square');
+        },
+      },
+    },
+    geese: {
+      fourAtATime: {
+        heading: (g) => geeseHeading(g, 'four at a time'),
+        steps: (g, seam) => {
+          const [goose, side] = g.fabrics.map(fabricWords), large = F(g.parts.goose.cutW) + ' square', small = F(g.parts.side.cutW) + ' square';
+          return [
+            'Put two ' + side + ' ' + small + 's on ' + withArticle(goose) + ' ' + large + ', right sides together, in opposite corners; they overlap in the middle.',
+            'Draw a line from corner to corner across both small squares, sew ' + F(seam) + ' from the line on both sides, and cut on the line.',
+            'Press the small triangles open. Put ' + withArticle(side) + ' ' + small + ' on the corner of each large triangle, right sides together.',
+            'Draw a line on it from the corner of the large triangle to the point between the two small triangles, sew ' + F(seam) +
+              ' from the line on both sides, cut on the line and press open: ' + pressedOpenText(g, 4, 'flying geese', goosePlacing(g, seam)),
+          ];
+        },
+        closing: (g) => madeText(g, 'large square', 'flying goose', 'flying geese'),
+      },
+      stitchAndFlip: {
+        heading: (g) => geeseHeading(g, 'stitch and flip'),
+        steps: (g, seam) => {
+          const [goose, side] = g.fabrics.map(fabricWords), rectangle = cutWords(g.parts.goose);
+          return [
+            'Draw a line from corner to corner on the back of each ' + side + ' ' + cutWords(g.parts.side) + '.',
+            'Put one on the left end of ' + withArticle(goose) + ' ' + rectangle + ', right sides together, the line running from the bottom left corner up to the top edge. Sew on the line.',
+            flipStep(seam),
+            'Do the same with a second square on the right end, its line running from the bottom right corner up to the top edge, so the two lines cross ' +
+              F(seam) + ' below the top edge, at the middle: 1 flying goose, ' + sizes([g.parts.goose.cutW, g.parts.goose.cutH]) + ' with its seam allowance.',
+          ];
+        },
+        closing: (g) => madeText(g, 'rectangle', 'flying goose', 'flying geese'),
+      },
+    },
+    corners: {
+      // The heading names the bases' fabrics after the group's first, its corners'; the steps name none of them.
+      stitchAndFlip: {
+        heading: (g) => plural(g.needed, baseShape(g)) + ' of ' + fabricsWords(g.fabrics.slice(1)) + (g.needed > 1 ? ', ' : ' ') + withOn(g.needed) +
+          plural(g.parts.corner.count, 'corner') + ' of ' + fabricWords(g.fabrics[0]) + ', stitch and flip (finish ' + sizes(g.finished) + ')',
+        steps: (g, seam) => [
+          'Draw a line from corner to corner on the back of each ' + fabricWords(g.fabrics[0]) + ' ' + cutWords(g.parts.corner) + '.',
+          'Put one on a corner of ' + withArticle(cutWords(g.parts.base)) + ', right sides together, the line across the corner, and sew on the line.',
+          flipStep(seam),
+          ...otherCornersSteps(g.parts.corner.count),
+        ],
+        closing: (g) => plural(g.sewings, baseShape(g)) + (g.sewings === 1 ? ' takes ' : ' take ') + plural(g.sewings * g.parts.corner.count, 'corner square') + '.',
+      },
+    },
+  };
+
+  // The section's first line: whether sewing first changes the amounts, and which; or that nothing is sewn first.
+  function sewFirstLead(sewing) {
+    if (!sewing.groups.length) return 'Nothing in this quilt is sewn first.';
+    if (!sewing.changed.length) return 'The fabric amounts are the same as cutting the triangles first.';
+    return 'Sewing first changes these amounts: ' +
+      sewing.changed.map((c) => fabricWords(c) + ' ' + c.neededSewn + ' (' + c.neededCutFirst + ' cutting first)').join(', ') + '.';
+  }
+
+  // Why a triangle is still cut from a square, in the order they are said, with the words for one and for many.
+  const STILL_CUT_REASONS = [
+    ['meetNone', 'has no partner to sew first with', 'have no partner to sew first with'],
+    ['noFabric', 'has no fabric yet', 'have no fabric yet'],
+    ['toTrim', 'is a triangle to trim', 'are triangles to trim'],
+  ];
+
+  // How many triangles are still cut from squares, and why; '' when none is. A row may hold triangles sewn first and
+  // triangles still cut, so the line names no row.
+  function stillCutText(stillCut) {
+    const reasons = STILL_CUT_REASONS.filter(([reason]) => stillCut[reason] > 0);
+    const total = reasons.reduce((n, [reason]) => n + stillCut[reason], 0);
+    if (total === 0) return '';
+    if (total === 1) return '1 triangle is still cut from a square: it ' + reasons[0][1] + '.';
+    if (reasons.length === 1) return total + ' triangles are still cut from squares: they ' + reasons[0][2] + '.';
+    return total + ' triangles are still cut from squares: ' +
+      reasons.map(([reason, one, many]) => stillCut[reason] + ' ' + (stillCut[reason] === 1 ? one : many)).join(', ') + '.';
+  }
+
+  function sewGroupHtml(g, seam) {
+    const words = SEW_STEPS[g.set][g.way];
+    return `
+        <div class="cg-sew-group">
+          <h3>${esc(words.heading(g))}</h3>
+          <ol>${words.steps(g, seam).map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
+          <p>${esc(words.closing(g))}</p>
+        </div>`;
+  }
+
+  // How to sew first, on screen and on paper alike, after the fabric sections: drawn while sewing first, for a quilt the
+  // Triangles list is offered for, so a quilt with no triangle shows none while the list stays to put the choice back.
+  // On screen it has a stable id, and its heading takes the focus when a sewn row's Sew first is pressed; paper has neither.
+  function sewFirstHtml(guide, print) {
+    const sewing = guide.sewing;
+    if (isCuttingFirst(sewing.choice) || !sewing.offered) return '';
+    const still = stillCutText(sewing.stillCut);
+    return `<section class="cg-sew"${print ? '' : ` id="${SEW_FIRST_ID}"`}>
+        <h2${print ? '' : ' tabindex="-1"'}>${SEW_FIRST}</h2>
+        <p>${esc(sewFirstLead(sewing))}</p>${still ? `
+        <p>${esc(still)}</p>` : ''}${sewing.groups.map((g) => sewGroupHtml(g, guide.settings.seam)).join('')}
+      </section>`;
+  }
+
+  // A missing shape cannot be selected on the canvas, so its check has no Show.
+  const canShow = (check) => check.pieceIds.length > 0 && check.kind !== 'missingShape';
+
+  function checksHtml(guide, print) {
+    if (!guide.checks.length) return '';
+    const lines = guide.checks.map((c, i) => `<li class="cg-check ${c.level}"><span class="cg-sign" aria-hidden="true">${c.level === 'warn' ? '⚠' : 'ⓘ'}</span><span>${esc(c.text)}</span>${
+      !print && canShow(c) ? `<button class="btn sm" type="button" data-check="${i}">Show</button>` : ''}</li>`).join('');
+    return `<section class="cg-checks">
+        <h2>CHECK BEFORE YOU CUT</h2>
+        <ul>${lines}</ul>
+      </section>`;
+  }
+
+  // A small picture of the quilt beside the key that ties each letter to its swatch; '' while there is no picture.
+  function pictureHtml(guide, state, swatchStyle, picture) {
+    if (!picture) return '';
+    const key = guide.fabrics.map((f) => `<li>${swatchHtml(f, state, swatchStyle)}${letteredNameHtml(f)}</li>`).join('');
+    return `<figure class="cg-picture">
+        <img src="${esc(picture)}" alt="Picture of the quilt">
+        <ul class="cg-key">${key}</ul>
+      </figure>`;
+  }
+
+  // On screen the picture has a place of its own, which the dialog fills when the picture arrives without drawing the
+  // page again; hidden while empty, so it takes no gap. Paper has no empty place.
+  const picturePlaceHtml = (guide, state, swatchStyle, picture) =>
+    `<div class="cg-picture-slot"${picture ? '' : ' hidden'}>${pictureHtml(guide, state, swatchStyle, picture)}</div>`;
+
+  // options: { print, picture, refusal }; refusal, { fabricId, message } or null, is the HAVE box refused last, which says
+  // so, and the message its line shows. The printed page puts its header in the only <thead>, which Chrome repeats on
+  // every page.
+  function guideHtml(guide, state, swatchStyle, options) {
+    const { print = false, picture = '', refusal = null } = options || {};
+    const head = headerHtml(guide, state), outlineOf = outlineFinder(state), sectionOf = print ? printSectionHtml : sectionHtml;
+    const pictured = (print ? pictureHtml : picturePlaceHtml)(guide, state, swatchStyle, picture);
+    const body = checksHtml(guide, print) + (guide.fabrics.length
+      ? pictured + fabricTableHtml(guide, { print, refusal }) + toBuyHtml(guide) + progressHtml(guide, print) +
+        guide.fabrics.map((f) => sectionOf(f, guide, state, swatchStyle, outlineOf)).join('') + sewFirstHtml(guide, print)
+      : '<p class="cg-empty">Add pieces to the quilt to see what to cut.</p>');
+    if (!print) return `<div class="cg-page">${head}${body}</div>`;
+    return `<table class="cg-print"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td><div class="cg-page">${body}</div></td></tr></tbody></table>`;
+  }
+
+
+  // ---------------------------------------------------------------- inspector
+  // The cut every selected piece shares, or null when a piece has no readable shape or differs in cut or hand
+  // (hand tells the two hands of a chiral cut apart). Recipes come from Q.cutPlan.recipeLookup, the lookup
+  // Q.cutPlan.rows uses, so each shape and scale is worked out once.
+  function selectionCut(state, pieces, seam) {
+    const recipeOf = Q.cutPlan.recipeLookup(state, seam);
+    let first = null;
+    for (const piece of pieces) {
+      const recipe = recipeOf(piece);
+      if (!recipe) return null;
+      const hand = Q.cutPlan.pieceHand(piece, recipe);
+      if (!first) first = { recipe, hand };
+      else if (recipe.key !== first.recipe.key || hand !== first.hand) return null;
+    }
+    return first;
+  }
+
+  // What to cut, the first sentence of the side panel's cut line.
+  function cutInstruction(r) {
+    if (r.mitredBorder) return 'Cut ' + F(r.cutW) + ' × ' + F(r.cutH) + ' (includes extra length for 45° mitred corners).';
+    if (r.kind === 'rect') return 'Cut ' + (r.name === 'square' ? F(r.cutW) + ' square' : F(r.cutW) + ' × ' + F(r.cutH)) + '.';
+    if (r.kind === 'square-cut') return 'Cut ' + F(r.cutW) + ' square, ' + r.diagonal + ' on the diagonal: ' + plural(r.piecesPerCut, 'triangle') + '.';
+    return 'Cut from a ' + F(r.cutH) + ' strip: see the cutting guide.';
+  }
+
+  // What the piece finishes, the rest of the line. An odd size, a strip cut a little large and a triangle cut large to be
+  // trimmed each say something else, since their cut is not the finished size plus its seams.
+  function finishInstruction(r, seam) {
+    const finished = finishedText(r), seams = F(seam) + ' seams';
+    if (r.odd) return 'Odd size: it is drawn ' + finished + ' and finishes a little larger than drawn.';
+    if (r.cutLarge) return 'Cut a little large: it finishes ' + finished + '; match the wide corners.';
+    if (r.trim) return 'Cut large: each finishes ' + finished + '. After sewing, trim ' + F(seam) + ' outside the seam points.';
+    if (r.kind === 'strip') return 'It finishes ' + finished + '; the strip includes the ' + seams + '.';
+    if (r.mitredBorder) return 'It finishes ' + finished + ' once the ' + seams + ' and 45° corners are sewn.';
+    return (r.kind === 'square-cut' ? 'Each' : 'It') + ' finishes ' + finished + ' once the ' + seams + ' are sewn.';
+  }
+
+  function cutLineText(r, seam) {
+    if (r.kind === 'template') return 'Cut with a template: patch ' + F(r.cutW) + ' × ' + F(r.cutH) + ' with seam allowance';
+    return cutInstruction(r) + ' ' + finishInstruction(r, seam);
+  }
+
+  // The shape dialog's line under the size boxes. It is worked out for a piece at 100%: a placed piece at another scale
+  // is cut as a different strip, so the line stays empty when one is placed rather than name the wrong strip. A scale
+  // within rounding of 1, such as Resize design leaves, still counts as 100%.
+  function stripLine(shape, state) {
+    const seam = Q.cutPlan.settings(state.quilt).seam, r = Q.cutPlan.recipeFor(shape, 1, seam);
+    if (!r || r.kind !== 'strip') return '';
+    const isOtherScale = (piece) => Math.abs(Q.geo.pieceScale(piece) - 1) > Q.cutPlan.tolerance;
+    if (shape.id && state.pieces.some((piece) => piece.shapeId === shape.id && isOtherScale(piece))) return '';
+    return 'Cut from ' + F(r.cutH) + ' strips (' + F(seam) + ' seam allowance)' + (r.odd ? ' — an odd size: it finishes a little larger than drawn' : '');
+  }
+
+  // Numbers the side panel says in words when it names what is sewn: "one of Navy", "four 3⅞″ squares".
+  const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four'];
+  const numberWord = (n) => NUMBER_WORDS[n] || String(n);
+  // A part's cuts and their fabric: "a 4⅞″ square of Cream", "four 3⅞″ squares of Navy".
+  const cutsOf = (part, name) => (part.count === 1 ? withArticle(cutWords(part)) : numberWord(part.count) + ' ' + cutWords(part) + 's') + ' of ' + name;
+  // A part cut as the one named before it, by its count and fabric: "one of Navy".
+  const sameCutsOf = (part, name) => numberWord(part.count) + ' of ' + name;
+  // What one sewing makes, after what it starts from (count, that part's cuts): " makes 2 triangle squares".
+  const makesText = (count, made, one, many) => (count === 1 ? ' makes ' : ' make ') + plural(made, one, many);
+  // The corners a base has sewn on, after "sewn on": every corner of the rectangle, or how many.
+  const CORNERS_OF_A_RECTANGLE = 4;
+  const cornersOnText = (n) => (n === CORNERS_OF_A_RECTANGLE ? 'its corners' : numberWord(n) + (n === 1 ? ' corner' : ' corners'));
+
+  // The kinds sewn from a pair of squares, one of each fabric: what the pair makes.
+  const pairOfSquaresLine = (madeWord) => ({ parts: { square }, made }, [a, b]) => cutsOf(square, a) + ' with ' + sameCutsOf(square, b) + makesText(square.count, made, madeWord);
+
+  // What the finish sentence says finishes, from a kind's cut: what one sewing makes. Named, never "It" or "Each" alone,
+  // as the panel's header above gives the selected triangle's own size.
+  const eachMade = (made) => (cut) => (cut.made === 1 ? 'The ' : 'Each ') + made;
+
+  // Each kind's words in the side panel, from sewnCut's cut. makes(cut, names): what one sewing starts from and what it
+  // makes, after "Sewn first: ", with names the set's fabrics' names by part as Q.cutPlan.sewnPieces gives their ids (a
+  // pair in library order; a three-fabric hourglass's shared fabric first; a goose's, then its sides'; a base's corners',
+  // then its own). finishing(cut): what finishes, the base for corners.
+  const SEWN_LINES = {
+    triangleSquares: { makes: pairOfSquaresLine('triangle square'), finishing: eachMade('triangle square') },
+    hourglasses: { makes: pairOfSquaresLine('hourglass square'), finishing: eachMade('hourglass square') },
+    threeFabricHourglasses: {
+      makes: ({ parts: { shared, other }, made }, [a, b, c]) => cutsOf(shared, a) + ' with ' + sameCutsOf(other, b) + ' and ' +
+        sameCutsOf(other, c) + makesText(shared.count, made, 'hourglass square'),
+      finishing: eachMade('hourglass square'),
+    },
+    geese: {
+      makes: ({ parts: { goose, side }, made }, [a, b]) => cutsOf(goose, a) + ' with ' + cutsOf(side, b) + makesText(goose.count, made, 'flying goose', 'flying geese'),
+      finishing: eachMade('flying goose'),
+    },
+    corners: {
+      makes: ({ parts: { base, corner } }, [cornerName, baseName]) => cutsOf(base, baseName) + ' with ' + cutsOf(corner, cornerName) + ' sewn on ' + cornersOnText(corner.count),
+      finishing: (cut) => 'The ' + baseShape(cut),
+    },
+  };
+
+  // The side panel's line for pieces sewn first alike (sewnAs, one of Q.cutPlan.sewnPieces' answers): what one sewing
+  // starts from and makes, what each (or the one) is trimmed to when cut to trim to size, and what finishes at what size. Names
+  // without letters, as the panel has no letters.
+  function sewnCutLine(sewnAs, state, seam) {
+    const names = new Map(state.fabrics.map((f) => [f.id, f.name])), cut = sewnAs.cut, words = SEWN_LINES[sewnAs.set];
+    const trim = cut.trimmed ? '; trim ' + itOrEach(cut.made) + ' to ' + trimmedSize(cut.trimTo) : '';
+    return 'Sewn first: ' + words.makes(cut, sewnAs.fabricIds.map((id) => names.get(id))) + trim + '. ' +
+      words.finishing(cut) + ' finishes ' + sizes(sewnAs.finished) + ' once the ' + F(seam) + ' seams are sewn.';
+  }
+
+  // One line for the inspector. Sewing first, a selection whose pieces are all in sets sewn alike (one kind, way, cut and
+  // fabrics) says how they are sewn, and one that mixes them with other pieces, or with sets sewn otherwise, gets none.
+  // A selection with no piece sewn first, as cutting first, gets a line only when every piece is the same cut in the same hand.
+  function cutLine(state, pieces) {
+    if (!pieces.length) return '';
+    const settings = Q.cutPlan.settings(state.quilt), sewing = Q.cutPlan.sewingOf(state.quilt);
+    const sewnAs = isCuttingFirst(sewing) ? null : Q.cutPlan.sewnPieces(state, settings, sewing, pieces.map((p) => p.id));
+    const answers = sewnAs ? pieces.map((p) => sewnAs.get(p.id)) : [];
+    if (answers.some((answer) => answer !== undefined)) {
+      return answers.every((answer) => answer === answers[0]) ? sewnCutLine(answers[0], state, settings.seam) : '';
+    }
+    const cut = selectionCut(state, pieces, settings.seam);
+    return cut ? cutLineText(cut.recipe, settings.seam) : '';
+  }
+
+
+  // ---------------------------------------------------------------- settings
+  // What a refused value says, worded from the range in Q.cutPlan.settingRanges.
+  const orList = (items) => items.slice(0, -1).join(', ') + ' or ' + items[items.length - 1];
+  const SETTING_MESSAGES = {
+    seamAllowance: (r) => 'Seam allowance: ' + orList(r.choices.map(F)),
+    fabricWidth: (r) => 'Fabric width: ' + F(r.min) + ' to ' + F(r.max),
+    wastePercent: (r) => 'Extra for waste: ' + r.min + ' to ' + r.max + '%',
+    backingOverage: (r) => 'Backing extra: ' + F(r.min) + ' to ' + F(r.max),
+    bindingStripWidth: (r) => 'Binding strip: ' + orList(r.choices.map(F)),
+    copies: (r) => 'Make: a whole number from ' + r.min + ' to ' + r.max,
+  };
+
+  // The <option>s of a setting chosen from a list (seam allowance, binding strip).
+  function settingOptionsHtml(field) {
+    return Q.cutPlan.settingRanges[field].choices.map((v) => '<option value="' + v + '">' + F(v) + '</option>').join('');
+  }
+
+  // The binding fabric list, as [{ value, label, disabled }]: Not chosen (value ''); the quilt's fabrics (those with
+  // pieces) with their letters, in the guide's order; then the library's other fabrics in library order. A fabric chosen
+  // only for binding keeps its library place and shows the letter the guide gives it, so choosing never moves an option:
+  // arrow keys, which choose as they go, reach every fabric in turn. guide: build(state).
+  function bindingOptions(state, guide) {
+    const onPage = new Map(guide.fabrics.filter((f) => f.fabricId !== null).map((f) => [f.fabricId, f]));
+    const quiltFabrics = [...onPage.values()].filter((f) => !f.rows.every(isBindingRow));
+    const inQuilt = new Set(quiltFabrics.map((f) => f.fabricId));
+    const lettered = (f) => (onPage.has(f.id) ? fabricWords({ letter: onPage.get(f.id).letter, name: f.name }) : f.name);
+    return [{ value: '', label: 'Not chosen', disabled: false },
+      ...quiltFabrics.map((f) => bindingOption(f.fabricId, fabricWords(f), f.amount.unit)),
+      ...state.fabrics.filter((f) => !inQuilt.has(f.id)).map((f) => bindingOption(f.id, lettered(f), Q.yardage.unitFor(f)))];
+  }
+
+  // A fabric whose unit cannot carry a binding (Q.yardage.holdsBinding: charm or layer cake squares) is listed but cannot
+  // be chosen, and says why. The unit is the guide's for a fabric with pieces, so a precut fabric fallen back to the yard
+  // can be chosen.
+  function bindingOption(fabricId, label, unit) {
+    if (Q.yardage.holdsBinding(unit)) return { value: fabricId, label, disabled: false };
+    return { value: fabricId, label: label + ' (' + UNIT_WORDS[unit].many + ': too short)', disabled: true };
+  }
+
+  // raw is the text as typed; "42,5" is refused, never read as 425.
+  function acceptSetting(field, raw) {
+    if (!Object.prototype.hasOwnProperty.call(SETTING_MESSAGES, field)) return { ok: false, message: 'Unknown setting: ' + field };
+    const rule = Q.cutPlan.settingRanges[field], text = String(raw).trim(), value = Number(text);
+    const valid = text !== '' && Number.isFinite(value) && (rule.choices
+      ? rule.choices.includes(value)
+      : value >= rule.min && value <= rule.max && (!rule.whole || Number.isInteger(value)));
+    return valid ? { ok: true, value } : { ok: false, message: SETTING_MESSAGES[field](rule) };
+  }
+
+
+  Q.cuttingViews = {
+    figure,
+    needed,
+    rowText,
+    guideHtml,
+    pictureHtml,
+    cutLine,
+    stripLine,
+    settingOptionsHtml,
+    bindingOptions,
+    acceptSetting,
+  };
+})((globalThis.Q = globalThis.Q || {}));

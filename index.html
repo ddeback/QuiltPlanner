@@ -81,7 +81,7 @@
       <button class="btn" id="btn-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
       <button class="btn" id="btn-cutting" data-tip="Cutting guide" aria-label="Cutting guide"><svg><use href="#i-cut"/></svg><span class="label">Cutting guide</span></button>
       <button class="btn primary" id="btn-export" aria-label="Export"><svg><use href="#i-download"/></svg><span class="label">Export</span></button>
-      <button class="icon-btn" id="btn-more" aria-label="More" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
+      <button class="icon-btn" id="btn-more" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu"><svg><use href="#i-more"/></svg></button>
     </div>
     <div class="menu" id="more-menu" role="menu" hidden>
       <button data-proxy="btn-import" role="menuitem"><svg><use href="#i-image"/></svg>Import pattern</button>
@@ -96,7 +96,7 @@
   </header>
 
   <main class="layout">
-    <aside class="panel left-panel">
+    <aside class="panel left-panel" id="left-panel">
       <div class="segmented tabs" role="tablist" aria-label="Library">
         <button class="active" role="tab" id="tab-shapes" aria-selected="true" aria-controls="pane-shapes" tabindex="0" data-side-tab="shapes"><svg><use href="#i-shapes"/></svg>Shapes</button>
         <button role="tab" id="tab-fabrics" aria-selected="false" aria-controls="pane-fabrics" tabindex="-1" data-side-tab="fabrics"><svg><use href="#i-fabric"/></svg>Fabrics</button>
@@ -166,9 +166,9 @@
   </main>
 
   <nav class="mobile-nav" aria-label="Panels">
-    <button data-sheet="shapes"><svg><use href="#i-shapes"/></svg><span>Shapes</span></button>
-    <button data-sheet="fabrics"><svg><use href="#i-fabric"/></svg><span>Fabrics</span></button>
-    <button data-sheet="inspector"><svg><use href="#i-sliders"/></svg><span id="nav-inspector-label">Quilt</span></button>
+    <button data-sheet="shapes" aria-expanded="false" aria-controls="left-panel"><svg><use href="#i-shapes"/></svg><span>Shapes</span></button>
+    <button data-sheet="fabrics" aria-expanded="false" aria-controls="left-panel"><svg><use href="#i-fabric"/></svg><span>Fabrics</span></button>
+    <button data-sheet="inspector" aria-expanded="false" aria-controls="inspector"><svg><use href="#i-sliders"/></svg><span id="nav-inspector-label">Quilt</span></button>
   </nav>
 
   <!-- New / edit shape -->
@@ -471,11 +471,12 @@
         <div class="input-unit"><input type="text" inputmode="text" id="border-width" autocomplete="off" aria-describedby="border-line"><em>in</em></div>
       </label>
       <label class="field"><span>Fabric</span><select id="border-fabric" data-fabric-list></select></label>
+      <label class="check"><input type="checkbox" id="border-mitred"> Mitred corners (45°)</label>
       <div class="tool-status">
         <p class="tool-line" id="border-line" role="status"></p>
         <button class="btn sm" type="button" id="border-show" hidden>Show</button>
       </div>
-      <p class="hint">Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length. The corners are butted: each strip ends square against the next. To mitre them instead (a 45° seam at each corner), cut every strip as long as its side of the quilt plus twice the border's width, plus 3″, and buy for that extra length.</p>
+      <p class="hint" id="border-hint">Cut border strips last: measure the sewn top through the middle and cut to that length. The guide lists the drawn length. The corners are butted: each strip ends square against the next. To mitre them instead (a 45° seam at each corner), cut every strip as long as its side of the quilt plus twice the border's width, plus 3″, and buy for that extra length.</p>
       <div class="row gap tool-actions" id="border-actions" hidden>
         <button class="btn danger-ghost" type="button" id="border-remove">Remove this border</button>
         <button class="btn" type="button" id="border-unlink">Unlink…</button>
@@ -604,7 +605,7 @@
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body">
-      <p class="help-handbook">New to Quilt Designer? <a href="https://github.com/ddeback/QuiltPlanner/wiki" target="_blank" rel="noopener">Open the handbook</a> for a first quilt in five steps and every part of the cutting guide explained. It opens in a new tab and needs an internet connection.</p>
+      <p class="help-handbook">New to Quilt Designer? <a href="https://github.com/ddeback/QuiltPlanner/wiki" target="_blank" rel="noopener noreferrer">Open the handbook</a> for a first quilt in five steps and every part of the cutting guide explained. It opens in a new tab and needs an internet connection.</p>
       <p class="hint pointer-coarse touch-tips">On a touch screen: drag a piece with one finger to move it, drag empty space to pan, and pinch to zoom. The bar under a selected piece rotates, mirrors, duplicates and deletes it, and the ☑ button lets you tap several pieces to select them together.</p>
       <h3 id="help-words">Quilting words</h3>
       <dl class="shortcuts words">
@@ -623,7 +624,7 @@
         <dt>Backing</dt><dd>The fabric on the back of the quilt.</dd>
         <dt>Batting (wadding)</dt><dd>The soft layer between the top and the backing.</dd>
         <dt>Binding</dt><dd>The narrow strip sewn round the edge to finish it.</dd>
-        <dt>Butted corners</dt><dd>Border corners where each strip ends square against the next. The cutting guide counts borders this way.</dd>
+        <dt>Butted corners</dt><dd>Border corners where each strip ends square against the next. Borders default to butted corners and can also be switched to 45° mitred corners (Mitred corners (45°) in Add/Change border).</dd>
         <dt>Mitred corners</dt><dd>Border corners joined with a 45° seam, like a picture frame. They take more fabric than butted corners.</dd>
         <dt>Linked block</dt><dd>A block laid many times from one drawing: a change to a piece of one (its fabric, place, turn, size, or deleting it) changes that piece in all. Unlink a block to change it on its own.</dd>
         <dt>On point</dt><dd>Blocks turned so their corners point up, down and to the sides, with setting triangles filling the edges.</dd>
@@ -645,7 +646,7 @@
         <dt>Check before you cut</dt><dd>Things the guide found that you should look at first.</dd>
         <dt>Value</dt><dd>How light or dark a fabric is, whatever its colour. If a pattern fades in the black-and-white view, its fabrics are too close in value.</dd>
       </dl>
-      <p class="help-words-more"><a href="https://github.com/ddeback/QuiltPlanner/wiki/Quilting-words" target="_blank" rel="noopener">More in the handbook's Quilting words</a></p>
+      <p class="help-words-more"><a href="https://github.com/ddeback/QuiltPlanner/wiki/Quilting-words" target="_blank" rel="noopener noreferrer">More in the handbook's Quilting words</a></p>
       <h3>Shortcuts</h3>
       <dl class="shortcuts">
         <dt>Click a shape in the library</dt><dd>Add it next to the selected piece</dd>
@@ -682,38 +683,41 @@
   <div id="print-area"></div>
 
   <script src="js/markup.js?v=dev"></script>
+  <script src="js/shape-labels.js?v=dev"></script>
   <script src="js/geometry.js?v=dev"></script>
   <script src="js/samples.js?v=dev"></script>
-  <script src="js/cut-plan.js?v=dev"></script>
-  <script src="js/blocks.js?v=dev"></script>
-  <script src="js/layout.js?v=dev"></script>
-  <script src="js/laying.js?v=dev"></script>
-  <script src="js/layout-checks.js?v=dev"></script>
-  <script src="js/v1-upgrade.js?v=dev"></script>
-  <script src="js/store.js?v=dev"></script>
-  <script src="js/storage-status.js?v=dev"></script>
-  <script src="js/editor.js?v=dev"></script>
-  <script src="js/builder.js?v=dev"></script>
-  <script src="js/export.js?v=dev"></script>
-  <script src="js/pattern-import.js?v=dev"></script>
+  <script src="js/sample-quilt-files.js?v=dev"></script>
   <script src="js/colour-picker.js?v=dev"></script>
+  <script src="js/cut-plan.js?v=dev"></script>
   <script src="js/yardage.js?v=dev"></script>
   <script src="js/quilt-checks.js?v=dev"></script>
-  <script src="js/cutting-page.js?v=dev"></script>
-  <script src="js/cutting-guide.js?v=dev"></script>
+  <script src="js/record-checks.js?v=dev"></script>
+  <script src="js/block-math.js?v=dev"></script>
+  <script src="js/laying.js?v=dev"></script>
+  <script src="js/layout.js?v=dev"></script>
+  <script src="js/layout-checks.js?v=dev"></script>
+  <script src="js/store.js?v=dev"></script>
+  <script src="js/storage-status.js?v=dev"></script>
+  <script src="js/export.js?v=dev"></script>
+  <script src="js/edit-core.js?v=dev"></script>
+  <script src="js/blocks.js?v=dev"></script>
   <script src="js/borders.js?v=dev"></script>
   <script src="js/resize-design.js?v=dev"></script>
   <script src="js/quilt-edits.js?v=dev"></script>
-  <script src="js/quilt-tools.js?v=dev"></script>
-  <script src="js/sample-quilt-files.js?v=dev"></script>
   <script src="js/sample-quilts.js?v=dev"></script>
+  <script src="js/cutting-svg.js?v=dev"></script>
+  <script src="js/cutting-templates.js?v=dev"></script>
+  <script src="js/cutting-views.js?v=dev"></script>
+  <script src="js/cutting-page.js?v=dev"></script>
+  <script src="js/ui.js?v=dev"></script>
+  <script src="js/editor-stage.js?v=dev"></script>
+  <script src="js/editor.js?v=dev"></script>
+  <script src="js/builder.js?v=dev"></script>
+  <script src="js/pattern-import.js?v=dev"></script>
+  <script src="js/cutting-guide.js?v=dev"></script>
+  <script src="js/quilt-tools.js?v=dev"></script>
   <script src="js/sample-picker.js?v=dev"></script>
+  <script src="js/inspector.js?v=dev"></script>
   <script src="js/app.js?v=dev"></script>
-  <script>
-    // Offline support once hosted (service workers don't run from file://).
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-    }
-  </script>
 </body>
 </html>

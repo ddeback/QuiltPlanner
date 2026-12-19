@@ -1327,4 +1327,54 @@
     assert.equal(sewn.sewn.sets.length, 0);
     assert.equal(sewn.rows.find((r) => r.fabricId === 'navy').recipe.kind, 'template');
   });
+
+  test('cut-plan (R18c): mitred border layout trapezoid gets strip recipe with 3″ mitre allowance while library trapezoid stays template', () => {
+    const sq12 = fx.shape('square', { size: 12 }, 'sq12');
+    const base = fx.v2(fx.state({
+      shapes: [sq12],
+      fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
+      quilt: { width: 12, height: 24 },
+      pieces: [fx.at(sq12, 0, 0, { fabricId: 'navy' }), fx.at(sq12, 0, 12, { fabricId: 'navy' })],
+    }));
+    let n = 0;
+    const st = fx.applied(base, Q.borders.addBorder(base, { width: 3, fabricId: 'cream', mitred: true }, (p) => p + ++n));
+    // Outer quilt is 18″ × 30″: top/bottom outer = 18″ -> cutW = 21″, cutH = 3.5″; left/right outer = 30″ -> cutW = 33″, cutH = 3.5″.
+    const guide = Q.cuttingPage.build(st);
+    const cream = guide.fabrics.find((f) => f.fabricId === 'cream');
+    assert.equal(cream.rows.length, 2, 'two mitred border strip rows (18″ pair and 30″ pair)');
+    const sorted = cream.rows.slice().sort((a, b) => a.recipe.cutW - b.recipe.cutW);
+    assert.deepEqual(sorted.map((r) => [r.count, r.recipe.kind, r.recipe.name, r.recipe.cutW, r.recipe.cutH, r.recipe.mitredBorder]), [
+      [2, 'rect', 'mitred border strip', 21, 3.5, true],
+      [2, 'rect', 'mitred border strip', 33, 3.5, true],
+    ]);
+    const text = Q.cuttingPage.rowText(sorted[0], guide.settings);
+    assert.ok(text.main.includes('mitred border strips') && text.detail.includes('includes extra length to mitre the 45° corners'), JSON.stringify(text));
+
+    // Generic library trapezoid of the exact same dimensions remains a template cut
+    const libTrap = fx.shape('trapezoid', { top: 12, bottom: 18, h: 3 }, 'lib_trap');
+    assert.equal(CP.recipeFor(libTrap, 1, 0.25).kind, 'template');
+  });
+
+  test('cut-plan directional (mitred border): fill.rotation 0° keeps axes, 90° swaps cutW/cutH/finished, 30° falls back to directional template', () => {
+    const mitreTrap = { ...fx.shape('trapezoid', { top: 12, bottom: 18, h: 3 }, 'mitre_trap'), mitredBorder: true };
+    const p0 = fx.piece(mitreTrap, { fabricId: 'DI', fill: { rotation: 0 } });
+    const p90 = fx.piece(mitreTrap, { fabricId: 'DI', fill: { rotation: 90 } });
+    const p30 = fx.piece(mitreTrap, { fabricId: 'DI', fill: { rotation: 30 } });
+    const rows = CP.rows(fx.state({ shapes: [mitreTrap], fabrics: [dirImage()], pieces: [p0, p90, p30] }), S0).rows;
+    assert.equal(rows.length, 3, '0°, 90° and 30° directional mitred borders stay distinct rows');
+
+    const r0 = rows.find((r) => r.pieceIds.includes(p0.id)).recipe;
+    assert.deepEqual([r0.kind, r0.name, r0.mitredBorder, r0.directional, r0.cutW, r0.cutH, r0.exactW, r0.exactH, r0.finished],
+      ['rect', 'mitred border strip', true, true, 21, 3.5, 21, 3.5, [18, 3]]);
+
+    const r90 = rows.find((r) => r.pieceIds.includes(p90.id)).recipe;
+    assert.deepEqual([r90.kind, r90.name, r90.mitredBorder, r90.directional, r90.cutW, r90.cutH, r90.exactW, r90.exactH, r90.finished],
+      ['rect', 'mitred border strip', true, true, 3.5, 21, 3.5, 21, [3, 18]]);
+    assert.ok(r0.key !== r90.key, '0° and 90° directional mitred borders have distinct keys');
+
+    const r30 = rows.find((r) => r.pieceIds.includes(p30.id)).recipe;
+    assert.equal(r30.kind, 'template', 'oblique 30° mitred border falls through to directionalTemplateRecipe');
+    assert.equal(r30.directional, true);
+    assert.equal(r30.mitredBorder, undefined);
+  });
 })();
