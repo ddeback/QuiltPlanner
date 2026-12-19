@@ -218,11 +218,6 @@ def until_edit_closes_on_editing_a_fabric(run):
                                      "() => Q.store.updateFabric(Q.store.state.fabrics[0].id, { color: '#654321' })")
 
 
-def until_edit_closes_on_reordering_fabrics(run):
-    until_edit_closes_on_fabric_edit(run, "reordering the fabrics", ADD_FABRIC,
-                                     "() => Q.store.moveFabric(Q.store.state.fabrics[1].id, 0)")
-
-
 def tab_to_action(run, text):
     """Shows a notice with one action and Tabs to it from the canvas."""
     show(run, text, ["Act"])
@@ -596,7 +591,6 @@ CHECKS = [
     until_edit_closes_on_redo,
     until_edit_closes_on_adding_a_fabric,
     until_edit_closes_on_editing_a_fabric,
-    until_edit_closes_on_reordering_fabrics,
     load_under_the_focus_gives_it_to_the_canvas,
     replaced_under_the_focus_gives_it_to_the_canvas,
     until_edit_stays_on_rename_grid_and_selection,

@@ -1174,6 +1174,10 @@
         },
         "boughtAs": {
           "$ref": "#/$defs/BoughtAs"
+        },
+        "directional": {
+          "type": "boolean",
+          "description": "When true, the fabric print has a direction; the cutting guide keeps cuts upright on the print and never rotates them 90°."
         }
       },
       "additionalProperties": false
@@ -1222,6 +1226,10 @@
         },
         "boughtAs": {
           "$ref": "#/$defs/BoughtAs"
+        },
+        "directional": {
+          "type": "boolean",
+          "description": "When true, the fabric print has a direction; the cutting guide keeps cuts upright on the print and never rotates them 90°."
         }
       },
       "additionalProperties": false

@@ -3049,4 +3049,76 @@
     assert.equal(linkedCount(freed), 48);
     assert.deepEqual(kiteEntries(freed), [{ plain: [{ letter: 'A', count: 13 }], grain: { none: 'angles' } }]);
   });
+
+  // ---------------------------------------------------------------- directional fabrics (R8)
+  test('guide directional: fabric heading shows Directional badge, keeps .cg-name clean, and leaves non-directional unchanged', () => {
+    const rect = fx.shape('rectangle', { w: 6, h: 3 });
+    const fDir = { ...fx.fabric('Floral', 'f1'), directional: true };
+    const fPlain = fx.fabric('Navy', 'f2');
+    const st = fx.state({ shapes: [rect], fabrics: [fDir, fPlain], pieces: [fx.piece(rect, { fabricId: 'f1' }), fx.piece(rect, { fabricId: 'f2' })] });
+    const g = CP.build(st);
+    const dom = domOf(CP.guideHtml(g, st, () => '', {}));
+    const heads = [...dom.querySelectorAll('.cg-fabric h2')];
+    assert.equal(textOf(heads[0].querySelector('.cg-name')), 'Floral');
+    assert.equal(textOf(heads[0].querySelector('.cg-dir')), 'Directional');
+    assert.equal(heads[1].querySelector('.cg-dir'), null, 'non-directional heading has no .cg-dir');
+  });
+
+  test('guide directional: shared-strip givingText preserves cutW × cutH without max/min inversion', () => {
+    const big = fx.shape('rectangle', { w: 33.5, h: 7.5 }); // cut 34 × 8
+    const tall = fx.shape('rectangle', { w: 2, h: 6 }); // cut 2.5 × 6.5 (fits upright in 6 × 8 strip end)
+    const fDir = { ...fx.fabric('Stripe', 'f1'), directional: true };
+    const st = fx.state({ shapes: [big, tall], fabrics: [fDir], pieces: [fx.piece(big, { fabricId: 'f1' }), fx.piece(tall, { fabricId: 'f1' })] });
+    const g = CP.build(st);
+    const detail = CP.rowText(g.fabrics[0].rows[0], g.settings).detail;
+    assert.ok(detail.includes('2½″ × 6½″'), 'givingText preserves upright width × height: ' + detail);
+    assert.ok(!detail.includes('6½″ × 2½″'), 'givingText does not invert width × height: ' + detail);
+  });
+
+  test('guide directional: angleDiamond at scale 2 formats degree measure as 60°, not inches', () => {
+    const ad = fx.shape('angleDiamond', { side: 2, angle: 60 });
+    const fDir = { ...fx.fabric('Stripe', 'f1'), directional: true };
+    const st = fx.state({ shapes: [ad], fabrics: [fDir], pieces: [fx.piece(ad, { fabricId: 'f1', scale: 2 })] });
+    const g = CP.build(st);
+    const main = CP.rowText(g.fabrics[0].rows[0], g.settings).main;
+    assert.ok(main.includes('side 4″, angle 60°'), 'angle formatted in degrees: ' + main);
+    assert.ok(!main.includes('120″') && !main.includes('60″'), 'angle never scaled or formatted in inches: ' + main);
+  });
+
+  test('guide directional: templates draw upright in print space with single-headed upward arrow, caption, and header', () => {
+    const kite = fx.shape('kite', { w: 2, h: 5, cross: 1.5 });
+    const fDirImg = { id: 'fi', name: 'Birds', kind: 'image', dataUrl: 'data:image/png;base64,AAAA', imgW: 10, imgH: 10, widthIn: 6, directional: true };
+    const st = fx.state({ shapes: [kite], fabrics: [fDirImg], pieces: [fx.piece(kite, { fabricId: 'fi', fill: { rotation: 90 } })] });
+    const g = CP.build(st);
+    const tpls = CP.templates(g, st);
+    assert.equal(tpls.length, 1);
+    assert.equal(tpls[0].directional, true);
+    assert.ok(tpls[0].w > tpls[0].h, '90°-rotated directional kite template draws horizontal in print space');
+    assert.equal(tpls[0].grain.angle, 0);
+    assert.equal(tpls[0].grain.directional, true);
+
+    const html = CP.templatesHtml(g, st);
+    const dom = domOf(html);
+    const pathD = dom.querySelector('.tpl-grain').getAttribute('d');
+    assert.equal(pathD.split('M').length - 1, 2, 'single-headed arrow has exactly 2 strokes (shaft + top head): ' + pathD);
+    const captions = [...dom.querySelectorAll('.tpl-caption span')].map(textOf);
+    assert.ok(captions.includes('Directional print: arrow points up.'), JSON.stringify(captions));
+    const headLines = [...dom.querySelectorAll('.tpl-lines span')].map(textOf);
+    assert.ok(headLines.some((l) => l.includes('single-headed arrow')), JSON.stringify(headLines));
+
+    // Tiny directional template where arrow cannot fit: { none: 'room' } still carries directional caption
+    const tiny = fx.shape('kite', { w: 0.15, h: 0.15, cross: 0.075 });
+    const stTiny = fx.state({ shapes: [tiny], fabrics: [fDirImg], pieces: [fx.piece(tiny, { fabricId: 'fi' })] });
+    const gTiny = CP.build(stTiny);
+    const tTiny = CP.templates(gTiny, stTiny)[0];
+    assert.deepEqual([tTiny.directional, tTiny.grain], [true, { none: 'room' }]);
+    const tinyCaptions = [...domOf(CP.templatesHtml(gTiny, stTiny)).querySelectorAll('.tpl-caption span')].map(textOf);
+    assert.ok(tinyCaptions.includes('Directional print: keep upright.'), JSON.stringify(tinyCaptions));
+
+    // All-directional quilt with HST does not offer Sew first
+    const hst = fx.shape('hst', { size: 3 });
+    const fDirA = { ...fx.fabric('A', 'a'), directional: true }, fDirB = { ...fx.fabric('B', 'b'), directional: true };
+    const stHst = fx.state({ shapes: [hst], fabrics: [fDirA, fDirB], pieces: [fx.at(hst, 0, 0, { fabricId: 'a' }), fx.at(hst, 0, 0, { rotation: 180, fabricId: 'b' })] });
+    assert.equal(CP.build(stHst).sewing.offered, false, 'all-directional HST quilt does not offer Sew first');
+  });
 })();

@@ -743,6 +743,63 @@ def canvas_release_builds_overlay_once(run):
               outlines_built=built, drawn=drawn)
 
 
+KEYED_SVG_PATCHING_CHECK = """() => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const sq = { id: 'sq3', name: 'Square 3', type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
+  const f1 = { id: 'f_solid1', name: 'Navy', kind: 'color', color: '#22344f' };
+  const f2 = { id: 'f_solid2', name: 'Rust', kind: 'color', color: '#b46b43' };
+  const f3 = { id: 'f_print', name: 'Print', kind: 'image', widthIn: 4, dataUrl: PNG, imgW: 1, imgH: 1 };
+  const piece = (id, x, fabricId) => ({ id, shapeId: 'sq3', x, y: 4, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} });
+  Q.store.importProjectFile(JSON.stringify({
+    app: 'quilt-designer', version: 2, name: 'Keyed SVG Test', quilt: {},
+    shapes: [sq], fabrics: [f1, f2, f3], blocks: [],
+    layout: { centre: { width: 24, height: 12, pieces: [piece('p1', 4, 'f_print'), piece('p2', 10, 'f_solid1'), piece('p3', 16, 'f_solid2')], grids: [] }, borders: [] },
+    order: ['p1', 'p2', 'p3'],
+  }));
+  const gOf = (id) => document.querySelector(`.pieces .piece[data-id="${id}"]`);
+  const g1 = gOf('p1'), g2 = gOf('p2'), g3 = gOf('p3');
+  const pat = document.querySelector('#pf-p1');
+  const img = pat && pat.querySelector('image');
+  const wBefore = pat && +pat.getAttribute('width');
+  const kept = () => gOf('p1') === g1 && gOf('p2') === g2 && gOf('p3') === g3
+    && document.querySelector('#pf-p1') === pat && pat.querySelector('image') === img;
+
+  // 1. Recolor p2 (non-move drawPieces)
+  Q.quiltEdits.applyChange(Q.quiltEdits.assignFabric(Q.store.state, ['p2'], 'f_solid2'));
+  const afterRecolor = kept() && g2.querySelector('path').getAttribute('fill') === '#b46b43';
+
+  // 2. Reorder p1 to front
+  Q.quiltEdits.applyChange(Q.quiltEdits.reorder(Q.store.state, ['p1'], 'front'));
+  const orderIds = [...document.querySelectorAll('.pieces .piece')].map((el) => el.dataset.id);
+  const afterReorder = kept() && JSON.stringify(orderIds) === JSON.stringify(['p2', 'p3', 'p1']);
+
+  // 3. Print zoom on p1 updates pattern width in place
+  Q.quiltEdits.applyChange(Q.quiltEdits.setFill(Q.store.state, ['p1'], { zoom: 2 }));
+  const afterZoom = kept() && +pat.getAttribute('width') === wBefore * 2;
+
+  // 4. Value view toggles #value-grey filter on the same <image> node
+  Q.editor.setValueView(true);
+  const afterGreyOn = kept() && img.getAttribute('filter') === 'url(#value-grey)';
+  Q.editor.setValueView(false);
+  const afterGreyOff = kept() && img.getAttribute('filter') === null;
+
+  // 5. Deleting p2 and switching p1 to solid removes departed <g> and <pattern> while keeping surviving <g>s
+  Q.quiltEdits.applyChange(Q.quiltEdits.removePieces(Q.store.state, ['p2']));
+  Q.quiltEdits.applyChange(Q.quiltEdits.assignFabric(Q.store.state, ['p1'], 'f_solid1'));
+  const afterCleanup = !g2.isConnected && !document.querySelector('#pf-p1')
+    && gOf('p1') === g1 && gOf('p3') === g3 && g1.isConnected && g3.isConnected;
+
+  return { afterRecolor, afterReorder, afterZoom, afterGreyOn, afterGreyOff, afterCleanup };
+}"""
+
+
+def canvas_keyed_svg_patching_reuses_nodes(run):
+    """R7: non-move edits patch <g class="piece"> and <pattern id="pf-..."> in place and clean up departed nodes."""
+    res = run.js(KEYED_SVG_PATCHING_CHECK)
+    run.check("canvas: non-move edits patch SVG piece and pattern nodes in place and remove departed ones",
+              all(res.values()), **res)
+
+
 def canvas_move_undo_redo_drawn(run):
     """Guard (task 11): after a two-piece move, its undo and its redo, each piece is drawn where the quilt has it."""
     start_canvas(run, ["sq0", "sq1"])
@@ -949,6 +1006,7 @@ def run(run):
     canvas_zoom_mid_move(run)
     canvas_release_keeps_pieces(run)
     canvas_release_builds_overlay_once(run)
+    canvas_keyed_svg_patching_reuses_nodes(run)
     canvas_move_undo_redo_drawn(run)
     canvas_fabric_then_move(run)
     canvas_look_then_move(run)

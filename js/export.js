@@ -44,22 +44,34 @@
       ctx.closePath();
     };
 
+    const shapesById = new Map(st.shapes.map((s) => [s.id, s]));
+    const fabricsById = new Map(st.fabrics.map((f) => [f.id, f]));
+    const patterns = new Map();
+    const patternFor = (fabric, img) => {
+      if (!patterns.has(fabric.id)) patterns.set(fabric.id, ctx.createPattern(img, 'repeat'));
+      return patterns.get(fabric.id);
+    };
+
     for (const p of st.pieces) {
-      const shape = Q.store.shapeById(p.shapeId);
+      const shape = shapesById.get(p.shapeId);
       if (!shape) continue;
       const m = Q.M.multiply(base, Q.geo.pieceMatrix(p, shape));
       ctx.setTransform(...m);
       trace(shape.points);
-      const fabric = p.fabricId && Q.store.fabricById(p.fabricId);
+      const fabric = p.fabricId && fabricsById.get(p.fabricId);
       const img = fabric && images.get(fabric.id);
       if (fabric && fabric.kind === 'image' && img) {
         const zoom = (p.fill && p.fill.zoom) || 1;
         const tw = (fabric.widthIn || 6) * zoom;
         const th = tw * (fabric.imgH / fabric.imgW);
-        const pattern = ctx.createPattern(img, 'repeat');
-        const pm = Q.M.multiply(Q.geo.fabricMatrix(p, shape), Q.M.scale(tw / img.naturalWidth, th / img.naturalHeight));
-        pattern.setTransform(new DOMMatrix(pm));
-        ctx.fillStyle = pattern;
+        const pattern = patternFor(fabric, img);
+        if (pattern) {
+          const pm = Q.M.multiply(Q.geo.fabricMatrix(p, shape), Q.M.scale(tw / img.naturalWidth, th / img.naturalHeight));
+          pattern.setTransform(new DOMMatrix(pm));
+          ctx.fillStyle = pattern;
+        } else {
+          ctx.fillStyle = '#e4ded3';
+        }
       } else if (fabric && fabric.kind === 'color') {
         ctx.fillStyle = fabric.color;
       } else {
@@ -82,7 +94,7 @@
       ctx.strokeStyle = q.seamColor;
       ctx.lineWidth = Math.max(1, dpi / 70) / dpi;
       for (const p of st.pieces) {
-        const shape = Q.store.shapeById(p.shapeId);
+        const shape = shapesById.get(p.shapeId);
         if (!shape) continue;
         trace(Q.geo.pieceWorldPoints(p, shape));
         ctx.stroke();

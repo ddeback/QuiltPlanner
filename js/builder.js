@@ -183,7 +183,9 @@
     for (const prm of def.params) {
       const label = document.createElement('label');
       label.className = 'field';
-      label.innerHTML = `<span>${prm.label}</span>`;
+      const span = document.createElement('span');
+      span.textContent = prm.label;
+      label.append(span);
       label.append(prm.choices ? choiceSelect(prm) : numberBox(prm));
       label.querySelector('input, select').setAttribute('aria-describedby', 'basic-strip');
       form.append(label);

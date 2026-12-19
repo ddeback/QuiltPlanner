@@ -168,7 +168,6 @@
 
   const shapeById = (id) => state.shapes.find((s) => s.id === id);
   const fabricById = (id) => state.fabrics.find((f) => f.id === id);
-  const pieceById = (id) => state.pieces.find((p) => p.id === id);
 
   // ---------------- fabric images ----------------
   // Each image fabric gets an object URL (cheap to reference from SVG) and a decoded Image.
@@ -234,8 +233,9 @@
   }
 
   // ---------------- history ----------------
-  // Snapshots hold fabric metadata but not image data (it can be large). Photos stay in fabricImages
-  // for the session instead, so undoing a delete brings the photo back.
+  // History entries hold structural references to the immutable tree (blocks, layout, order) plus detached copies of
+  // quilt settings, library shapes, and fabric metadata (never image dataUrls, which stay in fabricImages for the
+  // session so undoing a delete brings the photo back). Unchanged sub-trees share memory across all 150 undo steps.
   const history = { past: [], future: [], limit: 150 };
   const fabricImages = new Map(); // fabric id -> dataUrl
 
@@ -244,14 +244,10 @@
     return meta;
   }
 
-  // The snapshot's part that commit() and restore() compare on its own: the shape and fabric libraries and the tree.
-  // The view is left out: restore() lays it again from the tree.
-  const piecesAndLibrariesPart = () => JSON.stringify({
-    shapes: libraryOf(state.shapes),
-    fabrics: state.fabrics.map(withoutImage),
-    blocks: state.blocks,
-    layout: state.layout,
-    order: state.order,
+  const cloneShape = (shape) => ({
+    ...shape,
+    ...(shape.params ? { params: { ...shape.params } } : {}),
+    ...(shape.points ? { points: shape.points.map(([x, y]) => [x, y]) } : {}),
   });
 
   // The quilt's own fields: its width and height are the tree's (the view's), and format 2 keeps no blocks on it.
@@ -261,61 +257,97 @@
     return fields;
   }
 
-  // The snapshot in its two parts: the quilt's name and fields, and its libraries and tree. Joined, they are one JSON
-  // object.
-  function snapshotParts() {
-    const fields = JSON.stringify({ name: state.name, quilt: quiltFieldsOf(withoutGuideFields(state.quilt)) });
-    const piecesAndLibraries = piecesAndLibrariesPart();
-    return { piecesAndLibraries, whole: `${fields.slice(0, -1)},${piecesAndLibraries.slice(1)}` };
+  function captureEntry() {
+    return {
+      name: state.name,
+      quilt: structuredClone(quiltFieldsOf(withoutGuideFields(state.quilt))),
+      shapes: libraryOf(state.shapes).map(cloneShape),
+      fabrics: state.fabrics.map(withoutImage),
+      blocks: state.blocks,
+      layout: state.layout,
+      order: state.order,
+      layoutKey: null,
+    };
   }
-  const snapshot = () => snapshotParts().whole;
+
+  // Structural equality that short-circuits in O(1) on shared sub-tree references and matches JSON snapshot semantics.
+  function sameValue(a, b) {
+    if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true;
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+    if (Array.isArray(a)) {
+      return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+    }
+    if (Array.isArray(b)) return false;
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined);
+    const kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    return ka.length === kb.length && ka.every((k) => hasOwn(b, k) && sameValue(a[k], b[k]));
+  }
+
+  const samePiecesAndLibraries = (a, b) =>
+    sameValue(a.shapes, b.shapes) &&
+    sameValue(a.fabrics, b.fabrics) &&
+    sameValue(a.blocks, b.blocks) &&
+    sameValue(a.layout, b.layout) &&
+    sameValue(a.order, b.order);
+
+  // Public JSON snapshot string for callers/tests inspecting the whole undoable state as JSON.
+  const snapshot = () =>
+    JSON.stringify({
+      name: state.name,
+      quilt: quiltFieldsOf(withoutGuideFields(state.quilt)),
+      shapes: libraryOf(state.shapes),
+      fabrics: state.fabrics.map(withoutImage),
+      blocks: state.blocks,
+      layout: state.layout,
+      order: state.order,
+    });
 
   function rememberImages() {
     for (const f of state.fabrics) if (f.dataUrl) fabricImages.set(f.id, f.dataUrl);
   }
 
-  let lastSnap = null;
-  let lastPiecesAndLibraries = null;
+  let lastEntry = null;
   // Commits, undos and redos that changed the tree (and so the pieces), the shapes or the fabrics, since the page opened.
   let pieceOrLibraryEdits = 0;
-
-  function notePiecesAndLibraries(piecesAndLibraries) {
-    if (piecesAndLibraries !== lastPiecesAndLibraries) pieceOrLibraryEdits += 1;
-    lastPiecesAndLibraries = piecesAndLibraries;
-  }
 
   function resetHistory() {
     history.past = [];
     history.future = [];
     fabricImages.clear();
     rememberImages();
-    const parts = snapshotParts();
-    lastSnap = parts.whole;
-    lastPiecesAndLibraries = parts.piecesAndLibraries;
+    lastEntry = captureEntry();
   }
 
   // Call after any user-visible change that should be undoable.
   function commit(reason = 'change') {
-    const parts = snapshotParts();
-    if (parts.whole === lastSnap) return;
+    const next = captureEntry();
+    if (!lastEntry) {
+      rememberImages();
+      lastEntry = next;
+      scheduleSave();
+      emit(reason);
+      return;
+    }
+    const piecesOrLibrariesChanged = !samePiecesAndLibraries(next, lastEntry);
+    if (!piecesOrLibrariesChanged && next.name === lastEntry.name && sameValue(next.quilt, lastEntry.quilt)) return;
     rememberImages();
-    history.past.push(lastSnap);
+    history.past.push(lastEntry);
     if (history.past.length > history.limit) history.past.shift();
     history.future = [];
-    lastSnap = parts.whole;
-    notePiecesAndLibraries(parts.piecesAndLibraries);
+    if (piecesOrLibrariesChanged) pieceOrLibraryEdits += 1;
+    lastEntry = next;
     scheduleSave();
     emit(reason);
   }
 
-  function restore(snap) {
-    const s = JSON.parse(snap);
-    state.name = s.name;
-    state.quilt = { ...s.quilt, ...guideFieldsOf(state.quilt) };
-    restoreFabrics(s.fabrics);
-    putTree({ blocks: s.blocks, layout: s.layout, order: s.order }, s.shapes);
-    lastSnap = snap;
-    notePiecesAndLibraries(piecesAndLibrariesPart());
+  function restore(entry) {
+    state.name = entry.name;
+    state.quilt = { ...structuredClone(entry.quilt), ...guideFieldsOf(state.quilt) };
+    restoreFabrics(entry.fabrics);
+    putTree({ blocks: entry.blocks, layout: entry.layout, order: entry.order }, entry.shapes.map(cloneShape));
+    const prev = lastEntry;
+    lastEntry = entry;
+    if (!samePiecesAndLibraries(entry, prev)) pieceOrLibraryEdits += 1;
     scheduleSave();
     emit('history');
   }
@@ -325,10 +357,10 @@
   function restoreFabrics(metas) {
     const current = new Map(state.fabrics.map((f) => [f.id, f]));
     state.fabrics = metas.map((meta) => {
-      const f = fabricImages.has(meta.id) ? { ...meta, dataUrl: fabricImages.get(meta.id) } : meta;
+      const f = fabricImages.has(meta.id) ? { ...meta, dataUrl: fabricImages.get(meta.id) } : { ...meta };
       const old = current.get(meta.id);
       current.delete(meta.id);
-      if (old && old.dataUrl === f.dataUrl && JSON.stringify(withoutImage(old)) === JSON.stringify(meta)) return old;
+      if (old && old.dataUrl === f.dataUrl && sameValue(withoutImage(old), meta)) return old;
       if (old && old.dataUrl !== f.dataUrl) releaseFabricAsset(f.id);
       saveFabric(f);
       return f;
@@ -344,29 +376,31 @@
   // cornerstones.
   const FABRIC_FIELDS = new Set(['fabricId', 'fill', 'fabric', 'plainFabric', 'cornerFabric']);
 
-  // The part of a snapshot the layout lock guards: the tree without its fabric fields, and the library shapes its
-  // pieces and parts use (name, type, sizes and outline). A shape nothing uses is not layout.
-  function layoutOf(snap) {
-    const { shapes, blocks, layout, order } = JSON.parse(snap);
-    const usedIds = new Set();
-    const tree = JSON.stringify({ blocks, layout, order }, (key, value) => {
-      if (FABRIC_FIELDS.has(key)) return undefined;
-      if (key === 'shapeId') usedIds.add(value);
-      return value;
-    });
-    const library = new Map(shapes.map((s) => [s.id, s]));
-    return JSON.stringify({ tree, shapes: [...usedIds].map((id) => [id, library.get(id) ?? null]) });
+  // The part of an entry the layout lock guards: the tree without its fabric fields, and the library shapes its
+  // pieces and parts use (name, type, sizes and outline). Computed lazily when locked undo/redo runs and cached on the entry.
+  function layoutKeyOf(entry) {
+    if (entry.layoutKey === null) {
+      const usedIds = new Set();
+      const tree = JSON.stringify({ blocks: entry.blocks, layout: entry.layout, order: entry.order }, (key, value) => {
+        if (FABRIC_FIELDS.has(key)) return undefined;
+        if (key === 'shapeId') usedIds.add(value);
+        return value;
+      });
+      const library = new Map(entry.shapes.map((s) => [s.id, s]));
+      entry.layoutKey = JSON.stringify({ tree, shapes: [...usedIds].map((id) => [id, library.get(id) ?? null]) });
+    }
+    return entry.layoutKey;
   }
 
   // While the layout is locked, a step that would change it is refused.
-  const isLockedStep = (snap) => state.locked && layoutOf(snap) !== layoutOf(lastSnap);
+  const isLockedStep = (entry) => state.locked && layoutKeyOf(entry) !== layoutKeyOf(lastEntry);
 
   // Undo and redo answer as Q.quiltEdits.applyChange does: { applied: true }, or { applied: false, reason } with the
   // reason 'empty' (no step to take) or 'locked' (the step would change a locked layout; nothing changes).
   function stepTo(from, to) {
     if (!from.length) return { applied: false, reason: 'empty' };
     if (isLockedStep(from[from.length - 1])) return { applied: false, reason: 'locked' };
-    to.push(lastSnap);
+    to.push(lastEntry);
     restore(from.pop());
     return { applied: true };
   }
@@ -797,13 +831,14 @@
   // name that is not text is the one the app gives a fabric left unnamed (nameOr).
   const DEFAULT_PICTURE_WIDTH = 6;
   const FABRIC_RECORD_FIELDS = Object.freeze({
-    color: Object.freeze(['id', 'name', 'kind', 'color', 'boughtAs']),
-    image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs']),
+    color: Object.freeze(['id', 'name', 'kind', 'color', 'boughtAs', 'directional']),
+    image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs', 'directional']),
   });
   function repairFabric(fabric) {
     if (!fabric || !hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
     const fields = { ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]), name: nameOr(fabric.name, UNNAMED_FABRIC) };
     if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
+    if (fields.directional !== true) delete fields.directional;
     if (fabric.kind === 'color') return { ...fields, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
     return { ...fields, dataUrl: normalizedDataUrl(fabric.dataUrl), widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
   }
@@ -1219,6 +1254,7 @@
   // several fabrics and then its pieces stays one step.
   function addFabric(fabric, options = {}) {
     const f = { id: uid('fab'), ...fabric };
+    if (f.directional !== true) delete f.directional;
     state.fabrics.push(f);
     saveFabric(f);
     if (options.commit === false) emit('fabrics');
@@ -1229,7 +1265,10 @@
   function updateFabric(id, changes) {
     const f = fabricById(id);
     if (!f) return;
-    Object.assign(f, changes);
+    for (const [k, v] of Object.entries(changes)) {
+      if (v === undefined || (k === 'directional' && v !== true)) delete f[k];
+      else f[k] = v;
+    }
     saveFabric(f);
     commit('fabrics');
   }
@@ -1243,14 +1282,6 @@
     deleteFabricRecord(id);
     if (options.commit === false) emit('fabrics');
     else commit('fabrics');
-  }
-
-  function moveFabric(id, toIndex) {
-    const i = state.fabrics.findIndex((f) => f.id === id);
-    if (i < 0) return;
-    const [f] = state.fabrics.splice(i, 1);
-    state.fabrics.splice(Math.max(0, Math.min(toIndex, state.fabrics.length)), 0, f);
-    commit('fabrics');
   }
 
   Q.store = {
@@ -1306,12 +1337,10 @@
     importProjectFile,
     shapeById,
     fabricById,
-    pieceById,
     fabricAsset,
     addFabric,
     updateFabric,
     removeFabric,
-    moveFabric,
     defaultShapes,
   };
 })((window.Q = window.Q || {}));

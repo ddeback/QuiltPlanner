@@ -376,6 +376,152 @@ def fabric_clicked_shows_no_edit(run):
               applied and focus["index"] == RED and not edit_shown, focus=focus, edit_shown=edit_shown)
 
 
+DIRECTIONAL_PROJECT = """() => {
+  const rect = { id: 'r63', name: 'Rect 6x3', type: 'rectangle', params: { w: 6, h: 3 }, points: Q.geo.buildShape('rectangle', { w: 6, h: 3 }) };
+  const pieces = Array.from({ length: 33 }, (_, i) => ({
+    id: 'p' + i, shapeId: 'r63', x: 3 + (i % 6) * 6, y: 1.5 + Math.floor(i / 6) * 3,
+    rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'stripe', fill: {},
+  }));
+  const fabrics = [{ id: 'stripe', name: 'Stripe', kind: 'color', color: '#2b4c7e' }];
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: 'Directional check',
+    quilt: { width: 42, height: 24, gridSize: 1 }, shapes: [rect], fabrics, pieces }));
+}"""
+
+XSS_PAYLOAD = "<img src=x onerror=window.__xss=1>"
+XSS_PROJECT = """(payload) => {
+  const sq = { id: 'sqx', name: payload, type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
+  const fabrics = [{ id: 'fabx', name: payload, kind: 'color', color: '#336699' }];
+  const pieces = [{ id: 'px', shapeId: 'sqx', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'fabx', fill: {} }];
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', name: payload,
+    quilt: { width: 24, height: 24, gridSize: 1 }, shapes: [sq], fabrics, pieces }));
+}"""
+
+
+def open_fabric_edit(run, index):
+    item = fabric_item(run, index)
+    item.hover()
+    item.locator(".edit").click()
+    run.wait_until(FABRIC_DIALOG_OPEN, arg=True)
+
+
+def guide_summary(run):
+    run.click("#btn-cutting")
+    run.wait_until("() => document.querySelector('#cutting-dialog').open && !!document.querySelector('#cutting-page .cg-fabric')")
+    data = run.js("""() => {
+      const page = document.querySelector('#cutting-page');
+      const sec = page.querySelector('.cg-fabric');
+      const needed = page.querySelector('.cg-table tr:nth-child(2) td:nth-child(3)');
+      const detail = sec.querySelector('.cg-detail');
+      const dir = sec.querySelector('.cg-dir');
+      const built = Q.cuttingPage.build(Q.store.state);
+      return {
+        needed: needed ? needed.textContent.trim() : '',
+        detail: detail ? detail.textContent.trim() : '',
+        dir: dir ? dir.textContent.trim() : null,
+        lengthUsed: built.fabrics[0].rows[0].lengthUsed,
+      };
+    }""")
+    press(run, "Escape")
+    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+    run.close_sheet()
+    return data
+
+
+def fabric_directional(run):
+    """Toggling #fabric-directional persists across export/import, updates cutting guide yardage, and untouched save creates no undo."""
+    run.js(DIRECTIONAL_PROJECT)
+    run.wait_until("() => Q.store.state.pieces.length === 33 && !Q.store.canUndo()")
+    run.close_sheet()
+
+    # Untouched save records zero undo step
+    open_fabric_edit(run, 0)
+    run.page.click("#fabric-save")
+    run.wait_until(FABRIC_DIALOG_OPEN, arg=False)
+    run.check("fabric directional: saving an untouched fabric records no undo step",
+              not run.js("() => Q.store.canUndo()"), canUndo=run.js("() => Q.store.canUndo()"))
+
+    before = guide_summary(run)
+    # Toggle directional ON
+    open_fabric_edit(run, 0)
+    has_box = run.js("() => !!document.querySelector('#fabric-directional')")
+    run.check("fabric directional: #fabric-directional checkbox exists in #fabric-dialog", has_box)
+    if not has_box:
+        press(run, "Escape")
+        run.wait_until(FABRIC_DIALOG_OPEN, arg=False)
+        run.close_sheet()
+        return
+    run.page.check("#fabric-directional")
+    run.page.click("#fabric-save")
+    run.wait_until(FABRIC_DIALOG_OPEN, arg=False)
+
+    badge = run.js("() => { const el = document.querySelector('#fabric-library .fabric-item .fabric-dir'); return el ? el.textContent.trim() : null; }")
+    exported = run.js("() => Q.store.exportProjectFile()")
+    run.js("(text) => Q.store.importProjectFile(text)", exported)
+    run.wait_until("() => Q.store.state.pieces.length === 33 && !Q.store.canUndo()")
+    persisted = run.js("() => Q.store.state.fabrics[0].directional === true")
+    after = guide_summary(run)
+    run.check("fabric directional: persists across export/import, shows badge, and locks cutting guide strips upright",
+              persisted and badge == "directional"
+              and before["needed"] == "⅝ yd" and "3 strips" in before["detail"] and before["lengthUsed"] == 19.5 and before["dir"] is None
+              and after["needed"] == "¾ yd" and "6 strips" in after["detail"] and "3½″" in after["detail"]
+              and after["lengthUsed"] == 21 and after["dir"] == "Directional",
+              persisted=persisted, badge=badge, before=before, after=after)
+
+    # Toggle directional OFF removes property cleanly
+    open_fabric_edit(run, 0)
+    run.page.uncheck("#fabric-directional")
+    run.page.click("#fabric-save")
+    run.wait_until(FABRIC_DIALOG_OPEN, arg=False)
+    cleared = run.js("() => !('directional' in Q.store.state.fabrics[0])")
+    run.check("fabric directional: unchecking removes directional property cleanly", cleared)
+    run.close_sheet()
+
+
+def fabric_xss_smoke(run):
+    """Naming a shape, fabric and quilt with an HTML payload renders literal text everywhere without executing JS."""
+    try:
+        run.js("() => { delete window.__xss; }")
+        run.js(XSS_PROJECT, XSS_PAYLOAD)
+        run.wait_until("() => Q.store.state.pieces.length === 1")
+        run.js("() => Q.editor.setSelection(['px'])")
+        run.reach("#inspector .current-fabric")
+        insp_text = run.js("() => [document.querySelector('#inspector h3').textContent, document.querySelector('#inspector .current-fabric strong').textContent]")
+        run.close_sheet()
+        run.reach("#fabric-library")
+        fab_text = run.js("() => document.querySelector('#fabric-library .fabric-item span').textContent")
+        run.close_sheet()
+        run.click("[data-side-tab=shapes]")
+        shape_text = run.js("() => document.querySelector('#shape-library .shape-item strong').textContent")
+        # Open delete confirmDialog and verify payload stays text
+        run.library_button(0, "delete").click()
+        run.wait_until("() => !!document.querySelector('dialog.modal-sm[open] .confirm-text')")
+        confirm_text = run.js("() => document.querySelector('dialog.modal-sm[open] .confirm-text').textContent")
+        press(run, "Escape")
+        run.wait_until("() => !document.querySelector('dialog.modal-sm[open]')")
+        run.close_sheet()
+        # Open cutting guide and check no injected img[src="x"]
+        run.click("#btn-cutting")
+        run.wait_until("() => document.querySelector('#cutting-dialog').open && !!document.querySelector('#cutting-page .cg-fabric')")
+        guide_xss = run.js("""() => ({
+          injected: document.querySelectorAll('#cutting-dialog img[src="x"]').length,
+          name: document.querySelector('#cutting-page .cg-fabric .cg-name').textContent,
+          xss: typeof window.__xss,
+        })""")
+        press(run, "Escape")
+        run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+        run.check("fabric xss: HTML payload in shape, fabric and quilt names renders as literal text with no execution",
+                  insp_text == [XSS_PAYLOAD, XSS_PAYLOAD] and fab_text == XSS_PAYLOAD and shape_text == XSS_PAYLOAD
+                  and XSS_PAYLOAD in confirm_text and guide_xss["injected"] == 0
+                  and guide_xss["name"] == XSS_PAYLOAD and guide_xss["xss"] == "undefined",
+                  insp_text=insp_text, fab_text=fab_text, shape_text=shape_text, confirm_text=confirm_text, guide_xss=guide_xss)
+    finally:
+        run.js("""() => {
+          delete window.__xss;
+          for (const d of document.querySelectorAll('dialog[open]')) d.close();
+        }""")
+        run.close_sheet()
+
+
 def fabric_phone(run):
     """On a phone the fabric library is a bottom sheet opened from the tab bar; tapping a fabric is the same click."""
     run.page.set_viewport_size(PHONE)
@@ -405,4 +551,6 @@ def run(run):
     fabric_locked_undo(run)
     fabric_by_keyboard(run)
     fabric_clicked_shows_no_edit(run)
+    fabric_directional(run)
+    fabric_xss_smoke(run)
     fabric_phone(run)

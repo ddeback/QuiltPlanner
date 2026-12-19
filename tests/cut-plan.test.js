@@ -638,7 +638,7 @@
       'a piece replaced': [{ ...st, pieces: st.pieces.map((p, i) => (i === 5 ? { ...p, x: p.x + 0.5 } : p)) }],
       'the shape list replaced': [{ ...st, shapes: st.shapes.slice() }],
       'a fabric removed': [{ ...st, fabrics: st.fabrics.slice(1) }],
-      // Q.store.moveFabric reorders the library and leaves every piece as it was.
+      // A reordered fabric library leaves every piece as it was.
       'the fabrics reversed': [{ ...st, fabrics: st.fabrics.slice().reverse() }],
       'another seam': [st, 0.5],
     };
@@ -1216,5 +1216,115 @@
     assert.deepEqual([one.count, one.sewn.made, one.sewn.needed, one.sewn.spare, one.pieceIds.length], [6, 6, 6, 0, 6]);
     assert.deepEqual(one.sewn.partners, [{ fabricId: 'cream', squares: 3, made: 3, needed: 3, spare: 0 }, { fabricId: 'teal', squares: 3, made: 3, needed: 3, spare: 0 }]);
     assert.equal(navy(SEW).count, 4, 'two at a time takes one more square for each odd pairing');
+  });
+
+  // ---------------------------------------------------------------- directional fabrics (R8)
+  const dirSolid = (id = 'D') => ({ ...fx.fabric('Dir Solid', id), directional: true });
+  const dirImage = (id = 'DI') => ({ id, name: 'Dir Print', kind: 'image', dataUrl: 'data:image/png;base64,AAAA', imgW: 10, imgH: 10, widthIn: 6, directional: true });
+
+  test('cut-plan directional: horizontal and vertical rectangles stay distinct rows with cutW/cutH locked to print axes', () => {
+    const h = fx.shape('rectangle', { w: 6, h: 2 }), v = fx.shape('rectangle', { w: 2, h: 6 });
+    const nonDir = CP.rows(fx.state({ shapes: [h, v], fabrics: [fx.fabric('A', 'A')], pieces: [fx.piece(h, { fabricId: 'A' }), fx.piece(v, { fabricId: 'A' })] }), S0).rows;
+    assert.equal(nonDir.length, 1, 'non-directional merges 6×2 and 2×6');
+    assert.equal('directional' in nonDir[0], false, 'non-directional row omits directional');
+
+    const rows = CP.rows(fx.state({ shapes: [h, v], fabrics: [dirSolid()], pieces: [fx.piece(h, { fabricId: 'D' }), fx.piece(v, { fabricId: 'D' })] }), S0).rows;
+    assert.equal(rows.length, 2, 'directional keeps 6×2 and 2×6 separate');
+    assert.deepEqual(rows.map((r) => [r.recipe.cutW, r.recipe.cutH, r.recipe.finished, r.directional]), [
+      [6.5, 2.5, [6, 2], true],
+      [2.5, 6.5, [2, 6], true],
+    ]);
+    assert.ok(rows[0].recipe.key !== rows[1].recipe.key);
+  });
+
+  test('cut-plan directional: image fill.rotation -90 with piece.rotation 90 aligns upright and merges with vertical 2×6', () => {
+    const h = fx.shape('rectangle', { w: 6, h: 2 }), v = fx.shape('rectangle', { w: 2, h: 6 });
+    const pRotated = fx.piece(h, { fabricId: 'DI', rotation: 90, fill: { rotation: -90 } });
+    const p270 = fx.piece(h, { fabricId: 'DI', rotation: 90, fill: { rotation: 270 } });
+    const pVertical = fx.piece(v, { fabricId: 'DI' });
+    const rows = CP.rows(fx.state({ shapes: [h, v], fabrics: [dirImage()], pieces: [pRotated, p270, pVertical] }), S0).rows;
+    assert.equal(rows.length, 1, 'all three vertical upright cuts merge into one row');
+    assert.deepEqual([rows[0].count, rows[0].recipe.cutW, rows[0].recipe.cutH, rows[0].recipe.finished], [3, 2.5, 6.5, [2, 6]]);
+  });
+
+  test('cut-plan directional: solid directional ignores stale fill.rotation; image handles 359.7° wraparound and oblique 45°', () => {
+    const h = fx.shape('rectangle', { w: 6, h: 2 });
+    const solidRow = CP.rows(fx.state({ shapes: [h], fabrics: [dirSolid()], pieces: [fx.piece(h, { fabricId: 'D', fill: { rotation: 45 } })] }), S0).rows[0];
+    assert.equal(solidRow.recipe.kind, 'rect', 'solid ignores stale fill.rotation');
+    assert.deepEqual([solidRow.recipe.cutW, solidRow.recipe.cutH], [6.5, 2.5]);
+
+    const wrapRow = CP.rows(fx.state({ shapes: [h], fabrics: [dirImage()], pieces: [fx.piece(h, { fabricId: 'DI', fill: { rotation: 359.7 } })] }), S0).rows[0];
+    assert.equal(wrapRow.recipe.kind, 'rect', '359.7° within ANGLE_SLACK stays rect');
+    assert.deepEqual([wrapRow.recipe.cutW, wrapRow.recipe.cutH], [6.5, 2.5]);
+
+    const obliqueRow = CP.rows(fx.state({ shapes: [h], fabrics: [dirImage()], pieces: [fx.piece(h, { fabricId: 'DI', fill: { rotation: 45 } })] }), S0).rows[0];
+    assert.equal(obliqueRow.recipe.kind, 'template', 'oblique 45° becomes directional template');
+    assert.equal(obliqueRow.directional, true);
+  });
+
+  test('cut-plan directional: drawn rectangle tilted 0.4° uses edge lengths, not inflated bounds', () => {
+    const rad = (0.4 * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
+    const rot = ([x, y]) => [x * c - y * s, x * s + y * c];
+    const tilted = fx.custom([[0, 0], [40, 0], [40, 2], [0, 2]].map(rot));
+    const row = CP.rows(fx.state({ shapes: [tilted], fabrics: [dirSolid()], pieces: [fx.piece(tilted, { fabricId: 'D' })] }), S0).rows[0];
+    assert.equal(row.recipe.kind, 'rect');
+    assert.deepEqual([row.recipe.cutW, row.recipe.cutH, row.recipe.odd], [40.5, 2.5, false]);
+  });
+
+  test('cut-plan directional: diamond, angleDiamond, equilateral, hst, qst and parallelogram routing', () => {
+    const eqDia = fx.shape('diamond', { w: 4, h: 4 });
+    const dia0 = CP.rows(fx.state({ shapes: [eqDia], fabrics: [dirImage()], pieces: [fx.piece(eqDia, { fabricId: 'DI' })] }), S0).rows[0];
+    assert.equal(dia0.recipe.kind, 'template', 'equal-diagonal diamond at 0° is oblique template');
+    const dia45 = CP.rows(fx.state({ shapes: [eqDia], fabrics: [dirImage()], pieces: [fx.piece(eqDia, { fabricId: 'DI', fill: { rotation: 45 } })] }), S0).rows[0];
+    assert.equal(dia45.recipe.kind, 'rect', 'equal-diagonal diamond at fill.rotation 45° is axis-aligned square');
+
+    const ad = fx.shape('angleDiamond', { side: 2, angle: 60 });
+    const adRow = CP.rows(fx.state({ shapes: [ad], fabrics: [dirSolid()], pieces: [fx.piece(ad, { fabricId: 'D', scale: 2 })] }), S0).rows[0];
+    assert.equal(adRow.recipe.kind, 'template');
+    assert.deepEqual(adRow.recipe.measures, [['side', 4, false], ['angle', 60, false, 'deg']], 'angleDiamond keeps degree measure unscaled');
+
+    for (const sh of [fx.shape('equilateral', { size: 4 }), fx.shape('hst', { size: 3 }), fx.shape('qst', { size: 6 })]) {
+      const r = CP.rows(fx.state({ shapes: [sh], fabrics: [dirSolid()], pieces: [fx.piece(sh, { fabricId: 'D' })] }), S0).rows[0];
+      assert.equal(r.recipe.kind, 'template', sh.type + ' routes to directional template');
+    }
+
+    // Rhombus parallelogram: 0° and 180° stay strip with chiral: true splitting / and \ leans; 90° becomes template
+    const rhom = fx.shape('parallelogram', { w: 2, h: Math.sqrt(3), slant: 1 });
+    const p0 = fx.piece(rhom, { fabricId: 'DI', flipX: 1 });
+    const p180 = fx.piece(rhom, { fabricId: 'DI', flipX: 1, fill: { rotation: 180 } });
+    const pFlip = fx.piece(rhom, { fabricId: 'DI', flipX: -1 });
+    const p90 = fx.piece(rhom, { fabricId: 'DI', fill: { rotation: 90 } });
+    const pRows = CP.rows(fx.state({ shapes: [rhom], fabrics: [dirImage()], pieces: [p0, p180, pFlip, p90] }), S0).rows;
+    const stripRows = pRows.filter((r) => r.recipe.kind === 'strip');
+    const tplRows = pRows.filter((r) => r.recipe.kind === 'template');
+    assert.equal(stripRows.length, 2, 'chiral rhombus splits / and \\ leans into 2 strip rows');
+    assert.deepEqual(stripRows.map((r) => r.count).sort((a, b) => a - b), [1, 2], '0° and 180° merge; flipped splits');
+    assert.equal(tplRows.length, 1, '90° rotated parallelogram becomes template');
+  });
+
+  test('cut-plan directional: templates distinguish 0°, 90° and mirrored print orientations without sorting cutW/cutH', () => {
+    const kite = fx.shape('kite', { w: 2, h: 6, cross: 1.5 });
+    const p0 = fx.piece(kite, { fabricId: 'DI' });
+    const p90 = fx.piece(kite, { fabricId: 'DI', fill: { rotation: 90 } });
+    const pFlipY = fx.piece(kite, { fabricId: 'DI', flipY: -1 });
+    const rows = CP.rows(fx.state({ shapes: [kite], fabrics: [dirImage()], pieces: [p0, p90, pFlipY] }), S0).rows;
+    assert.equal(rows.length, 3, '0°, 90° and flipY=-1 stay three distinct directional template rows');
+    const upright = rows.find((r) => r.pieceIds.includes(p0.id));
+    const sideways = rows.find((r) => r.pieceIds.includes(p90.id));
+    assert.ok(upright.recipe.cutW < upright.recipe.cutH, 'upright kite has cutW < cutH');
+    assert.ok(sideways.recipe.cutW > sideways.recipe.cutH, '90°-rotated kite has cutW > cutH');
+  });
+
+  test('cut-plan directional: excluded from sewnSets and toggling directional invalidates sewnSets cache', () => {
+    const st = pairsQuilt([['navy', 'cream']]);
+    const settings = CP.settings(st.quilt);
+    assert.equal(CP.sewnSets(st, settings).triangleSquares.length, 1, 'non-directional pairs sew first');
+    st.fabrics.find((f) => f.id === 'navy').directional = true;
+    const after = CP.sewnSets(st, settings);
+    assert.equal(after.triangleSquares.length, 0, 'directional fabric excluded from sewnSets');
+    assert.equal(after.stillCut.meetNone.length, 1, 'only the non-directional partner lands in stillCut.meetNone');
+    const sewn = CP.rows(st, settings, SEW);
+    assert.equal(sewn.sewn.sets.length, 0);
+    assert.equal(sewn.rows.find((r) => r.fabricId === 'navy').recipe.kind, 'template');
   });
 })();

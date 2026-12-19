@@ -1,6 +1,6 @@
 """The handle a browser-suite section works through: its browser, its pages and its record of checks.
 
-A section module defines NAME and run(run: Run). It opens the app itself (run.open_app()), so a section that needs
+A section module defines NAME and run(run: Run), and may set PHONE = False to skip at phone widths during `all` runs. It opens the app itself (run.open_app()), so a section that needs
 another origin, a second page or its own context can make them with run.new_context() and run.open_app(context, url).
 A section that causes a console line on purpose names it first with run.expect_console(line): that exact line is then
 recorded as expected instead of failing the run, and an expected line that never comes fails the section.

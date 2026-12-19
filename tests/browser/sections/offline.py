@@ -12,6 +12,7 @@ import pages_server
 from common import BOOTED
 
 NAME = "offline"
+PHONE = False
 
 # Two deploys, stamped as .github/workflows/pages.yml stamps them from a commit's sha and date.
 RELEASES = {"A": ("aaaa1111c0ffee00000000000000000000000000", "1 Dec 2026"),

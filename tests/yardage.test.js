@@ -538,4 +538,65 @@
     assert.equal(f.gives.lastEndW, f.width - Y.cutsInLastStrip(f) * Y.alongStrip(f), 'the last strip\'s width left');
     assert.equal(middle.gives.lastEndW, middle.width - Y.cutsInLastStrip(middle) * Y.alongStrip(middle), 'a row that took');
   });
+
+  // ---------------------------------------------------------------- directional fabrics (R8)
+  test('yardage directional: refuses 90° rotation in shorterLayout even when rotated uses less length', () => {
+    const r = { ...row({ cutW: 6.5, cutH: 3.5 }, 22), directional: true };
+    const p = Y.planRow(r, S());
+    assert.deepEqual([p.stripHeight, p.perStrip, p.strips, p.lengthUsed, p.directional], [3.5, 6, 4, 14, true]);
+    // 33 cuts: non-directional is 3 strips × 6.5 = 19.5 (⅝ yd), directional is 6 strips × 3.5 = 21 (¾ yd)
+    const p33 = Y.planRow({ ...row({ cutW: 6.5, cutH: 3.5 }, 33), directional: true }, S());
+    assert.deepEqual([p33.stripHeight, p33.strips, p33.lengthUsed], [3.5, 6, 21]);
+    assert.equal(Y.fabricAmounts([p33], S())[0].amount.value, 0.75);
+  });
+
+  test('yardage directional: precuts refuse 90° rotation and fall back to yardage preserving directional', () => {
+    // 10″ × 19″ on a 20″ × 17.5″ fat quarter: non-directional rotates to stripHeight=10 (fits), directional must miss
+    const fqRow = row({ cutW: 10, cutH: 19 }, 1);
+    const [fqNonDir] = Y.planFabric([fqRow], S(), 'fatQuarter');
+    assert.equal(fqNonDir.unit, 'fatQuarter', 'non-directional rotates onto fat quarter');
+    const [fqDir] = Y.planFabric([fqRow], S(), 'fatQuarter', { directional: true });
+    assert.deepEqual([fqDir.unit, fqDir.unitMiss, fqDir.stripHeight, fqDir.directional], ['yd', true, 19, true]);
+
+    // 2.5″ × 6.5″ on a 42″ × 2.5″ jelly roll: non-directional rotates to stripHeight=2.5 (fits), directional must miss
+    const jrRow = row({ cutW: 2.5, cutH: 6.5 }, 2);
+    const [jrNonDir] = Y.planFabric([jrRow], S(), 'jellyRoll');
+    assert.equal(jrNonDir.unit, 'jellyRoll', 'non-directional rotates onto jelly roll');
+    const [jrDir] = Y.planFabric([jrRow], S(), 'jellyRoll', { directional: true });
+    assert.deepEqual([jrDir.unit, jrDir.unitMiss, jrDir.stripHeight, jrDir.directional], ['yd', true, 6.5, true]);
+  });
+
+  test('yardage directional: wide template is tooBig; horizontal rect joins; vertical rect cuts lengthwise', () => {
+    const wideTpl = Y.planRow({ ...row({ kind: 'template', cutW: 41, cutH: 5 }, 2), directional: true }, S());
+    assert.equal(wideTpl.tooBig, true, 'directional wide template refuses 90° rotation');
+
+    const horiz = Y.planRow({ ...row({ cutW: 42.5, cutH: 3.5 }, 2), directional: true }, S());
+    assert.equal(horiz.tooBig, false);
+    assert.ok(horiz.join, 'directional horizontal cut > WOF joins end-to-end');
+    assert.equal(horiz.stripHeight, 3.5);
+
+    const vert = Y.planRow({ ...row({ cutW: 3.5, cutH: 42.5 }, 2), directional: true }, S());
+    assert.deepEqual([vert.tooBig, vert.join, vert.stripHeight, vert.perStrip, vert.strips, vert.lengthUsed], [false, null, 42.5, 11, 1, 42.5]);
+  });
+
+  test('yardage directional: strip sharing refuses 90°-turned takes and preserves gives.directional on upright takes', () => {
+    // Giver: 1 cut of 34″ × 8″ (1 strip, left.lastW = 6″, height = 8″).
+    // Taker A: 1 cut of 7″ × 4″ — fits only if turned 90° (4″ × 7″ fits in 6″ × 8″), so directional MUST refuse!
+    const giver = row({ cutW: 34, cutH: 8 }, 1);
+    const takerTurnedOnly = row({ cutW: 7, cutH: 4 }, 1);
+    const nonDir = Y.planFabric([giver, takerTurnedOnly], S(), 'yd');
+    assert.ok(nonDir[0].gives, 'non-directional shares by turning taker 90°');
+    assert.equal('directional' in nonDir[0].gives, false, 'non-directional gives omits directional');
+
+    const dirRefused = Y.planFabric([giver, takerTurnedOnly], S(), 'yd', { directional: true });
+    assert.equal(dirRefused[0].gives, undefined, 'directional refuses 90°-turned take');
+    assert.equal(dirRefused[1].takes, undefined);
+
+    // Taker B: 1 cut of 2.5″ × 6.5″ — fits upright in 6″ × 8″!
+    const takerUpright = row({ cutW: 2.5, cutH: 6.5 }, 1);
+    const dirAllowed = Y.planFabric([giver, takerUpright], S(), 'yd', { directional: true });
+    assert.ok(dirAllowed[0].gives, 'directional shares upright take');
+    assert.deepEqual([dirAllowed[0].gives.cutW, dirAllowed[0].gives.cutH, dirAllowed[0].gives.directional], [2.5, 6.5, true]);
+    assert.equal(dirAllowed[1].strips, 0);
+  });
 })();

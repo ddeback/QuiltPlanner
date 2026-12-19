@@ -42,9 +42,11 @@
     };
   }
 
+  const uprightWay = (recipe, cuts, W) => stripLayout(recipe, cuts, W, recipe.cutH, recipe.cutW);
+
   const bothWays = (recipe, cuts, W) => [
     stripLayout(recipe, cuts, W, recipe.cutW, recipe.cutH),
-    stripLayout(recipe, cuts, W, recipe.cutH, recipe.cutW),
+    uprightWay(recipe, cuts, W),
   ];
 
   // By the yard, the way using less length comes first, and a tie goes to the shorter strip.
@@ -59,7 +61,9 @@
   // For a precut `length` long: a strip taller than the precut is no candidate. The way needing fewer precuts wins;
   // a tie goes to the strip exactly as tall as the precut (a jelly roll strip is cut across, never trimmed
   // lengthwise), then to the yard's order. With no candidate the yard's way stands, and the row is too big.
-  function fewestPrecuts(length) {
+  // For a directional fabric, only the upright orientation is allowed (no 90° fallback).
+  function fewestPrecuts(length, directional = false) {
+    if (directional) return uprightWay;
     const precuts = (way) => Math.ceil(way.strips / Q.cutPlan.fitsAcross(length, way.stripHeight));
     const isFullHeight = (way) => Math.abs(way.stripHeight - length) <= EPS;
     const byPrecuts = (a, b) => precuts(a) - precuts(b) || Number(isFullHeight(b)) - Number(isFullHeight(a)) || byLength(a, b);
@@ -92,17 +96,17 @@
   // A square cut on the diagonal, before sewing (a triangle's) or after (a sewn square's), cannot be joined from strips.
   const isCutOnTheDiagonal = (recipe) => recipe.kind === 'square-cut' || (!!recipe.sewn && recipe.sewn.cutAfter);
 
-  function isTooBig(recipe, W) {
+  function isTooBig(recipe, W, directional = false) {
     if (recipe.kind === 'strip') return Q.cutPlan.perStrip(recipe, W, recipe.cutW) < 1;
     if (isCutOnTheDiagonal(recipe)) return !fitsWidth(recipe.cutW, W);
-    if (recipe.kind === 'template') return !fitsWidth(recipe.cutW, W) && !fitsWidth(recipe.cutH, W);
+    if (recipe.kind === 'template') return directional ? !fitsWidth(recipe.cutW, W) : (!fitsWidth(recipe.cutW, W) && !fitsWidth(recipe.cutH, W));
     return false;
   }
 
   // pickWay(recipe, cuts, W) chooses between the two ways round of a cut that fits across W either way.
-  function layoutFor(recipe, cuts, count, settings, pickWay) {
+  function layoutFor(recipe, cuts, count, settings, pickWay, directional = false) {
     const W = settings.width;
-    if (isTooBig(recipe, W)) {
+    if (isTooBig(recipe, W, directional)) {
       // Sized as its bounding rectangle so the amount stays finite; the fabric's amount is then marked "at least".
       const box = joinLayout(recipe.cutW, recipe.cutH, cuts, settings);
       return { ...box, join: null, perStrip: null, usedWidth: null, spare: null, tooBig: true };
@@ -122,21 +126,25 @@
 
   // A precut row is planned across the precut's width, never wider than the quilt's fabric width setting (a jelly
   // roll strip is the width of its fabric). A too-big row keeps the figures of its layout.
-  function planRow(row, settings, unit = 'yd') {
+  function planRow(row, settings, unit = 'yd', options) {
     const recipe = row.recipe;
+    const directional = Boolean((options && options.directional) || row.directional || (recipe && recipe.directional));
+    const dirMark = directional ? { directional: true } : {};
     const cuts = recipe.kind === 'strip' ? row.count : Math.ceil(row.count / recipe.piecesPerCut);
     const precut = precutOf(unit);
-    if (!precut) return { ...row, cuts, ...layoutFor(recipe, cuts, row.count, settings, shorterLayout), unit: 'yd', width: settings.width, unitMiss: false };
+    if (!precut) {
+      return { ...row, ...dirMark, cuts, ...layoutFor(recipe, cuts, row.count, settings, directional ? uprightWay : shorterLayout, directional), unit: 'yd', width: settings.width, unitMiss: false };
+    }
     const width = Math.min(precut.width, settings.width);
-    const layout = layoutFor(recipe, cuts, row.count, { ...settings, width }, fewestPrecuts(precut.length));
-    return { ...row, cuts, ...layout, tooBig: layout.tooBig || !fitsPrecut(layout, precut), unit, width, unitMiss: false };
+    const layout = layoutFor(recipe, cuts, row.count, { ...settings, width }, fewestPrecuts(precut.length, directional), directional);
+    return { ...row, ...dirMark, cuts, ...layout, tooBig: layout.tooBig || !fitsPrecut(layout, precut), unit, width, unitMiss: false };
   }
 
   // When any row is too big for the precut, the whole fabric is planned by the yard, and the rows that did not fit say so.
-  function plannedInUnit(rows, settings, unit) {
-    const planned = rows.map((r) => planRow(r, settings, unit));
+  function plannedInUnit(rows, settings, unit, options) {
+    const planned = rows.map((r) => planRow(r, settings, unit, options));
     if (!precutOf(unit) || !planned.some((r) => r.tooBig)) return planned;
-    return rows.map((r, i) => ({ ...planRow(r, settings), unitMiss: planned[i].tooBig }));
+    return rows.map((r, i) => ({ ...planRow(r, settings, 'yd', options), unitMiss: planned[i].tooBig }));
   }
 
   // Strips are shared by the yard and in fat quarters; charm squares, layer cakes and jelly rolls keep their own packing.
@@ -144,8 +152,8 @@
 
   // One fabric's rows, planned in the unit it is bought in, or by the yard when it falls back, with their strips shared
   // where the unit allows. A fabric's rows are always planned in one unit.
-  function planFabric(rows, settings, unit) {
-    const planned = plannedInUnit(rows, settings, unit);
+  function planFabric(rows, settings, unit, options) {
+    const planned = plannedInUnit(rows, settings, unit, options);
     return planned.length && SHARING_UNITS.includes(planned[0].unit) ? shareStrips(planned) : planned;
   }
 
@@ -197,7 +205,9 @@
   // taker's cuts lie in its own strips (along it, its strips' height across).
   function takeFrom(giver, taker) {
     const left = stripsLeft(giver), along = alongStrip(taker);
-    const own = takeOneWay(left, taker.cuts, along, taker.stripHeight), turned = takeOneWay(left, taker.cuts, taker.stripHeight, along);
+    const own = takeOneWay(left, taker.cuts, along, taker.stripHeight);
+    if (taker.directional) return own.cuts > 0 ? { ...own, left } : null;
+    const turned = takeOneWay(left, taker.cuts, taker.stripHeight, along);
     const isTurnedBetter = turned.cuts > own.cuts || (turned.cuts === own.cuts && turned.ends < own.ends);
     const take = isTurnedBetter ? turned : own;
     return take.cuts > 0 ? { ...take, left } : null;
@@ -212,12 +222,13 @@
 
   // What a giving row tells the guide about its take. trimTo: with one row of cuts across a taller strip, what is left is
   // cut down to the cuts' height first; with two or more rows across nothing is trimmed.
-  function givesOf(take, takerAt, takerRecipe) {
+  function givesOf(take, takerAt, takerRecipe, takerDirectional) {
     const { left } = take, isOneRowAcross = Q.cutPlan.fitsAcross(left.height, take.cutH) === 1;
     return {
       to: takerAt, name: cutName(takerRecipe), cutW: take.cutW, cutH: take.cutH, endW: left.fullW, endH: left.height,
       lastEnd: take.lastEnd, lastEndW: left.lastW, fullEnds: take.fullEnds, perFullEnd: take.perFullEnd, cuts: take.cuts,
       trimTo: isOneRowAcross && left.height - take.cutH > EPS ? take.cutH : null,
+      ...(takerDirectional ? { directional: true } : {}),
     };
   }
 
@@ -244,7 +255,7 @@
         const after = take && stripsAfterTaking(taker, take.cuts);
         if (!after || after.lengthUsed >= taker.lengthUsed - EPS) continue;
         shared[takerAt] = { ...taker, ...after, takes: { from: giverAt, cuts: take.cuts, ends: take.ends } };
-        shared[giverAt] = { ...giver, usedWidth: null, gives: givesOf(take, takerAt, taker.recipe) };
+        shared[giverAt] = { ...giver, usedWidth: null, gives: givesOf(take, takerAt, taker.recipe, taker.directional) };
         return;
       }
     });

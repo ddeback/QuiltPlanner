@@ -11,6 +11,7 @@ from sections.shapes import LOCKED_IS, open_shapes_project
 from sections.transforms import PLACES, check_transformed, set_box
 
 NAME = "gestures"
+PHONE = False
 
 # The project reopened with snap to grid and snap to pieces off, so its undo history starts empty.
 SNAPPING_OFF = """() => { const data = JSON.parse(Q.store.exportProjectFile());

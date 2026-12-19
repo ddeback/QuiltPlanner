@@ -172,7 +172,7 @@
     const threeParts = definition({ parts: [piece('p1', 1, 1), piece('p2', 3, 3), piece('p3', 3, 1)] });
     const cells = Array.from({ length: 100 * 100 }, (_, i) => copy({ p1: `s${i}a`, p2: `s${i}b`, p3: `s${i}c` }));
     const linked = opened(file({ blocks: [threeParts], centre: { width: 400, height: 400, pieces: [], grids: [grid({ across: 100, down: 100, cells })] }, order: [] }));
-    assert.equal(Q.layout.laidCount(linked.tree), 30000);
+    assert.equal(Q.layout.view(linked.tree, linked.shapes).pieces.length, 30000);
     assert.deepEqual(linked.repairs, NO_REPAIRS());
   });
 

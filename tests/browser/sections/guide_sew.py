@@ -17,6 +17,7 @@ from sections.guide_buy import GUIDE_SETTLED
 from sections.sample import BY_FILE, CHURN_DASH, NINE_PATCH, empty_quilt, lay
 
 NAME = "guide_sew"
+PHONE = False
 
 BINDING_LIST = "#cg-binding-fabric"
 CUT, SEW, TRIM = "cut", "sew", "sewAndTrim"

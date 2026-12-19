@@ -97,18 +97,18 @@
 
   <main class="layout">
     <aside class="panel left-panel">
-      <div class="segmented tabs" role="tablist">
-        <button class="active" data-side-tab="shapes"><svg><use href="#i-shapes"/></svg>Shapes</button>
-        <button data-side-tab="fabrics"><svg><use href="#i-fabric"/></svg>Fabrics</button>
+      <div class="segmented tabs" role="tablist" aria-label="Library">
+        <button class="active" role="tab" id="tab-shapes" aria-selected="true" aria-controls="pane-shapes" tabindex="0" data-side-tab="shapes"><svg><use href="#i-shapes"/></svg>Shapes</button>
+        <button role="tab" id="tab-fabrics" aria-selected="false" aria-controls="pane-fabrics" tabindex="-1" data-side-tab="fabrics"><svg><use href="#i-fabric"/></svg>Fabrics</button>
       </div>
 
-      <div class="side-pane" data-side-pane="shapes">
+      <div class="side-pane" id="pane-shapes" role="tabpanel" aria-labelledby="tab-shapes" data-side-pane="shapes">
         <button class="btn dashed block" id="btn-new-shape"><svg><use href="#i-plus"/></svg>New shape</button>
         <p class="hint"><span class="pointer-fine">Click a shape to add it next to the selected piece, or drag it onto the quilt.</span><span class="pointer-coarse">Tap a shape to add it next to the selected piece.</span></p>
         <div class="shape-library" id="shape-library"></div>
       </div>
 
-      <div class="side-pane" data-side-pane="fabrics" hidden>
+      <div class="side-pane" id="pane-fabrics" role="tabpanel" aria-labelledby="tab-fabrics" data-side-pane="fabrics" hidden>
         <div class="row gap">
           <button class="btn block" id="btn-upload-fabric"><svg><use href="#i-upload"/></svg>Add photos</button>
           <button class="btn block" id="btn-add-solid"><svg><use href="#i-palette"/></svg>Add solid</button>
@@ -172,7 +172,7 @@
   </nav>
 
   <!-- New / edit shape -->
-  <dialog id="shape-dialog" class="modal modal-lg">
+  <dialog id="shape-dialog" class="modal modal-lg" aria-labelledby="shape-dialog-title">
     <header class="modal-head">
       <h2 id="shape-dialog-title">New shape</h2>
       <div class="segmented">
@@ -228,9 +228,9 @@
   </dialog>
 
   <!-- Import pattern -->
-  <dialog id="import-dialog" class="modal modal-xl">
+  <dialog id="import-dialog" class="modal modal-xl" aria-labelledby="import-dialog-title">
     <header class="modal-head">
-      <h2>Import a pattern</h2>
+      <h2 id="import-dialog-title">Import a pattern</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body import-body">
@@ -304,9 +304,9 @@
   </dialog>
 
   <!-- Export -->
-  <dialog id="export-dialog" class="modal">
+  <dialog id="export-dialog" class="modal" aria-labelledby="export-dialog-title">
     <header class="modal-head">
-      <h2>Export quilt</h2>
+      <h2 id="export-dialog-title">Export quilt</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body stack">
@@ -343,9 +343,9 @@
   </dialog>
 
   <!-- Cutting guide -->
-  <dialog id="cutting-dialog" class="modal modal-xl">
+  <dialog id="cutting-dialog" class="modal modal-xl" aria-labelledby="cutting-dialog-title">
     <header class="modal-head">
-      <h2>Cutting guide</h2>
+      <h2 id="cutting-dialog-title">Cutting guide</h2>
       <button class="link-btn" id="cg-words">What the words mean</button>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
@@ -427,7 +427,7 @@
   </dialog>
 
   <!-- Fabric edit -->
-  <dialog id="fabric-dialog" class="modal modal-sm">
+  <dialog id="fabric-dialog" class="modal modal-sm" aria-labelledby="fabric-dialog-title">
     <header class="modal-head">
       <h2 id="fabric-dialog-title">Fabric</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
@@ -450,6 +450,7 @@
         </select>
       </label>
       <p class="hint" id="fabric-pack-hint" hidden>Use one fabric to stand for a whole assorted pack. If you buy a pack of each colour, mark each colour's fabric: the guide shows both counts.</p>
+      <label class="check"><input type="checkbox" id="fabric-directional"><span>Directional print (keep upright — don’t rotate cuts 90°)</span></label>
     </div>
     <footer class="modal-foot">
       <button class="btn danger-ghost" id="fabric-delete"><svg><use href="#i-trash"/></svg>Delete</button>
@@ -460,7 +461,7 @@
   </dialog>
 
   <!-- Add a border; Change border opens it on a border -->
-  <dialog id="border-dialog" class="modal modal-sm">
+  <dialog id="border-dialog" class="modal modal-sm" aria-labelledby="border-title">
     <header class="modal-head">
       <h2 id="border-title">Add a border</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
@@ -488,7 +489,7 @@
   </dialog>
 
   <!-- Add sashing; Change sashing opens it on a grid's sashing -->
-  <dialog id="sashing-dialog" class="modal modal-sm">
+  <dialog id="sashing-dialog" class="modal modal-sm" aria-labelledby="sashing-title">
     <header class="modal-head">
       <h2 id="sashing-title">Add sashing</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
@@ -526,9 +527,9 @@
   </dialog>
 
   <!-- Resize the quilt -->
-  <dialog id="resize-dialog" class="modal modal-sm">
+  <dialog id="resize-dialog" class="modal modal-sm" aria-labelledby="resize-dialog-title">
     <header class="modal-head">
-      <h2>Resize the quilt</h2>
+      <h2 id="resize-dialog-title">Resize the quilt</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body stack">
@@ -546,7 +547,7 @@
   </dialog>
 
   <!-- Repeat as a block; Change blocks opens it on a block grid. The counts come first, since the dialog focuses its first box -->
-  <dialog id="repeat-dialog" class="modal modal-sm">
+  <dialog id="repeat-dialog" class="modal modal-sm" aria-labelledby="repeat-title">
     <header class="modal-head">
       <h2 id="repeat-title">Repeat as a block</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
@@ -597,9 +598,9 @@
   </dialog>
 
   <!-- Shortcuts -->
-  <dialog id="help-dialog" class="modal">
+  <dialog id="help-dialog" class="modal" aria-labelledby="help-dialog-title">
     <header class="modal-head">
-      <h2>Tips &amp; shortcuts</h2>
+      <h2 id="help-dialog-title">Tips &amp; shortcuts</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body">

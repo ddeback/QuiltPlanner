@@ -1,4 +1,4 @@
-# Runs syntax, offline-cache, and headless browser tests on pull requests and pushes to main.
+# Runs syntax, offline-cache, release-stamp, unit/module browser tests, and the full Playwright UI E2E suite on PRs and main.
 name: Test
 
 on:
@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  unit-and-static:
+    name: Syntax, Manifest, Release Stamp & Module Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -31,8 +32,44 @@ jobs:
           bash tests/check-offline-cache.test.sh
           bash tests/check-offline-cache.sh
 
+      - name: Check release stamp step against pages.yml
+        run: |
+          python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml
+          bash tests/release-stamp.test.sh
+
       - name: Install lightweight browser driver
         run: npm install --no-save --no-package-lock playwright-core
 
-      - name: Run headless browser test page
+      - name: Run headless browser module test page
         run: node scripts/run-browser-tests.mjs tests/index.html
+
+  browser-e2e:
+    name: Full-App Browser E2E Suite (1280px & 390px)
+    runs-on: ubuntu-latest
+    steps:
+      # Full history is required by tests/browser/sections/storage_reconnect.py (git archive 3d425a1).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Playwright Python driver and Chromium
+        run: |
+          python3 -m pip install --quiet playwright==1.63.0
+          python3 -m playwright install chromium
+
+      - name: Run desktop browser E2E suite (1280px)
+        run: python3 tests/browser/run.py all --width 1280
+
+      - name: Run phone browser E2E suite (390px)
+        run: python3 tests/browser/run.py all --width 390
+
+      - name: Upload failure screenshots and logs on error
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-diagnostics
+          path: tests/browser/out/

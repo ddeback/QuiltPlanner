@@ -351,6 +351,193 @@ def border_dialog_names_its_corners(run):
     run.close_sheet()  # the Inspector sheet a phone opened to reach #q-border
 
 
+TAB_STATE = """() => {
+  const list = document.querySelector('.segmented.tabs[role="tablist"]');
+  const tabs = [...document.querySelectorAll('[data-side-tab]')].map((b) => ({
+    tab: b.dataset.sideTab, role: b.getAttribute('role'), id: b.id,
+    selected: b.getAttribute('aria-selected'), controls: b.getAttribute('aria-controls'),
+    tabIndex: b.tabIndex, active: b.classList.contains('active'),
+    focused: document.activeElement === b,
+  }));
+  const panes = [...document.querySelectorAll('[data-side-pane]')].map((p) => ({
+    pane: p.dataset.sidePane, id: p.id, role: p.getAttribute('role'),
+    labelledby: p.getAttribute('aria-labelledby'), hidden: p.hidden,
+  }));
+  return { listLabel: list ? list.getAttribute('aria-label') : null, tabs, panes };
+}"""
+
+
+def tablist_aria_and_keys(run):
+    """Sidebar library tabs expose ARIA tablist/tab/tabpanel semantics and roving Arrow/Home/End keys without nudging pieces."""
+    try:
+        run.js("() => Q.editor.setSelection(['sq0'])")
+        before_pos = run.js("() => { const p = Q.store.state.pieces.find((q) => q.id === 'sq0'); return [p.x, p.y]; }")
+        if not run.phone_layout:
+            init = run.js(TAB_STATE)
+            run.check("controls: sidebar tablist has ARIA roles, labels, controls and roving tabindex",
+                      init["listLabel"] == "Library"
+                      and [t["role"] for t in init["tabs"]] == ["tab", "tab"]
+                      and [t["selected"] for t in init["tabs"]] == ["true", "false"]
+                      and [t["tabIndex"] for t in init["tabs"]] == [0, -1]
+                      and [t["controls"] for t in init["tabs"]] == ["pane-shapes", "pane-fabrics"]
+                      and [p["role"] for p in init["panes"]] == ["tabpanel", "tabpanel"]
+                      and [p["labelledby"] for p in init["panes"]] == ["tab-shapes", "tab-fabrics"],
+                      state=init)
+            run.click("[data-side-tab=fabrics]")
+            clicked = run.js(TAB_STATE)
+            run.page.focus("[data-side-tab=fabrics]")
+            run.page.keyboard.press("ArrowLeft")
+            left = run.js(TAB_STATE)
+            run.page.keyboard.press("End")
+            end = run.js(TAB_STATE)
+            run.page.keyboard.press("Home")
+            home = run.js(TAB_STATE)
+            run.page.keyboard.press("ArrowRight")
+            right = run.js(TAB_STATE)
+            run.page.keyboard.press("Alt+ArrowLeft")
+            after_alt = run.js(TAB_STATE)
+            after_pos = run.js("() => { const p = Q.store.state.pieces.find((q) => q.id === 'sq0'); return [p.x, p.y]; }")
+            run.check("controls: sidebar tabs support click and Arrow/Home/End roving focus without nudging or hijacking Alt+ArrowLeft",
+                      [t["selected"] for t in clicked["tabs"]] == ["false", "true"]
+                      and [t["tabIndex"] for t in clicked["tabs"]] == [-1, 0]
+                      and [t["selected"] for t in left["tabs"]] == ["true", "false"] and left["tabs"][0]["focused"]
+                      and [t["selected"] for t in end["tabs"]] == ["false", "true"] and end["tabs"][1]["focused"]
+                      and [t["selected"] for t in home["tabs"]] == ["true", "false"] and home["tabs"][0]["focused"]
+                      and [t["selected"] for t in right["tabs"]] == ["false", "true"] and right["tabs"][1]["focused"]
+                      and [t["selected"] for t in after_alt["tabs"]] == ["false", "true"]
+                      and after_pos == before_pos,
+                      clicked=clicked["tabs"], left=left["tabs"], right=right["tabs"], after_alt=after_alt["tabs"],
+                      before_pos=before_pos, after_pos=after_pos)
+        else:
+            run.click(".mobile-nav [data-sheet=fabrics]")
+            fab_state = run.js(TAB_STATE)
+            run.click(".mobile-nav [data-sheet=shapes]")
+            shp_state = run.js(TAB_STATE)
+            run.check("controls: phone sheet switches keep sidebar tab aria-selected and roving tabindex synced",
+                      [t["selected"] for t in fab_state["tabs"]] == ["false", "true"]
+                      and [t["tabIndex"] for t in fab_state["tabs"]] == [-1, 0]
+                      and [t["selected"] for t in shp_state["tabs"]] == ["true", "false"]
+                      and [t["tabIndex"] for t in shp_state["tabs"]] == [0, -1],
+                      fab=fab_state["tabs"], shp=shp_state["tabs"])
+    finally:
+        run.js("() => Q.editor.setSelection([])")
+        if not run.phone_layout:
+            run.click("[data-side-tab=shapes]")
+        run.close_sheet()
+
+
+def dialog_ax_name(run, cdp, selector):
+    root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+    node_id = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
+    if not node_id:
+        return ""
+    nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node_id, "fetchRelatives": False})["nodes"]
+    return nodes[0].get("name", {}).get("value", "") if nodes else ""
+
+
+def dialogs_accessible_names(run, cdp):
+    """Every static <dialog> resolves a non-empty aria-labelledby heading, and opened static + dynamic dialogs have AXTree names."""
+    static_dialogs = run.js("""() => [...document.querySelectorAll('body > dialog')].map((d) => {
+      const ref = d.getAttribute('aria-labelledby');
+      const heading = ref ? document.getElementById(ref) : null;
+      return { id: d.id, ref, text: heading ? heading.textContent.trim() : '' };
+    })""")
+    bad_static = [d for d in static_dialogs if not d["ref"] or not d["text"]]
+    run.check("controls: all 11 static dialogs have aria-labelledby pointing to a non-empty heading",
+              len(static_dialogs) == 11 and not bad_static, count=len(static_dialogs), bad=bad_static)
+
+    opened_names = {}
+    try:
+        run.js("() => Q.editor.setSelection([])")
+        run.close_sheet()
+        # Static dialogs: Export, Help, Fabric
+        for key, trigger, sel in [
+            ("export", "#btn-export", "#export-dialog[open]"),
+            ("help", "#btn-help", "#help-dialog[open]"),
+            ("fabric", "#btn-add-solid", "#fabric-dialog[open]"),
+        ]:
+            if key == "fabric" and not run.phone_layout:
+                run.click("[data-side-tab=fabrics]")
+            run.click(trigger)
+            run.wait_until("(s) => !!document.querySelector(s)", arg=sel)
+            opened_names[key] = dialog_ax_name(run, cdp, sel)
+            run.page.keyboard.press("Escape")
+            run.wait_until("(s) => !document.querySelector(s)", arg=sel)
+            run.close_sheet()
+        if not run.phone_layout:
+            run.click("[data-side-tab=shapes]")
+
+        # Dynamic confirmDialog (dismiss via Escape, never Enter!)
+        run.click("#btn-new")
+        run.wait_until("() => !!document.querySelector('dialog.modal-sm[open] .confirm-text')")
+        opened_names["confirm"] = dialog_ax_name(run, cdp, "dialog.modal-sm[open]")
+        confirm_desc = run.js("""() => {
+          const d = document.querySelector('dialog.modal-sm[open]');
+          const ref = d && d.getAttribute('aria-describedby');
+          const p = ref ? document.getElementById(ref) : null;
+          return p ? p.textContent.trim() : '';
+        }""")
+        run.page.keyboard.press("Escape")
+        run.wait_until("() => !document.querySelector('dialog.modal-sm[open]')")
+
+        # Dynamic Q.colourPicker.pick (requires empty selection)
+        run.click("#q-bg")
+        run.wait_until("() => !!document.querySelector('dialog.colour-dialog[open]')")
+        opened_names["colour"] = dialog_ax_name(run, cdp, "dialog.colour-dialog[open]")
+        run.page.keyboard.press("Escape")
+        run.wait_until("() => !document.querySelector('dialog.colour-dialog[open]')")
+        run.close_sheet()
+
+        run.check("controls: opened static and dynamic dialogs expose non-empty accessible names in the AXTree",
+                  all(bool(v.strip()) for v in opened_names.values()) and bool(confirm_desc),
+                  opened_names=opened_names, confirm_desc=bool(confirm_desc))
+    finally:
+        run.js("() => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); Q.editor.setSelection([]); }")
+        run.close_sheet()
+
+
+def tab_to(run, selector, limit=45):
+    """Presses Tab from current focus up to `limit` times until `selector` is focused; returns style snapshot or None."""
+    for _ in range(limit):
+        hit = run.js("""(sel) => {
+          const el = document.activeElement;
+          if (!el || !el.matches(sel)) return null;
+          const st = getComputedStyle(el);
+          return {
+            matches: el.matches(':focus-visible'),
+            style: st.outlineStyle,
+            width: st.outlineWidth,
+            color: st.outlineColor,
+          };
+        }""", selector)
+        if hit is not None:
+            return hit
+        run.page.keyboard.press("Tab")
+    return None
+
+
+def keyboard_focus_visible(run):
+    """Real Tab navigation produces visible :focus-visible outlines on title input, buttons, tabs, and canvas."""
+    try:
+        run.close_sheet()
+        # Enter keyboard focus modality at the start of the document: focus #project-name, Tab away, Shift+Tab back
+        run.page.focus("#project-name")
+        run.page.keyboard.press("Tab")
+        run.page.keyboard.press("Shift+Tab")
+        title = tab_to(run, "#project-name", 5)
+        export_btn = tab_to(run, "#btn-export", 20)
+        tab_btn = tab_to(run, '[role="tab"]', 20) if not run.phone_layout else {"skipped": True}
+        canvas = tab_to(run, ".quilt-canvas", 45)
+        has_ring = lambda r: bool(r and r.get("matches") and r.get("style") != "none" and r.get("width") != "0px")
+        ok = (has_ring(title) and has_ring(export_btn) and has_ring(canvas)
+              and (run.phone_layout or has_ring(tab_btn)))
+        run.check("controls: Tab navigation shows :focus-visible outlines on title input, export button, tabs and canvas",
+                  ok, title=title, export_btn=export_btn, tab_btn=tab_btn, canvas=canvas)
+    finally:
+        run.js("() => { document.activeElement && document.activeElement.blur(); }")
+        run.close_sheet()
+
+
 def run(run):
     run.open_app()
     open_shapes_project(run)
@@ -367,3 +554,6 @@ def run(run):
     help_opens_at_the_top(run)
     print_says_when_the_picture_fails(run)
     border_dialog_names_its_corners(run)
+    tablist_aria_and_keys(run)
+    dialogs_accessible_names(run, cdp)
+    keyboard_focus_visible(run)

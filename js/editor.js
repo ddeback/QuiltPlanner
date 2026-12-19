@@ -17,7 +17,8 @@
   };
 
   let stage, svg, defs, gridG, quiltRect, quiltLabel, piecesG, overlayG;
-  let pieceEls = new Map();
+  const pieceRecords = new Map();
+  const patternRecords = new Map();
   // What the pieces layer shows: the piece list and look drawPieces last drew, and the ids of pieces a drag has since
   // drawn elsewhere, whose transforms the next redraw puts back. Null until the first draw.
   let drawn = null;
@@ -35,7 +36,6 @@
 
   const S = () => Q.store.state;
   const fmt = (v) => +v.toFixed(2);
-  const { esc } = Q.markup;
 
   function el(tag, attrs, parent) {
     const n = document.createElementNS(NS, tag);
@@ -285,31 +285,127 @@
   const shownColour = (colour) => (valueView ? greyOf(colour) : colour);
 
   // ---------------------------------------------------------------- rendering
-  function fillFor(piece, shape) {
-    const fabric = piece.fabricId && Q.store.fabricById(piece.fabricId);
-    if (!fabric) return { fill: shownColour(EMPTY_FILL) };
-    if (fabric.kind === 'color') return { fill: esc(shownColour(fabric.color)) };
+  const fmt4 = (v) => +v.toFixed(4);
+
+  function fillSpecFor(piece, shape, fabricsById) {
+    const fabric = piece.fabricId && fabricsById.get(piece.fabricId);
+    if (!fabric) return { fill: shownColour(EMPTY_FILL), pattern: null };
+    if (fabric.kind === 'color') return { fill: shownColour(fabric.color), pattern: null };
     const asset = Q.store.fabricAsset(fabric);
     const zoom = (piece.fill && piece.fill.zoom) || 1;
-    const tw = (fabric.widthIn || 6) * zoom;
-    const th = tw * (fabric.imgH / fabric.imgW);
-    const pid = 'pf-' + esc(piece.id);
-    const grey = valueView ? ' filter="url(#value-grey)"' : '';
-    const pattern =
-      `<pattern id="${pid}" patternUnits="userSpaceOnUse" width="${fmt4(tw)}" height="${fmt4(th)}" ` +
-      `patternTransform="${Q.M.toSvg(Q.geo.fabricMatrix(piece, shape))}">` +
-      `<image href="${fabric.dataUrl && asset ? asset.url : ''}" width="${fmt4(tw)}" height="${fmt4(th)}" preserveAspectRatio="none"${grey}/></pattern>`;
-    return { fill: `url(#${pid})`, pattern };
+    const tw = fmt4((fabric.widthIn || 6) * zoom);
+    const th = fmt4(((fabric.widthIn || 6) * zoom) * (fabric.imgH / fabric.imgW));
+    const pid = 'pf-' + piece.id;
+    return {
+      fill: `url(#${pid})`,
+      pattern: {
+        pid,
+        w: String(tw),
+        h: String(th),
+        transform: Q.M.toSvg(Q.geo.fabricMatrix(piece, shape)),
+        href: fabric.dataUrl && asset ? asset.url : '',
+        grey: valueView,
+      },
+    };
   }
-  const fmt4 = (v) => +v.toFixed(4);
+
+  function syncPattern(pieceId, spec) {
+    let rec = patternRecords.get(pieceId);
+    if (!rec) {
+      const pattern = el('pattern', {
+        id: spec.pid,
+        patternUnits: 'userSpaceOnUse',
+        width: spec.w,
+        height: spec.h,
+        patternTransform: spec.transform,
+      }, defs);
+      const imageAttrs = { href: spec.href, width: spec.w, height: spec.h, preserveAspectRatio: 'none' };
+      if (spec.grey) imageAttrs.filter = 'url(#value-grey)';
+      const image = el('image', imageAttrs, pattern);
+      patternRecords.set(pieceId, {
+        pattern, image, w: spec.w, h: spec.h, transform: spec.transform, href: spec.href, grey: spec.grey,
+      });
+      return;
+    }
+    if (rec.w !== spec.w) {
+      rec.pattern.setAttribute('width', spec.w);
+      rec.image.setAttribute('width', spec.w);
+      rec.w = spec.w;
+    }
+    if (rec.h !== spec.h) {
+      rec.pattern.setAttribute('height', spec.h);
+      rec.image.setAttribute('height', spec.h);
+      rec.h = spec.h;
+    }
+    if (rec.transform !== spec.transform) {
+      rec.pattern.setAttribute('patternTransform', spec.transform);
+      rec.transform = spec.transform;
+    }
+    if (rec.href !== spec.href) {
+      rec.image.setAttribute('href', spec.href);
+      rec.href = spec.href;
+    }
+    if (rec.grey !== spec.grey) {
+      if (spec.grey) rec.image.setAttribute('filter', 'url(#value-grey)');
+      else rec.image.removeAttribute('filter');
+      rec.grey = spec.grey;
+    }
+  }
 
   // How each piece's edge is drawn. In colour: the quilt's seam lines, or none. In the black-and-white view a 1 px line
   // in the piece's own fill, which closes the light hairline two touching pieces would show; seam lines would read as
   // a dark value, so they are left out.
-  function edgeStroke(q) {
-    if (valueView) return (fill) => `stroke="${fill}" stroke-width="1" vector-effect="non-scaling-stroke"`;
-    const seam = q.seams ? `stroke="${esc(q.seamColor)}" stroke-width="1" vector-effect="non-scaling-stroke"` : 'stroke="none"';
-    return () => seam;
+  function edgeStrokeColor(q, fill) {
+    if (valueView) return fill;
+    return q.seams ? q.seamColor : 'none';
+  }
+
+  function syncPiece(p, shape, q, fillAttr) {
+    const transform = Q.M.toSvg(Q.geo.pieceMatrix(p, shape));
+    const d = shapePath(shape);
+    const stroke = edgeStrokeColor(q, fillAttr);
+    const stroked = stroke !== 'none';
+
+    let rec = pieceRecords.get(p.id);
+    if (!rec) {
+      const g = el('g', { class: 'piece', 'data-id': p.id, transform });
+      const pathAttrs = { d, fill: fillAttr, stroke, 'stroke-linejoin': 'round' };
+      if (stroked) {
+        pathAttrs['stroke-width'] = '1';
+        pathAttrs['vector-effect'] = 'non-scaling-stroke';
+      }
+      const path = el('path', pathAttrs, g);
+      rec = { g, path, transform, d, fillAttr, stroke, stroked };
+      pieceRecords.set(p.id, rec);
+      return rec;
+    }
+    if (rec.transform !== transform) {
+      rec.g.setAttribute('transform', transform);
+      rec.transform = transform;
+    }
+    if (rec.d !== d) {
+      rec.path.setAttribute('d', d);
+      rec.d = d;
+    }
+    if (rec.fillAttr !== fillAttr) {
+      rec.path.setAttribute('fill', fillAttr);
+      rec.fillAttr = fillAttr;
+    }
+    if (rec.stroke !== stroke) {
+      rec.path.setAttribute('stroke', stroke);
+      rec.stroke = stroke;
+    }
+    if (rec.stroked !== stroked) {
+      if (stroked) {
+        rec.path.setAttribute('stroke-width', '1');
+        rec.path.setAttribute('vector-effect', 'non-scaling-stroke');
+      } else {
+        rec.path.removeAttribute('stroke-width');
+        rec.path.removeAttribute('vector-effect');
+      }
+      rec.stroked = stroked;
+    }
+    return rec;
   }
 
   // A change that only moved pieces (a move drag's release, a nudge) redraws their transforms: fill patterns are in
@@ -351,12 +447,12 @@
     return moved;
   }
 
-  // Every piece field drawPieces reads (fillFor, Q.geo.pieceMatrix, Q.geo.fabricMatrix) except x and y.
+  // Every piece field drawPieces reads (fillSpecFor, Q.geo.pieceMatrix, Q.geo.fabricMatrix) except x and y.
   const sameButPlace = (p, q) =>
     p.id === q.id && p.shapeId === q.shapeId && p.fabricId === q.fabricId && p.fill === q.fill &&
     p.rotation === q.rotation && p.flipX === q.flipX && p.flipY === q.flipY && p.scale === q.scale;
 
-  // Everything else drawPieces, renderGrid and fillFor draw from. The quilt's fields and the fabrics are changed in
+  // Everything else drawPieces, renderGrid and fillSpecFor draw from. The quilt's fields and the fabrics are changed in
   // place (the quilt panel, Q.store.updateFabric), so their values are kept; the shape library is replaced on change.
   function lookNow() {
     const q = S().quilt;
@@ -369,7 +465,7 @@
   const sameLook = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
   // Draws the quilt with `pieces` in place of its own, to show a change not yet applied (a print slider being dragged).
-  // The next render() draws the quilt's own pieces again.
+  // Patches existing <g class="piece"> and <pattern id="pf-..."> nodes in place by piece id instead of rebuilding innerHTML.
   function drawPieces(pieces) {
     const q = S().quilt;
     quiltRect.setAttribute('width', q.width);
@@ -379,21 +475,49 @@
     edge.setAttribute('width', q.width);
     edge.setAttribute('height', q.height);
 
-    let patterns = '';
-    let html = '';
-    const stroke = edgeStroke(q);
+    const shapesById = new Map(S().shapes.map((s) => [s.id, s]));
+    const fabricsById = new Map(S().fabrics.map((f) => [f.id, f]));
+    const visible = [];
+    const visibleIds = new Set();
+    const patternIds = new Set();
+
     for (const p of pieces) {
-      const shape = Q.store.shapeById(p.shapeId);
+      const shape = shapesById.get(p.shapeId);
       if (!shape) continue;
-      const f = fillFor(p, shape);
-      if (f.pattern) patterns += f.pattern;
-      html +=
-        `<g class="piece" data-id="${esc(p.id)}" transform="${Q.M.toSvg(Q.geo.pieceMatrix(p, shape))}">` +
-        `<path d="${shapePath(shape)}" fill="${f.fill}" ${stroke(f.fill)} stroke-linejoin="round"/></g>`;
+      visible.push([p, shape]);
+      visibleIds.add(p.id);
     }
-    defs.innerHTML = patterns;
-    piecesG.innerHTML = html;
-    pieceEls = new Map([...piecesG.children].map((g) => [g.dataset.id, g]));
+
+    // Remove departed pieces before walking the order cursor so surviving pieces in order need zero DOM moves.
+    for (const [id, rec] of pieceRecords) {
+      if (!visibleIds.has(id)) {
+        rec.g.remove();
+        pieceRecords.delete(id);
+      }
+    }
+
+    let cursor = piecesG.firstChild;
+    for (const [p, shape] of visible) {
+      const f = fillSpecFor(p, shape, fabricsById);
+      if (f.pattern) {
+        patternIds.add(p.id);
+        syncPattern(p.id, f.pattern);
+      }
+      const rec = syncPiece(p, shape, q, f.fill);
+      if (rec.g !== cursor) {
+        piecesG.insertBefore(rec.g, cursor);
+      } else {
+        cursor = cursor.nextSibling;
+      }
+    }
+
+    for (const [id, rec] of patternRecords) {
+      if (!patternIds.has(id)) {
+        rec.pattern.remove();
+        patternRecords.delete(id);
+      }
+    }
+
     rememberDrawn(pieces, lookNow());
     renderGrid();
     renderOverlay();
@@ -612,12 +736,17 @@
   // Draws each piece where the quilt has it, or moved from there by `offset` [dx, dy]: a move drag makes no new pieces.
   function updatePieceTransforms(pieces, offset) {
     const shift = offset && Q.M.translate(offset[0], offset[1]);
+    const shapesById = new Map(S().shapes.map((s) => [s.id, s]));
     for (const p of pieces) {
-      const g = pieceEls.get(p.id);
-      const shape = Q.store.shapeById(p.shapeId);
-      if (!g || !shape) continue;
+      const rec = pieceRecords.get(p.id);
+      const shape = shapesById.get(p.shapeId);
+      if (!rec || !shape) continue;
       const m = Q.geo.pieceMatrix(p, shape);
-      g.setAttribute('transform', Q.M.toSvg(shift ? Q.M.multiply(shift, m) : m));
+      const transform = Q.M.toSvg(shift ? Q.M.multiply(shift, m) : m);
+      if (rec.transform !== transform) {
+        rec.g.setAttribute('transform', transform);
+        rec.transform = transform;
+      }
     }
   }
 

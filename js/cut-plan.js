@@ -438,11 +438,14 @@
   function templateMeasures(type, params, scale) {
     if (!params) return [];
     const drawn = DRAWN_PARAMS[type] ? DRAWN_PARAMS[type](params) : params;
-    return Q.geo.SHAPE_TYPES[type].params.map((prm) => [
-      prm.label.toLowerCase(),
-      prm.integer ? Math.max(3, Math.round(drawn[prm.key])) : snapEighth(drawn[prm.key] * scale),
-      !!prm.integer,
-    ]);
+    return Q.geo.SHAPE_TYPES[type].params.map((prm) => {
+      if (prm.unit === 'deg') return [prm.label.toLowerCase(), drawn[prm.key], false, 'deg'];
+      return [
+        prm.label.toLowerCase(),
+        prm.integer ? Math.max(3, Math.round(drawn[prm.key])) : snapEighth(drawn[prm.key] * scale),
+        !!prm.integer,
+      ];
+    });
   }
 
   // pts: the clean outline, scaled.
@@ -495,16 +498,134 @@
     return hand === plain.hand ? { hand, reversed: false, recipe } : { hand, reversed: true, recipe: plain.recipe };
   }
 
+  // ---------------------------------------------------------------- directional recipes
+  const QUARTER_COS_SIN = [[1, 0], [0, -1], [-1, 0], [0, 1]];
+
+  // Which quarter turn (0, 1, 2, 3) deg sits within ANGLE_SLACK of (handling 360° wraparound), else null.
+  function quarterTurn(deg) {
+    const a = Q.geo.normAngle(deg), q = Math.round(a / 90);
+    return Math.abs(a - q * 90) <= ANGLE_SLACK ? q % 4 : null;
+  }
+
+  // Only print (image) fabrics carry visible print placement; solid directional fabrics ignore stale piece.fill.
+  const fillRotationFor = (piece, fabric) =>
+    (fabric && fabric.kind === 'image' && piece.fill && Number.isFinite(piece.fill.rotation) ? Q.geo.normAngle(piece.fill.rotation) : 0);
+
+  // Piece outline transformed into print space (fabric right-side up: +X across WOF, +Y down the bolt).
+  // Inverse of the linear part of Q.geo.fabricMatrix: R(-fillRot) · S(flipX · scale, flipY · scale) · (p - centre).
+  function outlineInPrint(clean, scale, flipX, flipY, fillRot = 0) {
+    const b = Q.geo.bounds(clean), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
+    const a = Q.geo.normAngle(fillRot || 0), q = Math.round(a / 90);
+    let c, s;
+    if (Math.abs(a - q * 90) <= EPS) [c, s] = QUARTER_COS_SIN[q % 4];
+    else { const rad = (-a * Math.PI) / 180; c = Math.cos(rad); s = Math.sin(rad); }
+    return clean.map(([px, py]) => {
+      const sx = (px - cx) * flipX * scale, sy = (py - cy) * flipY * scale;
+      return [c * sx - s * sy, s * sx + c * sy];
+    });
+  }
+
+  function directionalRectRecipe(shape, wPrint, hPrint, seam) {
+    const square = Math.abs(wPrint - hPrint) <= SAME_LENGTH;
+    const exactW = wPrint + 2 * seam, exactH = hPrint + 2 * seam;
+    const cutW = cutSize(wPrint, seam), cutH = cutSize(hPrint, seam);
+    const finished = square ? [Math.max(wPrint, hPrint)] : [wPrint, hPrint];
+    return {
+      kind: 'rect', key: 'rect|dir|' + cutW + '|' + cutH + '|' + finished.join('x'),
+      shapeType: shape.type, name: square ? 'square' : 'rectangle', finished, measures: [],
+      cutW, cutH, exactW, exactH, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
+      directional: true,
+    };
+  }
+
+  function directionalDrawnRectRecipe(shape, ptsInPrint, seam) {
+    if (ptsInPrint.length !== 4) return null;
+    const turns = ptsInPrint.map((_, i) => turnDegrees(ptsInPrint, i));
+    if (turns.some((t) => Math.abs(Math.abs(t) - 90) > ANGLE_SLACK || Math.sign(t) !== Math.sign(turns[0]))) return null;
+    const sides = ptsInPrint.map((p, i) => dist(p, ptsInPrint[(i + 1) % 4]));
+    if (Math.abs(sides[0] - sides[2]) > SAME_SIDE || Math.abs(sides[1] - sides[3]) > SAME_SIDE) return null;
+    const edgeDeg = (Math.atan2(ptsInPrint[1][1] - ptsInPrint[0][1], ptsInPrint[1][0] - ptsInPrint[0][0]) * 180) / Math.PI;
+    const qt = quarterTurn(edgeDeg);
+    if (qt === null) return null;
+    const horizontal = qt % 2 === 0;
+    const wPrint = snapEighth(horizontal ? sides[0] : sides[1]);
+    const hPrint = snapEighth(horizontal ? sides[1] : sides[0]);
+    return directionalRectRecipe(shape, wPrint, hPrint, seam);
+  }
+
+  function printOutlineKey(ptsInPrint) {
+    const b = Q.geo.bounds(ptsInPrint);
+    const ccw = Q.geo.signedArea(ptsInPrint) > 0 ? ptsInPrint : ptsInPrint.slice().reverse();
+    const items = ccw.map(([x, y]) => fixed(x - b.minX, 3) + ',' + fixed(y - b.minY, 3));
+    let best = null;
+    for (let i = 0; i < items.length; i++) {
+      const s = items.slice(i).concat(items.slice(0, i)).join(';');
+      if (best === null || s < best) best = s;
+    }
+    return best;
+  }
+
+  function directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam) {
+    const b = Q.geo.bounds(ptsInPrint), patch = patchSize(ptsInPrint, seam);
+    const exactW = snapEighth(patch.w), exactH = snapEighth(patch.h);
+    return {
+      kind: 'template', key: 'tpl|dir|' + printOutlineKey(ptsInPrint), shapeType: shape.type, name: shape.name,
+      finished: [snapEighth(b.w), snapEighth(b.h)],
+      measures: templateMeasures(shape.type, params, scale),
+      cutW: roundUp(exactW, EIGHTH_INCH), cutH: roundUp(exactH, EIGHTH_INCH), exactW, exactH, piecesPerCut: 1, odd: false,
+      chiral: false, ownReversed: false, directional: true,
+    };
+  }
+
+  function directionalRecipeFor(shape, piece, fabric, seam) {
+    const clean = cleanOutline(shape.points);
+    if (!clean) return null;
+    const scale = Q.geo.pieceScale(piece), fx = flipSign(piece.flipX), fy = flipSign(piece.flipY);
+    const fillRot = fillRotationFor(piece, fabric), qt = quarterTurn(fillRot);
+    const params = Q.geo.shapeParams(shape.type, shape.params);
+    if (params && (shape.type === 'square' || shape.type === 'rectangle') && qt !== null) {
+      const rawW = shape.type === 'square' ? params.size * scale : params.w * scale;
+      const rawH = shape.type === 'square' ? params.size * scale : params.h * scale;
+      const wPrint = snapEighth(qt % 2 === 1 ? rawH : rawW), hPrint = snapEighth(qt % 2 === 1 ? rawW : rawH);
+      return directionalRectRecipe(shape, wPrint, hPrint, seam);
+    }
+    if (params && shape.type === 'parallelogram' && qt !== null && qt % 2 === 0) {
+      const r = parallelogramRecipe(shape, params.w * scale, params.h * scale, params.slant * scale, seam);
+      if (r) return { ...r, key: 'dir|' + r.key, chiral: true, directional: true };
+    }
+    const ptsInPrint = outlineInPrint(clean, scale, fx, fy, fillRot);
+    return directionalDrawnRectRecipe(shape, ptsInPrint, seam) || directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam);
+  }
+
   // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
   // only when a piece of it is asked for; the call goes through Q.cutPlan so a test can count it.
   function recipeLookup(state, seam) {
     const shapes = new Map(state.shapes.map((s) => [s.id, s]));
     const recipes = new Map();
+    const hasDirectional = state.fabrics.some((f) => f.directional === true);
+    if (!hasDirectional) {
+      return (piece) => {
+        const shape = shapes.get(piece.shapeId);
+        if (!shape) return null;
+        const scale = Q.geo.pieceScale(piece), memo = piece.shapeId + '|' + scale;
+        if (!recipes.has(memo)) recipes.set(memo, Q.cutPlan.recipeFor(shape, scale, seam));
+        return recipes.get(memo);
+      };
+    }
+    const fabrics = new Map(state.fabrics.map((f) => [f.id, f]));
     return (piece) => {
       const shape = shapes.get(piece.shapeId);
       if (!shape) return null;
-      const scale = Q.geo.pieceScale(piece), memo = piece.shapeId + '|' + scale;
-      if (!recipes.has(memo)) recipes.set(memo, Q.cutPlan.recipeFor(shape, scale, seam));
+      const scale = Q.geo.pieceScale(piece);
+      const fabric = piece.fabricId !== null && piece.fabricId !== undefined ? fabrics.get(piece.fabricId) : null;
+      if (!fabric || !fabric.directional) {
+        const memo = piece.shapeId + '|' + scale;
+        if (!recipes.has(memo)) recipes.set(memo, Q.cutPlan.recipeFor(shape, scale, seam));
+        return recipes.get(memo);
+      }
+      const fillRot = Math.round(fillRotationFor(piece, fabric) * 100) / 100;
+      const memo = 'dir|' + piece.shapeId + '|' + scale + '|' + fillRot + '|' + flipSign(piece.flipX) + '|' + flipSign(piece.flipY) + '|' + fabric.kind;
+      if (!recipes.has(memo)) recipes.set(memo, directionalRecipeFor(shape, piece, fabric, seam));
       return recipes.get(memo);
     };
   }
@@ -547,7 +668,10 @@
       const groupKey = (fabricId === null ? '-' : '+' + fabricId) + '\n' + recipe.key + '\n' + reversed;
       let row = groups.get(groupKey);
       if (!row) {
-        row = { fabricId, count: 0, pieceIds: [], hand, reversed, recipe: rowRecipe, flags: { template: rowRecipe.kind === 'template', odd: rowRecipe.odd } };
+        row = {
+          fabricId, count: 0, pieceIds: [], hand, reversed, recipe: rowRecipe, flags: { template: rowRecipe.kind === 'template', odd: rowRecipe.odd },
+          ...(rowRecipe.directional ? { directional: true } : {}),
+        };
         groups.set(groupKey, row);
       }
       row.pieceIds.push(piece.id);
@@ -669,7 +793,7 @@
     const triangles = [], bases = [];
     for (const piece of state.pieces) {
       const recipe = recipeOf(piece);
-      if (!recipe) continue;
+      if (!recipe || recipe.directional) continue;
       const fabricId = fabricOrder.has(piece.fabricId) ? piece.fabricId : null;
       const pts = Q.geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
       if (recipe.kind === 'square-cut') triangles.push(placedTriangle(piece, recipe, pts, fabricId));
@@ -833,11 +957,17 @@
   // under the last choice asked (gatheredSets); whole, how each of their pieces is sewn under the last choice asked;
   // near, how the last selection asked is sewn, under its choice (sewnPieces).
   let kept = null;
-  const sewingInput = (state, settings) =>
-    ({ pieces: state.pieces.slice(), shapes: state.shapes, fabricIds: state.fabrics.map((f) => f.id), seam: settings.seam });
+  const sewingInput = (state, settings) => ({
+    pieces: state.pieces.slice(), shapes: state.shapes,
+    fabricIds: state.fabrics.map((f) => f.id),
+    directionalFlags: state.fabrics.map((f) => Boolean(f.directional)),
+    seam: settings.seam,
+  });
   const isSameSewingInput = (input, state, settings) => input.shapes === state.shapes && input.seam === settings.seam &&
     input.pieces.length === state.pieces.length && input.fabricIds.length === state.fabrics.length &&
-    input.fabricIds.every((id, i) => id === state.fabrics[i].id) && input.pieces.every((p, i) => p === state.pieces[i]);
+    input.fabricIds.every((id, i) => id === state.fabrics[i].id) &&
+    input.directionalFlags.every((flag, i) => flag === Boolean(state.fabrics[i].directional)) &&
+    input.pieces.every((p, i) => p === state.pieces[i]);
 
   // What is kept for this input: the last one's, or nothing yet when the input is new.
   function keptFor(state, settings) {
@@ -1276,7 +1406,7 @@
 
   Q.cutPlan = {
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
-    fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
+    fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
     sewnSets, sewnCut, sewnPieces,
     sewingRules: SEWING_RULES, sewingOf, isCuttingFirst,
   };

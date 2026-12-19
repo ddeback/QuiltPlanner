@@ -9,6 +9,7 @@
 
   const store = () => Q.store;
   const S = () => Q.store.state;
+  const pieceById = (id) => S().pieces.find((p) => p.id === id);
   // Remove fabric as the fabric dialog's Delete applies it: one edit on the tree (design §9.2).
   const removeFabric = (id) => Q.quiltEdits.applyChange(Q.quiltEdits.removeFabric(S(), id));
   const options = window.QUILT_STORE_OPTIONS;
@@ -449,20 +450,6 @@
     await store().saveNow();
   });
 
-  storeTest('moveFabric is one undo step', async () => {
-    await fresh();
-    const before = ids(S().fabrics);
-    const last = before[before.length - 1];
-    store().moveFabric(last, 0);
-    assert.equal(S().fabrics[0].id, last);
-    store().undo();
-    assert.deepEqual(ids(S().fabrics), before);
-    assert.equal(store().canUndo(), false, 'exactly one step');
-    store().redo();
-    assert.equal(S().fabrics[0].id, last);
-    await store().saveNow();
-  });
-
   storeTest('undoing removeFabric brings the photo back, in place, to the pieces and the database', async () => {
     await fresh();
     const img = imageFabric();
@@ -474,21 +461,21 @@
 
     removeFabric(img.id);
     assert.equal(store().fabricById(img.id), undefined);
-    assert.equal(store().pieceById(piece.id).fabricId, null);
+    assert.equal(pieceById(piece.id).fabricId, null);
 
     store().undo();
     const back = store().fabricById(img.id);
     assert.ok(back, 'fabric is back');
     assert.equal(back.dataUrl, dataUrl, 'photo is back');
     assert.equal(S().fabrics.indexOf(back), index, 'same place in the library');
-    assert.equal(store().pieceById(piece.id).fabricId, img.id, 'piece has it again');
+    assert.equal(pieceById(piece.id).fabricId, img.id, 'piece has it again');
     assert.ok(store().fabricAsset(back).url !== oldUrl, 'removal released the old object URL');
     assert.ok(store().canUndo(), 'the piece step is still there: removal was one step');
 
     await store().saveNow();
     await store().load();
     assert.equal(store().fabricById(img.id).dataUrl, dataUrl, 'written back to IndexedDB');
-    assert.equal(store().pieceById(piece.id).fabricId, img.id);
+    assert.equal(pieceById(piece.id).fabricId, img.id);
   });
 
   storeTest('redoing removeFabric deletes it from the database again', async () => {
@@ -544,7 +531,7 @@
     assert.equal(store().canUndo(), false, 'one step for the whole import');
     store().redo();
     assert.ok(store().fabricById(a.id) && store().fabricById(b.id));
-    assert.equal(store().pieceById('pc_import').fabricId, a.id);
+    assert.equal(pieceById('pc_import').fabricId, a.id);
     await store().saveNow();
   });
 
@@ -564,27 +551,26 @@
     const at = counted();
     const f = store().addFabric({ name: 'A', kind: 'color', color: '#111111' });
     store().updateFabric(f.id, { color: '#222222' });
-    store().moveFabric(f.id, 0);
     const counting = { id: 'pc_count', shapeId: S().shapes[0].id, x: 0, y: 0, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: f.id, fill: {} };
     applyTree((tree) => {
       tree.layout.centre.pieces.push(counting);
       tree.order.push(counting.id);
     });
-    assert.equal(counted(), at + 4, 'add, colour, order and a piece');
+    assert.equal(counted(), at + 3, 'add, colour and a piece');
     S().name = 'Renamed';
     store().commit('name');
     S().quilt.showGrid = !S().quilt.showGrid;
     store().commit('quilt');
     store().setLocked(true);
     store().setLocked(false);
-    assert.equal(counted(), at + 4, 'a rename, the grid and the lock are not counted');
+    assert.equal(counted(), at + 3, 'a rename, the grid and the lock are not counted');
     store().undo(); // the grid
-    assert.equal(counted(), at + 4, 'an undo that leaves the pieces and libraries as they were is not counted');
+    assert.equal(counted(), at + 3, 'an undo that leaves the pieces and libraries as they were is not counted');
     store().undo(); // the rename
     store().undo(); // the piece
-    assert.equal(counted(), at + 5, 'an undo of a piece is counted');
+    assert.equal(counted(), at + 4, 'an undo of a piece is counted');
     store().redo();
-    assert.equal(counted(), at + 6, 'so is its redo');
+    assert.equal(counted(), at + 5, 'so is its redo');
     await store().saveNow();
   });
 
@@ -644,19 +630,19 @@
     const id = moveThenFabric();
     store().setLocked(true);
     assert.deepEqual(store().undo(), APPLIED, 'the fabric change undoes');
-    assert.equal(store().pieceById(id).fabricId, null, 'the fabric came off');
+    assert.equal(pieceById(id).fabricId, null, 'the fabric came off');
     const before = store().snapshot();
     assert.deepEqual(store().undo(), LOCKED, 'the move is refused');
     assert.equal(store().snapshot(), before, 'the quilt is as it was');
-    assert.equal(store().pieceById(id).x, 6, 'the piece has not moved');
+    assert.equal(pieceById(id).x, 6, 'the piece has not moved');
     assert.ok(store().canUndo() && store().canRedo(), 'both lists still hold their steps');
     store().commit('quilt');
     assert.ok(store().canRedo(), 'the last snapshot is the quilt as it is, so a commit makes no step');
     store().setLocked(false);
     assert.deepEqual(store().undo(), APPLIED, 'unlocked, the move undoes');
-    assert.equal(store().pieceById(id).x, 0);
-    assert.deepEqual([store().redo(), store().pieceById(id).x], [APPLIED, 6], 'redo brings the move back');
-    assert.deepEqual([store().redo(), store().pieceById(id).fabricId], [APPLIED, S().fabrics[0].id], 'then the fabric');
+    assert.equal(pieceById(id).x, 0);
+    assert.deepEqual([store().redo(), pieceById(id).x], [APPLIED, 6], 'redo brings the move back');
+    assert.deepEqual([store().redo(), pieceById(id).fabricId], [APPLIED, S().fabrics[0].id], 'then the fabric');
     assert.equal(store().canRedo(), false, 'the redo list held exactly those two');
     await store().saveNow();
   });
@@ -675,7 +661,7 @@
     store().redo();
     store().setLocked(true);
     assert.deepEqual(store().redo(), APPLIED, 'the fabric change redoes while locked');
-    assert.equal(store().pieceById(id).fabricId, S().fabrics[0].id);
+    assert.equal(pieceById(id).fabricId, S().fabrics[0].id);
     await store().saveNow();
   });
 
@@ -683,7 +669,7 @@
     await fresh();
     const id = moveThenFabric();
     assert.deepEqual([store().undo(), store().undo()], [APPLIED, APPLIED]);
-    assert.deepEqual([store().pieceById(id).x, store().pieceById(id).fabricId], [0, null]);
+    assert.deepEqual([pieceById(id).x, pieceById(id).fabricId], [0, null]);
     await store().saveNow();
   });
 
@@ -864,7 +850,7 @@
     store().undo();
     store().setCuttingSettings({ wastePercent: 20 });
     assert.deepEqual(store().redo(), { applied: true }, 'redo still available');
-    assert.ok(store().pieceById(piece.id), 'the undone change is back');
+    assert.ok(pieceById(piece.id), 'the undone change is back');
     assert.equal(S().quilt.wastePercent, 20);
     await store().saveNow();
   });
@@ -3286,7 +3272,7 @@
     await fresh();
     store().importProjectFile(text);
     assert.deepEqual(storedTree(), tree, 'the same tree');
-    assert.deepEqual([S().quilt.width, S().quilt.height, store().pieceById(piece.id).fabricId, store().lastRepairs()], [40, 50, piece.fabricId, NO_REPAIRS]);
+    assert.deepEqual([S().quilt.width, S().quilt.height, pieceById(piece.id).fabricId, store().lastRepairs()], [40, 50, piece.fabricId, NO_REPAIRS]);
     await store().saveNow();
   });
 
@@ -3377,7 +3363,7 @@
     const typed = { cutDone: { 'row|fab1': 4 }, onHand: { [S().fabrics[0].id]: { amount: 1, unit: 'yard' } } };
     store().setGuideState(typed);
     assert.deepEqual([store().undo(), store().undo()], [APPLIED, APPLIED]);
-    assert.deepEqual([S().quilt.width, store().pieceById(piece.id).x], [36, 0], 'the layout as it was');
+    assert.deepEqual([S().quilt.width, pieceById(piece.id).x], [36, 0], 'the layout as it was');
     assert.deepEqual([S().quilt.cutDone, S().quilt.onHand], [typed.cutDone, typed.onHand], 'the ticks and on hand as typed');
     await store().saveNow();
   });
@@ -3436,10 +3422,10 @@
     const part = { id: 'p1', shapeId: S().shapes[0].id, x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: fabric, fill: {} };
     applyTree((tree) => tree.blocks.push({ id: 'blk_1', name: 'Block', width: 3, height: 3, parts: [part] }));
     removeFabric(fabric);
-    assert.deepEqual([store().pieceById(piece.id).fabricId, S().layout.centre.pieces[0].fabricId, S().blocks[0].parts[0].fabricId], [null, null, null]);
+    assert.deepEqual([pieceById(piece.id).fabricId, S().layout.centre.pieces[0].fabricId, S().blocks[0].parts[0].fabricId], [null, null, null]);
     assert.equal(S().fabrics.some((f) => f.id === fabric), false);
     assert.deepEqual(store().undo(), APPLIED, 'one undo step');
-    assert.deepEqual([store().pieceById(piece.id).fabricId, S().blocks[0].parts[0].fabricId], [fabric, fabric]);
+    assert.deepEqual([pieceById(piece.id).fabricId, S().blocks[0].parts[0].fabricId], [fabric, fabric]);
     await store().saveNow();
   });
 
@@ -3460,6 +3446,90 @@
     } finally {
       await fresh();
     }
+  });
+
+  storeTest('history: structural undo snapshots isolate in-place fabric and quilt edits and share unchanged tree nodes', async () => {
+    await fresh();
+    const firstPiece = addPiece(S().fabrics[0].id);
+    const secondPiece = addPiece(S().fabrics[1].id);
+    const treeBefore = S().layout.centre.pieces;
+    const fabId = S().fabrics[0].id;
+    const oldColor = S().fabrics[0].color;
+
+    // Mutate fabric in place via updateFabric and toggle quilt setting in place
+    store().updateFabric(fabId, { color: '#123abc', name: 'Edited Navy' });
+    S().quilt.showGrid = false;
+    store().commit('quilt');
+
+    // Undo quilt toggle, then undo fabric edit: neither in-place mutation corrupted the earlier entry
+    assert.deepEqual(store().undo(), APPLIED);
+    assert.equal(S().quilt.showGrid, true);
+    assert.equal(store().fabricById(fabId).color, '#123abc');
+
+    assert.deepEqual(store().undo(), APPLIED);
+    assert.equal(store().fabricById(fabId).color, oldColor);
+    assert.deepEqual(S().pieces.map((p) => p.id), [firstPiece.id, secondPiece.id]);
+    assert.equal(S().layout.centre.pieces, treeBefore, 'unchanged centre pieces array is structurally shared');
+
+    // Redo back forward twice and verify locked layoutKey cache across repeated locked undo/redo attempts
+    assert.deepEqual([store().redo(), store().redo()], [APPLIED, APPLIED]);
+    assert.equal(store().fabricById(fabId).color, '#123abc');
+    store().setLocked(true);
+    assert.deepEqual([store().undo(), store().undo()], [APPLIED, APPLIED], 'quilt and fabric edits undo while locked');
+    assert.deepEqual([store().undo(), store().undo()], [LOCKED, LOCKED], 'cached layoutKey refuses piece addition consistently');
+    store().setLocked(false);
+    await store().saveNow();
+  });
+
+  storeTest('store: directional fabric is normalized on add, update, open and round-trip without spurious undo', async () => {
+    await fresh();
+    const f = store().addFabric({ name: 'Stripe', kind: 'color', color: '#223344', directional: false });
+    assert.equal('directional' in f, false, 'addFabric strips non-true directional');
+    const dir = store().addFabric({ name: 'Floral', kind: 'color', color: '#884422', directional: true });
+    assert.equal(dir.directional, true, 'addFabric keeps directional: true');
+
+    // Untouched saves produce zero undo step (fresh baseline after importProjectFile)
+    const exported = store().exportProjectFile();
+    store().importProjectFile(exported);
+    assert.equal(store().canUndo(), false, 'clean baseline after import');
+    const f2 = store().fabricById(f.id);
+    const dir2 = store().fabricById(dir.id);
+    assert.equal('directional' in f2, false, 'non-directional stays omitted after round-trip');
+    assert.equal(dir2.directional, true, 'directional: true survives .quilt export/import round-trip');
+
+    // Saving untouched non-directional and untouched directional fabrics records no undo step
+    store().updateFabric(f2.id, { name: f2.name, color: f2.color });
+    assert.equal(store().canUndo(), false, 'untouched non-directional save records no undo');
+    store().updateFabric(dir2.id, { name: dir2.name, color: dir2.color, directional: true });
+    assert.equal(store().canUndo(), false, 'untouched directional save records no undo');
+
+    // Clearing directional via undefined or false removes the property cleanly and records undo
+    store().updateFabric(dir2.id, { directional: undefined });
+    assert.equal('directional' in store().fabricById(dir2.id), false, 'undefined deletes directional');
+    assert.equal(store().canUndo(), true);
+    store().undo();
+    assert.equal(store().fabricById(dir2.id).directional, true, 'undo restores directional');
+    store().updateFabric(dir2.id, { directional: false });
+    assert.equal('directional' in store().fabricById(dir2.id), false, 'false deletes directional');
+
+    // Opening a file with malformed directional values keeps only strict boolean true on both solid and image fabrics
+    const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+    const raw = JSON.parse(exported);
+    raw.fabrics = [
+      { id: 'c_true', name: 'CTrue', kind: 'color', color: '#112233', directional: true },
+      { id: 'c_false', name: 'CFalse', kind: 'color', color: '#112233', directional: false },
+      { id: 'c_str', name: 'CStr', kind: 'color', color: '#112233', directional: 'true' },
+      { id: 'i_true', name: 'ITrue', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: true },
+      { id: 'i_num', name: 'INum', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: 1 },
+    ];
+    store().importProjectFile(JSON.stringify(raw));
+    assert.equal(store().fabricById('c_true').directional, true);
+    assert.equal('directional' in store().fabricById('c_false'), false);
+    assert.equal('directional' in store().fabricById('c_str'), false);
+    assert.equal(store().fabricById('i_true').directional, true);
+    assert.equal('directional' in store().fabricById('i_num'), false);
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
+    await store().saveNow();
   });
 
 })();

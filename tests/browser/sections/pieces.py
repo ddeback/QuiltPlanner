@@ -6,6 +6,7 @@ The quilt's grid size is 1 and its snap step the default 0.5.
 from sections.shapes import LOCK_TOAST, NOTHING_TO_UNDO, TOAST_IS, LOCKED_IS, open_shapes_project
 
 NAME = "pieces"
+PHONE = False
 
 START_IDS = ["sq0", "sq1", "sq2", "sq3", "h0", "h1", "r0"]
 

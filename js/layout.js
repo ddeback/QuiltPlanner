@@ -525,14 +525,14 @@
     return { ...grid, [PLAIN_FABRIC]: fabric, cells };
   }
 
-  // ---------------------------------------------------------------- laid counts
-  // How many pieces a tree lays, and how many things the open makes that the tree does not store: the ids of laid pieces
-  // (§11 step 10) and the cells a grid does not list (§11 step 8). Both come from counts and part totals with nothing
-  // laid (§11.1). They read a tree as a file holds it, before §11's repairs, so a file is weighed before any of it is
-  // trusted: a field of the wrong kind counts nothing, and a count goes through Number() and reads as 1, §11's default,
-  // unless it is a whole number from 1. What the repairs drop is still counted, and an id two definitions hold counts
-  // the larger, so a raw tree never lays fewer pieces than its repaired one. It may store fewer ids only by own entries
-  // whose keys name no slot, each as long in the file as an id it stores. A repaired tree counts exactly.
+  // ---------------------------------------------------------------- unbacked counts
+  // How many things the open makes that the tree does not store: the ids of laid pieces (§11 step 10) and the cells
+  // a grid does not list (§11 step 8), worked out from counts and part totals with nothing laid (§11.1). It reads a
+  // tree as a file holds it, before §11's repairs, so a file is weighed before any of it is trusted: a field of the
+  // wrong kind counts nothing, and a count goes through Number() and reads as 1, §11's default, unless it is a whole
+  // number from 1. What the repairs drop is still counted, and an id two definitions hold counts the larger, so a raw
+  // tree never undercounts its repaired one. It may store fewer ids only by own entries whose keys name no slot, each
+  // as long in the file as an id it stores. A repaired tree counts exactly.
   const { isPlainObject, isIdentifier, isPrototypeName } = Q.geo;
   const BORDER_STRIPS = 4;
   const ON_POINT = 'onPoint';
@@ -583,46 +583,36 @@
   // The cells a grid's counts give, in rows or on onPointLaying's lattice.
   const placesCount = (across, down, arrangement) => across * down + (arrangement === ON_POINT ? (across - 1) * (down - 1) : 0);
 
-  function addSlots(total, slots, node) {
-    total.laid += slots;
-    total.unbacked += Math.max(0, slots - storedOwnIds(node));
+  const unbackedSlots = (slots, node) => Math.max(0, slots - storedOwnIds(node));
+
+  function unbackedInCell(cell, definition) {
+    let count = 0;
+    if (hasOwn(cell, 'plain') && isPlainObject(cell.plain) && !isIdentifier(cell.plain.id)) count += 1;
+    if (hasOwn(cell, 'copy') && definition) count += definition.count - storedPartIds(cell.ids, definition.partIds);
+    return count;
   }
 
-  function addCell(total, cell, definition) {
-    total.laid += listOf(cell.pieces).length;
-    if (hasOwn(cell, 'plain') && isPlainObject(cell.plain)) {
-      total.laid += 1;
-      if (!isIdentifier(cell.plain.id)) total.unbacked += 1;
-    }
-    if (hasOwn(cell, 'copy') && definition) {
-      total.laid += definition.count;
-      total.unbacked += definition.count - storedPartIds(cell.ids, definition.partIds);
-    }
-  }
-
-  function addGrid(total, grid, definitions) {
+  function unbackedInGrid(grid, definitions) {
     const across = countOf(grid.across), down = countOf(grid.down);
     const definition = definitions.get(grid.block);
-    for (const cell of recordsOf(grid.cells)) addCell(total, cell, definition);
-    total.unbacked += Math.max(0, placesCount(across, down, grid.arrangement) - listOf(grid.cells).length);
-    if (isPlainObject(grid.triangles)) addSlots(total, trianglesCount(across, down), grid.triangles);
-    if (isPlainObject(grid.sashing)) addSlots(total, sashingCount(across, down, Boolean(grid.sashing.cornerstones)), grid.sashing);
+    let count = Math.max(0, placesCount(across, down, grid.arrangement) - listOf(grid.cells).length);
+    for (const cell of recordsOf(grid.cells)) count += unbackedInCell(cell, definition);
+    if (isPlainObject(grid.triangles)) count += unbackedSlots(trianglesCount(across, down), grid.triangles);
+    if (isPlainObject(grid.sashing)) count += unbackedSlots(sashingCount(across, down, Boolean(grid.sashing.cornerstones)), grid.sashing);
+    return count;
   }
 
-  // { laid, unbacked }: every piece the tree holds or lays, and the ids and cells the open would make.
-  function laidPieces(tree) {
+  // The ids and cells the open would make without a stored backing id, counted without laying the tree.
+  function unbackedCount(tree) {
     const { blocks, layout } = isPlainObject(tree) ? tree : {};
     const { centre, borders } = isPlainObject(layout) ? layout : {};
-    const { pieces, grids } = isPlainObject(centre) ? centre : {};
+    const { grids } = isPlainObject(centre) ? centre : {};
     const definitions = definitionsById(blocks);
-    const total = { laid: listOf(pieces).length, unbacked: 0 };
-    for (const grid of recordsOf(grids)) addGrid(total, grid, definitions);
-    for (const border of recordsOf(borders)) addSlots(total, BORDER_STRIPS, border);
-    return total;
+    let count = 0;
+    for (const grid of recordsOf(grids)) count += unbackedInGrid(grid, definitions);
+    for (const border of recordsOf(borders)) count += unbackedSlots(BORDER_STRIPS, border);
+    return count;
   }
-
-  const laidCount = (tree) => laidPieces(tree).laid;
-  const unbackedCount = (tree) => laidPieces(tree).unbacked;
 
   Q.layout = {
     LAYOUT_PREFIX,
@@ -655,7 +645,6 @@
     freshId,
     slotFabric,
     promoted,
-    laidCount,
     unbackedCount,
   };
 })((window.Q = window.Q || {}));

@@ -7,6 +7,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Directional fabric grainline lock: fabrics now support optional `directional: true` in `.quilt` v2 (`quilt.v2.schema.json`, `Q.store`), `#fabric-dialog` (`#fabric-directional`), library/cutting-guide badges, print-space recipes (`Q.cutPlan`), grain-locked strip/precut packing and strip sharing (`Q.yardage`), and upright single-headed grain-arrow templates (`Q.cuttingPage`).
+
+### Changed
+
+- Undo and redo now keep structural snapshots of the quilt tree instead of full JSON copies and cache layout-lock keys per step, cutting memory use and undo latency on large quilts.
+- The quilt canvas now patches SVG pieces and print patterns in place by piece ID instead of rebuilding the layer on non-move edits, and image/PDF export reuses one canvas pattern per print fabric.
+- Sidebar library tabs now implement ARIA `tablist`/`tab`/`tabpanel` semantics with roving `tabindex` and `ArrowLeft`/`ArrowRight`/`Home`/`End` navigation, all 11 static and 2 dynamic `<dialog>` modals expose accessible names (`aria-labelledby` / `aria-label` + `aria-describedby`), and keyboard `:focus-visible` outlines (including `forced-colors` rings) are restored across interactive controls.
+- GitHub Actions (`test.yml`) now runs `tests/release-stamp.test.sh` and the full Playwright browser E2E suite at `1280` px and `390` px; viewport-independent browser sections carry `PHONE = False` so `all --width 390` runs only responsive/sheet sections.
+
+### Removed
+
+- Retired unused internal exports `Q.store.moveFabric`, `Q.store.pieceById`, and `Q.layout.laidCount` (simplifying `Q.layout.unbackedCount`).
+
 ### Fixed
 
 - A Drunkard's Path shape whose curve radius reaches its square size now draws without duplicate corners, so its printable template and cutting line work cleanly.
@@ -16,6 +31,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Security
 
 - Opening a quilt file now accepts only raster base64 fabric images (`PNG`, `JPEG`, `WebP`, `GIF`); active or non-raster data URLs (such as `SVG` or `HTML`) are refused and replaced with a grey solid fabric.
+- Added auto-escaping `Q.markup.html` tagged templates and private-symbol `Q.markup.raw` wrappers (`js/markup.js`), migrating `innerHTML` builders in `js/app.js`, `js/builder.js`, `js/colour-picker.js`, and `js/pattern-import.js` to default-escaped rendering.
 
 ## [0.7.2] - 2026-12-12
 

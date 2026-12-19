@@ -18,6 +18,7 @@
   'use strict';
 
   const $ = (sel) => document.querySelector(sel);
+  const { html } = Q.markup;
   const NS = 'http://www.w3.org/2000/svg';
   const SAMPLES = 16; // samples per grid-square edge
   const EDGE = 0.1; // fraction of a square ignored next to cut lines (seams, outlines)
@@ -830,14 +831,12 @@
     const svg = $('#import-preview');
     const r = ui.result;
     svg.setAttribute('viewBox', `${-0.05} ${-0.05} ${r.cols + 0.1} ${r.rows + 0.1}`);
-    let html = '';
-    for (const p of r.pieces) {
+    svg.innerHTML = html`${r.pieces.map((p) => {
       const pts = Q.geo.pieceWorldPoints({ x: p.cx, y: p.cy, rotation: p.rotation }, unitShape(p.kind));
-      html += `<path d="${Q.geo.polygonPath(pts)}" fill="${r.allPalette[p.colour].hex}"/>`;
-    }
-    svg.innerHTML = html;
+      return html`<path d="${Q.geo.polygonPath(pts)}" fill="${r.allPalette[p.colour].hex}"/>`;
+    })}`;
     const pal = $('#import-palette');
-    pal.innerHTML = r.palette.map((g) => `<i style="background:${g.hex}" title="${colourName(g.rgb)} ${g.hex}"></i>`).join('');
+    pal.innerHTML = html`${r.palette.map((g) => html`<i style="background:${g.hex}" title="${colourName(g.rgb)} ${g.hex}"></i>`)}`;
   }
 
   Q.patternImport = { init, analyse, detectGrid, colourName, importChange };

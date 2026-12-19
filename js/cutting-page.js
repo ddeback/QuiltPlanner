@@ -125,8 +125,10 @@
   // a fabric's rows together, so its order stands. The binding then joins the fabric chosen for it (withBinding).
   function planFabrics(state, settings, rows) {
     const fabrics = fabricsById(state);
-    const groups = [...rowsByFabric(rows)]
-      .map(([fabricId, fabricRows]) => Q.yardage.planFabric(fabricRows, settings, Q.yardage.unitFor(fabrics.get(fabricId))));
+    const groups = [...rowsByFabric(rows)].map(([fabricId, fabricRows]) => {
+      const fabric = fabrics.get(fabricId);
+      return Q.yardage.planFabric(fabricRows, settings, Q.yardage.unitFor(fabric), { directional: Boolean(fabric && fabric.directional) });
+    });
     return withBinding(groups, state, settings, fabrics).flat();
   }
 
@@ -244,9 +246,11 @@
     const warned = new Set(checks.filter((c) => c.level === 'warn').flatMap((c) => c.fabricIds));
     const fabrics = amounts.map((g, i) => {
       const have = onHandOf(state.quilt, g.fabricId, g.amount.unit);
+      const fab = g.fabricId !== null ? quiltFabrics.get(g.fabricId) : null;
       return {
         fabricId: g.fabricId,
         ...names.get(g.fabricId),
+        directional: Boolean(fab && fab.directional),
         rows: rowsOf[i],
         amount: g.amount,
         have,
@@ -477,7 +481,7 @@
   // ---------------------------------------------------------------- row text
   function templateSize(recipe) {
     if (!recipe.measures.length) return 'finished size ' + sizes(recipe.finished);
-    return recipe.measures.map(([label, value, isInteger]) => label + ' ' + (isInteger ? value : F(value))).join(', ');
+    return recipe.measures.map(([label, value, isInteger, unit]) => label + ' ' + (unit === 'deg' ? value + '°' : isInteger ? value : F(value))).join(', ');
   }
 
   // The finished size as the guide words it: after "finish" in a row and after "finishes" in the side panel's cut line.
@@ -750,8 +754,11 @@
     return 'cut ' + plural(t.cuts, name) + from + '; for the other ' + (row.cuts - t.cuts) + ': ' + stripText(row);
   }
 
-  // A square names its cut size once; a rectangle its cut as cutText does, the longer side first, however it lies.
-  const givenCutText = (g) => (g.name === 'square' ? F(g.cutW) : F(Math.max(g.cutW, g.cutH)) + ' × ' + F(Math.min(g.cutW, g.cutH)));
+  // A square names its cut size once; a rectangle its cut as cutText does, the longer side first (unless directional,
+  // which keeps cutW × cutH in print-space order).
+  const givenCutText = (g) => (g.name === 'square' ? F(g.cutW) : g.directional
+    ? F(g.cutW) + ' × ' + F(g.cutH)
+    : F(Math.max(g.cutW, g.cutH)) + ' × ' + F(Math.min(g.cutW, g.cutH)));
 
   // The cuts given from what is left of `strips` strips, trimmed first to the cuts' height when one row of them fits across.
   function givenCutsText(g, n, strips) {
@@ -833,14 +840,25 @@
     return `<svg class="cg-outline" viewBox="${box}" aria-hidden="true">${mirrored ? `<g transform="scale(-1 1)">${path}</g>` : path}</svg>`;
   }
 
-  // Each template row's outline is drawn from its first piece's own shape; rotation is ignored.
+  function pieceOutlineInPrint(piece, shape, fabric) {
+    const clean = shape && Q.cutPlan.cleanOutline(shape.points);
+    if (!clean) return null;
+    return Q.cutPlan.outlineInPrint(
+      clean, Q.geo.pieceScale(piece), Q.cutPlan.flipSign(piece.flipX), Q.cutPlan.flipSign(piece.flipY),
+      Q.cutPlan.fillRotationFor(piece, fabric)
+    );
+  }
+
+  // Each template row's outline is drawn from its first piece's own shape; directional rows draw in upright print space.
   function outlineFinder(state) {
     const placed = placedPieces(state);
     return (row) => {
       if (!isTemplateRow(row)) return '';
-      const { piece, shape } = placed.get(row.pieceIds[0]);
+      const { piece, shape, fabric } = placed.get(row.pieceIds[0]);
       const points = shape && Q.cutPlan.cleanOutline(shape.points);
-      return points ? outlineSvg(points, isFlipped(piece)) : '';
+      if (!points) return '';
+      if (row.directional) return outlineSvg(pieceOutlineInPrint(piece, shape, fabric), false);
+      return outlineSvg(points, isFlipped(piece));
     };
   }
 
@@ -1203,7 +1221,8 @@
 
   function fabricHeadingHtml(fabric, state, swatchStyle) {
     const rest = nameAfterLetter(fabric.letter, fabric.name);
-    return `<h2><b class="cg-letter">${esc(fabric.letter)}</b> <span class="cg-name">${rest ? esc(rest) : ''}</span> ${swatchHtml(fabric, state, swatchStyle)}</h2>`;
+    const dir = fabric.directional ? ' <span class="cg-dir">Directional</span>' : '';
+    return `<h2><b class="cg-letter">${esc(fabric.letter)}</b> <span class="cg-name">${rest ? esc(rest) : ''}</span> ${swatchHtml(fabric, state, swatchStyle)}${dir}</h2>`;
   }
 
   // A row's tick and detail, on screen or on paper: boxHtml(row, name, detailId) writes the tick, detailId(fabricIndex,
@@ -1602,10 +1621,11 @@
     return byKey;
   }
 
-  // Each piece of the quilt by id, with its shape: { piece, shape }.
+  // Each piece of the quilt by id, with its shape and fabric: { piece, shape, fabric }.
   function placedPieces(state) {
     const shapes = new Map(state.shapes.map((sh) => [sh.id, sh]));
-    return new Map(state.pieces.map((piece) => [piece.id, { piece, shape: shapes.get(piece.shapeId) }]));
+    const fabrics = fabricsById(state);
+    return new Map(state.pieces.map((piece) => [piece.id, { piece, shape: shapes.get(piece.shapeId), fabric: fabrics.get(piece.fabricId) }]));
   }
 
   // The piece a template key is drawn from, with its shape: the first piece of its first row that is not reversed.
@@ -1615,8 +1635,8 @@
   // as templateDrawing gives it.
   function templateDrawings(templateRows, placed, seam) {
     return new Map([...templateRows].map(([key, keyRows]) => {
-      const { piece, shape } = drawnPiece(keyRows, placed);
-      return [key, templateDrawing(piece, shape, seam)];
+      const row = drawnRow(keyRows), { piece, shape, fabric } = placed.get(row.pieceIds[0]);
+      return [key, templateDrawing(piece, shape, seam, Boolean(row.directional), fabric)];
     }));
   }
 
@@ -1626,12 +1646,15 @@
   }
 
   // A piece's template as the quilter sees it: its shape's clean outline at its scale, mirrored when it is flipped, with no
-  // turn. outline is the sewing line and cuttingLine that moved out by the seam allowance, both shifted so the cutting
-  // line's box (w × h) starts at 0, 0. Where the seam allowance overlaps itself there is no cutting line: cuttingLine is
-  // null and the outline sits at its own box. why: '' when it prints, else 'overlaps' or 'tooBig'.
-  function templateDrawing(piece, shape, seam) {
+  // turn (or upright in print space for a directional fabric). outline is the sewing line and cuttingLine that moved out by
+  // the seam allowance, both shifted so the cutting line's box (w × h) starts at 0, 0. Where the seam allowance overlaps
+  // itself there is no cutting line: cuttingLine is null and the outline sits at its own box. why: '' when it prints, else
+  // 'overlaps' or 'tooBig'.
+  function templateDrawing(piece, shape, seam, directional = false, fabric = null) {
     const across = isFlipped(piece) ? -1 : 1;
-    const outline = scaledOutline(piece, shape).map(([x, y]) => [x * across, y]);
+    const outline = directional
+      ? pieceOutlineInPrint(piece, shape, fabric)
+      : scaledOutline(piece, shape).map(([x, y]) => [x * across, y]);
     const cutting = Q.geo.offsetOutline(outline, seam);
     const box = Q.geo.bounds(cutting ? cutting.points : outline);
     const fromCorner = ([x, y]) => [x - box.minX, y - box.minY];
@@ -1675,6 +1698,7 @@
       const recipe = drawnRow(keyRows).recipe, drawing = drawings.get(key);
       const entry = {
         key, name: recipe.name, size: templateSize(recipe), ...drawing,
+        ...(recipe.directional ? { directional: true } : {}),
         plain: countsByLetter(keyRows.filter((row) => !row.reversed), letters),
         turned: countsByLetter(keyRows.filter((row) => row.reversed), letters),
         grain: templateGrain(keyRows, placed, drawing.outline, turnOf),
@@ -1690,6 +1714,7 @@
   // turnOf(piece) is the turn of the piece's placed block (Q.blocks.blockTurnOf): a linked piece is read in its block's
   // own frame, since a block is sewn with its pieces' grain along its own sides, however it is set (design call D3-21).
   function templateGrain(keyRows, placed, outline, turnOf) {
+    if (keyRows.some((row) => row.directional)) return grainArrow(outline, 0, true) || { none: 'room' };
     const angle = sharedGrainAngle(keyRows, placed, turnOf);
     if (angle === null) return { none: 'angles' };
     return grainArrow(outline, angle) || { none: 'room' };
@@ -1807,13 +1832,14 @@
   // The arrow at angle through the outline's area centroid, else its box's centre, whichever first lies inside it; as long
   // as LONGEST_ARROW or ARROW_SHARE of the box's shorter side, halved once when a tip or a head end falls outside the
   // sewing line. { angle, at, length }, or null when no centre lies inside, or neither length fits.
-  function grainArrow(outline, angle) {
+  function grainArrow(outline, angle, directional = false) {
     const box = Q.geo.bounds(outline), inside = (point) => Q.geo.pointInPolygon(point, outline);
     const at = [areaCentroid(outline), [box.minX + box.w / 2, box.minY + box.h / 2]].find(inside);
     if (!at) return null;
     const longest = Math.min(LONGEST_ARROW, ARROW_SHARE * Math.min(box.w, box.h));
-    const length = [longest, longest / 2].find((len) => arrowStrokes({ angle, at, length: len }).flat().every(inside));
-    return length === undefined ? null : { angle, at, length };
+    const length = [longest, longest / 2].find((len) => arrowStrokes({ angle, at, length: len, directional }).flat().every(inside));
+    if (length === undefined) return null;
+    return directional ? { angle, at, length, directional: true } : { angle, at, length };
   }
 
   function areaCentroid(points) {
@@ -1829,7 +1855,7 @@
 
   // The arrow's strokes, each a list of points: the shaft from tip to tip, through at along (sin angle, cos angle), and at
   // each tip its head, ARROW_HEAD_BACK back from it and ARROW_HEAD_ASIDE to each side.
-  function arrowStrokes({ angle, at, length }) {
+  function arrowStrokes({ angle, at, length, directional = false }) {
     const turn = (angle * Math.PI) / 180, along = [Math.sin(turn), Math.cos(turn)], aside = [along[1], -along[0]];
     const step = (point, ahead, side) => [point[0] + along[0] * ahead + aside[0] * side, point[1] + along[1] * ahead + aside[1] * side];
     const tips = [1, -1].map((way) => step(at, (way * length) / 2, 0));
@@ -1837,7 +1863,7 @@
       const back = (i ? 1 : -1) * ARROW_HEAD_BACK;
       return [step(tip, back, ARROW_HEAD_ASIDE), tip, step(tip, back, -ARROW_HEAD_ASIDE)];
     });
-    return [tips, ...heads];
+    return directional ? [tips, heads[1]] : [tips, ...heads];
   }
 
   // A box holds a template's drawing and its caption under it.
@@ -1912,6 +1938,7 @@
     if (entry.turned.length) lines.push('Turned over: ' + countsText(entry.turned));
     if (entry.flats) lines.push(flatsText(entry.flats, seam));
     if (entry.grain.none) lines.push(NO_GRAIN_ARROW[entry.grain.none]);
+    if (entry.directional) lines.push(entry.grain.none ? 'Directional print: keep upright.' : 'Directional print: arrow points up.');
     return lines;
   }
 
@@ -1931,13 +1958,15 @@
 
   // On every page: the 1″ test square, and the words that say which page it is and how to print, measure and cut. Each
   // line is markup.
-  function templateHeadHtml(state, seam, page, pages) {
+  function templateHeadHtml(state, seam, page, pages, hasDirectional = false) {
     const lines = [`<b>${esc(state.name)}</b>: templates, page ${page} of ${pages}`,
       'Print with Scale and Margins at Default, not Fit to printable area.',
       'Measure the square before you cut: it must be 1″ on each side.',
       'Solid line: cut. Dashed line: sew. The ' + esc(F(seam)) + ' seam allowance is included.',
       'For English paper piecing, cut the papers on the dashed line.',
-      'Arrow: the straight grain, along the selvedge or straight across it.'];
+      hasDirectional
+        ? 'Arrow: straight grain (single-headed arrow points to the top of a directional print).'
+        : 'Arrow: the straight grain, along the selvedge or straight across it.'];
     return `<header class="tpl-head">` +
       `<svg class="tpl-square" width="1in" height="1in" viewBox="0 0 1 1"><rect width="1" height="1"/><text x="0.5" y="0.5">1″</text></svg>` +
       `<p class="tpl-lines">${lines.map((line) => `<span>${line}</span>`).join('')}</p></header>`;
@@ -1946,8 +1975,9 @@
   // The print markup of the quilt's templates, one <section class="tpl-page"> a page; '' when none prints.
   function templatesHtml(guide, state) {
     const list = templates(guide, state), pages = templatePages(list);
+    const hasDirectional = list.some((entry) => !entry.why && entry.directional);
     const byKey = new Map(list.map((entry) => [entry.key, entry]));
-    return pages.map((spots, i) => `<section class="tpl-page">${templateHeadHtml(state, guide.settings.seam, i + 1, pages.length)}` +
+    return pages.map((spots, i) => `<section class="tpl-page">${templateHeadHtml(state, guide.settings.seam, i + 1, pages.length, hasDirectional)}` +
       `<div class="tpl-body">${spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot, guide.settings.seam)).join('')}</div></section>`).join('');
   }
 

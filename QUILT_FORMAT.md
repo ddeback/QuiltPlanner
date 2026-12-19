@@ -248,6 +248,7 @@ Each entry in `fabrics` is either a **solid colour** (`kind: "color"`) or a **pr
 | `name` | `string` | Yes | Name shown in the fabric library, inspector, and cutting guide. A name that is missing or not text opens as `"Fabric"`, silently. |
 | `kind` | `"color" \| "image"` | Yes | Selects solid colour vs. embedded image. |
 | `boughtAs` | `string` | No | How the fabric is counted in the cutting guide: `"yard"`, `"fatQuarter"`, `"charm"`, `"layerCake"`, or `"jellyRoll"`. Omit for by-the-yard (default). Other text is kept as written and counted by the yard; a value that is not text is removed on open, silently. |
+| `directional` | `boolean` | No | When `true`, the fabric print has a direction: the cutting guide keeps cuts upright on the print and never rotates them 90°. Omit when `false` (default); any value other than `true` is removed on open, silently. |
 
 Precut planning sizes when `boughtAs` is set:
 - `fatQuarter`: `17½″ × 20″` usable (sold as `18″ × 21″` or `22″`; joins and waste apply)

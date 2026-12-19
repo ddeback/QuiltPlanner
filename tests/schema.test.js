@@ -809,6 +809,18 @@
     ]);
   });
 
+  test('schema: a fabric directional flag is an optional boolean on solid and image fabrics', () => {
+    const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+    assertSchemaVerdicts([
+      ['solid directional true', (f) => { f.fabrics[0].directional = true; }, 'meets'],
+      ['solid directional false', (f) => { f.fabrics[0].directional = false; }, 'meets'],
+      ['solid directional string', (f) => { f.fabrics[0].directional = 'yes'; }, 'fails'],
+      ['image directional true', (f) => { f.fabrics.push({ id: 'imgdir', name: 'Img', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: true }); }, 'meets'],
+      ['image directional false', (f) => { f.fabrics.push({ id: 'imgdir', name: 'Img', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: false }); }, 'meets'],
+      ['image directional string', (f) => { f.fabrics.push({ id: 'imgdir', name: 'Img', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: 'yes' }); }, 'fails'],
+    ]);
+  });
+
   // The task 4.5 review, M9: the fields the open keeps on each record are the fields the schema names for it, so a field
   // added to one and not the other is seen here, not dropped in silence. Compared as sets: the lists keep the file's
   // order, not the schema's.

@@ -140,4 +140,51 @@
     assert.ok(rejected instanceof Error, 'buildPdf rejects');
     assert.equal(rejected.message, 'The picture could not be made.');
   });
+
+  test('renderCanvas caches one CanvasPattern per image fabric across multiple pieces', async () => {
+    const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const saved = Q.store.exportProjectFile();
+    const proto = CanvasRenderingContext2D.prototype;
+    const realCreatePattern = proto.createPattern;
+    let createPatternCalls = 0;
+    proto.createPattern = function (...args) {
+      createPatternCalls += 1;
+      return realCreatePattern.apply(this, args);
+    };
+    try {
+      Q.store.importProjectFile(JSON.stringify({
+        app: 'quilt-designer',
+        version: 2,
+        name: 'Pattern Cache Test',
+        quilt: {},
+        shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 2 } }],
+        fabrics: [
+          { id: 'f_img1', name: 'Print 1', kind: 'image', dataUrl: PNG_1PX, imgW: 1, imgH: 1, widthIn: 4 },
+          { id: 'f_img2', name: 'Print 2', kind: 'image', dataUrl: PNG_1PX, imgW: 1, imgH: 1, widthIn: 6 },
+        ],
+        blocks: [],
+        layout: {
+          centre: {
+            width: 12,
+            height: 4,
+            pieces: [
+              { id: 'p1', shapeId: 'sq', fabricId: 'f_img1', x: 1, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: {} },
+              { id: 'p2', shapeId: 'sq', fabricId: 'f_img1', x: 3, y: 1, rotation: 45, flipX: 1, flipY: 1, scale: 1, fill: { zoom: 1.5 } },
+              { id: 'p3', shapeId: 'sq', fabricId: 'f_img1', x: 5, y: 1, rotation: 90, flipX: -1, flipY: 1, scale: 1, fill: { offsetX: 1 } },
+              { id: 'p4', shapeId: 'sq', fabricId: 'f_img2', x: 7, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: {} },
+              { id: 'p5', shapeId: 'sq', fabricId: 'f_img2', x: 9, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: { zoom: 2 } },
+            ],
+            grids: [],
+          },
+          borders: [],
+        },
+        order: ['p1', 'p2', 'p3', 'p4', 'p5'],
+      }));
+      await Q.exporter.renderCanvas({ dpi: 20, seams: true });
+      assert.equal(createPatternCalls, 2, 'two image fabrics across five pieces create exactly two CanvasPatterns');
+    } finally {
+      proto.createPattern = realCreatePattern;
+      Q.store.importProjectFile(saved);
+    }
+  });
 })();

@@ -5,10 +5,10 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
   const { store, editor } = Q;
-  const { esc } = Q.markup;
+  const { html, raw } = Q.markup;
   const S = () => store.state;
   const fmt = (v) => +(+v).toFixed(2);
-  const icon = (name) => `<svg><use href="#i-${name}"/></svg>`;
+  const icon = (name) => html`<svg><use href="#i-${name}"/></svg>`;
   // The deploy writes the release into the page; a copy opened from disk, or an older cached page, counts as "dev".
   const releaseTag = $('meta[name="release"]');
   const release = releaseTag ? releaseTag.content : 'dev';
@@ -127,13 +127,18 @@
     fitBelowNotes();
   }
 
+  let confirmSeq = 0;
   function confirmDialog(message, okLabel = 'OK', danger = false) {
     return new Promise((resolve) => {
+      const msgId = `confirm-msg-${++confirmSeq}`;
+      const label = String(okLabel ?? '').trim();
       const d = document.createElement('dialog');
       d.className = 'modal modal-sm';
-      d.innerHTML = `<div class="modal-body"><p class="confirm-text">${esc(message)}</p></div>
+      d.setAttribute('aria-label', label && label !== 'OK' ? label : 'Confirm');
+      d.setAttribute('aria-describedby', msgId);
+      d.innerHTML = html`<div class="modal-body"><p class="confirm-text" id="${msgId}">${message}</p></div>
         <footer class="modal-foot"><span class="spacer"></span><button class="btn" value="no">Cancel</button>
-        <button class="btn ${danger ? 'danger' : 'primary'}" value="yes">${esc(okLabel)}</button></footer>`;
+        <button class="btn ${danger ? 'danger' : 'primary'}" value="yes">${okLabel}</button></footer>`;
       document.body.append(d);
       d.addEventListener('click', (e) => {
         const b = e.target.closest('button');
@@ -252,13 +257,11 @@
       item.append(Q.builder.thumb(shape.points, 48));
       const meta = document.createElement('div');
       meta.className = 'meta';
-      meta.innerHTML = `<strong>${esc(shape.name)}</strong><span>${fmt(b.w)}″ × ${fmt(b.h)}″</span>`;
+      meta.innerHTML = html`<strong>${shape.name}</strong><span>${fmt(b.w)}″ × ${fmt(b.h)}″</span>`;
       item.append(meta);
       const actions = document.createElement('div');
       actions.className = 'item-actions';
-      actions.innerHTML =
-        `<button class="icon-btn xs" data-act="edit" data-tip="Edit shape" aria-label="Edit shape">${icon('pencil')}</button>` +
-        `<button class="icon-btn xs" data-act="delete" data-tip="Remove from library" aria-label="Remove from library">${icon('trash')}</button>`;
+      actions.innerHTML = html`<button class="icon-btn xs" data-act="edit" data-tip="Edit shape" aria-label="Edit shape">${icon('pencil')}</button><button class="icon-btn xs" data-act="delete" data-tip="Remove from library" aria-label="Remove from library">${icon('trash')}</button>`;
       item.append(actions);
 
       item.addEventListener('click', (e) => {
@@ -328,9 +331,7 @@
       item.draggable = true;
       item.tabIndex = 0;
       item.title = f.name;
-      item.innerHTML =
-        `<div class="swatch" style="${esc(swatchStyle(f))}"></div><span>${esc(f.name)}</span>` +
-        `<button class="icon-btn xs edit" data-tip="Edit fabric" aria-label="Edit fabric">${icon('pencil')}</button>`;
+      item.innerHTML = html`<div class="swatch" style="${swatchStyle(f)}"></div><span>${f.name}</span>${f.directional && html`<small class="fabric-dir">directional</small>`}<button class="icon-btn xs edit" data-tip="Edit fabric" aria-label="Edit fabric">${icon('pencil')}</button>`;
       item.addEventListener('click', (e) => {
         if (e.target.closest('.edit')) return openFabricDialog(f);
         if (!editor.applyFabric(f.id)) toast('Select one or more pieces first, then click a fabric');
@@ -409,6 +410,7 @@
     // Q.yardage calls by the yard 'yd'; the list, like a saved fabric, calls it 'yard'.
     const unit = Q.yardage.unitFor(f);
     $('#fabric-bought-as').value = unit === 'yd' ? 'yard' : unit;
+    $('#fabric-directional').checked = Boolean(f && f.directional);
     updatePackHint();
     $('#fabric-delete').hidden = !f;
     updateFabricPreview();
@@ -443,6 +445,7 @@
     $('#fabric-save').addEventListener('click', () => {
       const name = $('#fabric-name').value.trim() || 'Fabric';
       const boughtAs = $('#fabric-bought-as').value;
+      const directional = $('#fabric-directional').checked;
       if (fabricEditing) {
         const changes = { name };
         if (fabricEditing.kind === 'color') changes.color = fabricPicker.get();
@@ -450,10 +453,13 @@
         // 'yard' is written only where the fabric names a unit this version knows: an untouched fabric then saves
         // unchanged (no undo step), and a boughtAs from a newer version stays.
         if (boughtAs !== 'yard' || Q.yardage.unitFor(fabricEditing) !== 'yd') changes.boughtAs = boughtAs;
+        if (directional) changes.directional = true;
+        else if (fabricEditing.directional) changes.directional = undefined;
         store.updateFabric(fabricEditing.id, changes);
       } else {
         const fabric = { name, kind: 'color', color: fabricPicker.get() };
         if (boughtAs !== 'yard') fabric.boughtAs = boughtAs;
+        if (directional) fabric.directional = true;
         const f = store.addFabric(fabric);
         if (editor.selection.size) editor.applyFabric(f.id);
       }
@@ -471,10 +477,11 @@
 
   // ---------------------------------------------------------------- inspector
   function field(label, inner, cls = '') {
-    return `<label class="field ${cls}"><span>${label}</span>${inner}</label>`;
+    return html`<label class="field ${cls}"><span>${label}</span>${inner}</label>`;
   }
-  const num = (id, value, attrs = '') =>
-    `<div class="input-unit"><input type="number" id="${id}" value="${value}" ${attrs}><em>in</em></div>`;
+  function num(id, value, attrs = {}) {
+    return html`<div class="input-unit"><input type="number" id="${id}" value="${value}"${attrs.min != null && html` min="${attrs.min}"`}${attrs.max != null && html` max="${attrs.max}"`}${attrs.step != null && html` step="${attrs.step}"`}><em>in</em></div>`;
+  }
 
   // A typed number or name applies on its box's change, which the browser sends while the focus is already leaving the
   // box for the next press or Tab. A rebuild inside that change would take away the control being pressed or tabbed to,
@@ -540,19 +547,17 @@
     const usageRows = [...Q.cuttingPage.neededTextByFabric(S())]
       .map(([id, buy]) => {
         const f = id && store.fabricById(id);
-        const sw = f ? `<i class="mini-swatch" style="${esc(swatchStyle(f))}"></i>` : '<i class="mini-swatch empty"></i>';
-        return `<li>${sw}<span>${f ? esc(f.name) : 'No fabric yet'}</span><b>${buy}</b></li>`;
-      })
-      .join('');
+        const sw = f ? html`<i class="mini-swatch" style="${swatchStyle(f)}"></i>` : html`<i class="mini-swatch empty"></i>`;
+        return html`<li>${sw}<span>${f ? f.name : 'No fabric yet'}</span><b>${buy}</b></li>`;
+      });
     // The amounts are multiplied by the copies, a setting that lives only in the cutting guide.
     const copies = Q.cutPlan.settings(q).copies;
     const usageNote = (copies > 1 ? `for ${copies} copies; ` : '') + 'estimates; see the cutting guide';
     const snapOpts = [[1, '1″'], [0.5, '½″'], [0.25, '¼″'], [0.125, '⅛″']]
-      .map(([v, l]) => `<option value="${v}" ${q.snapStep === v ? 'selected' : ''}>${l}</option>`)
-      .join('');
-    const side = Q.quiltEdits.canvasSide, sideAttrs = `min="${side.min}" max="${side.max}" step="0.5"`;
+      .map(([v, l]) => html`<option value="${v}"${q.snapStep === v && raw(' selected')}>${l}</option>`);
+    const side = Q.quiltEdits.canvasSide, sideAttrs = { min: side.min, max: side.max, step: 0.5 };
     // The heading takes the focus when a Change dialog's Remove or Unlink takes away the button that opened it.
-    return `
+    return html`
       <div class="insp-head"><h3 tabindex="-1">Quilt</h3><p>${S().pieces.length} piece${S().pieces.length === 1 ? '' : 's'}</p></div>
       ${S().locked ? lockedNote() : ''}
       <section class="insp-section">
@@ -560,8 +565,7 @@
         <div class="row gap">${field('Width', num('q-w', fmt(q.width), sideAttrs))}${field('Height', num('q-h', fmt(q.height), sideAttrs))}</div>
         <div class="presets">
           ${[['Baby', 36, 52], ['Throw', 50, 65], ['Twin', 70, 90], ['Queen', 90, 108], ['Mini', 24, 24]]
-            .map(([n, w, h]) => `<button class="chip" data-size="${w}x${h}">${n}</button>`)
-            .join('')}
+            .map(([n, w, h]) => html`<button class="chip" data-size="${w}x${h}">${n}</button>`)}
         </div>
       </section>
       ${wholeQuiltHtml(Q.quiltTools.changeList(S()))}
@@ -571,28 +575,24 @@
           ${field('Background', colourButton('q-bg', q.background))}
           ${field('Seam colour', colourButton('q-seam-color', q.seamColor))}
         </div>
-        <label class="check"><input type="checkbox" id="q-seams" ${q.seams ? 'checked' : ''}> Show seam lines</label>
+        <label class="check"><input type="checkbox" id="q-seams"${q.seams && raw(' checked')}> Show seam lines</label>
       </section>
       <section class="insp-section">
         <h4>Grid &amp; snapping</h4>
         <div class="row gap">
-          ${field('Grid size', num('q-grid', fmt(q.gridSize), 'min="0.25" step="0.25"'))}
-          ${field('Snap every', `<select id="q-snap">${snapOpts}</select>`)}
+          ${field('Grid size', num('q-grid', fmt(q.gridSize), { min: 0.25, step: 0.25 }))}
+          ${field('Snap every', html`<select id="q-snap">${snapOpts}</select>`)}
         </div>
-        <label class="check"><input type="checkbox" id="q-snap-grid" ${q.snapGrid ? 'checked' : ''}> Snap to grid</label>
-        <label class="check"><input type="checkbox" id="q-snap-pieces" ${q.snapPieces ? 'checked' : ''}> Snap corners to other pieces</label>
+        <label class="check"><input type="checkbox" id="q-snap-grid"${q.snapGrid && raw(' checked')}> Snap to grid</label>
+        <label class="check"><input type="checkbox" id="q-snap-pieces"${q.snapPieces && raw(' checked')}> Snap corners to other pieces</label>
       </section>
-      ${
-        usageRows
-          ? `<section class="insp-section"><h4>Fabric needed <small>(${usageNote})</small></h4><ul class="usage">${usageRows}</ul></section>`
-          : ''
-      }
+      ${usageRows.length ? html`<section class="insp-section"><h4>Fabric needed <small>(${usageNote})</small></h4><ul class="usage">${usageRows}</ul></section>` : ''}
       <section class="insp-section" hidden><h4>Storage</h4><p class="storage-line" id="storage-line"></p></section>
-      <section class="insp-section"><p class="release-line">Version ${esc(release)}</p></section>`;
+      <section class="insp-section"><p class="release-line">Version ${release}</p></section>`;
   }
 
   const colourButton = (id, c) =>
-    `<button type="button" class="colour-btn" id="${id}"><i style="background:${esc(c)}"></i><span>${esc(c)}</span></button>`;
+    html`<button type="button" class="colour-btn" id="${id}"><i style="background:${c}"></i><span>${c}</span></button>`;
 
   // The Quilt panel's Whole quilt section: the Change of each node the quilt holds (Q.quiltTools.changeList), then the
   // tools that add to the layout. Change also opens while the layout is locked, to change fabrics; the other tools hide
@@ -601,13 +601,13 @@
     const { locked } = S();
     if (locked && !changes.length) return '';
     const list = changes.length
-      ? `<ul class="change-list">${changes.map((change) => `<li>${changeRowHtml(change, `q-${change.tool}-${change.node}`)}</li>`).join('')}</ul>`
+      ? html`<ul class="change-list">${changes.map((change) => html`<li>${changeRowHtml(change, `q-${change.tool}-${change.node}`)}</li>`)}</ul>`
       : '';
-    const tools = locked ? '' : `
+    const tools = locked ? '' : html`
         <button class="btn block" id="q-border" data-tool="border">Add a border</button>
         <button class="btn block" id="q-sashing" data-tool="sashing">Add sashing</button>
         <button class="btn block" id="q-resize" data-tool="resize">Resize the quilt</button>`;
-    return `<section class="insp-section whole-quilt-section">
+    return html`<section class="insp-section whole-quilt-section">
         <h4>Whole quilt</h4>
         ${list}${tools}
       </section>`;
@@ -618,9 +618,9 @@
   // Its id stays the node's across the panel's rebuilds, so the focus can come back to it (refocusNoteSection).
   function changeRowHtml(change, id) {
     const { tool, node, name, label } = change;
-    return `<div class="change-row">
-        <span class="change-name" id="${esc(id)}-name">${esc(name)}</span>
-        <button class="btn sm" id="${esc(id)}" data-change="${esc(tool)}" data-node="${esc(node)}" aria-describedby="${esc(id)}-name">${esc(label)}</button>
+    return html`<div class="change-row">
+        <span class="change-name" id="${id}-name">${name}</span>
+        <button class="btn sm" id="${id}" data-change="${tool}" data-node="${node}" aria-describedby="${id}-name">${label}</button>
       </div>`;
   }
 
@@ -722,37 +722,31 @@
     const shown = shownSelectionValues(sel, b);
     const cut = Q.cuttingPage.cutLine(S(), sel);
 
-    let fabricBlock;
-    if (fabric) {
-      fabricBlock = `<div class="current-fabric"><i class="swatch" style="${esc(swatchStyle(fabric))}"></i>
-        <div><strong>${esc(fabric.name)}</strong><span>${fabric.kind === 'color' ? esc(fabric.color) : 'Print'}</span></div>
-        <button class="icon-btn xs" id="s-same-fabric" data-tip="Select every piece in this fabric" aria-label="Select every piece in this fabric">${icon('select')}</button>
-        <button class="icon-btn xs" id="s-clear-fabric" data-tip="Remove fabric" aria-label="Remove fabric">${icon('x')}</button></div>`;
-      if (fabric.kind === 'image') {
-        fabricBlock += `
-          <label class="slider"><span>Print scale</span><output>${Math.round((fill.zoom || 1) * 100)}%</output><input type="range" id="s-zoom" min="0.25" max="4" step="0.05" value="${esc(fill.zoom || 1)}"></label>
-          <label class="slider"><span>Print angle</span><output>${esc(fill.rotation || 0)}°</output><input type="range" id="s-frot" min="0" max="359" step="1" value="${esc(fill.rotation || 0)}"></label>
-          <label class="slider"><span>Shift across</span><output>${fmt(fill.offsetX || 0)}″</output><input type="range" id="s-fx" min="-12" max="12" step="0.05" value="${esc(fill.offsetX || 0)}"></label>
-          <label class="slider"><span>Shift down</span><output>${fmt(fill.offsetY || 0)}″</output><input type="range" id="s-fy" min="-12" max="12" step="0.05" value="${esc(fill.offsetY || 0)}"></label>
-          <button class="link-btn" id="s-reset-fill">Reset print placement</button>`;
-      }
-    } else {
-      fabricBlock = `<button class="btn block dashed" id="s-pick-fabric">${icon('fabric')}${
-        fabricIds.size > 1 ? 'Mixed fabrics — choose one' : 'Choose a fabric'
-      }</button>`;
-    }
+    const fabricBlock = fabric
+      ? html`<div class="current-fabric"><i class="swatch" style="${swatchStyle(fabric)}"></i>
+          <div><strong>${fabric.name}</strong><span>${fabric.kind === 'color' ? fabric.color : 'Print'}${fabric.directional ? ' · directional' : ''}</span></div>
+          <button class="icon-btn xs" id="s-same-fabric" data-tip="Select every piece in this fabric" aria-label="Select every piece in this fabric">${icon('select')}</button>
+          <button class="icon-btn xs" id="s-clear-fabric" data-tip="Remove fabric" aria-label="Remove fabric">${icon('x')}</button></div>${fabric.kind === 'image' && html`
+          <label class="slider"><span>Print scale</span><output>${Math.round((fill.zoom || 1) * 100)}%</output><input type="range" id="s-zoom" min="0.25" max="4" step="0.05" value="${fill.zoom || 1}"></label>
+          <label class="slider"><span>Print angle</span><output>${fill.rotation || 0}°</output><input type="range" id="s-frot" min="0" max="359" step="1" value="${fill.rotation || 0}"></label>
+          <label class="slider"><span>Shift across</span><output>${fmt(fill.offsetX || 0)}″</output><input type="range" id="s-fx" min="-12" max="12" step="0.05" value="${fill.offsetX || 0}"></label>
+          <label class="slider"><span>Shift down</span><output>${fmt(fill.offsetY || 0)}″</output><input type="range" id="s-fy" min="-12" max="12" step="0.05" value="${fill.offsetY || 0}"></label>
+          <button class="link-btn" id="s-reset-fill">Reset print placement</button>`}`
+      : html`<button class="btn block dashed" id="s-pick-fabric">${icon('fabric')}${
+          fabricIds.size > 1 ? 'Mixed fabrics — choose one' : 'Choose a fabric'
+        }</button>`;
 
-    return `
+    return html`
       <div class="insp-head">
-        <h3 tabindex="-1">${single ? esc(shape ? shape.name : 'Piece') : `${sel.length} pieces`}</h3>
-        ${b ? `<p>${fmt(b.w)}″ × ${fmt(b.h)}″</p>` : ''}
-        ${cut ? `<p class="insp-cut">${esc(cut)}</p>` : ''}
+        <h3 tabindex="-1">${single ? (shape ? shape.name : 'Piece') : `${sel.length} pieces`}</h3>
+        ${b ? html`<p>${fmt(b.w)}″ × ${fmt(b.h)}″</p>` : ''}
+        ${cut ? html`<p class="insp-cut">${cut}</p>` : ''}
       </div>
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
       ${blockSectionHtml(blockNote(sel))}
       ${gridSectionHtml(gridNote(sel))}
       ${borderSectionHtml(borderNote(sel))}
-      ${S().locked ? lockedNote() : `<section class="insp-section">
+      ${S().locked ? lockedNote() : html`<section class="insp-section">
         <h4>Rotate</h4>
         <div class="btn-row">
           <button class="btn sm" data-rot="-90" data-tip="Rotate 90° anticlockwise (Shift+R)" aria-label="Rotate 90° anticlockwise (Shift+R)">${icon('rot-ccw')}90°</button>
@@ -760,7 +754,7 @@
           <button class="btn sm" data-rot="45" aria-label="Rotate 45° clockwise">${icon('rot-cw')}45°</button>
           <button class="btn sm" data-rot="90" data-tip="Rotate 90° clockwise (R)" aria-label="Rotate 90° clockwise (R)">${icon('rot-cw')}90°</button>
         </div>
-        ${single ? field('Angle', `<div class="input-unit"><input type="number" id="s-angle" value="${shown.angle}" step="1"><em>°</em></div>`, 'inline') : ''}
+        ${single ? field('Angle', html`<div class="input-unit"><input type="number" id="s-angle" value="${shown.angle}" step="1"><em>°</em></div>`, 'inline') : ''}
       </section>
       <section class="insp-section">
         <h4>Mirror</h4>
@@ -772,9 +766,9 @@
       <section class="insp-section">
         <h4>Size &amp; position</h4>
         <div class="row gap">
-          ${field('Size', `<div class="input-unit"><input type="number" id="s-scale" value="${shown.scale}" min="5" step="5" placeholder="mixed"><em>%</em></div>`)}
-          ${b ? field('Left', num('s-x', shown.left, 'step="0.25"')) : ''}
-          ${b ? field('Top', num('s-y', shown.top, 'step="0.25"')) : ''}
+          ${field('Size', html`<div class="input-unit"><input type="number" id="s-scale" value="${shown.scale}" min="5" step="5" placeholder="mixed"><em>%</em></div>`)}
+          ${b ? field('Left', num('s-x', shown.left, { step: 0.25 })) : ''}
+          ${b ? field('Top', num('s-y', shown.top, { step: 0.25 })) : ''}
         </div>
       </section>
       <section class="insp-section">
@@ -788,7 +782,7 @@
   }
 
   function lockedNote() {
-    return `<section class="insp-section locked-note">
+    return html`<section class="insp-section locked-note">
         <p>${icon('lock')}<span>The layout is locked, so pieces can't be moved by accident. You can still choose fabrics.</span></p>
         <button class="btn sm block" data-unlock>${icon('unlock')}Unlock layout</button>
       </section>`;
@@ -889,14 +883,15 @@
   function noteSectionHtml(note, kind, heading) {
     if (!note) return '';
     const buttons = S().locked ? note.buttons.filter((button) => !button.isLayoutEdit) : note.buttons;
-    const dataHtml = (data = {}) => Object.entries(data).map(([key, value]) => ` data-${key}="${esc(value)}"`).join('');
-    const editsHtml = (button) => (button.editsWhenPressed ? ' data-edits-when-pressed' : '');
-    const buttonHtml = (button) => `<button class="btn sm" id="${button.id}"${editsHtml(button)}${dataHtml(button.data)}>${esc(button.label)}</button>`;
-    return `<section class="insp-section ${kind}-section">
+    const dataAttrs = (data = {}) => Object.entries(data)
+      .filter(([key]) => /^[a-z0-9-]+$/i.test(key))
+      .map(([key, value]) => html` data-${raw(key)}="${value}"`);
+    const buttonHtml = (button) => html`<button class="btn sm" id="${button.id}"${button.editsWhenPressed && raw(' data-edits-when-pressed')}${dataAttrs(button.data)}>${button.label}</button>`;
+    return html`<section class="insp-section ${kind}-section">
         <h4 tabindex="-1">${heading}</h4>
         ${note.change ? changeRowHtml(note.change, 's-change') : ''}
-        ${note.line ? `<p class="${kind}-line">${esc(note.line)}</p>` : ''}
-        ${buttons.length ? `<div class="${kind}-actions">${buttons.map(buttonHtml).join('')}</div>` : ''}
+        ${note.line ? html`<p class="${kind}-line">${note.line}</p>` : ''}
+        ${buttons.length ? html`<div class="${kind}-actions">${buttons.map(buttonHtml)}</div>` : ''}
       </section>`;
   }
   const blockSectionHtml = (note) => noteSectionHtml(note, 'block', 'Block');
@@ -1068,7 +1063,12 @@
 
   // ---------------------------------------------------------------- side tabs
   function setSideTab(name, fromSheet) {
-    for (const b of $$('[data-side-tab]')) b.classList.toggle('active', b.dataset.sideTab === name);
+    for (const b of $$('[data-side-tab]')) {
+      const active = b.dataset.sideTab === name;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+      b.tabIndex = active ? 0 : -1;
+    }
     for (const p of $$('[data-side-pane]')) p.hidden = p.dataset.sidePane !== name;
     if (!fromSheet && narrow.matches && document.body.dataset.sheet !== name) openSheet(name);
   }
@@ -1282,6 +1282,23 @@
     };
 
     for (const b of $$('[data-side-tab]')) b.addEventListener('click', () => setSideTab(b.dataset.sideTab));
+    const tablist = $('.segmented.tabs[role="tablist"]');
+    tablist.addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const tabs = $$('[role="tab"]', tablist);
+      const cur = tabs.indexOf(document.activeElement);
+      if (cur < 0) return;
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (cur + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (cur - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSideTab(tabs[next].dataset.sideTab);
+      tabs[next].focus();
+    });
     $('#btn-new-shape').addEventListener('click', () => Q.builder.open());
     $('#btn-upload-fabric').addEventListener('click', () => $('#fabric-input').click());
     $('#fabric-input').addEventListener('change', (e) => {
@@ -1354,7 +1371,7 @@
   // ---------------------------------------------------------------- keyboard
   function initKeyboard() {
     window.addEventListener('keydown', (e) => {
-      if (editor.isTyping(e) || document.querySelector('dialog[open]')) return;
+      if (e.defaultPrevented || e.altKey || editor.isTyping(e) || document.querySelector('dialog[open]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       const q = S().quilt;

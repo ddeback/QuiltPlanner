@@ -7,6 +7,7 @@ from sections.pieces import LOG_NOTICES, PIECES, check_one_undo, press
 from sections.shapes import LOCK_TOAST, LOCKED_IS, TOAST_IS, open_shapes_project
 
 NAME = "transforms"
+PHONE = False
 
 # Each piece as [x, y, rotation, flipX, flipY, scale], by id, and the pieces' order.
 PLACES = """() => ({ at: Object.fromEntries(Q.store.state.pieces.map((p) => [p.id, [p.x, p.y, p.rotation, p.flipX, p.flipY, p.scale]])),

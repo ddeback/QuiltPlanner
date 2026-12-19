@@ -15,6 +15,7 @@ from pathlib import Path
 from common import BOOTED
 
 NAME = "storage_reconnect"
+PHONE = False
 
 ORIGIN = "file://"
 

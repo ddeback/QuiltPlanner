@@ -1015,7 +1015,7 @@
       ...data,
       pieces: data.pieces.map((p) => (p.id === 'pc_3_p1' ? { ...p, fabricId: 'fab_cream', fill: { rotation: 30 } } : p)),
     })));
-    const freed = () => Q.store.pieceById('pc_3_p1');
+    const freed = () => S().pieces.find((p) => p.id === 'pc_3_p1');
     assert.deepEqual([fabricsOfPart('p1'), 'block' in freed(), freed().fabricId, Q.store.lastRepairs().blocksFreed],
       [fx.many(11, () => 'fab_navy'), false, 'fab_cream', 1], 'opened with b3 as ordinary pieces, its p1 cream, counted');
     assert.deepEqual(apply(Q.quiltEdits.assignFabric(S(), ['pc_7_p1'], 'fab_cream')), { applied: true });

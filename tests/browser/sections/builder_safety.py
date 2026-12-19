@@ -12,6 +12,7 @@ from sections.shapes import LIBRARY_HOLDS, SHAPE_DIALOG_CLOSED
 from sections.touch import Fingers
 
 NAME = "builder_safety"
+PHONE = False
 
 # The builder's drawing board is a square of the board's size, centred in #draw-svg; BOARD_POINT is the point at
 # (fx, fy) of it, in whole client pixels.

@@ -3,6 +3,7 @@ cannot hold, the picture import's 400″ refusal, and the lock."""
 import base64
 
 NAME = "shapes"
+PHONE = False
 
 LOCK_TOAST = "The layout is locked — use the lock button to unlock it"
 

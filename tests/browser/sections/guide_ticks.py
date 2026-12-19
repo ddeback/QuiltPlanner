@@ -9,6 +9,7 @@ from sections.pieces import press
 from sections.sample import CHURN_DASH, added_notice, empty_quilt, lay
 
 NAME = "guide_ticks"
+PHONE = False
 
 TICK = "#cutting-page input.cg-tick"
 CONFIRM = "dialog.modal-sm[open]"

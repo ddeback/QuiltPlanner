@@ -832,16 +832,15 @@
   function checkUpgraded(raw, note) {
     const { v1, repairs, fabrics } = repairedV1(raw), before = { ...repairs }, started = performance.now();
     const upgraded = upgrade(v1, repairs), ms = performance.now() - started, { tree } = upgraded, { grids } = tree.layout.centre;
-    const laid = Q.layout.laidCount(tree);
-    assert.ok(raw.pieces.length >= laid, `${note}: ${raw.pieces.length} pieces raw, ${laid} repaired`);
-    assert.deepEqual([laid, Q.layout.unbackedCount(tree)], [v1.pieces.length, 0], note + ': every piece laid, nothing made without its id');
+    const seen = Q.layout.view(tree, upgraded.shapes).pieces;
+    assert.ok(raw.pieces.length >= seen.length, `${note}: ${raw.pieces.length} pieces raw, ${seen.length} repaired`);
+    assert.deepEqual([seen.length, Q.layout.unbackedCount(tree)], [v1.pieces.length, 0], note + ': every piece laid, nothing made without its id');
     const emptyCells = grids.reduce((sum, grid) => sum + grid.cells.filter((cell) => !cell.copy && !cell.plain).length, 0);
     assert.ok(grids.length <= Q.layout.MAX_GRIDS && emptyCells <= Q.layout.MAX_LAID_PIECES, note + ': within the budget');
     assert.ok(grids.every((grid) => grid.across <= Q.borders.MAX_BLOCKS && grid.down <= Q.borders.MAX_BLOCKS), note + ': counts within MAX_BLOCKS');
     const copies = grids.reduce((sum, grid) => sum + grid.cells.filter((cell) => cell.copy).length, 0);
     const placed = placedBlocksOf(v1).size;
     assert.deepEqual(repairs, { ...before, blocksFreed: placed - copies }, note + ': only the freed blocks counted');
-    const seen = Q.layout.view(tree, upgraded.shapes).pieces;
     assert.deepEqual(ids(seen), ids(v1.pieces), note + ': drawing order');
     seen.forEach((piece, i) => {
       const drawn = v1.pieces[i];

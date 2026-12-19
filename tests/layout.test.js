@@ -187,28 +187,23 @@
     order: [],
   });
 
-  test('layout: laidCount counts every piece the tree holds or lays, without laying', () => {
-    // The strips and triangles are as many as Q.laying lays.
+  test('layout: unbackedCount counts the laid pieces whose ids the tree does not store', () => {
+    // The strips and triangles are as many as Q.laying lays; a copy's part without an id in ids, a plain block
+    // without one, and each slot without an own id are counted.
     assert.equal(Q.laying.sashing(alternate(), 4, 4).length, 5);
     assert.equal(Q.laying.triangles(onPoint(), 4 * Math.SQRT2).length, 8);
     assert.equal(Q.laying.sashing(pieced(), 4, 4).length, 1);
-    const loose = 2, alternates = 2 * 2 + 2 + 5, onPoints = 5 * 2 + 8, pieceds = 2 + 1, borderStrips = 4;
-    assert.equal(Q.layout.laidCount(countedTree()), loose + alternates + onPoints + pieceds + borderStrips);
-  });
-
-  test('layout: unbackedCount counts the laid pieces whose ids the tree does not store', () => {
-    // A copy's part without an id in ids, a plain block without one, and each slot without an own id.
     const alternates = 1 + 1 + (5 - 1), onPoints = 5 * 2 + (8 - 1), pieceds = 1, borderStrips = 4 - 1;
     assert.equal(Q.layout.unbackedCount(countedTree()), alternates + onPoints + pieceds + borderStrips);
     assert.equal(Q.layout.unbackedCount(treeOf(threePieces())), 0, 'loose pieces keep their ids');
   });
 
-  test('layout: laid counts read a damaged tree as it comes, without throwing', () => {
+  test('layout: unbackedCount reads a damaged or quoted tree as it comes, without throwing', () => {
     const damaged = { blocks: 5, layout: { centre: { pieces: 'none', grids: [null, { block: 'blk_9', across: 'many', cells: 'none', sashing: 3 }] }, borders: 'none' } };
-    assert.deepEqual([Q.layout.laidCount(damaged), Q.layout.unbackedCount(damaged)], [0, 1], 'the one cell its counts give, unlisted');
-    assert.deepEqual([Q.layout.laidCount({}), Q.layout.unbackedCount({ layout: [] })], [0, 0]);
+    assert.equal(Q.layout.unbackedCount(damaged), 1, 'the one cell its counts give, unlisted');
+    assert.deepEqual([Q.layout.unbackedCount({}), Q.layout.unbackedCount({ layout: [] })], [0, 0]);
     const quoted = { blocks: [twoParts], layout: { centre: { pieces: [], grids: [{ ...alternate(), across: '2', down: '2' }] }, borders: [] } };
-    assert.equal(Q.layout.laidCount(quoted), 2 * 2 + 2 + 5, 'quoted counts lay the sashing they say');
+    assert.equal(Q.layout.unbackedCount(quoted), 1 + 1 + (5 - 1), 'quoted counts count the sashing they say');
   });
 
   test('layout: unbackedCount counts the cells a grid does not list, which the open would make', () => {
@@ -217,7 +212,6 @@
     assert.equal(Q.layout.unbackedCount(straight), 1, 'a 2 × 2 grid listing 3 cells');
     const diamonds = { blocks: [twoParts], layout: { centre: { pieces: [], grids: [{ ...onPoint(), triangles: null, cells: [] }] }, borders: [] } };
     assert.equal(Q.layout.unbackedCount(diamonds), 5, 'on point, 2 × 2 lists none of its 5 cells');
-    assert.equal(Q.layout.laidCount(diamonds), 0, 'an empty cell lays nothing');
   });
 
   // ---------------------------------------------------------------- grids in the view (task 1.6)

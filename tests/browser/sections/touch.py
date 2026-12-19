@@ -11,6 +11,7 @@ from sections.canvas import (EMPTY, MOVES, VIEW, after_seen, blur_window, check_
 from sections.gestures import POINTER_MOVED_TO, POINTER_UPS_ABOVE, piece_middle
 
 NAME = "touch"
+PHONE = False
 
 # A finger put down at client (x, y) whose lift is lost: a touch pointerdown on the canvas for pointer 99, which no
 # device has, so the canvas's setPointerCapture is stubbed for that one event (it throws for an unknown pointer).

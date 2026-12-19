@@ -12,15 +12,16 @@ import argparse
 import datetime
 import importlib
 import json
+import os
 import pathlib
 import pkgutil
 import shutil
 import sys
 import tempfile
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
-from common import Run, viewport_for
+from common import PHONE_MAX_WIDTH, Run, viewport_for
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -63,6 +64,17 @@ def is_failed(record):
             or not all(c["pass"] for c in record["checks"].values()))
 
 
+def launch_chromium(p):
+    """Launches local Playwright Chromium first, honoring CHROME_PATH and falling back to installed Chrome."""
+    launch_args = ["--allow-file-access-from-files"]
+    if os.environ.get("CHROME_PATH"):
+        return p.chromium.launch(executable_path=os.environ["CHROME_PATH"], args=launch_args)
+    try:
+        return p.chromium.launch(args=launch_args)
+    except PlaywrightError:
+        return p.chromium.launch(channel="chrome", args=launch_args)
+
+
 def main():
     sections = find_sections()
     parser = argparse.ArgumentParser(description="Runs the browser suite against a copy of the app.")
@@ -74,14 +86,19 @@ def main():
     unknown = [s for s in args.sections if s not in sections and s != "all"]
     if unknown:
         parser.error(f"unknown section {', '.join(unknown)}; choose from {', '.join(sections)} or all")
-    names = list(sections) if not args.sections or "all" in args.sections else list(dict.fromkeys(args.sections))
+    explicit = bool(args.sections) and "all" not in args.sections
+    names = list(dict.fromkeys(args.sections)) if explicit else list(sections)
+    skipped_phone = []
+    if not explicit and args.width <= PHONE_MAX_WIDTH:
+        skipped_phone = [n for n in names if not getattr(sections[n], "PHONE", True)]
+        names = [n for n in names if getattr(sections[n], "PHONE", True)]
     viewport = viewport_for(args.width)
 
     OUT.mkdir(exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         app_dir = copy_app(args.app.resolve(), pathlib.Path(tmp))
-        browser = p.chromium.launch(args=["--allow-file-access-from-files"])
+        browser = launch_chromium(p)
         try:
             records = [run_section(browser, sections[n], app_dir, viewport) for n in names]
         finally:
@@ -93,9 +110,10 @@ def main():
                         encoding="utf-8")
     checks = [c for r in records for c in r["checks"].values()]
     failed = [r["section"] for r in records if is_failed(r)]
+    skipped_note = f"; skipped {len(skipped_phone)} single-width sections" if skipped_phone else ""
     print(f"checks: {sum(c['pass'] for c in checks)} passed, {sum(not c['pass'] for c in checks)} failed; "
           f"console: {sum(len(r['console']) for r in records)} messages; "
-          f"timed-out waits: {sum(len(r['timed_out_waits']) for r in records)}; width {args.width}; "
+          f"timed-out waits: {sum(len(r['timed_out_waits']) for r in records)}; width {args.width}{skipped_note}; "
           f"wrote {OUT}/<section>-{stamp}.json")
     print("RESULT: " + (f"FAIL {', '.join(failed)}" if failed else "PASS"))
     sys.exit(1 if failed else 0)

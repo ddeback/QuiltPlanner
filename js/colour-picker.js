@@ -4,6 +4,8 @@
 (function (Q) {
   'use strict';
 
+  const { html } = Q.markup;
+
   // ---------------------------------------------------------------- colour maths
   function hexToHsl(hex) {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -43,8 +45,8 @@
   // Builds a picker inside `container`. Returns { get(), set(hex) }.
   function mount(container, initial, onChange) {
     container.classList.add('colour-picker');
-    container.innerHTML = `
-      <div class="cp-swatches">${SWATCHES.map((c) => `<button type="button" class="cp-swatch" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div>
+    container.innerHTML = html`
+      <div class="cp-swatches">${SWATCHES.map((c) => html`<button type="button" class="cp-swatch" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`)}</div>
       <label class="cp-slider"><span>Hue</span><input type="range" min="0" max="359" data-k="h"></label>
       <label class="cp-slider"><span>Strength</span><input type="range" min="0" max="100" data-k="s"></label>
       <label class="cp-slider"><span>Lightness</span><input type="range" min="0" max="100" data-k="l"></label>
@@ -104,15 +106,18 @@
   }
 
   // Ask for a colour in a dialog. Resolves with "#rrggbb", or null if cancelled.
+  let pickSeq = 0;
   function pick(initial, title = 'Choose a colour') {
     return new Promise((resolve) => {
+      const heading = String(title || '').trim() || 'Choose a colour';
+      const titleId = `cp-dialog-title-${++pickSeq}`;
       const d = document.createElement('dialog');
       d.className = 'modal modal-sm colour-dialog';
-      d.innerHTML = `
-        <header class="modal-head"><h2></h2><button class="icon-btn" value="cancel" aria-label="Close"><svg><use href="#i-x"/></svg></button></header>
+      d.setAttribute('aria-labelledby', titleId);
+      d.innerHTML = html`
+        <header class="modal-head"><h2 id="${titleId}">${heading}</h2><button class="icon-btn" value="cancel" aria-label="Close"><svg><use href="#i-x"/></svg></button></header>
         <div class="modal-body stack"><div class="cp-preview"></div><div class="cp-mount"></div></div>
         <footer class="modal-foot"><span class="spacer"></span><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Use colour</button></footer>`;
-      d.querySelector('h2').textContent = title;
       document.body.append(d);
       const preview = d.querySelector('.cp-preview');
       const picker = mount(d.querySelector('.cp-mount'), initial, (c) => (preview.style.background = c));

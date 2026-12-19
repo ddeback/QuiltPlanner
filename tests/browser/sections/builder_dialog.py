@@ -22,6 +22,7 @@ from sections.builder_safety import (
 from sections.shapes import LIBRARY_HOLDS, SHAPE_DIALOG_CLOSED
 
 NAME = "builder_dialog"
+PHONE = False
 
 TOO_BIG = "That shape is too big."
 SQUARE_4 = [[0, 0], [4, 0], [4, 4], [0, 4]]

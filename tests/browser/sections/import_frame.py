@@ -11,6 +11,7 @@ from sections.shapes import IMPORT_LINE, open_import_with_picture
 from sections.touch import Fingers
 
 NAME = "import_frame"
+PHONE = False
 
 HANDLE = ".import-handle[data-h=br]"
 FRAME_WIDTH = "() => +document.querySelector('.import-frame').getAttribute('width')"
