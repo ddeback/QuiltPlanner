@@ -1,0 +1,38 @@
+# Runs syntax, offline-cache, and headless browser tests on pull requests and pushes to main.
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check JavaScript syntax across app and tests
+        run: |
+          for f in js/*.js sw.js tests/*.js scripts/run-browser-tests.mjs; do
+            node --check "$f"
+          done
+
+      - name: Check offline cache manifest and test
+        run: |
+          bash tests/check-offline-cache.test.sh
+          bash tests/check-offline-cache.sh
+
+      - name: Install lightweight browser driver
+        run: npm install --no-save --no-package-lock playwright-core
+
+      - name: Run headless browser test page
+        run: node scripts/run-browser-tests.mjs tests/index.html

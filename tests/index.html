@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Quilt Designer tests</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; }
+    #results { list-style: none; padding: 0; font-family: ui-monospace, monospace; }
+    .pass { color: #276b2f; }
+    .fail { color: #b3261e; font-weight: bold; }
+    #summary { font-size: 1.2rem; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Quilt Designer tests</h1>
+  <p>Dev tooling only. Open this file in a browser, or run <code>tests/run.sh</code> for headless Chrome.</p>
+  <ul id="results"></ul>
+  <pre id="summary">RESULT: running</pre>
+
+  <!-- App scripts under test, in the same order as the app's index.html. Only modules whose top level
+       runs without app.js or the app's DOM are loaded. -->
+  <script src="../js/markup.js"></script>
+  <!-- geometry.js calls onEdgesMeet each time its simple-polygon test compares two edges in full (edgesMeet);
+       geometry.test.js counts them. -->
+  <script>window.QUILT_GEOMETRY_OPTIONS = { edgesMeetCalls: 0, onEdgesMeet: () => { window.QUILT_GEOMETRY_OPTIONS.edgesMeetCalls += 1; } };</script>
+  <script src="../js/geometry.js"></script>
+  <script src="../js/export.js"></script>
+  <script src="../js/pattern-import.js"></script>
+  <script src="../js/colour-picker.js"></script>
+
+  <!-- The store must never open the real autosave database from a test page. -->
+  <script>window.QUILT_STORE_OPTIONS = { dbName: 'quilt-designer-tests', freezeTree: true };</script>
+  <script src="../js/samples.js"></script>
+  <script src="../js/cut-plan.js"></script>
+  <script src="../js/blocks.js"></script>
+  <script src="../js/layout.js"></script>
+  <script src="../js/laying.js"></script>
+  <script src="../js/layout-checks.js"></script>
+  <script src="../js/v1-upgrade.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="../js/storage-status.js"></script>
+  <script src="../js/yardage.js"></script>
+  <script src="../js/quilt-checks.js"></script>
+  <script src="../js/cutting-page.js"></script>
+  <script src="../js/cutting-guide.js"></script>
+  <script src="../js/borders.js"></script>
+  <script src="../js/resize-design.js"></script>
+  <script src="../js/quilt-edits.js"></script>
+  <script src="../js/quilt-tools.js"></script>
+  <script src="../js/sample-quilt-files.js"></script>
+  <script src="../js/sample-quilts.js"></script>
+
+  <script src="harness.js"></script>
+  <script src="cutting-fixtures.js"></script>
+  <script src="markup.test.js"></script>
+  <script src="geometry.test.js"></script>
+  <script src="blocks.test.js"></script>
+  <script src="layout.test.js"></script>
+  <script src="laying.test.js"></script>
+  <script src="layout-checks.test.js"></script>
+  <script src="v1-upgrade.test.js"></script>
+  <!-- schema.test.js reads window.QUILT_SCHEMA, which tests/run-page.py sets before the page's scripts run. This page
+       opened by hand, without the runner, shows that one test failing by design. -->
+  <script src="schema.test.js"></script>
+  <script src="pattern-import.test.js"></script>
+  <script src="colour.test.js"></script>
+  <script src="export.test.js"></script>
+  <script src="store.test.js"></script>
+  <script src="storage-status.test.js"></script>
+  <script src="cut-plan.test.js"></script>
+  <script src="yardage.test.js"></script>
+  <script src="quilt-checks.test.js"></script>
+  <script src="cutting-guide.test.js"></script>
+  <script src="borders.test.js"></script>
+  <script src="resize-design.test.js"></script>
+  <script src="quilt-edits.test.js"></script>
+  <script src="quilt-tools.test.js"></script>
+  <script src="samples.test.js"></script>
+  <script src="sample-quilt-files.test.js"></script>
+  <script src="sample-quilts.test.js"></script>
+</body>
+</html>

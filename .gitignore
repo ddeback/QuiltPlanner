@@ -1,5 +1,6 @@
 .DS_Store
 node_modules/
+package-lock.json
 *.log
 .codegraph/
 .playwright-mcp/
@@ -9,6 +10,15 @@ node_modules/
 /.claude/
 /.ast-grep/
 /sgconfig.yml
-/tests/
+__pycache__/
+*.py[cod]
+/tests/.venv/
+/tests/browser/out/
+/tests/scratch/
+/tests/**/*.png
+/tests/gate/base-*/
+/tests/gate/timing/
+/tests/gate/timing-*.json
 /docs/plans/
-/scripts/
+/scripts/*
+!/scripts/run-browser-tests.mjs

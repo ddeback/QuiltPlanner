@@ -1,0 +1,37 @@
+# Task 1.9: the v0.7.0 fixtures opened through the upgrade (design §12.3), compared with the base (v0.7.1).
+#
+# A block that becomes ordinary pieces prints its templates' grain arrow along the quilt, not along the block, as after
+# Unlink (§12.3's one exception): turned30's b5, at each of the nine points.
+fixtures/turned30/*/templates.html contains-only:class="tpl-grain"|No grain arrow
+#
+# The plain blocks, setting triangles and sashing a grid adopts are laid on layout shapes (§7.6), so their pieces'
+# shapeId names the layout shape in place of the library shape v0.7.0 cut them from. Nothing else of theirs changes
+# (place, turn, fabric, print placement, outline), and no guide, template, yardage or canvas differs.
+fixtures/alternate/pieces.json contains-only:^ *"shapeId": "(shp_zfk4dwqp5gn|lay:rectangle:6x6)",$
+fixtures/onpoint/pieces.json contains-only:^ *"shapeId": "(shp_fqpf6nep5gy|shp_yt057k0p5gy|lay:qst:8\.4853|lay:hst:4\.2426)",$
+fixtures/sashed/pieces.json contains-only:^ *"shapeId": "(shp_hel3m51p5ha|sq2|lay:rectangle:6x2|lay:square:2)",$
+
+# Task 2.4: the samples as format 2 files. Churn Dash, Sawtooth Star and Ohio Star drop their sashing and border: 3 × 3
+# blocks of 12″, a 36″ × 36″ quilt (not 44″ × 44″) of 153, 153 and 189 loose pieces (not 165, 165 and 201). Every piece of theirs
+# moves (no sashing, no border), and the sashing and border rows, the sizes, the amounts and the finishing amounts follow. The
+# other five samples are the same quilts as before (same pieces, same ids): no row for them. None of the three had a
+# cornerstone, so no row names one. guide.html and build.json are made from the pieces and the size, so every line of them may
+# change; the narrower rows are the canvas hash, the pieces and the yardage.
+
+samples/churn-dash/canvas.sha256 contains-only:^[0-9a-f]{64}$
+samples/churn-dash/pieces.json contains-only:^ *("(id|shapeId|x|y|rotation|flipX|flipY|scale|fill|fabricId)": .+|[\[\]{}],?)$
+samples/churn-dash/*/yardage.json contains-only:^ *("(fabricId|name|unit|value|usedInches|toBuy|text|needW|needH|panels|panelLength|inches|yards|strips|stripWidth|w|h|fewer|standard|wide|backing|binding|batting|size|box)": .+|[\[\]{}],?)$
+samples/churn-dash/*/build.json contains-only:^.*$
+samples/churn-dash/*/guide.html contains-only:^.*$
+
+samples/sawtooth-star/canvas.sha256 contains-only:^[0-9a-f]{64}$
+samples/sawtooth-star/pieces.json contains-only:^ *("(id|shapeId|x|y|rotation|flipX|flipY|scale|fill|fabricId)": .+|[\[\]{}],?)$
+samples/sawtooth-star/*/yardage.json contains-only:^ *("(fabricId|name|unit|value|usedInches|toBuy|text|needW|needH|panels|panelLength|inches|yards|strips|stripWidth|w|h|fewer|standard|wide|backing|binding|batting|size|box)": .+|[\[\]{}],?)$
+samples/sawtooth-star/*/build.json contains-only:^.*$
+samples/sawtooth-star/*/guide.html contains-only:^.*$
+
+samples/ohio-star/canvas.sha256 contains-only:^[0-9a-f]{64}$
+samples/ohio-star/pieces.json contains-only:^ *("(id|shapeId|x|y|rotation|flipX|flipY|scale|fill|fabricId)": .+|[\[\]{}],?)$
+samples/ohio-star/*/yardage.json contains-only:^ *("(fabricId|name|unit|value|usedInches|toBuy|text|needW|needH|panels|panelLength|inches|yards|strips|stripWidth|w|h|fewer|standard|wide|backing|binding|batting|size|box)": .+|[\[\]{}],?)$
+samples/ohio-star/*/build.json contains-only:^.*$
+samples/ohio-star/*/guide.html contains-only:^.*$

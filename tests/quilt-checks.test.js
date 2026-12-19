@@ -1,0 +1,127 @@
+/* Q.quiltChecks warnings (js/quilt-checks.js). Lengths are in inches. */
+(function () {
+  'use strict';
+
+  const QC = Q.quiltChecks, S0 = { seam: 0.25, width: 40, waste: 10, backingExtra: 4, bindingStrip: 2.5, copies: 1 };
+  const kinds = (st, s = S0) => QC.run(st, s).map((c) => c.kind), find = (st, kind, s = S0) => QC.run(st, s).find((c) => c.kind === kind);
+  const sq = fx.shape('square', { size: 3 }), big = fx.shape('square', { size: 36 }), navy = fx.fabric('Navy', 'A');
+  const full = (extra = []) => fx.state({ shapes: [sq, big], fabrics: [navy], pieces: [fx.at(big, 0, 0, { fabricId: 'A' }), ...extra] });
+
+  // ---------------------------------------------------------------- nothing to report
+  test('checks: an empty quilt has none', () => assert.deepEqual(QC.run(fx.state({}), S0), []));
+  test('checks: a fully covered, fully assigned quilt has none', () => assert.deepEqual(kinds(full()), []));
+
+  // ---------------------------------------------------------------- fabrics and shapes
+  test('checks: no fabric, and a fabric that no longer exists', () => {
+    const st = fx.state({ shapes: [big, sq], fabrics: [navy], pieces: [fx.at(big, 0, 0), fx.at(sq, 0, 0, { fabricId: 'gone' })] });
+    const c = find(st, 'noFabric');
+    assert.equal(c.level, 'warn'); assert.equal(c.pieceIds.length, 2); assert.deepEqual(c.fabricIds, [null]); assert.equal(c.text, '2 pieces have no fabric'); });
+  test('checks: missing or unreadable shape', () => { const bad = fx.custom([[0, 0], [NaN, 0], [1, 1]]);
+    const st = full([{ ...fx.piece(sq), id: 'orphan', shapeId: 'nope' }]); st.shapes.push(bad); st.pieces.push({ ...fx.piece(bad), id: 'broken' });
+    const c = QC.run(st, S0)[0]; assert.equal(c.kind, 'missingShape'); assert.deepEqual(c.pieceIds, ['orphan', 'broken']);
+    assert.equal(c.text, '2 pieces have a missing or unreadable shape and are left out'); });
+
+  // ---------------------------------------------------------------- stacks
+  test('checks: a stacked copy is a duplicate, even turned 90°; a shifted one is not', () => {
+    const a = fx.at(sq, 3, 3, { fabricId: 'A' }), b = { ...fx.at(sq, 3, 3, { fabricId: 'A' }), rotation: 90, id: 'copy' };
+    const c = find(full([a, b]), 'duplicate');
+    assert.deepEqual(c.pieceIds, ['copy']); assert.deepEqual(c.fabricIds, ['A']);
+    assert.equal(c.text, '1 piece sits exactly on top of another piece and is counted twice');
+    assert.ok(!kinds(full([a, fx.at(sq, 3.02, 3, { fabricId: 'A' })])).includes('duplicate')); });
+  test('checks: three stacked copies list each extra piece once', () => {
+    const c = find(full(fx.many(3, (i) => ({ ...fx.at(sq, 6, 6, { fabricId: 'A' }), id: 'c' + i }))), 'duplicate');
+    assert.deepEqual(c.pieceIds, ['c1', 'c2']); assert.deepEqual(c.fabricIds, ['A']); });
+
+  // ---------------------------------------------------------------- the canvas
+  test('checks: outside the quilt by more than 0.01″', () => {
+    const st = fx.state({ shapes: [sq], fabrics: [navy], pieces: [fx.at(sq, 34, 0, { fabricId: 'A' })] });
+    assert.equal(find(st, 'outside').text, '1 piece reaches outside the quilt. Backing, binding and batting are sized to include it.');
+    assert.ok(!kinds(fx.state({ shapes: [sq], fabrics: [navy], pieces: [fx.at(sq, 33, 33, { fabricId: 'A' })] })).includes('outside'));
+    assert.ok(!kinds(fx.state({ shapes: [sq], fabrics: [navy], pieces: [fx.at(sq, 33.005, 0, { fabricId: 'A' })] })).includes('outside')); });
+  test('checks: uncovered area is a floor, in whole square inches; left out when making several', () => {
+    const st = fx.state({ shapes: [sq], fabrics: [navy], pieces: [fx.at(sq, 0, 0, { fabricId: 'A' })] });
+    const c = find(st, 'uncovered');
+    assert.equal(c.level, 'info'); assert.deepEqual(c.fabricIds, []); assert.equal(c.text, 'At least 1287 sq in of the quilt has no piece on it, so no fabric is listed for that area.');
+    assert.equal(find(st, 'uncovered', { ...S0, copies: 2 }), undefined); });
+  test('checks: a gap under one square inch is not reported', () => { const nearly = fx.shape('rectangle', { w: 36, h: 35.98 });   // 0.72 sq in short
+    assert.equal(find(fx.state({ shapes: [nearly], fabrics: [navy], pieces: [fx.at(nearly, 0, 0, { fabricId: 'A' })] }), 'uncovered'), undefined); });
+  test('checks: smaller than the seam allowances', () => { const tiny = fx.shape('square', { size: 0.4 });
+    const st = fx.state({ shapes: [big, tiny], fabrics: [navy], pieces: [fx.at(big, 0, 0, { fabricId: 'A' }), fx.at(tiny, 40, 40, { fabricId: 'A' })] });
+    assert.equal(find(st, 'tooSmall').text, '1 piece is smaller than its seam allowances'); });
+
+  // ---------------------------------------------------------------- shape of the result, and speed
+  test('checks: every check names its fabrics as an array', () => {
+    const st = fx.state({ shapes: [sq], pieces: [fx.at(sq, 34, 0), fx.at(sq, 34, 0)] });
+    assert.ok(QC.run(st, S0).every((c) => Array.isArray(c.fabricIds) && Array.isArray(c.pieceIds))); });
+  test.timed('checks: 14,400 squares stacked in pairs are found in under 2 s', () => { const one = fx.shape('square', { size: 1 });
+    const st = fx.state({ shapes: [one], quilt: { width: 120, height: 60 }, pieces: fx.many(14400, (i) => fx.at(one, (i >> 1) % 120, Math.floor((i >> 1) / 120))) });
+    const t = performance.now(); const c = find(st, 'duplicate'); assert.equal(c.pieceIds.length, 7200); assert.ok(performance.now() - t < 2000); });
+
+  // ---------------------------------------------------------------- overlaps
+  const circ = fx.shape('circle', { d: 2 }), qc = fx.shape('quarterCircle', { r: 2 }), dp = fx.shape('drunkardsPath', { size: 3, r: 2 });
+  const hst = fx.shape('hst', { size: 3 }), hex = fx.shape('hexagon', { side: 2 }), q1 = fx.shape('qst', { size: 1 });
+  const lone = (pieces, quilt) => fx.state({ shapes: [sq, big, circ, qc, dp, hst, hex, q1], fabrics: [navy], pieces, quilt });
+  const overlap = (st) => find(st, 'overlap');
+  // four quarter-square triangles filling the 1″ cell at (cx, cy); qst points are [[0,0],[1,0],[0.5,0.5]]
+  const qstCell = (cx, cy) => [[0.5, 0.25, 0], [0.75, 0.5, 90], [0.5, 0.75, 180], [0.25, 0.5, 270]].map(([x, y, rotation]) => fx.piece(q1, { x: cx + x, y: cy + y, rotation }));
+
+  test('checks: two squares one inch apart overlap', () => { const c = overlap(lone([fx.at(sq, 0, 0, { fabricId: 'A' }), fx.at(sq, 1, 1, { fabricId: 'A' })]));
+    assert.equal(c.level, 'info'); assert.equal(c.pieceIds.length, 2); assert.deepEqual(c.fabricIds, ['A']);
+    assert.equal(c.text, '2 pieces overlap. Appliqué on top is expected; otherwise the amounts may be high.'); });
+  test('checks: a piece overlapping two others is listed once', () =>
+    assert.equal(overlap(lone([fx.at(sq, 0, 0), fx.at(sq, 2, 0), fx.at(sq, 4, 0)])).pieceIds.length, 3));
+  test('checks: touching along an edge or at a corner is not an overlap', () => {
+    assert.equal(overlap(lone([fx.at(sq, 0, 0), fx.at(sq, 3, 0)])), undefined); assert.equal(overlap(lone([fx.at(sq, 0, 0), fx.at(sq, 3, 3)])), undefined); });
+  test('checks: a hair of 0.005″ is not an overlap; 0.05″ is', () => {
+    assert.equal(overlap(lone([fx.at(sq, 0, 0), fx.at(sq, 2.995, 0)])), undefined); assert.ok(overlap(lone([fx.at(sq, 0, 0), fx.at(sq, 2.95, 0)]))); });
+  test('checks: pieced layouts that tile are not overlaps', () => {
+    assert.equal(overlap(lone([fx.at(hst, 0, 0), fx.at(hst, 0, 0, { rotation: 180 })])), undefined);                                      // two triangles make a square
+    assert.equal(overlap(lone(qstCell(0, 0))), undefined);                                                                                 // four quarter-square triangles
+    assert.equal(overlap(lone([fx.piece(sq, { x: 5, y: 5, rotation: 45 }), fx.piece(sq, { x: 7.12132, y: 7.12132, rotation: 45 })])), undefined); // squares on point
+    assert.equal(overlap(lone([fx.at(hex, 0, 0), fx.at(hex, 0, 3.4641), fx.at(hex, 3, 1.7321)])), undefined); });                         // hexagons
+  test('checks: a quarter circle set into its drunkard\'s-path piece is not an overlap', () =>
+    assert.equal(overlap(lone([fx.at(qc, 0, 0), fx.at(dp, 0, 0)])), undefined));
+  test('checks: a circle appliquéd on a square is an overlap, at info level', () =>
+    assert.equal(overlap(lone([fx.at(sq, 0, 0), fx.at(circ, 0.5, 0.5)])).level, 'info'));
+  test('checks: a stacked copy is reported as a duplicate, not twice', () => {
+    const ks = kinds(lone([fx.at(sq, 0, 0), fx.at(sq, 0, 0)])); assert.ok(ks.includes('duplicate')); assert.ok(!ks.includes('overlap'));
+    const ks3 = kinds(lone(fx.many(3, () => fx.at(sq, 0, 0)))); assert.ok(ks3.includes('duplicate')); assert.ok(!ks3.includes('overlap')); });
+  test('checks: return for a wide thin piece placed past 2^53 cells', () => {
+    const strip = fx.custom([[0, 0], [100, 0], [100, 0.5], [0, 0.5]]);
+    const st = fx.state({ shapes: [sq, strip], pieces: [fx.at(sq, 0, 0), fx.at(sq, 5, 5), fx.piece(strip, { x: 1e17, y: 3 })] });
+    assert.ok(Array.isArray(QC.run(st, S0))); });
+  test.timed('checks: 57,600 quarter-square triangles are checked in under 2 s', () => {
+    const pieces = []; for (let y = 0; y < 120; y++) for (let x = 0; x < 120; x++) pieces.push(...qstCell(x, y));
+    const st = lone(pieces, { width: 120, height: 120 }), t = performance.now(), ks = kinds(st);
+    assert.ok(!ks.includes('overlap')); assert.ok(!ks.includes('duplicate')); assert.ok(performance.now() - t < 2000); });
+  test.timed('checks: one big background piece under small ones does not slow the check', () => {
+    const back = fx.shape('square', { size: 120 }), one = fx.shape('square', { size: 1 });
+    const st = fx.state({ shapes: [back, one], quilt: { width: 120, height: 120 }, pieces: [fx.at(back, 0, 0), ...fx.many(14400, (i) => fx.at(one, i % 120, Math.floor(i / 120)))] });
+    const t = performance.now(); assert.equal(overlap(st).pieceIds.length, 14401); assert.ok(performance.now() - t < 2000); });
+
+  // ---------------------------------------------------------------- scale
+  test('checks: a piece\'s scale is read by the plan\'s rule, so a damaged -2 is size 1, not too small', () => {
+    const piece = fx.at(sq, 10, 10, { fabricId: 'A', scale: -2 });
+    assert.equal(Q.geo.pieceScale(piece), 1); assert.ok(!kinds(full([piece])).includes('tooSmall')); });
+
+  // ---------------------------------------------------------------- linked blocks (D3a-7)
+  // Guard: the checks read pieces, and a link is no more than a field on one.
+  test('checks: a repeated Nine Patch raises no check', () => {
+    let made = 0;
+    const nine = fx.v2(fx.nine()), uid = (prefix) => prefix + '_k' + ++made;
+    const st = fx.applied(nine, Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 4 }, uid));
+    assert.deepEqual([st.pieces.filter((p) => p.block).length, st.quilt.width, st.quilt.height], [108, 27, 36]);
+    assert.deepEqual(QC.run(st, S0), []);
+  });
+
+  // ---------------------------------------------------------------- on point (D3c-1)
+  // Guarded against the probe (docs/plans/2026-12-09-beginner-path-phase-cd-probes/d3/on-point.js): no overlap, no gap
+  // and nothing outside the quilt once the blocks are turned 45° and the setting triangles fill the edges.
+  test('checks: an on-point quilt raises no check', () => {
+    let made = 0;
+    const nine = fx.v2(fx.nine()), uid = (prefix) => prefix + '_k' + ++made;
+    const st = fx.applied(nine, Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 3, setting: 'onPoint', triangleFabricId: 'navy' }, uid));
+    assert.deepEqual([st.pieces.length, st.pieces.filter((p) => p.block).length, st.quilt.width, st.quilt.height], [129, 117, 38.1838, 38.1838]);
+    assert.deepEqual(QC.run(st, S0), []);
+  });
+})();

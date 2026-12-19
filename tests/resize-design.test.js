@@ -1,0 +1,240 @@
+/* Q.resizeDesign resize and preview (js/resize-design.js). Lengths are in inches. */
+(function () {
+  'use strict';
+
+  const sq = fx.shape('square', { size: 3 });
+  // A quilt held as a tree, as the store holds it.
+  const quiltOf = (parts) => fx.v2(fx.state(parts));
+  const one = (width, height) => quiltOf({ shapes: [sq], pieces: [fx.at(sq, 0, 0)], quilt: { width, height } });
+  // The quilt's size after a resize, and its pieces as the quilt draws them.
+  const sizeOf = (change) => Q.layout.quiltSize(change.tree.layout);
+  const shown = (change) => Q.layout.view(change.tree, [sq]).pieces;
+  // A hexagon is cut with a template (tests/cut-plan.test.js, "templates carry their measurements").
+  const templateShape = () => fx.shape('hexagon', { side: 2 });
+
+  test('resize: 36″ to 48″ scales the quilt, each position and each size, and nothing else', () => {
+    const a = fx.at(sq, 0, 0), b = fx.at(sq, 3, 0, { scale: 2, rotation: 45, flipX: -1, fabricId: 'f1', fill: { zoom: 2, offsetX: 1 } });
+    const lost = fx.piece(sq, { shapeId: 'gone', x: 3, y: 3 });
+    const state = quiltOf({ shapes: [sq], pieces: [a, b, lost], quilt: { width: 36, height: 48 } }), before = JSON.stringify(state);
+    const c = Q.resizeDesign.resize(state, 48), pieces = shown(c);
+    assert.equal(JSON.stringify(state), before);
+    assert.deepEqual([sizeOf(c), c.quilt], [{ width: 48, height: 64 }, {}]);
+    assert.deepEqual([pieces[0].x, pieces[0].y], [2, 2]);
+    assert.near(pieces[0].scale, 4 / 3);
+    assert.near(pieces[1].scale, 8 / 3);
+    assert.deepEqual([pieces[1].rotation, pieces[1].flipX, pieces[1].fabricId, pieces[1].fill], [45, -1, 'f1', { zoom: 2, offsetX: 1 }]);
+    assert.deepEqual([pieces[2].x, pieces[2].y, pieces[2].shapeId], [4, 4, 'gone']);
+    assert.deepEqual([c.shapes, c.added], [[], []]);
+    assert.deepEqual([c.tree.blocks === state.blocks, c.tree.order === state.order, c.tree.layout.borders], [true, true, []]);
+  });
+  // What v0.7.1 (3d425a1) gave for this quilt, read from its resize and preview in a scratch run: a factor of 10/9 rounds
+  // places to four places and leaves scales as they come.
+  test("resize: the view equals v0.7.1's Resize output", () => {
+    const state = quiltOf({ shapes: [sq], quilt: { width: 36, height: 48 }, pieces: [
+      fx.at(sq, 0, 0, { id: 'a', fabricId: 'f1' }),
+      fx.at(sq, 10, 20, { id: 'b', rotation: 45, flipX: -1, scale: 2, fill: { zoom: 2, offsetX: 1 } }),
+    ] });
+    const c = Q.resizeDesign.resize(state, 40);
+    assert.deepEqual(shown(c).map(({ origin, ...piece }) => piece), [
+      { id: 'a', shapeId: sq.id, x: 1.6667, y: 1.6667, rotation: 0, flipX: 1, flipY: 1, scale: 1.1111111111111112, fabricId: 'f1' },
+      { id: 'b', shapeId: sq.id, x: 12.7778, y: 23.8889, rotation: 45, flipX: -1, flipY: 1, scale: 2.2222222222222223, fabricId: null, fill: { zoom: 2, offsetX: 1 } },
+    ]);
+    assert.deepEqual([sizeOf(c), c.tree.layout.centre.width, c.tree.layout.centre.height], [{ width: 40, height: 53.3333 }, 40, 53.3333]);
+    assert.deepEqual(Q.resizeDesign.preview(state, 40), { ok: true, width: 40, height: 53.3333, factor: 1.1111111111111112, sizes: 2, offRuler: 2, templates: false });
+  });
+  // Apply refuses a piece out of reach (Q.quiltEdits.applyChange); the dialog's line runs the same refusal, so it never
+  // promises a size Apply refuses. A piece too far anywhere is named before one too big, as Apply names them.
+  // B10 (the plan's review): v0.7.1 scaled each border's loose strips, so a 23″ centre inside three 2″ borders resized to
+  // 400″ came out 399.9997″ wide. Each border's width is rounded first and the centre takes what is left.
+  test('resize: Resize rounds each border width first, then sets the centre so the whole quilt is exactly the typed size', () => {
+    let state = one(23, 23), n = 0;
+    for (let i = 0; i < 3; i++) state = fx.applied(state, Q.borders.addBorder(state, { width: 2, fabricId: null }, (prefix) => prefix + '-b' + ++n));
+    const c = Q.resizeDesign.resize(state, 400), { centre, borders } = c.tree.layout;
+    assert.deepEqual(sizeOf(c), { width: 400, height: 400 });
+    assert.deepEqual([borders.map((border) => border.width), centre.width, centre.height], [[22.8571, 22.8571, 22.8571], 262.8574, 262.8574]);
+    assert.deepEqual(borders.map((border) => border.own), state.layout.borders.map((border) => border.own), 'the strips keep their ids');
+    assert.deepEqual([centre.pieces[0].x, centre.pieces[0].y], [17.1429, 17.1429], 'the centre scales from its own corner');
+    assert.deepEqual([Q.resizeDesign.preview(state, 400).width, Q.resizeDesign.preview(state, 400).height], [400, 400]);
+  });
+
+  // The task 3.1 report: the Quilt panel's typed size refuses to leave the centre under 1″ inside the borders (§9.2), and
+  // Resize, which scales the borders with the centre, refuses it too, naming the width that leaves the centre 1″.
+  test('resize: a width that would scale the centre under 1″ inside the borders is refused, by the line too', () => {
+    const framed = (width, height, borders) => borders.reduce((state, border, i) =>
+      fx.applied(state, Q.borders.addBorder(state, { width: border, fabricId: null }, (prefix) => `${prefix}-r${i}`)), one(width, height));
+    const wide = framed(4, 6, [1, 1]), tall = framed(8, 4, [2]);
+    assert.deepEqual(Q.resizeDesign.resize(wide, 1.5), { ok: false, message: 'The borders would take ¾″: the quilt must be at least 2″ wide' });
+    assert.equal(Q.resizeDesign.resize(wide, 2).ok, true, 'at 2″ the centre is 1″');
+    assert.deepEqual(Q.resizeDesign.resize(tall, 2.25), { ok: false, message: 'The borders would take ¾″: the quilt must be at least 3″ wide' }, 'the centre\'s height is the side that runs short');
+    assert.equal(Q.resizeDesign.resize(tall, 3).ok, true);
+    assert.equal(Q.quiltTools.resizeText(wide, '1.5'), 'The borders would take ¾″: the quilt must be at least 2″ wide');
+  });
+
+  // The borders cleanup (C2) pins Resize's refusal as v0.7.2 words it, the centre's width and then its height running
+  // short, before its wording moves.
+  test('resize: the refusal keeps its v0.7.2 words whichever side runs short', () => {
+    const framed = (width, height, border) => fx.applied(one(width, height), Q.borders.addBorder(one(width, height), { width: border, fabricId: null }, (prefix) => `${prefix}-p`));
+    assert.deepEqual([Q.resizeDesign.resize(framed(6, 12, 1.125), 1.25), Q.resizeDesign.resize(framed(12, 6, 1.125), 2)], [
+      { ok: false, message: 'The borders would take about ⅜″: the quilt must be at least 1⅜″ wide' },
+      { ok: false, message: 'The borders would take about ⅜″: the quilt must be at least 2⅜″ wide' },
+    ]);
+  });
+  // The milestone 3 review, M3: a file may hold a border 0.0001″ wide, which the open keeps; scaled down it would round
+  // to no width, and the next open would drop it.
+  test('resize: a border a file made 0.0001″ wide keeps that width when the quilt shrinks, and the quilt comes out the width typed', () => {
+    const state = one(36, 36), own = { left: { id: 'l' }, right: { id: 'r' }, top: { id: 't' }, bottom: { id: 'b' } };
+    const thin = fx.applied(state, { tree: { blocks: state.blocks, layout: { ...state.layout, borders: [{ width: 0.0001, fabric: null, own }] },
+      order: state.order.concat(['l', 'r', 't', 'b']) } });
+    const c = Q.resizeDesign.resize(thin, 12);
+    assert.deepEqual([c.ok, c.tree.layout.borders.map((border) => border.width), sizeOf(c).width], [true, [0.0001], 12]);
+  });
+  test("resize: a size that would put a piece out of reach is refused in Apply's words, by the line too", () => {
+    const big = fx.piece(sq, { x: 3, y: 3, scale: 500 }), far = fx.piece(sq, { x: 60000, y: 3 });
+    const quiltWith = (...pieces) => quiltOf({ shapes: [sq], pieces, quilt: { width: 36, height: 36 } });
+    const tooBig = { ok: false, message: 'That would make a piece too big.' };
+    const tooFar = { ok: false, message: 'That would put a piece too far from the canvas.' };
+    assert.deepEqual([Q.resizeDesign.resize(quiltWith(big), 74), Q.resizeDesign.preview(quiltWith(big), 74)], [tooBig, tooBig]);
+    assert.deepEqual([Q.resizeDesign.resize(quiltWith(big, far), 74), Q.resizeDesign.preview(quiltWith(big, far), 74)], [tooFar, tooFar]);
+    assert.equal(Q.resizeDesign.preview(quiltWith(big), 72).ok, true, 'a scale of 1,000 is within reach');
+    assert.equal(Q.quiltTools.resizeText(quiltWith(big), '74'), tooBig.message);
+  });
+  test('resize: the preview counts finished sizes that leave the ⅛″ ruler', () => {
+    assert.deepEqual(Q.resizeDesign.preview(one(36, 48), 48), { ok: true, width: 48, height: 64, factor: 4 / 3, sizes: 1, offRuler: 0, templates: false });
+    const off = (from, to) => Q.resizeDesign.preview(one(from, from), to).offRuler;
+    assert.equal(off(36, 40), 1);      // the 3″ square finishes 3⅓″: cut 3⅞″, and twelve sew to 40½″
+    assert.equal(off(36, 42), 0);      // 3½″
+    assert.equal(off(36, 39), 0);      // 3¼″
+    const p = Q.resizeDesign.preview(one(100, 50), 101);
+    assert.deepEqual([p.width, p.height, p.sizes, p.offRuler], [101, 50.5, 1, 1]);
+  });
+  test('resize: one size in four fabrics counts once; an empty or all-template quilt has no sizes to count', () => {
+    const fabrics = ['a', 'b', 'c', 'd'].map((id) => fx.fabric(id, id));
+    const four = quiltOf({ shapes: [sq], fabrics, pieces: fabrics.map((f, i) => fx.at(sq, i * 3, 0, { fabricId: f.id })), quilt: { width: 36, height: 36 } });
+    const p = Q.resizeDesign.preview(four, 40);
+    assert.deepEqual([p.sizes, p.offRuler, p.templates], [1, 1, false]);
+    const none = Q.resizeDesign.preview(quiltOf({ quilt: { width: 36, height: 36 } }), 40);
+    assert.deepEqual([none.sizes, none.offRuler, none.templates], [0, 0, false]);
+    const t = templateShape();
+    const tp = Q.resizeDesign.preview(quiltOf({ shapes: [t], pieces: [fx.piece(t)], quilt: { width: 36, height: 36 } }), 40);
+    assert.deepEqual([tp.sizes, tp.offRuler, tp.templates], [0, 0, true]);
+  });
+  test('resize: a width outside 1″ to 400″, the width it has, or a height out of range is refused', () => {
+    for (const w of [0, 0.5, 401, NaN, '48', null]) assert.deepEqual(Q.resizeDesign.resize(one(36, 48), w), { ok: false, message: 'New width: 1″ to 400″' });
+    assert.deepEqual(Q.resizeDesign.resize(one(36, 48), 36), { ok: false, message: 'The quilt is already that wide' });
+    assert.equal(Q.resizeDesign.preview(one(36, 48), 36).ok, false);
+    assert.deepEqual(Q.resizeDesign.resize(one(10, 30), 400), { ok: false, message: 'That would make the quilt 400″ × 1200″: each side must be 1″ to 400″' });
+  });
+  test('resize: the side range is the one Q.quiltEdits keeps', () => {
+    const kept = Q.quiltEdits.canvasSide;
+    Q.quiltEdits.canvasSide = { min: 2, max: 50 };
+    try {
+      for (const w of [60, 1.5]) assert.deepEqual(Q.resizeDesign.resize(one(36, 48), w), { ok: false, message: 'New width: 2″ to 50″' });
+      assert.deepEqual(Q.resizeDesign.resize(one(20, 40), 30), { ok: false, message: 'That would make the quilt 30″ × 60″: each side must be 2″ to 50″' });
+    } finally {
+      Q.quiltEdits.canvasSide = kept;
+    }
+  });
+  test('resize: a piece with a damaged scale is resized from 1', () => {
+    assert.equal(shown(Q.resizeDesign.resize(quiltOf({ shapes: [sq], pieces: [fx.piece(sq, { scale: 'big' })], quilt: { width: 36, height: 36 } }), 72))[0].scale, 2);
+  });
+  test.timed('resize: 57,600 pieces are resized in under half a second', () => {
+    const cell = fx.shape('square', { size: 1 });
+    const big = quiltOf({ shapes: [cell], pieces: fx.many(57600, (i) => fx.at(cell, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } });
+    const t = performance.now(), c = Q.resizeDesign.resize(big, 120);
+    assert.equal(c.ok, true);
+    assert.ok(performance.now() - t < 500);
+  });
+
+  // ---------------------------------------------------------------- linked blocks (D3a-7)
+  // NINE repeated 3 across and 4 down by Repeat: a 27″ × 36″ quilt of 12 linked Nine Patches, each 9″ × 9″, as the
+  // store holds it (format 2: one definition and one grid).
+  let made = 0;
+  const uid = (prefix) => prefix + '_z' + ++made;
+  const repeated = (state, across, down, answers = {}) =>
+    fx.applied(state, Q.blocks.repeat(state, state.pieces.map((p) => p.id), { name: '', across, down, ...answers }, uid));
+  const ninePatch3x4 = () => repeated(fx.v2(fx.nine()), 3, 4);
+  // The state with the change applied, as Q.quiltEdits.applyChange applies it.
+  const resized = (state, change) => fx.applied(state, change);
+
+  // Rewritten for format 2: Resize scales the definitions, the grids and the loose pieces in one pass (design §9.2).
+  test('resize: blocks are scaled with the quilt', () => {
+    const state = ninePatch3x4(), before = JSON.stringify(state);
+    const c = Q.resizeDesign.resize(state, 54);
+    assert.equal(JSON.stringify(state), before, 'the state given is unchanged');
+    assert.deepEqual([sizeOf(c).width, sizeOf(c).height, c.tree.blocks.length], [54, 72, 1]);
+    const [definition] = c.tree.blocks;
+    assert.deepEqual([definition.id, definition.width, definition.height], [state.blocks[0].id, 18, 18]);
+    assert.deepEqual(definition.parts[0], { ...state.blocks[0].parts[0], x: 3, y: 3, scale: 2 });
+    const after = resized(state, c);
+    const placed = [...Q.blocks.placedBlocks(after).values()];
+    assert.equal(placed.length, 12);
+    assert.ok(placed.every((b) => Q.blocks.isIntact(b.definition, b.pieces)), 'all 12 intact');
+    assert.equal(Q.quiltEdits.pieceRefusal(after.pieces), null, 'applyChange lets it through');
+  });
+
+  // ---------------------------------------------------------------- linked blocks (D3a fix wave)
+  test('resize: a change that would make a linked block over 1000″ each way is refused', () => {
+    // A 9″ block repeated 1 × 1 makes a 9″ quilt; the canvas is then set to 3″, and Resize to 400″ scales it by 133⅓.
+    const one = repeated(fx.v2(fx.nine()), 1, 1);
+    const state = resized(one, Q.quiltEdits.canvasSize(one, { width: 3, height: 3 }));
+    assert.deepEqual([state.blocks[0].width, state.blocks[0].height], [9, 9]);
+    assert.deepEqual(Q.resizeDesign.resize(state, 400), { ok: false, message: 'That would make a linked block 1200″ × 1200″: the limit is 1000″ each way' });
+    assert.equal(Q.resizeDesign.resize(state, 333).ok, true, '999″ is within the limit');
+  });
+
+  // ---------------------------------------------------------------- grids (task 1.7)
+  test('resize: a grid is scaled with its definition: its place, its cell size and its sashing', () => {
+    const sq3 = fx.shape('square', { size: 3 }, 'sq3');
+    const part = { id: 'p1', shapeId: 'sq3', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null };
+    const block = { id: 'grd_b', left: 2, top: 4, block: 'blk_1', arrangement: 'straight', across: 2, down: 1, plainFabric: null, triangles: null,
+      cells: [1, 2].map((k) => ({ copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: 'c' + k } })),
+      sashing: { width: 1, fabric: null, cornerstones: false, cornerFabric: null, own: { 'u:r0:c0': { id: 's1' } } } };
+    const pieced = { id: 'grd_p', left: 10, top: 10, arrangement: 'pieced', across: 1, down: 1, cellWidth: 4, cellHeight: 2, plainFabric: null,
+      triangles: null, sashing: null, cells: [{ pieces: [fx.at(sq3, 0, 0, { id: 'k1', fill: {} })] }] };
+    const tree = { blocks: [{ id: 'blk_1', name: 'Block', width: 3, height: 3, parts: [part] }],
+      layout: { centre: { width: 20, height: 20, pieces: [], grids: [block, pieced] }, borders: [] }, order: ['c1', 's1', 'c2', 'k1'] };
+    const state = fx.fromTree(tree, { shapes: [sq3] }), c = Q.resizeDesign.resize(state, 30), [scaledBlock, scaledPieced] = c.tree.layout.centre.grids;
+    assert.deepEqual([scaledBlock.left, scaledBlock.top, scaledBlock.sashing.width, scaledBlock.cells], [3, 6, 1.5, block.cells]);
+    assert.deepEqual([scaledPieced.left, scaledPieced.top, scaledPieced.cellWidth, scaledPieced.cellHeight], [15, 15, 6, 3]);
+    assert.deepEqual(scaledPieced.cells[0].pieces[0], { ...pieced.cells[0].pieces[0], x: 2.25, y: 2.25, scale: 1.5 }, "a cell's piece scales in its cell's frame");
+    assert.deepEqual(Q.layout.view(c.tree, [sq3]).pieces.map((p) => [p.id, p.x, p.y]),
+      state.pieces.map((p) => [p.id, Q.geo.round(p.x * 1.5), Q.geo.round(p.y * 1.5)]), 'each piece where v0.7.0 would put it');
+  });
+
+  // The task 1.7 review, I3: Resize scales lengths without rounding them, as v0.7.1 scaled each piece's size, so a
+  // cornerstone and a block's square of one size and fabric still cut on one row. v0.7.1 (3d425a1) on the same quilt,
+  // resized 22″ → 37″ (scratch probe): the rows below, and the line's "2 of 2 finished sizes" off the ruler.
+  test('resize: sashing and blocks resized by 37/22 cut their same-size squares on one row, as v0.7.1 did', () => {
+    const laid = repeated(fx.v2(fx.ninePatch(6)), 3, 3);
+    const answers = { cols: 3, rows: 3, width: 2, cornerstones: true, fabricId: 'navy', cornerFabricId: 'cream' };
+    const sashed = resized(laid, Q.borders.addSashing(laid, answers, uid));
+    assert.equal(sashed.quilt.width, 22);
+    const preview = Q.resizeDesign.preview(sashed, 37);
+    assert.deepEqual([preview.sizes, preview.offRuler], [2, 2], 'the line reads 2 of 2 finished sizes');
+    const after = resized(sashed, Q.resizeDesign.resize(sashed, 37));
+    const rows = Q.cutPlan.rows(after, Q.cutPlan.settings(after.quilt)).rows.map((r) => [r.recipe.key, r.fabricId, r.count]);
+    const v071 = [['rect|10.625|3.875|10.090909090909092x3.3636363636363638', 'navy', 12], ['rect|3.875|3.875|3.3636363636363638', 'navy', 45],
+      ['rect|3.875|3.875|3.3636363636363638', 'cream', 40]];
+    assert.deepEqual(rows.map((row) => JSON.stringify(row)).sort(), v071.map((row) => JSON.stringify(row)).sort());
+  });
+
+  // v0.7.0's resize (85ca60f, js/resize-design.js): every piece's place times the factor, rounded to four places, and its
+  // scale times the factor; the quilt's width the one typed and its height times the factor, rounded.
+  const resizedInV070 = (piece, factor) => ({ ...piece, x: Q.geo.round(piece.x * factor), y: Q.geo.round(piece.y * factor), scale: Q.geo.pieceScale(piece) * factor });
+  // A piece as both versions lay it, as the Repeat gate compares them: Repeat's ids and the definition's left out.
+  function comparable(piece, shapes) {
+    const { origin, block, id, shapeId, ...rest } = piece, shape = shapes.find((s) => s.id === shapeId);
+    return { ...rest, id: /^k\d$/.test(id) ? id : 'new', part: block ? block.part : null, shape: shape && [shape.name, shape.type, JSON.stringify(shape.params)] };
+  }
+
+  test("resize: a grid scaled with its definition gives the view of v0.7.0's Resize output on straight.quilt", () => {
+    const fixture = (window.GATE_FIXTURES || {}).straight;
+    assert.ok(fixture, 'tests/run-page.py hands the page the gate fixtures');
+    const { start, answers, saved } = fixture;
+    const laid = repeated(fx.v2({ name: start.name, quilt: { ...start.quilt }, shapes: start.shapes, fabrics: start.fabrics, pieces: start.pieces, locked: false }),
+      answers.across, answers.down, answers);
+    const after = resized(laid, Q.resizeDesign.resize(laid, 27)), factor = 27 / saved.quilt.width;
+    assert.deepEqual([after.quilt.width, after.quilt.height], [27, Q.geo.round(saved.quilt.height * factor)]);
+    assert.deepEqual(after.pieces.map((p) => comparable(p, after.shapes)), saved.pieces.map((p) => comparable(resizedInV070(p, factor), saved.shapes)));
+  });
+})();

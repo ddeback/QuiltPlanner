@@ -1,0 +1,718 @@
+{
+ "app": "quilt-designer",
+ "version": 1,
+ "name": "Test quilt",
+ "quilt": {
+  "width": 18,
+  "height": 18,
+  "background": "#fbfaf7",
+  "gridSize": 1,
+  "snapStep": 0.5,
+  "showGrid": true,
+  "snapGrid": true,
+  "snapPieces": true,
+  "seams": true,
+  "seamColor": "#2b2b2b",
+  "seamAllowance": 0.25,
+  "fabricWidth": 40,
+  "wastePercent": 10,
+  "backingOverage": 4,
+  "bindingStripWidth": 2.5,
+  "copies": 1,
+  "blocks": [
+   {
+    "id": "blk_8xng6dip5k3",
+    "name": "Block 1",
+    "width": 6,
+    "height": 6,
+    "parts": [
+     {
+      "id": "p1",
+      "shapeId": "kite",
+      "x": 1.5,
+      "y": 1.5,
+      "rotation": 0,
+      "flipX": 1,
+      "flipY": 1,
+      "scale": 1
+     },
+     {
+      "id": "p2",
+      "shapeId": "sq2",
+      "x": 5,
+      "y": 1,
+      "rotation": 0,
+      "flipX": 1,
+      "flipY": 1,
+      "scale": 1
+     },
+     {
+      "id": "p3",
+      "shapeId": "sq2",
+      "x": 1,
+      "y": 5,
+      "rotation": 0,
+      "flipX": 1,
+      "flipY": 1,
+      "scale": 1
+     },
+     {
+      "id": "p4",
+      "shapeId": "sq2",
+      "x": 5,
+      "y": 5,
+      "rotation": 0,
+      "flipX": 1,
+      "flipY": 1,
+      "scale": 1
+     }
+    ]
+   }
+  ]
+ },
+ "shapes": [
+  {
+   "id": "kite",
+   "name": "kite",
+   "type": "custom",
+   "params": null,
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     2,
+     0
+    ],
+    [
+     2.6,
+     1.7
+    ],
+    [
+     0.4,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "sq2",
+   "name": "Square",
+   "type": "square",
+   "params": {
+    "size": 2
+   },
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     2,
+     0
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     0,
+     2
+    ]
+   ]
+  }
+ ],
+ "fabrics": [
+  {
+   "id": "navy",
+   "name": "Navy",
+   "kind": "color",
+   "color": "#1f3a5f"
+  },
+  {
+   "id": "cream",
+   "name": "Cream",
+   "kind": "color",
+   "color": "#f3ead3"
+  }
+ ],
+ "pieces": [
+  {
+   "id": "k1",
+   "shapeId": "kite",
+   "x": 1.5,
+   "y": 1.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b1",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "k2",
+   "shapeId": "sq2",
+   "x": 5,
+   "y": 1,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b1",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "k3",
+   "shapeId": "sq2",
+   "x": 1,
+   "y": 5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b1",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "k4",
+   "shapeId": "sq2",
+   "x": 5,
+   "y": 5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b1",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_mymfwctp5k3",
+   "shapeId": "kite",
+   "x": 7.5,
+   "y": 1.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b2",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_bcparzfp5k3",
+   "shapeId": "sq2",
+   "x": 11,
+   "y": 1,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b2",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_oe7zqxlp5k3",
+   "shapeId": "sq2",
+   "x": 7,
+   "y": 5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b2",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_xtx8qhzp5k3",
+   "shapeId": "sq2",
+   "x": 11,
+   "y": 5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b2",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_54rex4bp5k3",
+   "shapeId": "kite",
+   "x": 13.5,
+   "y": 1.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b3",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_e4ial5sp5k3",
+   "shapeId": "sq2",
+   "x": 17,
+   "y": 1,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b3",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_zrz5rdip5k3",
+   "shapeId": "sq2",
+   "x": 13,
+   "y": 5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b3",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_5qgcewup5k3",
+   "shapeId": "sq2",
+   "x": 17,
+   "y": 5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b3",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_ltrgyr6p5k3",
+   "shapeId": "kite",
+   "x": 1.5,
+   "y": 7.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b4",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_89dtpglp5k3",
+   "shapeId": "sq2",
+   "x": 5,
+   "y": 7,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b4",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_nl5h304p5k3",
+   "shapeId": "sq2",
+   "x": 1,
+   "y": 11,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b4",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_d2j8n4dp5k3",
+   "shapeId": "sq2",
+   "x": 5,
+   "y": 11,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b4",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_gy6qdmvp5k3",
+   "shapeId": "kite",
+   "x": 7.5,
+   "y": 7.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b5",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_v3pa0sap5k3",
+   "shapeId": "sq2",
+   "x": 11,
+   "y": 7,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b5",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_nmqhvaip5k3",
+   "shapeId": "sq2",
+   "x": 7,
+   "y": 11,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b5",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_dghrgyhp5k3",
+   "shapeId": "sq2",
+   "x": 11,
+   "y": 11,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b5",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_c6jrc5np5k3",
+   "shapeId": "kite",
+   "x": 13.5,
+   "y": 7.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b6",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_bz1r2sep5k3",
+   "shapeId": "sq2",
+   "x": 17,
+   "y": 7,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b6",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_hj66idkp5k3",
+   "shapeId": "sq2",
+   "x": 13,
+   "y": 11,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b6",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_4o9mquqp5k3",
+   "shapeId": "sq2",
+   "x": 17,
+   "y": 11,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b6",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_27arnkzp5k3",
+   "shapeId": "kite",
+   "x": 1.5,
+   "y": 13.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b7",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_vvbjszqp5k3",
+   "shapeId": "sq2",
+   "x": 5,
+   "y": 13,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b7",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_47qoriwp5k3",
+   "shapeId": "sq2",
+   "x": 1,
+   "y": 17,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b7",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_elvxypmp5k3",
+   "shapeId": "sq2",
+   "x": 5,
+   "y": 17,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b7",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_8o90dfqp5k3",
+   "shapeId": "kite",
+   "x": 7.5,
+   "y": 13.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b8",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_ivq7shjp5k3",
+   "shapeId": "sq2",
+   "x": 11,
+   "y": 13,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b8",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_iwnf922p5k3",
+   "shapeId": "sq2",
+   "x": 7,
+   "y": 17,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b8",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_2f417xgp5k3",
+   "shapeId": "sq2",
+   "x": 11,
+   "y": 17,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b8",
+    "part": "p4"
+   }
+  },
+  {
+   "id": "pc_x1qhxrnp5k3",
+   "shapeId": "kite",
+   "x": 13.5,
+   "y": 13.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b9",
+    "part": "p1"
+   }
+  },
+  {
+   "id": "pc_eko8msxp5k3",
+   "shapeId": "sq2",
+   "x": 17,
+   "y": 13,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b9",
+    "part": "p2"
+   }
+  },
+  {
+   "id": "pc_y0o9m0dp5k3",
+   "shapeId": "sq2",
+   "x": 13,
+   "y": 17,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b9",
+    "part": "p3"
+   }
+  },
+  {
+   "id": "pc_2i4oxnrp5k3",
+   "shapeId": "sq2",
+   "x": 17,
+   "y": 17,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream",
+   "block": {
+    "id": "blk_8xng6dip5k3",
+    "placed": "b9",
+    "part": "p4"
+   }
+  }
+ ],
+ "locked": false
+}

@@ -1,0 +1,152 @@
+{
+ "app": "quilt-designer",
+ "version": 1,
+ "name": "Test quilt",
+ "quilt": {
+  "width": 36,
+  "height": 36,
+  "background": "#fbfaf7",
+  "gridSize": 1,
+  "snapStep": 0.5,
+  "showGrid": true,
+  "snapGrid": true,
+  "snapPieces": true,
+  "seams": true,
+  "seamColor": "#2b2b2b",
+  "seamAllowance": 0.25,
+  "fabricWidth": 40,
+  "wastePercent": 10,
+  "backingOverage": 4,
+  "bindingStripWidth": 2.5,
+  "copies": 1
+ },
+ "shapes": [
+  {
+   "id": "hst3",
+   "name": "Half-square triangle",
+   "type": "hst",
+   "params": {
+    "size": 3
+   },
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     3,
+     0
+    ],
+    [
+     0,
+     3
+    ]
+   ]
+  }
+ ],
+ "fabrics": [
+  {
+   "id": "navy",
+   "name": "Navy",
+   "kind": "color",
+   "color": "#1f3a5f"
+  },
+  {
+   "id": "cream",
+   "name": "Cream",
+   "kind": "color",
+   "color": "#f3ead3"
+  }
+ ],
+ "pieces": [
+  {
+   "id": "w1",
+   "shapeId": "hst3",
+   "x": 1.5,
+   "y": 1.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy"
+  },
+  {
+   "id": "w2",
+   "shapeId": "hst3",
+   "x": 1.5,
+   "y": 1.5,
+   "rotation": 180,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream"
+  },
+  {
+   "id": "w3",
+   "shapeId": "hst3",
+   "x": 4.5,
+   "y": 1.5,
+   "rotation": 90,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy"
+  },
+  {
+   "id": "w4",
+   "shapeId": "hst3",
+   "x": 4.5,
+   "y": 1.5,
+   "rotation": 270,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream"
+  },
+  {
+   "id": "w5",
+   "shapeId": "hst3",
+   "x": 4.5,
+   "y": 4.5,
+   "rotation": 180,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy"
+  },
+  {
+   "id": "w6",
+   "shapeId": "hst3",
+   "x": 4.5,
+   "y": 4.5,
+   "rotation": 0,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream"
+  },
+  {
+   "id": "w7",
+   "shapeId": "hst3",
+   "x": 1.5,
+   "y": 4.5,
+   "rotation": 270,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "navy"
+  },
+  {
+   "id": "w8",
+   "shapeId": "hst3",
+   "x": 1.5,
+   "y": 4.5,
+   "rotation": 90,
+   "flipX": 1,
+   "flipY": 1,
+   "scale": 1,
+   "fabricId": "cream"
+  }
+ ],
+ "locked": false
+}

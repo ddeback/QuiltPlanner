@@ -1,0 +1,12 @@
+# Task 1.9: the v0.7.0 fixtures opened through the upgrade (design §12.3), compared with the base (v0.7.1).
+#
+# A block that becomes ordinary pieces prints its templates' grain arrow along the quilt, not along the block, as after
+# Unlink (§12.3's one exception): turned30's b5, at each of the nine points.
+fixtures/turned30/*/templates.html contains-only:class="tpl-grain"|No grain arrow
+#
+# The plain blocks, setting triangles and sashing a grid adopts are laid on layout shapes (§7.6), so their pieces'
+# shapeId names the layout shape in place of the library shape v0.7.0 cut them from. Nothing else of theirs changes
+# (place, turn, fabric, print placement, outline), and no guide, template, yardage or canvas differs.
+fixtures/alternate/pieces.json contains-only:^ *"shapeId": "(shp_zfk4dwqp5gn|lay:rectangle:6x6)",$
+fixtures/onpoint/pieces.json contains-only:^ *"shapeId": "(shp_fqpf6nep5gy|shp_yt057k0p5gy|lay:qst:8\.4853|lay:hst:4\.2426)",$
+fixtures/sashed/pieces.json contains-only:^ *"shapeId": "(shp_hel3m51p5ha|sq2|lay:rectangle:6x2|lay:square:2)",$
