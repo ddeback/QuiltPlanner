@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- Sped up bulk loose-piece edits in `Q.quiltEdits` (`js/quilt-edits.js`) by adding a mutable-field fast path in `isUnchanged`, standard-order literal copying in `withoutOrigin`, single-pass partitioning with loose-only short-circuits in `piecesChange`/`editPieces`, and a single-pass plain loose-centre path for `assignFabric` and `moveBy`.
+
+### Fixed
+
+- Widened `.pane-basic`'s side column in `css/styles.css` (`300px` → `320px`) so the Shape Builder's `#basic-strip` line stays single-line under wider sans-serif fallbacks such as DejaVu Sans, and added a DejaVu Sans height guard to `tests/browser/sections/angled_shapes.py`.
+
 ## [0.7.4] - 2026-12-19
 
 ### Changed

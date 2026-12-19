@@ -343,7 +343,7 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 5px; }
 }
 
 /* shape builder */
-.pane-basic { display: grid; grid-template-columns: 1fr 300px; gap: 20px; height: 100%; }
+.pane-basic { display: grid; grid-template-columns: 1fr 320px; gap: 20px; height: 100%; }
 .type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start; overflow: auto; padding: 2px; }
 .type-btn {
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 8px;

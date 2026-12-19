@@ -93,6 +93,9 @@ STRIP_LINE = """() => { const n = document.querySelector('#basic-strip');
 FIRST_BOX_TOP = "() => document.querySelector('#param-form input, #param-form select').getBoundingClientRect().top"
 DESCRIBED_BY = """() => [...document.querySelectorAll('#param-form input, #param-form select')]
   .map((c) => c.getAttribute('aria-describedby'))"""
+SET_FONT = """(value) => { const s = document.documentElement.style, prev = s.getPropertyValue('--font');
+  if (value) s.setProperty('--font', value); else s.removeProperty('--font');
+  return prev; }"""
 STRIP_SIDE_3 = "Cut from 2⅝″ strips (¼″ seam allowance)"
 STRIP_SIDE_2 = "Cut from 2″ strips (¼″ seam allowance) — an odd size: it finishes a little larger than drawn"
 HALF_HEXAGON_ROW = "1 half hexagon (60°), finish 2″ on the short sides, 4″ on the long side"
@@ -287,6 +290,22 @@ def strip_line(run):
     run.check("strip line: each size box and the Angle choice points at it with aria-describedby",
               described_diamond == ["basic-strip", "basic-strip"] and described_square == ["basic-strip"],
               diamond=described_diamond, square=described_square)
+
+    prev_font = run.js(SET_FONT, '"DejaVu Sans", sans-serif')
+    try:
+        dejavu_empty = run.js(STRIP_LINE)
+        choose_tile(run, "angleDiamond")
+        set_angle(run, 45)
+        set_side(run, "3")
+        dejavu_side_3 = run.js(STRIP_LINE)
+    finally:
+        run.js(SET_FONT, prev_font)
+    dejavu_heights = [r and r["height"] for r in (dejavu_empty, dejavu_side_3)]
+    run.check("strip line (guard): empty and one-line heights match under DejaVu Sans",
+              None not in dejavu_heights and dejavu_heights[0] > 0
+              and (dejavu_empty or {}).get("text") == "" and (dejavu_side_3 or {}).get("text") == STRIP_SIDE_3
+              and abs(dejavu_heights[0] - dejavu_heights[1]) < 0.5,
+              heights=dejavu_heights, text=dejavu_side_3 and dejavu_side_3["text"])
 
     choose_tile(run, "angleDiamond")
     set_angle(run, 45)

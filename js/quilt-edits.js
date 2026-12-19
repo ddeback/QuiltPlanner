@@ -254,6 +254,30 @@
     return (piece) => wanted.has(piece.id);
   }
 
+  // The pieces of `pieces` whose id is in `ids`, in `pieces`'s order. Matches pieces.filter(isOneOf(ids)) while
+  // skipping Set allocation and hashing for one selected piece or every piece selected in drawing order (Ctrl+A).
+  function selectPieces(pieces, ids) {
+    if (Array.isArray(ids)) {
+      const n = ids.length;
+      if (n === 0) return [];
+      if (n === 1 && typeof ids[0] === 'string') {
+        const target = ids[0], out = [];
+        for (let i = 0; i < pieces.length; i++) if (pieces[i].id === target) out.push(pieces[i]);
+        return out;
+      }
+      if (n === pieces.length) {
+        let allMatch = true;
+        for (let i = 0; i < n; i++) {
+          if (pieces[i].id !== ids[i]) { allMatch = false; break; }
+        }
+        if (allMatch) return pieces.slice();
+      }
+    }
+    const wanted = new Set(ids), out = [];
+    for (let i = 0; i < pieces.length; i++) if (wanted.has(pieces[i].id)) out.push(pieces[i]);
+    return out;
+  }
+
   // The box around the pieces' outlines; null when the library holds none of their shapes.
   function boxOf(shapes, pieces) {
     const shapeById = new Map(shapes.map((s) => [s.id, s]));
@@ -619,7 +643,40 @@
   const LAID_REFUSALS = new Map([[STRIP, SASHING_STAYS], [CORNERSTONE, SASHING_STAYS], [PLAIN, BLOCKS_LAY], [TRIANGLE, BLOCKS_LAY], [BORDER, BORDER_STAYS]]);
   const PIECED = 'pieced';
 
-  const withoutOrigin = ({ origin, ...stored }) => stored;
+  // The own keys of a view piece laid from a stored loose or cell piece, in standard order (origin first, as Q.layout
+  // lays it, with optional fill last). Matching this order lets withoutOrigin and bulk loose edits copy via an object
+  // literal instead of rest destructuring while keeping exact key presence and key order (which Q.store's layout lock
+  // serialises).
+  const VIEW_PIECE_KEYS = ['origin', 'id', 'shapeId', 'x', 'y', 'rotation', 'flipX', 'flipY', 'scale', 'fabricId', 'fill'];
+
+  function standardViewKeyCount(piece) {
+    let i = 0;
+    for (const key in piece) {
+      if (key !== VIEW_PIECE_KEYS[i]) return 0;
+      i++;
+    }
+    return i === 10 || i === 11 ? i : 0;
+  }
+
+  function withoutOrigin(piece) {
+    const k = standardViewKeyCount(piece);
+    if (k === 10) {
+      return {
+        id: piece.id, shapeId: piece.shapeId, x: piece.x, y: piece.y,
+        rotation: piece.rotation, flipX: piece.flipX, flipY: piece.flipY,
+        scale: piece.scale, fabricId: piece.fabricId,
+      };
+    }
+    if (k === 11) {
+      return {
+        id: piece.id, shapeId: piece.shapeId, x: piece.x, y: piece.y,
+        rotation: piece.rotation, flipX: piece.flipX, flipY: piece.flipY,
+        scale: piece.scale, fabricId: piece.fabricId, fill: piece.fill,
+      };
+    }
+    const { origin, ...stored } = piece;
+    return stored;
+  }
   const isSlot = (piece) => LAID_REFUSALS.has(piece.origin.kind);
 
   // The words refusing this laid piece, when the edit was given these view pieces.
@@ -768,6 +825,31 @@
     };
   }
 
+  // Replaces each loose piece in `kept` whose id appears in `looseEdited` via writtenLoose. When every kept piece is
+  // edited in the same order (e.g. Ctrl+A on an un-reordered 57,600-piece quilt), writes directly without a Map.
+  function replaceLoosePieces(layout, kept, looseEdited) {
+    const n = kept.length;
+    if (looseEdited.length === n) {
+      let aligned = true;
+      for (let i = 0; i < n; i++) {
+        if (kept[i].id !== looseEdited[i].id) { aligned = false; break; }
+      }
+      if (aligned) {
+        const out = new Array(n);
+        for (let i = 0; i < n; i++) out[i] = writtenLoose(layout, kept[i], looseEdited[i]);
+        return out;
+      }
+    }
+    const replacement = new Map();
+    for (let i = 0; i < looseEdited.length; i++) replacement.set(looseEdited[i].id, looseEdited[i]);
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = kept[i], next = replacement.get(p.id);
+      out[i] = next ? writtenLoose(layout, p, next) : p;
+    }
+    return out;
+  }
+
   // Pure: the change writing `edited`, view pieces an edit has changed, back where the tree keeps them, and taking the
   // pieces of removedIds off the quilt; an id the quilt does not hold is passed over, and with nothing left the tree
   // stays. givenIds are the ids the edit was given, edited's by default: a copy given whole is edited whole, whatever
@@ -780,33 +862,111 @@
   //     four strips of a border may go together; slotRefusal refuses the rest, before anything else is looked at. Sashing
   //     taken off closes its gaps (Q.borders.gapsClosed), and a border's strips taken off take the border away.
   // What goes leaves the drawing order, and so does all a grid lays when withoutEmptyNodes takes it away.
-  function piecesChange(state, edited, removedIds, givenIds = edited.map((p) => p.id)) {
-    const removed = removedIds.length ? state.pieces.filter(isOneOf(removedIds)) : [];
+  function applyPiecesChange(state, edited, removedIds, getGivenIds) {
+    const removed = removedIds.length ? selectPieces(state.pieces, removedIds) : [];
     if (!edited.length && !removed.length) return changeWith(state, {});
-    const laidEdited = edited.filter((p) => p.origin.kind !== LOOSE && p.origin.kind !== CELL);
-    const beforeOf = laidEdited.length ? new Map(state.pieces.filter(isOneOf(laidEdited.map((p) => p.id))).map((p) => [p.id, p])) : new Map();
-    const touchedIds = givenIds.concat(removedIds);
-    const slotsRefused = slotRefusal(state, { edited: edited.filter(isSlot), removed: removed.filter(isSlot), beforeOf, givenIds: touchedIds });
-    if (slotsRefused) return slotsRefused;
-    const ofKind = (pieces, kind) => pieces.filter((p) => p.origin.kind === kind);
-    const gone = new Set(removed.filter((p) => p.origin.kind !== PART).map((p) => p.id));
-    const grids = writtenGrids(state, edited, removed, beforeOf);
-    const given = new Set(touchedIds);
-    const copies = Q.blocks.editedCopies(state, {
-      grids, edited: ofKind(edited, PART), removed: ofKind(removed, PART), beforeOf, isGiven: (id) => given.has(id),
-    });
-    if (!copies.ok) return copies;
-    const tidy = withoutEmptyNodes(copies.blocks, copies.grids);
-    for (const id of copies.gone.concat(tidy.gone)) gone.add(id);
+    const looseEdited = [], laidEdited = [], editedSlots = [], editedGridPieces = [], editedParts = [], editedBorders = [];
+    for (let i = 0; i < edited.length; i++) {
+      const p = edited[i], kind = p.origin.kind;
+      if (kind === LOOSE) {
+        looseEdited.push(p);
+      } else if (kind === CELL) {
+        editedGridPieces.push(p);
+      } else {
+        laidEdited.push(p);
+        if (kind === PART) {
+          editedParts.push(p);
+        } else if (LAID_REFUSALS.has(kind)) {
+          editedSlots.push(p);
+          if (kind === BORDER) editedBorders.push(p);
+          else editedGridPieces.push(p);
+        }
+      }
+    }
+    let gone = null;
+    const removedSlots = [], removedGridPieces = [], removedParts = [], removedBorders = [];
+    if (removed.length) {
+      gone = new Set();
+      for (let i = 0; i < removed.length; i++) {
+        const p = removed[i], kind = p.origin.kind;
+        if (kind !== PART) gone.add(p.id);
+        if (kind === PART) {
+          removedParts.push(p);
+        } else if (kind === CELL) {
+          removedGridPieces.push(p);
+        } else if (LAID_REFUSALS.has(kind)) {
+          removedSlots.push(p);
+          if (kind === BORDER) removedBorders.push(p);
+          else removedGridPieces.push(p);
+        }
+      }
+    }
+    let beforeOf = null;
+    if (laidEdited.length) {
+      beforeOf = new Map();
+      if (laidEdited.length === 1 && typeof laidEdited[0].id === 'string') {
+        const target = laidEdited[0].id;
+        for (let i = 0; i < state.pieces.length; i++) {
+          const p = state.pieces[i];
+          if (p.id === target) beforeOf.set(target, p);
+        }
+      } else {
+        const laidIds = new Set();
+        for (let i = 0; i < laidEdited.length; i++) laidIds.add(laidEdited[i].id);
+        for (let i = 0; i < state.pieces.length; i++) {
+          const p = state.pieces[i];
+          if (laidIds.has(p.id)) beforeOf.set(p.id, p);
+        }
+      }
+    }
+    let touchedIds = null;
+    if (editedSlots.length || removedSlots.length) {
+      touchedIds = getGivenIds().concat(removedIds);
+      const slotsRefused = slotRefusal(state, { edited: editedSlots, removed: removedSlots, beforeOf, givenIds: touchedIds });
+      if (slotsRefused) return slotsRefused;
+    }
     const { centre } = state.layout;
-    const replacement = new Map(ofKind(edited, LOOSE).map((p) => [p.id, p]));
-    const kept = gone.size ? centre.pieces.filter((p) => !gone.has(p.id)) : centre.pieces;
-    const pieces = replacement.size ? kept.map((p) => (replacement.has(p.id) ? writtenLoose(state.layout, p, replacement.get(p.id)) : p)) : kept;
-    const order = gone.size ? state.order.filter((id) => !gone.has(id)) : state.order;
+    const grids = editedGridPieces.length || removedGridPieces.length
+      ? writtenGrids(state, editedGridPieces, removedGridPieces, beforeOf)
+      : centre.grids;
+    let blocks = state.blocks, afterGrids = grids, copiesGone = null;
+    if (editedParts.length || removedParts.length) {
+      if (!touchedIds) touchedIds = getGivenIds().concat(removedIds);
+      const given = new Set(touchedIds);
+      const copies = Q.blocks.editedCopies(state, {
+        grids, edited: editedParts, removed: removedParts, beforeOf, isGiven: (id) => given.has(id),
+      });
+      if (!copies.ok) return copies;
+      blocks = copies.blocks;
+      afterGrids = copies.grids;
+      copiesGone = copies.gone;
+    }
+    const tidy = blocks.length || afterGrids.length
+      ? withoutEmptyNodes(blocks, afterGrids)
+      : { blocks, grids: afterGrids, gone: null };
+    if (copiesGone && copiesGone.length) {
+      if (!gone) gone = new Set();
+      for (let i = 0; i < copiesGone.length; i++) gone.add(copiesGone[i]);
+    }
+    if (tidy.gone && tidy.gone.length) {
+      if (!gone) gone = new Set();
+      for (let i = 0; i < tidy.gone.length; i++) gone.add(tidy.gone[i]);
+    }
+    const hasGone = Boolean(gone && gone.size);
+    const kept = hasGone ? centre.pieces.filter((p) => !gone.has(p.id)) : centre.pieces;
+    const pieces = looseEdited.length ? replaceLoosePieces(state.layout, kept, looseEdited) : kept;
+    const order = hasGone ? state.order.filter((id) => !gone.has(id)) : state.order;
     const written = pieces === centre.pieces && tidy.grids === centre.grids ? centre : { ...centre, pieces, grids: tidy.grids };
-    const borders = writtenBorders(state.layout.borders, edited.filter(isSlot), removed.filter(isSlot), beforeOf);
-    const layout = { ...state.layout, centre: Q.borders.gapsClosed(state, written), borders };
+    const borders = editedBorders.length || removedBorders.length
+      ? writtenBorders(state.layout.borders, editedBorders, removedBorders, beforeOf)
+      : state.layout.borders;
+    const closedCentre = written.grids === centre.grids ? written : Q.borders.gapsClosed(state, written);
+    const layout = { ...state.layout, centre: closedCentre, borders };
     return changeWith(state, { tree: { blocks: tidy.blocks, layout, order } });
+  }
+
+  function piecesChange(state, edited, removedIds, givenIds) {
+    return applyPiecesChange(state, edited, removedIds, givenIds === undefined ? () => edited.map((p) => p.id) : () => givenIds);
   }
 
   // A loose view piece written over the piece the centre stores: the view lays the centre inside the borders, so a place
@@ -848,11 +1008,24 @@
   }
 
   // True when `edited` holds the same fields as `given`, each with the same value; an object such as `fill` counts as
-  // the same only when it is the same object.
+  // the same only when it is the same object. Checks mutable piece fields first to avoid Object.keys allocations when
+  // an edit changed a piece.
   function isUnchanged(edited, given) {
+    if (
+      edited.fabricId !== given.fabricId ||
+      edited.x !== given.x ||
+      edited.y !== given.y ||
+      edited.rotation !== given.rotation ||
+      edited.scale !== given.scale ||
+      edited.flipX !== given.flipX ||
+      edited.flipY !== given.flipY ||
+      edited.fill !== given.fill
+    ) {
+      return false;
+    }
     const keys = Object.keys(edited);
     return (
-      keys.every((k) => Object.prototype.hasOwnProperty.call(given, k) && edited[k] === given[k]) &&
+      keys.every((k) => hasOwn(given, k) && edited[k] === given[k]) &&
       keys.length === Object.keys(given).length
     );
   }
@@ -864,11 +1037,16 @@
   // told every piece given, changed or not: a linked block given whole is edited whole. A caller editing only part of
   // the selection passes the whole of it as selectedIds, which a refusal's words read.
   function editPieces(state, ids, edit, selectedIds) {
-    const given = state.pieces.filter(isOneOf(ids));
+    const given = selectPieces(state.pieces, ids);
     const edited = given.length ? edit(given) : null;
     if (!edited) return changeWith(state, {});
-    const changed = edited.filter((p, i) => p !== given[i] && !isUnchanged(p, given[i]));
-    return piecesChange(state, changed, [], selectedIds || given.map((p) => p.id));
+    const changed = [];
+    for (let i = 0; i < edited.length; i++) {
+      const p = edited[i];
+      if (p !== given[i] && !isUnchanged(p, given[i])) changed.push(p);
+    }
+    if (!changed.length) return changeWith(state, {});
+    return applyPiecesChange(state, changed, [], selectedIds ? () => selectedIds : () => given.map((p) => p.id));
   }
 
   // As editPieces, edit also given the box around the given pieces. Pieces with no box (the library holds none of
@@ -892,10 +1070,86 @@
     return pieces.map((p) => ({ ...p, ...placeOf(p), rotation: Q.geo.normAngle(-(p.rotation || 0)) }));
   }
 
+  // True when every piece in `state` is a loose piece stored in centre.pieces in the exact same order, with no blocks,
+  // grids or borders. Lets bulk edits write centre.pieces in one pass without allocating intermediate view copies.
+  function isPlainLooseCentre(state) {
+    const { centre, borders } = state.layout;
+    if (state.blocks.length || centre.grids.length || borders.length) return false;
+    const view = state.pieces, stored = centre.pieces;
+    if (view.length !== stored.length) return false;
+    for (let i = 0; i < view.length; i++) {
+      if (view[i].origin.kind !== LOOSE || view[i].id !== stored[i].id) return false;
+    }
+    return true;
+  }
+
+  // Single-pass edit for a plain loose centre: calls `editOne(viewPiece)` on each selected piece, expecting null when
+  // unchanged or the new stored piece (without `origin`) when changed. Returns null when `state` is not a plain loose
+  // centre so the caller falls back to editPieces.
+  function editPlainLooseCentre(state, ids, editOne, extra) {
+    if (!isPlainLooseCentre(state)) return null;
+    const view = state.pieces, stored = state.layout.centre.pieces, n = view.length;
+    if (!n || (Array.isArray(ids) && !ids.length)) return changeWith(state, extra || {});
+    let allSelected = false, singleId = null, wanted = null;
+    if (Array.isArray(ids)) {
+      if (ids.length === 1 && typeof ids[0] === 'string') {
+        singleId = ids[0];
+      } else if (ids.length === n) {
+        allSelected = true;
+        for (let i = 0; i < n; i++) {
+          if (view[i].id !== ids[i]) { allSelected = false; break; }
+        }
+      }
+    }
+    if (!allSelected && singleId === null) wanted = new Set(ids);
+    const out = new Array(n);
+    let changed = false;
+    for (let i = 0; i < n; i++) {
+      const v = view[i];
+      if (!allSelected && (singleId !== null ? v.id !== singleId : !wanted.has(v.id))) {
+        out[i] = stored[i];
+        continue;
+      }
+      const next = editOne(v);
+      if (next === null) {
+        out[i] = stored[i];
+      } else {
+        changed = true;
+        out[i] = next;
+      }
+    }
+    if (!changed) return changeWith(state, extra || {});
+    const { centre } = state.layout;
+    const layout = { ...state.layout, centre: { ...centre, pieces: out }, borders: state.layout.borders };
+    return changeWith(state, { tree: { blocks: state.blocks, layout, order: state.order }, ...(extra || {}) });
+  }
+
   // Pure: the given pieces moved by (dx, dy). A grid whose every piece is given moves whole (design §9.1): its left and
   // top change and the centre grows to take it in, refused past the quilt's largest size. The other pieces move as
   // piecesChange writes them.
   function moveBy(state, ids, dx, dy) {
+    const direct = editPlainLooseCentre(state, ids, (v) => {
+      const nx = Q.geo.round(v.x + dx), ny = Q.geo.round(v.y + dy);
+      if (nx === v.x && ny === v.y) return null;
+      const k = standardViewKeyCount(v);
+      if (k === 10) {
+        return {
+          id: v.id, shapeId: v.shapeId, x: nx, y: ny,
+          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
+          scale: v.scale, fabricId: v.fabricId,
+        };
+      }
+      if (k === 11) {
+        return {
+          id: v.id, shapeId: v.shapeId, x: nx, y: ny,
+          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
+          scale: v.scale, fabricId: v.fabricId, fill: v.fill,
+        };
+      }
+      const { origin, ...rest } = v;
+      return { ...rest, x: nx, y: ny };
+    });
+    if (direct) return direct;
     const whole = wholeGridIds(state, ids);
     if (!whole.size) return editPieces(state, ids, (given) => movePieces(given, dx, dy));
     const change = editPieces(state, idsOutside(state, ids, whole), (given) => movePieces(given, dx, dy), ids);
@@ -962,7 +1216,29 @@
   // and a stored one the open check refuses stops the quilt opening.
   function assignFabric(state, ids, fabricId) {
     const held = fabricId === null || state.fabrics.some((f) => f.id === fabricId);
-    return editFabricOf(state, held ? ids : [], (p) => (p.fabricId === fabricId ? p : { ...p, fabricId }));
+    if (!held) return { ...changeWith(state, {}), layout: false };
+    const direct = editPlainLooseCentre(state, ids, (v) => {
+      if (v.fabricId === fabricId) return null;
+      const k = standardViewKeyCount(v);
+      if (k === 10) {
+        return {
+          id: v.id, shapeId: v.shapeId, x: v.x, y: v.y,
+          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
+          scale: v.scale, fabricId,
+        };
+      }
+      if (k === 11) {
+        return {
+          id: v.id, shapeId: v.shapeId, x: v.x, y: v.y,
+          rotation: v.rotation, flipX: v.flipX, flipY: v.flipY,
+          scale: v.scale, fabricId, fill: v.fill,
+        };
+      }
+      const { origin, ...rest } = v;
+      return { ...rest, fabricId };
+    }, { layout: false });
+    if (direct) return direct;
+    return editFabricOf(state, ids, (p) => (p.fabricId === fabricId ? p : { ...p, fabricId }));
   }
 
   // Pure: the print placement of each given piece, and of the same part of every copy of a linked block it is a part of,
