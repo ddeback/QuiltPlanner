@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-19
+
 ### Changed
 
 - Strip-end sharing (`Q.yardage`, `Q.cuttingPage`) now packs up to 3 smaller taking rows across wide leftover strip tails (First-Fit Decreasing) instead of stopping after the first taker, while keeping single-taker row data, wording, and golden snapshots unchanged.
@@ -384,7 +386,8 @@ The first numbered version.
 
 - Opening a `.quilt` file can no longer run script.
 
-[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.0...v0.7.1
