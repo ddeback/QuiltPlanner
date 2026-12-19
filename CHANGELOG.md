@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-19
+
 ### Added
 
 - Five new sample quilts (13 total, all using default solid fabrics with zero guide warnings): Half Log Cabin (turned 2×2 nested squares from 2½″-wide strips, fits a jelly roll), Pinwheel (4×4 at 10″, pure HSTs, 8 exact 8-at-a-time sets), Hunter's Star (turned two-colour 8-point stars, 16 exact 8-at-a-time sets), Card Trick (4×4, 16 three-fabric hourglasses and 64 HST pairs with 0 spare under Sew first), and Irish Chain On Point (45° setting with trimmed side and corner setting triangles).
@@ -411,7 +413,8 @@ The first numbered version.
 
 - Opening a `.quilt` file can no longer run script.
 
-[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.1...v0.7.2
