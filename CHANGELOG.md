@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-19
+
 ### Changed
 
 - Updated the brand identity to the Gee's Bend Cut-Cloth Geometry mark (`icons/icon.svg`, regenerated `icons/icon-192.png`, `icons/icon-512.png`, and `icons/apple-touch-icon.png`, inline favicon, and topbar `.logo`), refreshed `.github/screenshot.png`, aligned `manifest.webmanifest` (`theme_color` `#7d343b`, `background_color` `#f4f1eb`), updated `css/styles.css` accent/surface tokens to raw-linen `#f4f1eb`, slate-charcoal `#222428`, and rust-plum `#7d343b` (8.65:1 AAA on white; 7.26:1 AAA on `--accent-soft`), tightened `--faint` to `#6d6962` (5.46:1 AA on white), and documented the tokens in `DESIGN.md`.
@@ -423,7 +425,8 @@ The first numbered version.
 
 - Opening a `.quilt` file can no longer run script.
 
-[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.3...v0.7.4
