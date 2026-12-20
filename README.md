@@ -308,3 +308,15 @@ version changed; anywhere else it says *Version dev*.
 
 Quilt Designer is a fork of [IllusiveBagel/QuiltPlanner](https://github.com/IllusiveBagel/QuiltPlanner),
 with thanks to its author for the project it grew from.
+
+## License
+
+Copyright © 2026 ddeback.
+
+Additions and modifications in this fork (from commit `8efaf5a` onward) are licensed under the
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). Anyone may use, host, modify, and
+redistribute the software under the terms of AGPL-3.0, including the requirement to make complete
+source code available under AGPL-3.0 for any modified or hosted derivative.
+
+Original upstream commits (`aba2855` through `565883e`) are copyright IllusiveBagel and remain
+subject to their original author's copyright and license terms.

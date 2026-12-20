@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Added the GNU Affero General Public License v3.0 (`LICENSE`) and a `## License` notice in `README.md` covering fork contributions while noting original upstream authorship.
+
 ## [0.7.5] - 2026-12-19
 
 ### Added
