@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-20T02:01:25Z",
+  "title": "Design System: Quilt Designer",
+  "seededFrom": "seed:a68b76e5dab27d67",
+  "extensions": {
+    "colorMeta": {
+      "rust-plum": {
+        "role": "primary",
+        "displayName": "Rust-Plum",
+        "canonical": "#7d343b",
+        "tonalRamp": [
+          "#2d1114",
+          "#461b20",
+          "#63282e",
+          "#7d343b",
+          "#9f5259",
+          "#c27d83",
+          "#e2b8bc",
+          "#f2e9ea"
+        ]
+      },
+      "rust-plum-deep": {
+        "role": "primary",
+        "displayName": "Deep Rust-Plum",
+        "canonical": "#63282e",
+        "tonalRamp": [
+          "#210c0f",
+          "#381519",
+          "#4f1f24",
+          "#63282e",
+          "#813d44",
+          "#a4646b",
+          "#caa0a4",
+          "#ead7d9"
+        ]
+      },
+      "rust-plum-wash": {
+        "role": "primary",
+        "displayName": "Rust-Plum Wash",
+        "canonical": "#f2e9ea",
+        "tonalRamp": [
+          "#3b2528",
+          "#57393d",
+          "#745055",
+          "#946d72",
+          "#b59094",
+          "#d1b5b8",
+          "#e5cfd1",
+          "#f2e9ea"
+        ]
+      },
+      "raw-linen": {
+        "role": "neutral",
+        "displayName": "Raw Linen",
+        "canonical": "#f4f1eb",
+        "tonalRamp": [
+          "#2c2a26",
+          "#47443d",
+          "#646057",
+          "#847e73",
+          "#a59f94",
+          "#c5c0b6",
+          "#e0dcd3",
+          "#f4f1eb"
+        ]
+      },
+      "studio-white": {
+        "role": "neutral",
+        "displayName": "Studio White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#222428",
+          "#42454b",
+          "#646870",
+          "#868b94",
+          "#a9aeb6",
+          "#ccd0d6",
+          "#e6e8ec",
+          "#ffffff"
+        ]
+      },
+      "warm-paper": {
+        "role": "neutral",
+        "displayName": "Warm Paper",
+        "canonical": "#faf8f5",
+        "tonalRamp": [
+          "#2e2c28",
+          "#4a4640",
+          "#68635b",
+          "#888279",
+          "#a9a39b",
+          "#cac5be",
+          "#e5e1db",
+          "#faf8f5"
+        ]
+      },
+      "hairline-linen": {
+        "role": "neutral",
+        "displayName": "Hairline Linen",
+        "canonical": "#e6e1d7",
+        "tonalRamp": [
+          "#292622",
+          "#433f38",
+          "#605a50",
+          "#7f786c",
+          "#9e978b",
+          "#bdb7ac",
+          "#d5d0c6",
+          "#e6e1d7"
+        ]
+      },
+      "border-linen": {
+        "role": "neutral",
+        "displayName": "Border Linen",
+        "canonical": "#d5cfc3",
+        "tonalRamp": [
+          "#26241f",
+          "#3f3b34",
+          "#5b554b",
+          "#787164",
+          "#968f82",
+          "#b3aca0",
+          "#c8c2b7",
+          "#d5cfc3"
+        ]
+      },
+      "slate-charcoal": {
+        "role": "neutral",
+        "displayName": "Slate Charcoal",
+        "canonical": "#222428",
+        "tonalRamp": [
+          "#111214",
+          "#222428",
+          "#393c42",
+          "#535760",
+          "#707580",
+          "#9196a0",
+          "#bcc0c7",
+          "#e6e8eb"
+        ]
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#64615b",
+        "tonalRamp": [
+          "#1e1d1b",
+          "#353330",
+          "#4d4b46",
+          "#64615b",
+          "#827f78",
+          "#a29f98",
+          "#c8c5be",
+          "#eae8e4"
+        ]
+      },
+      "faint-ink": {
+        "role": "neutral",
+        "displayName": "Faint Ink",
+        "canonical": "#6d6962",
+        "tonalRamp": [
+          "#211f1d",
+          "#393632",
+          "#534f4a",
+          "#6d6962",
+          "#8b8780",
+          "#aaa69f",
+          "#cecbc5",
+          "#eceae6"
+        ]
+      },
+      "select-cobalt": {
+        "role": "tertiary",
+        "displayName": "Select Cobalt",
+        "canonical": "#2f6fed",
+        "tonalRamp": [
+          "#0f2554",
+          "#183c85",
+          "#2255b8",
+          "#2f6fed",
+          "#588cf1",
+          "#85abF5",
+          "#b6ccf9",
+          "#e5eeff"
+        ]
+      },
+      "danger-crimson": {
+        "role": "tertiary",
+        "displayName": "Danger Crimson",
+        "canonical": "#c8372d",
+        "tonalRamp": [
+          "#3f110e",
+          "#661b16",
+          "#962821",
+          "#c8372d",
+          "#d85f56",
+          "#e58982",
+          "#f2bbb7",
+          "#fdf0ef"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Topbar project name input and panel/dialog headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Workspace controls, inspector fields, and dialog copy."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase inspector section captions and cutting-guide column headers."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-sm",
+        "value": "0 1px 2px rgba(31, 28, 25, 0.06)",
+        "purpose": "Buttons and active segmented controls."
+      },
+      {
+        "name": "shadow",
+        "value": "0 4px 16px rgba(31, 28, 25, 0.08), 0 1px 3px rgba(31, 28, 25, 0.06)",
+        "purpose": "Floating canvas zoom/tool bars and sample notice."
+      },
+      {
+        "name": "shadow-lg",
+        "value": "0 24px 64px rgba(31, 28, 25, 0.18), 0 4px 12px rgba(31, 28, 25, 0.08)",
+        "purpose": "Modal dialogs."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ui-snap",
+        "value": "0.12s",
+        "purpose": "Hover and toggle transitions on background, border-color, color, and box-shadow."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "760px"
+      },
+      {
+        "name": "compact",
+        "value": "860px"
+      },
+      {
+        "name": "narrow",
+        "value": "1100px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action such as Export or Save inside topbar and dialogs.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Export</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid #7d343b; border-radius: 7px; background: #7d343b; color: #ffffff; font: 500 14px/1 ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: background 0.12s, border-color 0.12s; } .ds-btn-primary:hover { background: #63282e; border-color: #63282e; } .ds-btn-primary:active { transform: translateY(0.5px); } .ds-btn-primary:focus-visible { outline: 2px solid #2f6fed; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral action such as Import pattern, Print, or Cutting guide.",
+      "html": "<button class=\"ds-btn-sec\" type=\"button\">Cutting guide</button>",
+      "css": ".ds-btn-sec { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid #d5cfc3; border-radius: 7px; background: #ffffff; color: #222428; font: 500 14px/1 ui-sans-serif, system-ui, sans-serif; box-shadow: 0 1px 2px rgba(31,28,25,0.06); cursor: pointer; transition: background 0.12s, border-color 0.12s; } .ds-btn-sec:hover { background: #faf8f5; border-color: #cbc4b8; } .ds-btn-sec:active { transform: translateY(0.5px); } .ds-btn-sec:focus-visible { outline: 2px solid #2f6fed; outline-offset: 2px; }"
+    },
+    {
+      "name": "Active Toggle Button",
+      "kind": "button",
+      "refersTo": "toggle-active",
+      "description": "Canvas toolbar toggle when enabled (grid, snap, value view).",
+      "html": "<button class=\"ds-toggle-on\" type=\"button\" aria-pressed=\"true\" aria-label=\"Grid\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18M3 15h18M9 3v18M15 3v18\"/></svg></button>",
+      "css": ".ds-toggle-on { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 7px; background: #f2e9ea; color: #7d343b; cursor: pointer; transition: background 0.12s, color 0.12s; } .ds-toggle-on:hover { background: #e8d9db; } .ds-toggle-on:focus-visible { outline: 2px solid #2f6fed; outline-offset: 2px; }"
+    },
+    {
+      "name": "Topbar Brand Mark",
+      "kind": "nav",
+      "refersTo": "topbar",
+      "description": "Top bar showing the Gee's Bend Cut-Cloth Geometry emblem and editable quilt name.",
+      "html": "<header class=\"ds-topbar\"><span class=\"ds-logo\"><svg width=\"30\" height=\"30\" viewBox=\"0 0 32 32\"><rect width=\"32\" height=\"32\" rx=\"6\" fill=\"#222428\"/><path d=\"M5 5.75h20.5v5.5H11v14.5H5z\" fill=\"#eae5da\"/><path d=\"M27 11.25v15H12v-5h9.5v-10z\" fill=\"#3b5875\"/><rect x=\"12.5\" y=\"12.75\" width=\"7.2\" height=\"7.2\" fill=\"#7d343b\"/></svg></span><input class=\"ds-title\" value=\"Untitled quilt\" aria-label=\"Quilt name\"></header>",
+      "css": ".ds-topbar { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 12px 0 14px; background: #ffffff; border-bottom: 1px solid #e6e1d7; } .ds-logo { flex: none; display: block; line-height: 0; } .ds-title { border: 1px solid transparent; border-radius: 7px; background: transparent; color: #222428; font: 600 15px/1.4 ui-sans-serif, system-ui, sans-serif; padding: 5px 8px; } .ds-title:hover { border-color: #e6e1d7; } .ds-title:focus-visible { outline: 2px solid #2f6fed; outline-offset: 1px; border-color: #2f6fed; }"
+    },
+    {
+      "name": "Quilt Dimension Input",
+      "kind": "input",
+      "description": "Numeric finished-size input with faint unit suffix.",
+      "html": "<div class=\"ds-input-unit\"><input value=\"36\" aria-label=\"Width\"><em>in</em></div>",
+      "css": ".ds-input-unit { display: flex; align-items: center; border: 1px solid #d5cfc3; border-radius: 7px; background: #ffffff; padding: 0 9px; height: 34px; font: 400 14px/1 ui-sans-serif, system-ui, sans-serif; color: #222428; } .ds-input-unit input { flex: 1; border: 0; background: transparent; outline: none; color: inherit; min-width: 0; caret-color: #7d343b; } .ds-input-unit em { font-style: normal; color: #6d6962; font-size: 12px; } .ds-input-unit:focus-within { outline: 2px solid #2f6fed; outline-offset: 1px; }"
+    },
+    {
+      "name": "Shape Library Row",
+      "kind": "custom",
+      "description": "Draggable shape item using soft-plum fill and rust-plum outline.",
+      "html": "<div class=\"ds-shape-row\"><span class=\"ds-thumb\"><svg width=\"40\" height=\"40\" viewBox=\"0 0 24 24\"><path d=\"M3 3h18L3 21z\" fill=\"#e5cfd1\" stroke=\"#7d343b\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></svg></span><div class=\"ds-meta\"><strong>Half-square triangle</strong><span>3&Prime; &times; 3&Prime;</span></div></div>",
+      "css": ".ds-shape-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; border: 1px solid transparent; color: #222428; font: 14px/1.3 ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-shape-row:hover { background: #faf8f5; border-color: #e6e1d7; } .ds-thumb { background: #f5f2ec; border-radius: 8px; padding: 6px; display: grid; place-items: center; } .ds-meta { display: flex; flex-direction: column; } .ds-meta span { color: #64615b; font-size: 12px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Cut-Cloth Cutting Table",
+    "overview": "Gee's Bend housetop emblem on a quiet studio so user fabrics read true. Rejects terracotta-craft defaults and sterile CAD chrome.",
+    "keyCharacteristics": [],
+    "rules": [
+      {
+        "name": "The Neutral Canvas Rule",
+        "body": "Chrome never tints user fabric swatches or quilt photos.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep Quilt Designer exact and ?v=dev / release meta intact."
+    ],
+    "donts": [
+      "Don't add external fonts/CDNs, ES modules, or .logo SVG fill overrides."
+    ]
+  }
+}
