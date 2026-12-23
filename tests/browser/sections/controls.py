@@ -2,7 +2,7 @@
 
 Names are read the way a screen reader gets them: from Chromium's accessibility tree through CDP.
 """
-from sections.shapes import open_shapes_project
+from sections.shapes import open_shapes_project, tile_scrolling
 
 NAME = "controls"
 
@@ -557,3 +557,5 @@ def run(run):
     tablist_aria_and_keys(run)
     dialogs_accessible_names(run, cdp)
     keyboard_focus_visible(run)
+    if run.phone_layout:
+        tile_scrolling(run)

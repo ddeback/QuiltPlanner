@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- **Tests:** Regrouped browser E2E sections from 27 files to 18 domain modules (`builder`, `canvas`, `editing`, `files_and_storage`, `guide_output`, `shapes`), extracted shared `Run.attempt`/`Run.open_dialog_button` helpers in `tests/browser/common.py`, added optional `--jobs N` and automatic stale-output pruning to `tests/browser/run.py`, marked 8 viewport-independent E2E sections `PHONE = False` (moving the 390px picker-scroll check into `controls.py`; 390px drops from 429 checks / 15 sections to 241 checks / 6 sections while keeping all 622 desktop checks), extracted malformed/untrusted-record tests from `tests/store.test.js` into `tests/record-checks.test.js` with `queueMicrotask`-backed `memoryIndexedDB` callbacks, folded `tests/samples.test.js` into `tests/sample-quilts.test.js`, pruned 13 helper meta-tests from `tests/sample-quilt-files.test.js`, and consolidated repetitive matrix tests in `tests/cutting-guide.test.js` and `tests/cut-plan.test.js`.
+
 ## [0.7.7] - 2026-12-19
 
 ### Changed

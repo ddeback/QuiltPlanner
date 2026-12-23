@@ -1,16 +1,25 @@
-"""Section quilt_file_safety: a crafted .quilt file whose colours and ids carry markup opens without running it, and
-markup that gets past the open-time checks is escaped where the canvas and the inspector write it. A file or a stored
-quilt whose shapes or fabrics cannot be drawn opens repaired, says so in a notice that stays, and starts again after a reload. A piece
-placed far off opens put back at 0, and the notice says so. A saved quilt from before the new starting shapes starts with
-the ones it lacks added, once, and the notice says how many."""
+"""Section files_and_storage: .quilt open/repair safety, Import pattern frame drags, and IndexedDB reconnect/upgrade."""
 
 import json
-
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-
 from common import BOOTED
+from sections.canvas import LOG_EVENTS
+from sections.canvas import LOG_POINTER, MIDDLE, POINTER_MOVED_TO, POINTER_UPS_ABOVE
+from sections.shapes import IMPORT_LINE, open_import_with_picture
+from sections.canvas import Fingers
+import atexit
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from io import BytesIO
+from pathlib import Path
 
-NAME = "quilt_file_safety"
+NAME = "files_and_storage"
+PHONE = False
+
+
+# ============================================================ quilt_file_safety
 
 UNREADABLE = "This file holds a piece, shape or fabric that cannot be read."
 
@@ -444,7 +453,7 @@ def format_1_file_refused(run):
               expected=expected, refused=refused, before=before, after=after)
 
 
-def run(run):
+def run_quilt_file_safety(run):
     run.open_app()
     safe_colours(run)
     unreadable_id(run)
@@ -459,3 +468,300 @@ def run(run):
     repaired_and_topped_up(run)
     start_up_notice_leaves_the_quilt_below_it(run)
     escaped_where_written(run)
+
+
+# ============================================================ import_frame
+
+HANDLE = ".import-handle[data-h=br]"
+FRAME_WIDTH = "() => +document.querySelector('.import-frame').getAttribute('width')"
+FRAME_WIDTH_IS = "(w) => +document.querySelector('.import-frame').getAttribute('width') === w"
+SUMMARY_IS = "(text) => document.querySelector('#import-summary').textContent === text"
+SUMMARY_SAYS_PIECES = "() => /pieces/.test(document.querySelector('#import-summary').textContent)"
+BLANK_SUMMARY = "() => { document.querySelector('#import-summary').textContent = ''; }"
+
+# The mouse's pointer capture is let go, as the browser does when it takes the pointer away; the browser then sends
+# lostpointercapture before the next pointer event.
+RELEASE_CAPTURE = """() => { const svg = document.querySelector('#import-svg');
+  for (let id = 0; id < 20; id++) if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id); }"""
+
+# A pointermove with no button down, and a pointerdown on the picture (which is no handle), sent to the dialog's picture.
+MOVE_WITH_NO_BUTTON = """([x, y]) => document.querySelector('#import-svg').dispatchEvent(new PointerEvent('pointermove',
+  { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: x, clientY: y, bubbles: true }))"""
+PRESS_ON_PICTURE = """([x, y]) => document.querySelector('#import-svg image').dispatchEvent(new PointerEvent('pointerdown',
+  { pointerId: 2, pointerType: 'touch', buttons: 1, clientX: x, clientY: y, bubbles: true }))"""
+
+
+def handle_point(run):
+    """A client point on the handle's visible half: the corner handle sits on the picture's corner, and a touch at its
+    very middle lands on the padding outside the picture, where the browser scrolls instead."""
+    run.page.locator(HANDLE).scroll_into_view_if_needed()
+    x, y = run.js(MIDDLE, HANDLE)
+    return [x - 3, y - 3]
+
+
+def mouse_to(run, point, steps=4):
+    """The mouse moves to `point` and the page has seen it there."""
+    run.page.mouse.move(point[0], point[1], steps=steps)
+    run.wait_until(POINTER_MOVED_TO, arg=list(point))
+
+
+def press_handle(run, dx):
+    """The mouse presses the corner handle and moves `dx` pixels, button still down. Returns the handle's start and the
+    width the frame has then; raises when the drag moved nothing, so a check after it cannot pass on a drag that never
+    started."""
+    before = run.js(FRAME_WIDTH)
+    start = handle_point(run)
+    mouse_to(run, start)
+    run.page.mouse.down()
+    mouse_to(run, [start[0] + dx, start[1]])
+    moved = run.js(FRAME_WIDTH)
+    if moved == before:
+        raise AssertionError("press_handle: the frame did not change, so the drag never started")
+    return start, moved
+
+
+def lift_mouse(run):
+    ups = run.js("() => checkPointer.ups")
+    run.page.mouse.up()
+    run.wait_until(POINTER_UPS_ABOVE, arg=ups)
+
+
+def frame_touch_cancel(run, fingers, width, line):
+    start = handle_point(run)
+    fingers.put_down(start)
+    fingers.slide(start, [(-10, 0), (-20, 0)])
+    moved = run.js(FRAME_WIDTH)
+    if moved == width:
+        raise AssertionError("frame_touch_cancel: the frame did not change, so the drag never started")
+    fingers.cancel()
+    run.wait_until(FRAME_WIDTH_IS, arg=width)
+    run.check("import frame: a lost touch partway through a frame drag puts the frame back",
+              run.js(FRAME_WIDTH) == width and run.js(IMPORT_LINE) == line, width=width, moved=moved,
+              after=run.js(FRAME_WIDTH), line=run.js(IMPORT_LINE))
+    return start
+
+
+def mouse_after_cancel(run, start, width):
+    mouse_to(run, [start[0] - 60, start[1] - 40], steps=6)
+    mouse_to(run, [start[0] - 120, start[1] + 30], steps=6)
+    run.check("import frame: a mouse moved over the picture with no button down does not resize the frame",
+              run.js(FRAME_WIDTH) == width, width=width, after=run.js(FRAME_WIDTH))
+
+
+def guard_mouse_drag(run):
+    """Guard: a mouse drag of the handle, released, keeps the new width, and the import is analysed again for it."""
+    start, moved = press_handle(run, -20)
+    run.js(BLANK_SUMMARY)
+    lift_mouse(run)
+    ready = run.wait_until(SUMMARY_SAYS_PIECES)
+    line = run.js(IMPORT_LINE)
+    run.check("import frame: a mouse drag of the handle, released, keeps the new width and the summary line updates",
+              ready and run.js(FRAME_WIDTH) == moved and "pieces" in line["summary"] and not line["disabled"],
+              moved=moved, after=run.js(FRAME_WIDTH), line=line)
+    return start
+
+
+def guard_touch_drag(run, fingers):
+    """Guard: a one-finger drag of the handle, lifted, keeps the new width (pointerup, then lostpointercapture, must not
+    put the frame back), and the import is analysed again for it."""
+    before = run.js(FRAME_WIDTH)
+    start = handle_point(run)
+    fingers.put_down(start)
+    fingers.slide(start, [(-10, 0), (-20, 0)])
+    moved = run.js(FRAME_WIDTH)
+    if moved == before:
+        raise AssertionError("guard_touch_drag: the frame did not change, so the drag never started")
+    run.js(BLANK_SUMMARY)
+    fingers.lift_all()
+    ready = run.wait_until(SUMMARY_SAYS_PIECES)
+    line = run.js(IMPORT_LINE)
+    run.check("import frame: a one-finger touch drag of the handle, lifted, keeps the new width and the summary line updates",
+              ready and run.js(FRAME_WIDTH) == moved and moved != before and "pieces" in line["summary"]
+              and not line["disabled"], before=before, moved=moved, after=run.js(FRAME_WIDTH), line=line)
+
+
+def lost_capture(run, width):
+    start, _ = press_handle(run, -20)
+    run.js(RELEASE_CAPTURE)
+    mouse_to(run, [start[0] - 40, start[1]])  # the pointer event the browser sends lostpointercapture before
+    run.check("import frame: a pointer the browser lets go of partway through a frame drag puts the frame back",
+              run.js(FRAME_WIDTH) == width, width=width, after=run.js(FRAME_WIDTH))
+    lift_mouse(run)
+
+
+def move_with_no_button(run, width):
+    start, _ = press_handle(run, -20)
+    run.js(MOVE_WITH_NO_BUTTON, [start[0] - 60, start[1]])
+    run.check("import frame: a move with no button down ends a frame drag without resizing the frame",
+              run.js(FRAME_WIDTH) == width, width=width, after=run.js(FRAME_WIDTH))
+    lift_mouse(run)
+
+
+def press_elsewhere(run, width):
+    start, _ = press_handle(run, -20)
+    run.js(PRESS_ON_PICTURE, [start[0] - 80, start[1] - 80])
+    mouse_to(run, [start[0] - 40, start[1]])
+    run.check("import frame: a press that lands on the picture ends the frame drag an earlier pointer left",
+              run.js(FRAME_WIDTH) == width, width=width, after=run.js(FRAME_WIDTH))
+    lift_mouse(run)
+
+
+def run_import_frame(run):
+    context = run.new_context(has_touch=True)
+    run.open_app(context)
+    fingers = Fingers(run, context.new_cdp_session(run.page))
+    line = open_import_with_picture(run)
+    run.js(LOG_POINTER)
+    run.js(LOG_EVENTS)
+    width = run.js(FRAME_WIDTH)
+    start = frame_touch_cancel(run, fingers, width, line)
+    mouse_after_cancel(run, start, width)
+    guard_mouse_drag(run)
+    guard_touch_drag(run, fingers)
+    width = run.js(FRAME_WIDTH)
+    lost_capture(run, width)
+    move_with_no_button(run, width)
+    press_elsewhere(run, width)
+
+
+# ============================================================ storage_reconnect
+
+ORIGIN = "file://"
+
+# Renames the quilt as the quilter would, then saves at once. Resolves with the save status.
+RENAME_AND_SAVE = """async (name) => {
+  Q.store.state.name = name;
+  Q.store.commit('change');
+  return Q.store.saveNow();
+}"""
+
+QUILT = """() => ({ name: Q.store.state.name, fabrics: Q.store.state.fabrics.map((f) => f.id),
+  banner: document.querySelector('.save-banner').hidden ? '' : document.querySelector('.save-banner').textContent })"""
+
+# What a later release would do from another tab: open the database at version 3. Resolves with the request's events,
+# or notes that it was still waiting after 3 s (blocked by a connection that stayed open).
+OPEN_VERSION_3 = """() => new Promise((done) => {
+  const events = [];
+  const req = indexedDB.open('quilt-designer', 3);
+  req.onblocked = () => events.push('blocked');
+  req.onsuccess = () => { events.push('success'); req.result.close(); done(events); };
+  req.onerror = () => { events.push('error ' + req.error); done(events); };
+  setTimeout(() => done(events.concat('still waiting after 3 s')), 3000);
+})"""
+
+
+def cleared_site_data(run):
+    before = run.js(RENAME_AND_SAVE, "Before clearing")
+    fabrics = run.js(QUILT)["fabrics"]
+    cdp = run.context.new_cdp_session(run.page)
+    cdp.send("Storage.clearDataForOrigin", {"origin": ORIGIN, "storageTypes": "indexeddb"})
+    # The connection's close event follows the clear; the page offers nothing to wait on, so give it the review's 300 ms.
+    run.page.wait_for_timeout(300)
+    after = run.js(RENAME_AND_SAVE, "After clearing")
+    shown = run.js(QUILT)
+    run.page.reload()
+    run.page.wait_for_function(BOOTED)
+    reloaded = run.js(QUILT)
+    run.check("storage_reconnect: a save after the site data is cleared succeeds, and the quilt and its fabrics reload",
+              before == {"ok": True} and after == {"ok": True} and shown["banner"] == ""
+              and reloaded["name"] == "After clearing" and reloaded["fabrics"] == fabrics,
+              before=before, after=after, shown=shown, reloaded=reloaded, fabrics=fabrics)
+
+
+def upgrade_from_another_tab(run):
+    # Last, in its own context: once the database is at version 3, the app's own version-2 open fails there.
+    context = run.new_context()
+    run.open_app(context)
+    run.js(RENAME_AND_SAVE, "Open in the old tab")
+    other = context.new_page()
+    other.goto((run.app_dir / "manifest.webmanifest").as_uri())
+    events = other.evaluate(OPEN_VERSION_3)
+    run.check("storage_reconnect: another tab's version-3 open is not blocked by the app", events == ["success"],
+              events=events)
+
+
+# The release before file format 2, whose tab can still be open when this version upgrades the database.
+OLD_RELEASE = "3d425a1"
+REPO = Path(__file__).resolve().parents[3]
+
+# The saved record's version and name, read past the store at whatever version the database is.
+READ_RECORD = """() => new Promise((done, fail) => {
+  const req = indexedDB.open('quilt-designer');
+  req.onerror = () => fail(req.error);
+  req.onsuccess = () => {
+    const t = req.result.transaction('kv', 'readonly'), got = t.objectStore('kv').get('project');
+    t.oncomplete = () => { req.result.close(); done({ version: got.result.version ?? null, name: got.result.name }); };
+  };
+})"""
+
+
+def old_release_copy():
+    """The shipped files of OLD_RELEASE, unpacked from git into a new temp folder. Returns its index.html's URL."""
+    archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", OLD_RELEASE],
+                             check=True, capture_output=True).stdout
+    folder = Path(tempfile.mkdtemp(prefix="quilt-old-release-"))
+    atexit.register(shutil.rmtree, folder, True)
+    with tarfile.open(fileobj=BytesIO(archive)) as tar:
+        tar.extractall(folder, filter="data")
+    return (folder / "index.html").as_uri()
+
+
+def old_tab_left_open(run):
+    """A v0.7.1 tab saves a Format 1 record; this version opens the database at version 2, holds writes so it never
+    overwrites the Format 1 record, and the old tab's next save fails cleanly on the upgraded database version."""
+    context = run.new_context()
+    old = run.open_app(context, old_release_copy())
+    saved_old = old.evaluate(RENAME_AND_SAVE, "Saved by v0.7.1")
+    before = old.evaluate(READ_RECORD)
+    new = run.open_app(context)
+    status = new.evaluate("() => Q.store.saveStatus()")
+    new_shown = new.evaluate(QUILT)
+    held_record = new.evaluate(READ_RECORD)
+    failed = old.evaluate(RENAME_AND_SAVE, "Saved by v0.7.1 again")
+    shown = old.evaluate(QUILT)
+    after = new.evaluate(READ_RECORD)
+    # Cancelling New quilt while unread keeps writesHeld and leaves the v0.7.1 record intact; confirming lifts writesHeld.
+    new.click("#btn-new")
+    new.wait_for_selector("dialog[open] [value=no]")
+    new.click("dialog[open] [value=no]")
+    new.wait_for_selector("dialog .confirm-text", state="detached")
+    after_cancel_status = new.evaluate("() => Q.store.saveStatus()")
+    after_cancel_record = new.evaluate(READ_RECORD)
+    new.click("#btn-new")
+    new.wait_for_selector("dialog[open] [value=yes]")
+    new.click("dialog[open] [value=yes]")
+    new.wait_for_selector("dialog .confirm-text", state="detached")
+    new.evaluate("() => Q.store.saveNow()")
+    after_confirm_status = new.evaluate("() => Q.store.saveStatus()")
+    after_confirm_record = new.evaluate(READ_RECORD)
+    run.check("storage_reconnect: a v0.7.1 record is held unread with a warning banner without overwriting, the old tab left open "
+              "saves nothing, and New quilt asks before lifting the write hold",
+              saved_old == {"ok": True} and before == {"version": None, "name": "Saved by v0.7.1"}
+              and status.get("ok") is False and status.get("reason") == "unread"
+              and new_shown["name"] == "Untitled quilt" and bool(new_shown["banner"])
+              and held_record == before
+              and failed.get("ok") is False and failed.get("reason") == "unavailable"
+              and shown["banner"].startswith("This browser isn't letting the quilt save itself")
+              and after == before
+              and after_cancel_status.get("ok") is False and after_cancel_status.get("reason") == "unread"
+              and after_cancel_record == before
+              and after_confirm_status.get("ok") is True and after_confirm_record.get("version") == 2,
+              saved_old=saved_old, before=before, status=status, new_shown=new_shown, held_record=held_record,
+              failed=failed, shown=shown, after=after,
+              after_cancel_status=after_cancel_status, after_cancel_record=after_cancel_record,
+              after_confirm_status=after_confirm_status, after_confirm_record=after_confirm_record)
+
+
+def run_storage_reconnect(run):
+    run.open_app()
+    cleared_site_data(run)
+    old_tab_left_open(run)
+    upgrade_from_another_tab(run)
+
+
+def run(run):
+    run_quilt_file_safety(run)
+    run.context = run.new_context()
+    run_import_frame(run)
+    run.context = run.new_context()
+    run_storage_reconnect(run)

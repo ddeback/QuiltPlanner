@@ -575,11 +575,6 @@
       assert.equal(found.corners.length, 0, name); assert.deepEqual(stillCut(found), { ...NOTHING_CUT, meetNone: 4 }, name);
     }
   });
-  test('sewn sets: an hourglass of fabrics side by side stays cut first', () => {
-    const found = sewn(ohioHourglassIn(['fabric-cream', 'fabric-cream', 'fabric-navy', 'fabric-navy']));
-    assert.equal(found.hourglasses.length, 35); assert.equal(found.threeFabricHourglasses.length, 0);
-    assert.deepEqual(stillCut(found), { ...NOTHING_CUT, meetNone: 4 });
-  });
   test('sewn sets: an hourglass of three fabrics, the opposite two alike, is a three-fabric hourglass', () => {
     const teal = (fabricIds) => sewn(fx.withFabrics(ohioHourglassIn(fabricIds), 'Teal'));
     const navyMadeTeal = teal(['fabric-cream', 'fabric-teal', 'fabric-cream', 'fabric-navy']);
@@ -595,8 +590,12 @@
     const found = sewn(mirrored(fx.withFabrics(ohioHourglassIn(['fabric-cream', 'fabric-teal', 'fabric-cream', 'fabric-navy']), 'Teal')));
     assert.deepEqual(found.threeFabricHourglasses.map((h) => [h.sharedFabricId, h.fabricIds]), [['fabric-cream', ['fabric-navy', 'fabric-teal']]]);
   });
-  test('sewn sets: an hourglass of four fabrics, or of three with one side by side, stays cut first', () => {
-    for (const fabricIds of [['fabric-cream', 'fabric-navy', 'fabric-teal', 'fabric-gold'], ['fabric-cream', 'fabric-cream', 'fabric-navy', 'fabric-teal']]) {
+  test('sewn sets: hourglasses side by side, of four fabrics, or of three with one side by side stay cut first', () => {
+    for (const fabricIds of [
+      ['fabric-cream', 'fabric-cream', 'fabric-navy', 'fabric-navy'],
+      ['fabric-cream', 'fabric-navy', 'fabric-teal', 'fabric-gold'],
+      ['fabric-cream', 'fabric-cream', 'fabric-navy', 'fabric-teal'],
+    ]) {
       const found = sewn(fx.withFabrics(ohioHourglassIn(fabricIds), 'Teal', 'Gold'));
       assert.deepEqual([found.hourglasses.length, found.threeFabricHourglasses.length], [35, 0], fabricIds.join());
       assert.deepEqual(stillCut(found), { ...NOTHING_CUT, meetNone: 4 }, fabricIds.join());

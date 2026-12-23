@@ -9,7 +9,7 @@ import json
 
 from playwright.sync_api import Error as PlaywrightError
 
-from sections.quilt_file_safety import quilt_file
+from sections.files_and_storage import quilt_file
 
 NAME = "notice"
 

@@ -494,4 +494,8 @@
     const trimmed = allRows.filter((r) => r.recipe.trim).map((r) => [r.recipe.diagonal, r.count]).sort();
     assert.deepEqual(trimmed, [['once', 4], ['twice', 8]]);
   });
+
+  test('samples: the module\'s surface', () => {
+    assert.deepEqual(Object.keys(Q.samples).sort(), ['makeSampleFabrics']);
+  });
 })();

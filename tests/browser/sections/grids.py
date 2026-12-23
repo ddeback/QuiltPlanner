@@ -10,9 +10,10 @@ from playwright.sync_api import Error as PlaywrightError
 
 from sections.blocks import (ADD_PLAIN_SQUARE, BLOCKS_STAY, DIALOG_CLOSED, DIALOG_OPEN, LAY_NINE, LINE_IS, PIECE_COUNT_IS,
                              SELECTION_SIZE_IS, SHORT_WAIT, TOAST_IS, select, type_counts)
-from sections.gestures import LOG_POINTER, MOVED_BY, move_through, piece_middle, press_at, release
+from sections.canvas import LOG_POINTER, MOVED_BY, move_through, piece_middle, press_at, release
 
 NAME = "grids"
+PHONE = False
 
 BLOCKS_LAY = "Plain blocks and setting triangles stay where the blocks lay them: to change them, click Change blocks"
 MIXED_LINE = ("This selection holds linked blocks and other pieces. Unlink frees the blocks, whose pieces stay in their grid: "

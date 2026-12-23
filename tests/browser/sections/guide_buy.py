@@ -4,10 +4,11 @@ HAVE boxes with BUY and To buy, and a page that survives its own redraw.
 Lays Churn Dash (Cream is A, Navy B) on the default library and works the guide's Binding fabric list, then its HAVE boxes."""
 
 from sections.controls import GUIDE_OPEN, close_guide
-from sections.pieces import press
+from sections.editing import press
 from sections.sample import CHURN_DASH, lay
 
 NAME = "guide_buy"
+PHONE = False
 
 LIST = "#cg-binding-fabric"
 NOT_ON_THE_BIAS = "cut straight across the fabric, not on the bias"

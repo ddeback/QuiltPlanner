@@ -6,9 +6,9 @@ no placement at all. f2 and f3 are in White, with an empty placement. The librar
 import base64
 
 from common import SHEET_SETTLED
-from sections.pieces import PIECES, check_one_undo, press
+from sections.editing import PIECES, check_one_undo, press
 from sections.shapes import CLOSE_HANDLED, IS_SHOWN, LOCKED_IS, NOTE_CLOSE, TOAST_IS
-from sections.transforms import SOMETHING_TO_UNDO
+from sections.editing import SOMETHING_TO_UNDO
 
 NAME = "fabric"
 

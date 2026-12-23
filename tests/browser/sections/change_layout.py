@@ -12,6 +12,7 @@ from sections.blocks import ADD_LOOSE, LAY_NINE, PIECE_COUNT_IS, SHORT_WAIT
 from sections.grids import KIND_IDS, SASH, SECTION_LINE_IS, lay_grid
 
 NAME = "change_layout"
+PHONE = False
 
 NINE_IDS = [f"n{i}" for i in range(1, 10)]
 LOCKED_LINE = "The layout is locked: only fabrics can change"

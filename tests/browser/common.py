@@ -9,7 +9,7 @@ import re
 import struct
 import zlib
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect
+from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, expect
 
 # How a quilter on a phone reaches a control: a side-panel control sits in the bottom sheet its tab bar button opens,
 # and a toolbar button the phone layout hides sits in the More menu as a proxy. Null when the control is in view anyway.
@@ -315,6 +315,22 @@ class Run:
         item = self.page.locator("#shape-library .shape-item").nth(index)
         item.hover()  # the Edit and Delete buttons show on hover
         return item.locator(f"[data-act={act}]")
+
+    def attempt(self, prefix, check, exceptions=(PlaywrightError,), after=None):
+        """Runs one check function; if it raises an expected exception, records a failed check and continues."""
+        try:
+            check(self)
+        except exceptions as exc:
+            self.check(f"{prefix}: {check.__name__} raised", False, error=str(exc).splitlines()[0])
+        finally:
+            if after:
+                after(self)
+
+    def open_dialog_button(self, trigger, wait_js, *, already_open_js=None):
+        """Clicks a toolbar button (reaching it on phone) unless already open, then waits for wait_js."""
+        if not (already_open_js and self.js(already_open_js)):
+            self.click(trigger)
+        self.wait_until(wait_js)
 
     def close(self):
         """Closes every context new_context made, then records any expected console line that never came."""

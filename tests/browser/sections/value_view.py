@@ -13,6 +13,7 @@ from playwright.sync_api import Error as PlaywrightError
 from common import BOOTED, pixels
 
 NAME = "value_view"
+PHONE = False
 
 WHY = "Black & white: if the pattern fades, the fabrics are too close in value"
 PILL_NAME = "Turn off black & white view"

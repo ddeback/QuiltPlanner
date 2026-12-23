@@ -72,7 +72,7 @@ jobs:
     name: Full-App Browser E2E Suite (1280px & 390px)
     runs-on: ubuntu-latest
     steps:
-      # Full history is required by tests/browser/sections/storage_reconnect.py (git archive 3d425a1).
+      # Full history is required by tests/browser/sections/files_and_storage.py (git archive 3d425a1).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0

@@ -9,8 +9,11 @@ out/<section>-<time>.json beside this file. Exits 0 only when every check passes
 no page logged an error or warning the section did not expect, and every console line it expected came.
 """
 import argparse
+import concurrent.futures
+import contextlib
 import datetime
 import importlib
+import io
 import json
 import os
 import pathlib
@@ -75,6 +78,28 @@ def launch_chromium(p):
         return p.chromium.launch(channel="chrome", args=launch_args)
 
 
+def clean_out_dir():
+    """Remove stale outputs from previous runs so tests/browser/out/ stays small."""
+    OUT.mkdir(exist_ok=True)
+    for pattern in ("*.json", "*-failure.png", "*.png", "pages-server-*.jsonl"):
+        for old in OUT.glob(pattern):
+            old.unlink(missing_ok=True)
+
+
+def run_section_worker(section_name, app_dir_str, viewport):
+    """Run one section in a worker process, returning its record and captured stdout."""
+    sections = find_sections()
+    section = sections[section_name]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), sync_playwright() as p:
+        browser = launch_chromium(p)
+        try:
+            record = run_section(browser, section, pathlib.Path(app_dir_str), viewport)
+        finally:
+            browser.close()
+    return record, buf.getvalue()
+
+
 def main():
     sections = find_sections()
     parser = argparse.ArgumentParser(description="Runs the browser suite against a copy of the app.")
@@ -82,6 +107,8 @@ def main():
                         help=f"one or more of: {', '.join(sections)}; or all (the default)")
     parser.add_argument("--width", type=int, default=1280, help="viewport width in px (default 1280; 390 for a phone)")
     parser.add_argument("--app", type=pathlib.Path, default=REPO, help="folder to copy the shipped files from")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="parallel worker processes (default: 1 for reliable timing; pass e.g. 2-4 to parallelize)")
     args = parser.parse_args()
     unknown = [s for s in args.sections if s not in sections and s != "all"]
     if unknown:
@@ -93,16 +120,30 @@ def main():
         skipped_phone = [n for n in names if not getattr(sections[n], "PHONE", True)]
         names = [n for n in names if getattr(sections[n], "PHONE", True)]
     viewport = viewport_for(args.width)
+    jobs = max(1, args.jobs)
 
-    OUT.mkdir(exist_ok=True)
+    clean_out_dir()
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+    with tempfile.TemporaryDirectory() as tmp:
         app_dir = copy_app(args.app.resolve(), pathlib.Path(tmp))
-        browser = launch_chromium(p)
-        try:
-            records = [run_section(browser, sections[n], app_dir, viewport) for n in names]
-        finally:
-            browser.close()
+        if jobs <= 1 or len(names) <= 1:
+            with sync_playwright() as p:
+                browser = launch_chromium(p)
+                try:
+                    records = [run_section(browser, sections[n], app_dir, viewport) for n in names]
+                finally:
+                    browser.close()
+        else:
+            records_by_name = {}
+            with concurrent.futures.ProcessPoolExecutor(max_workers=jobs) as pool:
+                futures = {pool.submit(run_section_worker, n, str(app_dir), viewport): n for n in names}
+                for fut in concurrent.futures.as_completed(futures):
+                    n = futures[fut]
+                    record, output = fut.result()
+                    if output:
+                        print(output, end="" if output.endswith("\n") else "\n", flush=True)
+                    records_by_name[n] = record
+            records = [records_by_name[n] for n in names]
 
     for record in records:
         path = OUT / f"{record['section']}-{stamp}.json"

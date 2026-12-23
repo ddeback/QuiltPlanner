@@ -24,7 +24,7 @@ from sections.canvas import SELECTION, VIEW
 from sections.controls import names_of
 from sections.fabric import PHOTO
 from sections.panel import type_into
-from sections.pieces import PIECE_COUNT_IS, click_library_shape, press
+from sections.editing import PIECE_COUNT_IS, click_library_shape, press
 from sections.shapes import LOCK_TOAST, LOCKED_IS, SHAPE_DIALOG_CLOSED, TOAST_IS
 
 NAME = "sample"

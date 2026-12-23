@@ -13,7 +13,7 @@ from common import BOOTED
 from sections.canvas import client_at
 from sections.controls import GUIDE_OPEN, close_guide
 from sections.fabric import PIECE_MIDDLE, click_fabric, drop_fabric
-from sections.gestures import (DRAWN, LOG_POINTER, drawn_elsewhere, move_through, piece_middle, press_at,
+from sections.canvas import (DRAWN, LOG_POINTER, drawn_elsewhere, move_through, piece_middle, press_at,
                                press_rotate_handle, release, turn_through)
 
 NAME = "blocks"
