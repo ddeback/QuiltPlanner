@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-22
+
 ### Added
 
 - Continuous 45° bias-tube binding solver (`quilt.bindingGrain: 'bias'`, `#cg-binding-grain`, `Q.yardage.biasSquareYield` / `Q.yardage.biasBinding`) using exact asymmetric 2-seam tube math, minimal ⅛″ square sizing, multi-square splitting across fat quarters or wide perimeters, and jelly-roll width guards (`R21`), with Playwright E2E coverage.
@@ -442,7 +444,8 @@ The first numbered version.
 
 - Opening a `.quilt` file can no longer run script.
 
-[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.4...v0.7.5
