@@ -420,10 +420,10 @@ def border_added_then_changed_in_width_and_fabric_and_undone_step_by_step(run):
     run.check("change_layout: Add border says \"Add a border\" and has no Remove or Unlink; Change border… in the Quilt panel "
               "opens it titled for changing, filled in, and a 3″ width makes the quilt 33″",
               laid and adding["title"] == "Add a border" and adding["go"] == "Add border"
-              and adding["usable"] == ["border-width", "border-fabric", "border-mitred"] and said and added["borders"] == [{"width": 2, "fabric": "cream"}]
+              and adding["usable"] == ["border-width", "border-fabric", "border-mitred", "border-diagonal-join"] and said and added["borders"] == [{"width": 2, "fabric": "cream"}]
               and added["size"] == [31, 31] and opened and changing["title"] == "Change border" and changing["go"] == "Apply"
               and changing["line"] == "No change yet" and changing["goDisabled"] and not changing["refused"]
-              and changing["usable"] == ["border-width", "border-fabric", "border-mitred", "border-remove", "border-unlink"]
+              and changing["usable"] == ["border-width", "border-fabric", "border-mitred", "border-diagonal-join", "border-remove", "border-unlink"]
               and changing["focus"] == "border-width" and shown == ["2″", {"value": "cream", "text": "Cream"}] and said_wider
               and wider["borders"] == [{"width": 3, "fabric": "cream"}] and wider["size"] == [33, 33],
               adding=adding, changing=changing, shown=shown, added={k: added[k] for k in ("borders", "size")},
@@ -667,6 +667,80 @@ def mitred_border_added_reopened_and_toggled_back(run):
     run.check("change_layout: undo takes back the mitred-to-butted change, then the mitred border, one step each", all(steps), steps=steps)
 
 
+def diagonal_join_border_added_reopened_and_toggled_back(run):
+    """Exercises #border-diagonal-join in Add border and Change border: adding a mitred + 45° diagonal-joined border on a
+    wide quilt that needs strip joins, verifying Cutting Guide join wording, layout lock guard, reopening Change border,
+    toggling off diagonal joins, and undoing each step."""
+    border_meta = """() => {
+      const [border] = Q.store.state.layout.borders;
+      return border ? {
+        width: border.width,
+        fabric: border.fabric,
+        hasMitred: Object.prototype.hasOwnProperty.call(border, 'mitred'),
+        mitred: border.mitred,
+        hasDiagonalJoin: Object.prototype.hasOwnProperty.call(border, 'diagonalJoin'),
+        diagonalJoin: border.diagonalJoin,
+      } : null;
+    }"""
+    laid = lay_grid(run, {"across": 5, "down": 5}) > 0
+    run.js(COUNT_TOASTS)
+    start = run.js(NOW)
+    run.js(SELECT, [])
+    run.click("#q-border", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_OPEN, arg="border")
+    started_unchecked = not run.page.is_checked("#border-diagonal-join")
+    run.page.select_option("#border-fabric", "cream")
+    run.page.fill("#border-width", "2")
+    run.page.check("#border-mitred")
+    run.page.check("#border-diagonal-join")
+    run.page.click("#border-go", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_CLOSED, arg="border")
+    diag = {**run.js(NOW), "border": run.js(border_meta)}
+
+    run.click("#btn-cutting", timeout=SHORT_WAIT)
+    guide_opened = run.wait_until("() => document.querySelector('#cutting-dialog').open")
+    diag_guide_text = run.js("() => document.querySelector('#cutting-dialog .cutting-body').textContent")
+    run.page.click("#cutting-dialog .modal-head [data-close]", timeout=SHORT_WAIT)
+    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+
+    run.js(SET_LOCKED, True)
+    locked_opened = open_dialog(run, "changeBorder", "border")
+    locked_dialog = run.js(DIALOG, "border")
+    run.page.click("#border-dialog .modal-head [data-close]", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_CLOSED, arg="border")
+    run.js(SET_LOCKED, False)
+
+    opened = open_dialog(run, "changeBorder", "border")
+    reopened_mitred = run.page.is_checked("#border-mitred")
+    reopened_diag = run.page.is_checked("#border-diagonal-join")
+    run.page.uncheck("#border-diagonal-join")
+    run.page.click("#border-go", timeout=SHORT_WAIT)
+    run.wait_until(DIALOG_IS_CLOSED, arg="border")
+    straight_join = {**run.js(NOW), "border": run.js(border_meta)}
+
+    run.click("#btn-cutting", timeout=SHORT_WAIT)
+    straight_guide_opened = run.wait_until("() => document.querySelector('#cutting-dialog').open")
+    straight_guide_text = run.js("() => document.querySelector('#cutting-dialog .cutting-body').textContent")
+    run.page.click("#cutting-dialog .modal-head [data-close]", timeout=SHORT_WAIT)
+    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+
+    has_diag_words = "with a diagonal seam" in diag_guide_text or "with diagonal seams" in diag_guide_text
+    has_straight_words = "with a straight seam" in straight_guide_text or "with straight seams" in straight_guide_text
+    run.check("change_layout: #border-diagonal-join persists when true, switches Cutting Guide join wording, respects layout lock, and omits when unchecked",
+              laid and started_unchecked
+              and diag["border"] == {"width": 2, "fabric": "cream", "hasMitred": True, "mitred": True, "hasDiagonalJoin": True, "diagonalJoin": True}
+              and guide_opened and has_diag_words
+              and locked_opened and locked_dialog["usable"] == ["border-fabric"]
+              and opened and reopened_mitred and reopened_diag
+              and straight_join["border"] == {"width": 2, "fabric": "cream", "hasMitred": True, "mitred": True, "hasDiagonalJoin": False, "diagonalJoin": None}
+              and straight_guide_opened and has_straight_words,
+              diag=diag["border"], has_diag_words=has_diag_words, locked_dialog=locked_dialog,
+              reopened_mitred=reopened_mitred, reopened_diag=reopened_diag,
+              straight_join=straight_join["border"], has_straight_words=has_straight_words)
+    steps = [undo(run, diag["tree"]), undo(run, start["tree"])]
+    run.check("change_layout: undo takes back the diagonal-join toggle, then the border, one step each", all(steps), steps=steps)
+
+
 CHECKS = [
     no_change_waits_with_no_refusal_colour,
     change_sashing_to_one_inch_and_back_then_undo,
@@ -687,6 +761,7 @@ CHECKS = [
     change_button_opens_its_own_border,
     border_section_line_for_strips_of_two_borders,
     mitred_border_added_reopened_and_toggled_back,
+    diagonal_join_border_added_reopened_and_toggled_back,
 ]
 
 

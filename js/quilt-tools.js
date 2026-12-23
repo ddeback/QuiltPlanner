@@ -88,7 +88,8 @@
     const width = parseInches(raw);
     if (width === null) return refusalLine(TYPE_A_SIZE);
     const mitred = options && options.mitred === true;
-    const change = Q.borders.addBorder(state, { width, fabricId: null, mitred }, lineUid);
+    const diagonalJoin = options && options.diagonalJoin === true;
+    const change = Q.borders.addBorder(state, { width, fabricId: null, mitred, diagonalJoin }, lineUid);
     if (!change.ok) return refusalLine(change.message, change.pieceIds);
     const tooMany = Q.editCore.pieceCountRefusal(state.pieces.length + change.added.length, state);
     if (tooMany) return refusalLine(tooMany);
@@ -244,6 +245,7 @@
     width: widthAnswer(state.layout.borders[index], form.width),
     fabricId: listAnswer(form.fabricId),
     ...(form.mitred === undefined ? {} : { mitred: form.mitred === true }),
+    ...(form.diagonalJoin === undefined ? {} : { diagonalJoin: form.diagonalJoin === true }),
   });
 
   // "1 strip with its own fabric will take this one too. Cut strips 4½″ wide."
@@ -453,7 +455,13 @@
     if (hint) hint.textContent = el('border-mitred').checked ? BORDER_HINT_MITRED : BORDER_HINT_BUTTED;
   }
 
-  const borderForm = () => ({ width: el('border-width').value, fabricId: el('border-fabric').value, mitred: el('border-mitred').checked });
+  const diagBoxChecked = () => { const box = el('border-diagonal-join'); return Boolean(box && box.checked); };
+  const borderForm = () => ({
+    width: el('border-width').value,
+    fabricId: el('border-fabric').value,
+    mitred: el('border-mitred').checked,
+    diagonalJoin: diagBoxChecked(),
+  });
 
   const sashingForm = () => ({
     cols: el('sashing-cols').value, rows: el('sashing-rows').value, width: el('sashing-width').value,
@@ -497,13 +505,14 @@
       start(state) {
         el('border-width').value = '3';
         el('border-mitred').checked = false;
+        if (el('border-diagonal-join')) el('border-diagonal-join').checked = false;
         refreshBorderHint();
         fillFabricChoices(el('border-fabric'), state.fabrics);
         el('border-actions').hidden = true;
       },
-      line: (state) => borderLine(state, el('border-width').value, { mitred: el('border-mitred').checked }),
+      line: (state) => borderLine(state, el('border-width').value, { mitred: el('border-mitred').checked, diagonalJoin: diagBoxChecked() }),
       change: (state) => Q.borders.addBorder(state,
-        { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null, mitred: el('border-mitred').checked }, Q.store.uid),
+        { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null, mitred: el('border-mitred').checked, diagonalJoin: diagBoxChecked() }, Q.store.uid),
     },
     // A Change dialog's node is kept in ui.node while it is open; Change border works on its border's index.
     changeBorder: {
@@ -515,6 +524,7 @@
         ui.node = node;
         el('border-width').value = widthText(border);
         el('border-mitred').checked = border.mitred === true;
+        if (el('border-diagonal-join')) el('border-diagonal-join').checked = border.diagonalJoin === true;
         refreshBorderHint();
         fillNodeFabric(el('border-fabric'), state.fabrics, border.fabric, Object.values(border.own));
         el('border-actions').hidden = false;
@@ -761,6 +771,7 @@
       refreshBorderHint();
       refreshLine();
     });
+    if (el('border-diagonal-join')) el('border-diagonal-join').addEventListener('change', refreshLine);
   }
 
   // Ticking Cornerstones is not typing: it works the line out again at once, and a refusal it brings keeps the plain

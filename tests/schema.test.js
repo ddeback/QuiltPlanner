@@ -846,4 +846,36 @@
     assert.deepEqual(pairs.map(([what, fields]) => [what, namesOf(fields || [])]), pairs.map(([what, , named]) => [what, named]));
     assert.deepEqual([Object.isFrozen(kept), Object.isFrozen(laid)], [true, true], 'read only');
   });
+
+  storeTest('schema (R20 & R21): Border.diagonalJoin and QuiltSettings.bindingGrain validate in schema and round-trip cleanly', () => {
+    assertSchemaVerdicts([
+      ['border diagonalJoin true', (f) => { f.layout.borders[0].diagonalJoin = true; }, 'meets'],
+      ['border diagonalJoin false', (f) => { f.layout.borders[0].diagonalJoin = false; }, 'meets'],
+      ['border diagonalJoin string', (f) => { f.layout.borders[0].diagonalJoin = 'yes'; }, 'fails'],
+      ['quilt bindingGrain straight', (f) => { f.quilt.bindingGrain = 'straight'; }, 'meets'],
+      ['quilt bindingGrain bias', (f) => { f.quilt.bindingGrain = 'bias'; }, 'meets'],
+      ['quilt bindingGrain invalid', (f) => { f.quilt.bindingGrain = 'crosswise'; }, 'fails'],
+    ]);
+    const savedTrue = savedAfterOpening(changed((f) => {
+      f.layout.borders[0].diagonalJoin = true;
+      f.quilt.bindingGrain = 'bias';
+    }));
+    const savedDefault = savedAfterOpening(changed((f) => {
+      f.layout.borders[0].diagonalJoin = false;
+      f.quilt.bindingGrain = 'straight';
+    }));
+    const savedBogus = savedAfterOpening(changed((f) => {
+      f.layout.borders[0].diagonalJoin = 'yes';
+      f.quilt.bindingGrain = 'crosswise';
+    }));
+    assert.deepEqual(errorsOf(savedTrue), []);
+    assert.deepEqual(errorsOf(savedDefault), []);
+    assert.deepEqual(errorsOf(savedBogus), []);
+    assert.equal(savedTrue.layout.borders[0].diagonalJoin, true);
+    assert.equal(savedTrue.quilt.bindingGrain, 'bias');
+    assert.equal(Object.prototype.hasOwnProperty.call(savedDefault.layout.borders[0], 'diagonalJoin'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(savedDefault.quilt, 'bindingGrain'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(savedBogus.layout.borders[0], 'diagonalJoin'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(savedBogus.quilt, 'bindingGrain'), false);
+  });
 })();

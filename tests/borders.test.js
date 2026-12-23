@@ -1407,4 +1407,38 @@
     );
     assert.deepEqual([S().layout.borders[0].fabric, S().layout.borders[0].mitred], ['navy', true]);
   });
+
+  storeTest('diagonalJoin border (R20): addBorder, changeBorder, layout lock, and round-trip omit false and preserve true', () => {
+    const nine = fx.nine();
+    Q.store.importProjectFile(JSON.stringify(fx.v2File(nine)));
+    const S = () => Q.store.state;
+    assert.deepEqual(
+      Q.quiltEdits.applyChange(Q.borders.addBorder(S(), { width: 3, fabricId: 'cream', mitred: true, diagonalJoin: true }, Q.store.uid)),
+      { applied: true }
+    );
+    assert.deepEqual([S().layout.borders[0].mitred, S().layout.borders[0].diagonalJoin], [true, true]);
+    const laidShape = S().shapes.find((s) => s.layout);
+    assert.equal(laidShape.diagonalJoin, true);
+
+    // Locked layout refuses toggling diagonalJoin while allowing fabric-only change.
+    Q.store.setLocked(true);
+    assert.deepEqual(
+      Q.quiltEdits.applyChange(Q.borders.changeBorder(S(), 0, { diagonalJoin: false })),
+      { applied: false, reason: 'locked' }
+    );
+    assert.equal(S().layout.borders[0].diagonalJoin, true);
+    assert.deepEqual(
+      Q.quiltEdits.applyChange(Q.borders.changeBorder(S(), 0, { fabricId: 'navy' })),
+      { applied: true }
+    );
+    assert.deepEqual([S().layout.borders[0].fabric, S().layout.borders[0].diagonalJoin], ['navy', true]);
+
+    // Unlock and untick diagonalJoin -> property is omitted cleanly from the border record.
+    Q.store.setLocked(false);
+    assert.deepEqual(
+      Q.quiltEdits.applyChange(Q.borders.changeBorder(S(), 0, { diagonalJoin: false })),
+      { applied: true }
+    );
+    assert.equal('diagonalJoin' in S().layout.borders[0], false);
+  });
 })();

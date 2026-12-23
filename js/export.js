@@ -56,8 +56,10 @@
       const shape = shapesById.get(p.shapeId);
       if (!shape) continue;
       const m = Q.M.multiply(base, Q.geo.pieceMatrix(p, shape));
+      const wire = Q.geo.shapeBulgeWire(shape);
       ctx.setTransform(...m);
-      trace(shape.points);
+      if (wire) Q.geo.traceBulgeWire(ctx, wire);
+      else trace(shape.points);
       const fabric = p.fabricId && fabricsById.get(p.fabricId);
       const img = fabric && images.get(fabric.id);
       if (fabric && fabric.kind === 'image' && img) {
@@ -81,7 +83,8 @@
       // Hairline anti-aliasing gaps between neighbouring pieces: a matching stroke closes them.
       if (!seams) {
         ctx.setTransform(...base);
-        trace(Q.geo.pieceWorldPoints(p, shape));
+        if (wire) Q.geo.traceBulgeWire(ctx, Q.geo.transformBulgeWire(wire, Q.geo.pieceMatrix(p, shape)));
+        else trace(Q.geo.pieceWorldPoints(p, shape));
         ctx.lineWidth = 0.6 / dpi;
         ctx.strokeStyle = ctx.fillStyle;
         ctx.stroke();
@@ -96,7 +99,9 @@
       for (const p of st.pieces) {
         const shape = shapesById.get(p.shapeId);
         if (!shape) continue;
-        trace(Q.geo.pieceWorldPoints(p, shape));
+        const wire = Q.geo.shapeBulgeWire(shape);
+        if (wire) Q.geo.traceBulgeWire(ctx, Q.geo.transformBulgeWire(wire, Q.geo.pieceMatrix(p, shape)));
+        else trace(Q.geo.pieceWorldPoints(p, shape));
         ctx.stroke();
       }
     }

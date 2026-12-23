@@ -720,7 +720,7 @@ body.locked .piece { cursor: pointer; }
 #cutting-settings select { width: auto; }
 #cutting-settings .input-unit { width: 5.5em; }
 #cg-copies { width: 4em; }
-#cutting-print { margin-left: auto; }
+.cg-print-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; margin-left: auto; flex: none; }
 .cg-setting-msg { color: var(--danger); font-size: 12px; white-space: nowrap; }
 .cg-setting-msg:empty { display: none; }
 .cg-checks { padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); }
@@ -800,10 +800,7 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 
 
 /* ---------------------------------------------------------------- templates */
-/* On screen the guide's two print buttons sit together on the right: Print templates, when it shows, takes the push
- * #cutting-print has on its own. */
-#cutting-templates:not([hidden]) { margin-left: auto; }
-#cutting-templates:not([hidden]) + #cutting-print { margin-left: 0; }
+/* On screen the guide's two print buttons sit together in .cg-print-actions on the right of their row. */
 
 /* Consolidated flat-selector print stylesheet (picture print, cutting guide, and 1:1 templates). */
 @media print {
@@ -899,7 +896,8 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area.templates .tpl-caption { padding-top: 0.08in; font-size: 8pt; }
   #print-area.templates .tpl-cut { fill: none; stroke: #000; stroke-width: 0.01; }
   #print-area.templates .tpl-sew { fill: none; stroke: #555; stroke-width: 0.01; stroke-dasharray: 0.08 0.05; }
-  #print-area.templates .tpl-grain { fill: none; stroke: #000; stroke-width: 0.01; }
+  #print-area.templates .tpl-grain,
+  #print-area.templates .tpl-notch { fill: none; stroke: #000; stroke-width: 0.01; }
 }
 
 /* ---------------------------------------------------------------- colour picker */

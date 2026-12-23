@@ -189,11 +189,12 @@
     let width = centre.width, height = centre.height;
     borders.forEach((border, i) => {
       const outside = borders.slice(i + 1), movedOut = (length) => inBorders(outside, length);
+      const diagExtra = border.diagonalJoin === true ? { diagonalJoin: true } : {};
       const entries = border.mitred === true
         ? mitredBorderLaids(width, height, border.width)
         : borderBoxes(width, height, border.width).map(([key, box]) => [key, laidRectangle(BORDER_WORD, box)]);
       for (const [key, { shape, pose: laid }] of entries) {
-        strips.push({ border: i, key, shape, pose: { ...laid, x: movedOut(laid.x), y: movedOut(laid.y) } });
+        strips.push({ border: i, key, shape: border.diagonalJoin === true ? { ...shape, ...diagExtra } : shape, pose: { ...laid, x: movedOut(laid.x), y: movedOut(laid.y) } });
       }
       width = Q.geo.round(width + 2 * border.width);
       height = Q.geo.round(height + 2 * border.width);
@@ -209,7 +210,8 @@
     const sizes = Q.geo.SHAPE_TYPES[type].params.map((param) => params[param.key]);
     const nameSizes = type === 'square' ? [params.size, params.size] : sizes;
     const mitredBorder = options.mitredBorder === true;
-    const prefix = Q.blockMath.LAYOUT_PREFIX + (mitredBorder ? 'mitred:' : '');
+    const diagonalJoin = options.diagonalJoin === true;
+    const prefix = Q.blockMath.LAYOUT_PREFIX + (mitredBorder ? 'mitred:' : '') + (diagonalJoin ? 'diag:' : '');
     return {
       id: prefix + type + ':' + sizes.map(Q.geo.round).join('x'),
       name: word + ' ' + nameSizes.map((size) => +size.toFixed(3)).join('×'),
@@ -218,6 +220,7 @@
       points: Q.geo.buildShape(type, params),
       layout: true,
       ...(mitredBorder ? { mitredBorder: true } : {}),
+      ...(diagonalJoin ? { diagonalJoin: true } : {}),
     };
   }
 

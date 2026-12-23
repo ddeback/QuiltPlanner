@@ -13,6 +13,7 @@
     isFlipped,
     isTemplateRow,
     placedPieces,
+    pieceBulgeWireInPrint,
     pieceOutlineInPrint,
   } = Q.cuttingSvg;
   // A template's why it is not printed (templateDrawing's why), as the template check words it.
@@ -90,17 +91,36 @@
   // the seam allowance, both shifted so the cutting line's box (w × h) starts at 0, 0. Where the seam allowance overlaps
   // itself there is no cutting line: cuttingLine is null and the outline sits at its own box. why: '' when it prints, else
   // 'overlaps' or 'tooBig'.
+  function scaledBulgeWire(piece, shape, across) {
+    const wire = shape && Q.geo.shapeBulgeWire(shape);
+    if (!wire) return null;
+    const scale = Q.geo.pieceScale(piece);
+    return Q.geo.transformBulgeWire(wire, Q.M.scale(scale * across, scale));
+  }
+
   function templateDrawing(piece, shape, seam, directional = false, fabric = null) {
     const across = isFlipped(piece) ? -1 : 1;
     const outline = directional
       ? pieceOutlineInPrint(piece, shape, fabric)
       : scaledOutline(piece, shape).map(([x, y]) => [x * across, y]);
     const cutting = Q.geo.offsetOutline(outline, seam);
-    const box = Q.geo.bounds(cutting ? cutting.points : outline);
+    const sewWire = directional ? pieceBulgeWireInPrint(piece, shape, fabric) : scaledBulgeWire(piece, shape, across);
+    const cutBulge = sewWire && cutting ? Q.geo.offsetBulgeWire(sewWire, seam) : null;
+    const box = cutBulge ? Q.geo.bulgeWireBounds(cutBulge.wire) : Q.geo.bounds(cutting ? cutting.points : outline);
     const fromCorner = ([x, y]) => [x - box.minX, y - box.minY];
+    const shiftWire = (w) => w.map(({ p, bulge }) => ({ p: fromCorner(p), bulge }));
     return {
-      outline: outline.map(fromCorner), cuttingLine: cutting ? cutting.points.map(fromCorner) : null, w: box.w, h: box.h,
-      flats: cutting ? cutting.flats : 0, why: whyNotPrinted(cutting, box),
+      outline: outline.map(fromCorner),
+      cuttingLine: cutting ? cutting.points.map(fromCorner) : null,
+      ...(cutBulge ? {
+        sewPath: Q.geo.bulgeWireToSvgPath(shiftWire(sewWire), 4),
+        cutPath: Q.geo.bulgeWireToSvgPath(shiftWire(cutBulge.wire), 4),
+        notches: cutBulge.notches.map(([a, b]) => [fromCorner(a), fromCorner(b)]),
+      } : {}),
+      w: box.w,
+      h: box.h,
+      flats: cutBulge ? cutBulge.flats : (cutting ? cutting.flats : 0),
+      why: whyNotPrinted(cutting, box),
     };
   }
 
@@ -389,12 +409,16 @@
   }
 
   const grainPathHtml = (grain) => (grain.none ? '' : `<path class="tpl-grain" d="${arrowStrokes(grain).map(strokeData).join(' ')}"/>`);
+  const notchPathHtml = (notches) =>
+    (notches && notches.length ? `<path class="tpl-notch" d="${notches.map(strokeData).join(' ')}"/>` : '');
 
   function templateBoxHtml(entry, spot, seam) {
     const w = inches(entry.w), h = inches(entry.h);
+    const cutD = entry.cutPath || pathData(entry.cuttingLine);
+    const sewD = entry.sewPath || pathData(entry.outline);
     return `<div class="tpl" style="left:${inches(spot.x)}in;top:${inches(spot.y)}in;width:${inches(boxWidth(entry))}in">` +
       `<svg class="tpl-shape" width="${w}in" height="${h}in" viewBox="0 0 ${w} ${h}">` +
-      `<path class="tpl-cut" d="${pathData(entry.cuttingLine)}"/><path class="tpl-sew" d="${pathData(entry.outline)}"/>${grainPathHtml(entry.grain)}</svg>` +
+      `<path class="tpl-cut" d="${cutD}"/><path class="tpl-sew" d="${sewD}"/>${notchPathHtml(entry.notches)}${grainPathHtml(entry.grain)}</svg>` +
       templateCaptionHtml(entry, seam) + '</div>';
   }
 

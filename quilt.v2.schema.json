@@ -226,6 +226,15 @@
           "$ref": "#/$defs/Identifier",
           "description": "The fabric the binding is counted in: its strips join that fabric's rows and amount in the cutting guide. Omitted when none is chosen. One that names no fabric in 'fabrics' counts as none chosen and is kept."
         },
+        "bindingGrain": {
+          "type": "string",
+          "enum": [
+            "straight",
+            "bias"
+          ],
+          "default": "straight",
+          "description": "How binding is cut: straight grain across WOF, or continuous 45° bias tube from square(s). Written only when 'bias'; omitted when 'straight'."
+        },
         "onHand": {
           "type": "object",
           "maxProperties": 500,
@@ -1934,6 +1943,11 @@
           "type": "boolean",
           "default": false,
           "description": "When true, the four border strips are laid and cut as 45° mitred trapezoids instead of square-ended butted rectangles. Omitted when false."
+        },
+        "diagonalJoin": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, strips longer than usable fabric width are joined with 45° diagonal seams (losing one cut strip width per join) instead of straight 90° seams. Omitted when false."
         },
         "own": {
           "$ref": "#/$defs/BorderSlots"

@@ -112,7 +112,7 @@
   }
 
   // The borders' widths as one key: the view's place for everything inside them follows from it alone.
-  const frameOf = (borders) => borders.map((border) => border.width + (border.mitred ? 'm' : '')).join(' ');
+  const frameOf = (borders) => borders.map((border) => border.width + (border.mitred ? 'm' : '') + (border.diagonalJoin ? 'd' : '')).join(' ');
 
   // ---- what a grid lays
   const PIECED = 'pieced';
@@ -146,11 +146,11 @@
   // One shape object per layout shape and the word that names it, so the pieces of one outline share it and the view's
   // shapes stay the same objects from one tree to the next.
   const layoutShapes = new Map();
-  function layoutShapeOf({ type, params, word, mitredBorder }) {
-    const key = type + '|' + JSON.stringify(params) + '|' + word + '|' + (mitredBorder === true ? '1' : '0');
+  function layoutShapeOf({ type, params, word, mitredBorder, diagonalJoin }) {
+    const key = type + '|' + JSON.stringify(params) + '|' + word + '|' + (mitredBorder === true ? '1' : '0') + '|' + (diagonalJoin === true ? '1' : '0');
     let shape = layoutShapes.get(key);
     if (!shape) {
-      shape = Q.laying.layoutShape(type, params, word, { mitredBorder });
+      shape = Q.laying.layoutShape(type, params, word, { mitredBorder, diagonalJoin });
       layoutShapes.set(key, shape);
     }
     return shape;

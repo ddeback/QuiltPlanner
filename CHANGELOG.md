@@ -7,9 +7,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Continuous 45° bias-tube binding solver (`quilt.bindingGrain: 'bias'`, `#cg-binding-grain`, `Q.yardage.biasSquareYield` / `Q.yardage.biasBinding`) using exact asymmetric 2-seam tube math, minimal ⅛″ square sizing, multi-square splitting across fat quarters or wide perimeters, and jelly-roll width guards (`R21`), with Playwright E2E coverage.
+- Optional 45° diagonal border strip joins (`border.diagonalJoin: true`, `#border-diagonal-join`) accounting for exact `stripHeight` overlap per join (`R20`), with Playwright E2E coverage.
+- Analytical DXF bulge-wire (`b = tan(Δθ/4)`) curve engine on `Q.geo` with exact radial `R ± s` seam-allowance offsetting, smooth SVG `A` and Canvas `ctx.arc` rendering, sagitta-bounded (`δ ≤ 0.001″`) polygonization, and `0.08″` midpoint registration notches (`.tpl-notch`) on printed curved templates (`R22`), with Playwright E2E coverage.
+- Piecing and textile-physics advisories (`Q.quiltChecks.advisories`, `PIECING & PRESSING NOTES`) with interactive `[Show]` selection for valence ≥ 6 swirl-press seam hubs, set-in Y-seams lacking a 180° through-line, and high-density perpendicular seam wave along long unpieced borders/sashing (`R23`), with Playwright E2E coverage.
+
 ### Changed
 
 - **Tests:** Regrouped browser E2E sections from 27 files to 18 domain modules (`builder`, `canvas`, `editing`, `files_and_storage`, `guide_output`, `shapes`), extracted shared `Run.attempt`/`Run.open_dialog_button` helpers in `tests/browser/common.py`, added optional `--jobs N` and automatic stale-output pruning to `tests/browser/run.py`, marked 8 viewport-independent E2E sections `PHONE = False` (moving the 390px picker-scroll check into `controls.py`; 390px drops from 429 checks / 15 sections to 241 checks / 6 sections while keeping all 622 desktop checks), extracted malformed/untrusted-record tests from `tests/store.test.js` into `tests/record-checks.test.js` with `queueMicrotask`-backed `memoryIndexedDB` callbacks, folded `tests/samples.test.js` into `tests/sample-quilts.test.js`, pruned 13 helper meta-tests from `tests/sample-quilt-files.test.js`, and consolidated repetitive matrix tests in `tests/cutting-guide.test.js` and `tests/cut-plan.test.js`.
+- Grouped `#cutting-templates` and `#cutting-print` in `.cg-print-actions` (`index.html`, `css/styles.css`) so both print buttons stay paired on one row on the right when `#cutting-settings` wraps.
+
+### Fixed
+
+- Physical vertex-drift guard (`MAX_ANGLE_DRIFT = 0.015″`) on `ANGLE_SLACK` custom-outline rotary snapping so skewed large parallelograms, half-diamonds, and half-hexagons route safely to 1:1 templates instead of silently altering finished dimensions (`R19`).
+- Mitre-tail seam redistribution in `Q.yardage.joinLayout` so multi-WOF 45° mitred border strips split into equal pieces whenever a greedy trailing stub would place a seam inside the mitered corner zone (`R20`).
 
 ## [0.7.7] - 2026-12-19
 

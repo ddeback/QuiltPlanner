@@ -3,6 +3,8 @@
 (function (Q) {
   'use strict';
 
+  const ADVISORY_KINDS = new Set(['swirlPress', 'ySeam', 'seamWave']);
+
   const {
     NO_FABRIC_LETTER,
     NO_FABRIC_NAME,
@@ -132,7 +134,8 @@
     if (!fabrics.has(fabricId) || settings.copies > 1 || !groups.length) return groups;
     const own = groups.findIndex((rows) => rows[0].fabricId === fabricId);
     const unit = own >= 0 ? groups[own][0].unit : Q.yardage.unitFor(fabrics.get(fabricId));
-    const row = Q.yardage.bindingRow(Q.yardage.quiltBox(state), settings, fabricId, unit);
+    const grain = Q.cutPlan.bindingGrainOf(state.quilt);
+    const row = Q.yardage.bindingRow(Q.yardage.quiltBox(state), settings, fabricId, unit, grain);
     if (!row) return groups;
     if (own >= 0) return groups.map((rows, i) => (i === own ? [...rows, row] : rows));
     const noFabric = groups.findIndex((rows) => rows[0].fabricId === null);
@@ -243,7 +246,10 @@
     // printed pages need.
     const templateRows = templateRowsByKey(rowsOf.flat());
     const templateWhys = whysNotPrinted(templateRows, state, settings.seam);
-    const checks = Q.quiltChecks.run(state, settings).concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }));
+    const allChecks = Q.quiltChecks.run(state, settings, { advisories: true });
+    const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
+    const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));
+    const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }));
     const warned = new Set(checks.filter((c) => c.level === 'warn').flatMap((c) => c.fabricIds));
     const fabrics = amounts.map((g, i) => {
       const have = onHandOf(state.quilt, g.fabricId, g.amount.unit);
@@ -267,7 +273,7 @@
     const bound = fabrics.find((f) => f.rows.some(isBindingRow));
     return {
       settings, fabrics, bindingFabricId: bound ? bound.fabricId : null, packs: packTotals(fabrics),
-      finishing: Q.yardage.finishing(state, settings), finishingNote, checks, ticks: tickTotals(fabrics),
+      finishing: Q.yardage.finishing(state, settings), finishingNote, checks, advisories, ticks: tickTotals(fabrics),
       sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings }), templateWhys,
     };
   }
@@ -332,15 +338,19 @@
       const corners = r.sewn.corners ? [String(r.sewn.corners.count), keySize(r.sewn.corners.leg), fnv1a(r.sewn.corners.fabricId)] : [];
       return ['sewn', r.sewn.set, r.sewn.way, r.sewn.part, keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x'), ...corners];
     }
-    return [r.kind, r.name, r.angle === undefined ? '' : keySize(r.angle), r.diagonal || '', keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x')];
+    const parts = [r.kind, r.name, r.angle === undefined ? '' : keySize(r.angle), r.diagonal || '', keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x')];
+    return r.diagonalJoin ? [...parts, 'diag'] : parts;
   }
 
   // The key a row's tick is saved under, before build tells apart rows that share one: opaque text under 200 characters
   // naming the fabric, the cut, the hand its pieces are cut in and the seam allowance; for the binding row its fabric,
-  // its strip width and the seam allowance. A row keeps its key through every change that leaves its cut alone.
+  // its strip width (or bias square size + strip width) and the seam allowance.
   function rowKey(row, settings) {
     const fabric = row.fabricId === null ? '' : row.fabricId;
-    const cut = isBindingRow(row) ? ['binding', keySize(row.stripHeight)] : [...recipeKeyParts(row.recipe), row.hand ? 'mirrored' : 'plain'];
+    const bindingParts = row.bindingGrain === 'bias'
+      ? ['binding', 'bias', keySize(row.squareSide || row.stripHeight), keySize(row.bindingStrip || settings.bindingStrip)]
+      : ['binding', keySize(row.stripHeight)];
+    const cut = isBindingRow(row) ? bindingParts : [...recipeKeyParts(row.recipe), row.hand ? 'mirrored' : 'plain'];
     return [fabric, ...cut, keySize(settings.seam)].join(KEY_SEPARATOR);
   }
 
@@ -354,8 +364,8 @@
     };
   }
 
-  // What a row's tick counts: its pieces, or the binding's strips.
-  const tickCount = (row) => (isBindingRow(row) ? row.strips : row.count);
+  // What a row's tick counts: its pieces, or the binding's strips (squares for continuous bias tubes).
+  const tickCount = (row) => (isBindingRow(row) ? (row.bindingGrain === 'bias' ? row.squares : row.strips) : row.count);
 
   // A row's tick: the count it needs now, the count saved under its key (null when none), and whether that is the count
   // now. A tick saved at another count leaves the row unticked, and the guide says what it was.

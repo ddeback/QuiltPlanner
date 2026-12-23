@@ -465,6 +465,53 @@ def wide_template_prints_its_right_edge(run):
     close_guide(run)
 
 
+def curved_stage_paths_and_template_notches(run):
+    """Curved pieces (quarterCircle, drunkardsPath) render on the stage with SVG <path> arc commands (A), and their
+    printed templates include .tpl-notch registration ticks and SVG arc cutting lines."""
+    open_quilt(run, FIVE_SHAPES_QUILT)
+    stage = run.js("""() => {
+      const read = (id) => {
+        const el = document.querySelector(`g.piece[data-id="${id}"] > path`);
+        return el ? el.getAttribute('d') || '' : null;
+      };
+      return { qc: read('p2'), dp: read('p3') };
+    }""")
+    print_templates(run)
+    tpl = run.js("""() => ({
+      notches: [...document.querySelectorAll('#print-area svg.tpl-shape path.tpl-notch')].map((p) => p.getAttribute('d') || '').filter(Boolean),
+      arcCuts: [...document.querySelectorAll('#print-area svg.tpl-shape path.tpl-cut')].map((p) => p.getAttribute('d') || '').filter((d) => /A/.test(d)),
+    })""")
+    close_guide(run)
+    run.check("guide_templates: curved pieces render as SVG arc paths on stage and print .tpl-notch ticks and arc cutting lines",
+              stage["qc"] is not None and "A" in stage["qc"]
+              and stage["dp"] is not None and "A" in stage["dp"]
+              and len(tpl["notches"]) >= 2 and len(tpl["arcCuts"]) >= 2,
+              stage=stage, tpl=tpl)
+
+
+def piecing_advisories_show_selects_pieces(run):
+    """Tumbling Blocks triggers PIECING & PRESSING NOTES advisories; clicking [Show] closes the guide and selects those
+    pieces on the canvas."""
+    run.open_app(run.new_context())
+    lay(run, TUMBLING)
+    open_templates_guide(run)
+    info = run.js("""() => {
+      const sec = document.querySelector('#cutting-page section.cg-checks.cg-advisories');
+      const h2 = sec ? sec.querySelector('h2') : null;
+      const btns = sec ? [...sec.querySelectorAll('button[data-advisory]')] : [];
+      return { heading: h2 ? h2.textContent.trim() : null, count: btns.length };
+    }""")
+    clicked = False
+    selected = 0
+    if info["count"] > 0:
+        run.page.click('#cutting-page button[data-advisory="0"]')
+        clicked = run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+        selected = run.js("() => Q.editor.selection.size")
+    run.check("guide_templates: PIECING & PRESSING NOTES renders advisories and [Show] selects their pieces",
+              info["heading"] == "PIECING & PRESSING NOTES" and info["count"] >= 1 and clicked and selected > 0,
+              info=info, clicked=clicked, selected=selected)
+
+
 def run_guide_templates(run):
     run.open_app()
     run.js(STUB_PRINT)
@@ -481,6 +528,8 @@ def run_guide_templates(run):
     tumbling_blocks_prints_its_quarter_diamond(run)
     five_shapes_fit_two_pages(run)
     wide_template_prints_its_right_edge(run)
+    curved_stage_paths_and_template_notches(run)
+    piecing_advisories_show_selects_pieces(run)
 
 
 # ============================================================ guide_ticks

@@ -674,6 +674,326 @@
     );
   }
 
+
+  // ---- DXF bulge curved wires: b = tan(Δθ / 4) ----
+  const BULGE_90 = Math.SQRT2 - 1;
+  const BULGE_60 = 2 - Math.sqrt(3);
+  const DEFAULT_NOTCH_LENGTH = 0.08;
+  const TWO_PI = 2 * Math.PI;
+
+  function bulgeFromSweep(sweepDeg) {
+    if (!Number.isFinite(sweepDeg) || Math.abs(sweepDeg) <= OFFSET_SLACK) return 0;
+    return Math.tan((sweepDeg * Math.PI) / 720);
+  }
+
+  function arcMidpoint(p0, p1, bulge) {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+    return [(p0[0] + p1[0]) / 2 + (bulge * dy) / 2, (p0[1] + p1[1]) / 2 - (bulge * dx) / 2];
+  }
+
+  // Recovers exact circular arc geometry from chord endpoints and scalar bulge b = tan(Δθ / 4).
+  function arcFromBulge(p0, p1, bulge) {
+    if (!isFinitePoint(p0) || !isFinitePoint(p1) || !Number.isFinite(bulge) || Math.abs(bulge) <= OFFSET_SLACK) return null;
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], chord = Math.hypot(dx, dy);
+    if (!(chord > OFFSET_SLACK)) return null;
+    const b2 = bulge * bulge;
+    const sweep = 4 * Math.atan(bulge);
+    const radius = (chord * (1 + b2)) / (4 * Math.abs(bulge));
+    const k = (1 - b2) / (2 * bulge);
+    const cx = (p0[0] + p1[0]) / 2 - (k * dy) / 2;
+    const cy = (p0[1] + p1[1]) / 2 + (k * dx) / 2;
+    const startAngle = Math.atan2(p0[1] - cy, p0[0] - cx);
+    return {
+      p0: [p0[0], p0[1]],
+      p1: [p1[0], p1[1]],
+      bulge,
+      chord,
+      sweep,
+      radius,
+      center: [cx, cy],
+      mid: arcMidpoint(p0, p1, bulge),
+      startAngle,
+      endAngle: startAngle + sweep,
+    };
+  }
+
+  // Exact analytical bulge wire for built-in curved shapes in shape-local [0, w] × [0, h] space; null for straight/custom shapes.
+  function shapeBulgeWire(shape) {
+    if (!shape || typeof shape.type !== 'string' || !isPlainObject(shape.params)) return null;
+    const params = shapeParams(shape.type, shape.params);
+    if (!params) return null;
+    if (shape.type === 'circle') {
+      const d = roundWithoutMinusZero(params.d), r = roundWithoutMinusZero(params.d / 2);
+      return Object.freeze([
+        Object.freeze({ p: Object.freeze([d, r]), bulge: BULGE_90 }),
+        Object.freeze({ p: Object.freeze([r, d]), bulge: BULGE_90 }),
+        Object.freeze({ p: Object.freeze([0, r]), bulge: BULGE_90 }),
+        Object.freeze({ p: Object.freeze([r, 0]), bulge: BULGE_90 }),
+      ]);
+    }
+    if (shape.type === 'quarterCircle') {
+      const r = roundWithoutMinusZero(params.r);
+      return Object.freeze([
+        Object.freeze({ p: Object.freeze([0, 0]), bulge: 0 }),
+        Object.freeze({ p: Object.freeze([r, 0]), bulge: BULGE_90 }),
+        Object.freeze({ p: Object.freeze([0, r]), bulge: 0 }),
+      ]);
+    }
+    if (shape.type === 'drunkardsPath') {
+      const size = roundWithoutMinusZero(params.size), rr = roundWithoutMinusZero(Math.min(params.r, params.size));
+      const vertices = rr < size
+        ? [[[rr, 0], 0], [[size, 0], 0], [[size, size], 0], [[0, size], 0], [[0, rr], -BULGE_90]]
+        : [[[size, 0], 0], [[size, size], 0], [[0, size], -BULGE_90]];
+      return Object.freeze(vertices.map(([pt, b]) => Object.freeze({ p: Object.freeze(pt), bulge: b })));
+    }
+    return null;
+  }
+
+  // Applies a 2D similarity matrix [a, b, c, d, e, f] to a bulge wire; reflections (det < 0) negate bulge signs.
+  function transformBulgeWire(wire, m) {
+    if (!Array.isArray(wire) || !Array.isArray(m)) return null;
+    const det = m[0] * m[3] - m[1] * m[2];
+    const sign = det < 0 ? -1 : 1;
+    return wire.map(({ p, bulge }) => ({ p: M.apply(m, p), bulge: bulge ? sign * bulge : 0 }));
+  }
+
+  function sweepContainsAngle(startAngle, sweep, targetAngle) {
+    if (sweep >= 0) {
+      const delta = (((targetAngle - startAngle) % TWO_PI) + TWO_PI) % TWO_PI;
+      return delta <= sweep + OFFSET_SLACK;
+    }
+    const delta = (((startAngle - targetAngle) % TWO_PI) + TWO_PI) % TWO_PI;
+    return delta <= -sweep + OFFSET_SLACK;
+  }
+
+  // Exact axis-aligned bounding box of a bulge wire, including cardinal extrema swept by circular arcs.
+  function bulgeWireBounds(wire) {
+    const pts = wire.map((v) => v.p);
+    for (let i = 0; i < wire.length; i++) {
+      const b = wire[i].bulge;
+      if (!b || Math.abs(b) <= OFFSET_SLACK) continue;
+      const arc = arcFromBulge(wire[i].p, wire[(i + 1) % wire.length].p, b);
+      if (!arc) continue;
+      for (const k of [0, 1, 2, 3]) {
+        const ang = (k * Math.PI) / 2;
+        if (sweepContainsAngle(arc.startAngle, arc.sweep, ang)) {
+          pts.push([arc.center[0] + arc.radius * Math.cos(ang), arc.center[1] + arc.radius * Math.sin(ang)]);
+        }
+      }
+    }
+    return bounds(pts);
+  }
+
+  function signedBulgeArea(wire) {
+    let area = signedArea(wire.map((v) => v.p));
+    for (let i = 0; i < wire.length; i++) {
+      const b = wire[i].bulge;
+      if (!b || Math.abs(b) <= OFFSET_SLACK) continue;
+      const arc = arcFromBulge(wire[i].p, wire[(i + 1) % wire.length].p, b);
+      if (arc) area += 0.5 * arc.radius * arc.radius * (arc.sweep - Math.sin(arc.sweep));
+    }
+    return area;
+  }
+
+  // Native SVG path ('M ... L ... A r r 0 largeArc sweep x y ... Z') from a bulge wire.
+  function bulgeWireToSvgPath(wire, digits = 4) {
+    if (!Array.isArray(wire) || wire.length < 2) return '';
+    const f = (v) => String(+(Math.round(v * 10 ** digits) / 10 ** digits + 0));
+    const parts = ['M' + f(wire[0].p[0]) + ' ' + f(wire[0].p[1])];
+    for (let i = 0; i < wire.length; i++) {
+      const curr = wire[i], next = wire[(i + 1) % wire.length];
+      const b = curr.bulge || 0;
+      const isClosing = i === wire.length - 1;
+      if (Math.abs(b) <= OFFSET_SLACK) {
+        if (!isClosing) parts.push('L' + f(next.p[0]) + ' ' + f(next.p[1]));
+      } else {
+        const arc = arcFromBulge(curr.p, next.p, b);
+        if (!arc) {
+          if (!isClosing) parts.push('L' + f(next.p[0]) + ' ' + f(next.p[1]));
+        } else {
+          const r = f(arc.radius);
+          const largeArc = Math.abs(b) > 1 + OFFSET_SLACK ? 1 : 0;
+          const sweepFlag = b > 0 ? 1 : 0;
+          parts.push(`A${r} ${r} 0 ${largeArc} ${sweepFlag} ${f(next.p[0])} ${f(next.p[1])}`);
+        }
+      }
+    }
+    parts.push('Z');
+    return parts.join(' ');
+  }
+
+  // Native Canvas 2D path tracing using ctx.arc() for curved bulge segments.
+  function traceBulgeWire(ctx, wire) {
+    if (!ctx || !Array.isArray(wire) || !wire.length) return;
+    ctx.beginPath();
+    ctx.moveTo(wire[0].p[0], wire[0].p[1]);
+    for (let i = 0; i < wire.length; i++) {
+      const curr = wire[i], next = wire[(i + 1) % wire.length], b = curr.bulge || 0;
+      if (Math.abs(b) <= OFFSET_SLACK) {
+        if (i < wire.length - 1) ctx.lineTo(next.p[0], next.p[1]);
+      } else {
+        const arc = arcFromBulge(curr.p, next.p, b);
+        if (arc) ctx.arc(arc.center[0], arc.center[1], arc.radius, arc.startAngle, arc.endAngle, b < 0);
+        else if (i < wire.length - 1) ctx.lineTo(next.p[0], next.p[1]);
+      }
+    }
+    ctx.closePath();
+  }
+
+  // Sagitta-adaptive polygonization guaranteeing mid-chord deviation δ <= maxSagitta inches at any radius.
+  function tessellateBulgeWire(wire, maxSagitta = 0.001) {
+    if (!Array.isArray(wire) || !wire.length) return [];
+    const tol = Number.isFinite(maxSagitta) && maxSagitta > 1e-6 ? maxSagitta : 0.001;
+    const pts = [];
+    for (let i = 0; i < wire.length; i++) {
+      const curr = wire[i], next = wire[(i + 1) % wire.length], b = curr.bulge || 0;
+      pts.push([curr.p[0], curr.p[1]]);
+      if (Math.abs(b) > OFFSET_SLACK) {
+        const arc = arcFromBulge(curr.p, next.p, b);
+        if (arc && arc.radius > tol) {
+          const maxHalfStep = Math.acos(Math.max(-1, Math.min(1, 1 - tol / arc.radius)));
+          const steps = Math.min(512, Math.max(2, Math.ceil(Math.abs(arc.sweep) / (2 * Math.max(1e-4, maxHalfStep)))));
+          for (let k = 1; k < steps; k++) {
+            const ang = arc.startAngle + (arc.sweep * k) / steps;
+            pts.push([arc.center[0] + arc.radius * Math.cos(ang), arc.center[1] + arc.radius * Math.sin(ang)]);
+          }
+        }
+      }
+    }
+    return pts;
+  }
+
+  function lineCircleNearest(line, center, radius, nearPt) {
+    const rel = minus(line.p, center);
+    const bProj = dot(rel, line.u);
+    const cVal = dot(rel, rel) - radius * radius;
+    const disc = bProj * bProj - cVal;
+    if (disc < -1e-7) return null;
+    const sq = Math.sqrt(Math.max(0, disc));
+    const p1 = plus(line.p, times(line.u, -bProj - sq));
+    const p2 = plus(line.p, times(line.u, -bProj + sq));
+    return dist(p1, nearPt) <= dist(p2, nearPt) ? p1 : p2;
+  }
+
+  function bulgeBetweenOnCircle(p0, p1, center, sweepSign) {
+    const a0 = Math.atan2(p0[1] - center[1], p0[0] - center[0]);
+    const a1 = Math.atan2(p1[1] - center[1], p1[0] - center[0]);
+    let dTheta = a1 - a0;
+    if (sweepSign > 0) {
+      while (dTheta <= OFFSET_SLACK) dTheta += TWO_PI;
+      if (dTheta >= TWO_PI - OFFSET_SLACK) return 0;
+    } else {
+      while (dTheta >= -OFFSET_SLACK) dTheta -= TWO_PI;
+      if (dTheta <= -TWO_PI + OFFSET_SLACK) return 0;
+    }
+    return Math.tan(dTheta / 4);
+  }
+
+  // Exact analytical outward parallel offset of a bulge wire by seam distance, returning { wire, flats, notches } or null.
+  function offsetBulgeWire(wire, distance) {
+    if (!Array.isArray(wire) || wire.length < 2) return null;
+    if (!(typeof distance === 'number' && Number.isFinite(distance) && distance > OFFSET_SLACK)) return null;
+    const area = signedBulgeArea(wire);
+    if (!(Math.abs(area) > OFFSET_SLACK)) return null;
+    const sign = Math.sign(area);
+    const n = wire.length;
+
+    const prims = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = wire[i].p, p1 = wire[(i + 1) % n].p, b = wire[i].bulge || 0;
+      if (Math.abs(b) <= OFFSET_SLACK) {
+        const u = unit(minus(p1, p0)), normal = [sign * u[1], -sign * u[0]];
+        prims.push({
+          kind: 'line', p0, p1, u, normal,
+          line: { p: p0, u },
+          offset: { p: plus(p0, times(normal, distance)), u },
+          tStart: u, tEnd: u,
+        });
+      } else {
+        const arc = arcFromBulge(p0, p1, b);
+        if (!arc) return null;
+        const isConvex = sign * b > 0;
+        const newR = isConvex ? arc.radius + distance : arc.radius - distance;
+        if (!(newR > OFFSET_SLACK)) return null;
+        const sSign = b > 0 ? 1 : -1;
+        const tanAt = (pt) => unit([sSign * -(pt[1] - arc.center[1]), sSign * (pt[0] - arc.center[0])]);
+        prims.push({
+          kind: 'arc', p0, p1, bulge: b, sweepSign: sSign, arc, isConvex,
+          center: arc.center, newR,
+          tStart: tanAt(p0), tEnd: tanAt(p1),
+        });
+      }
+    }
+
+    const corners = [];
+    let flats = 0;
+    for (let i = 0; i < n; i++) {
+      const prev = prims[(i + n - 1) % n], curr = prims[i];
+      const v = curr.p0;
+      if (prev.kind === 'line' && curr.kind === 'line') {
+        const c = offsetCorner(prev, curr, distance, sign);
+        if (!c || c.isFacing) return null;
+        if (c.isFlat) flats += 1;
+        corners.push(c);
+      } else if (prev.kind === 'arc' && curr.kind === 'arc') {
+        if (dist(prev.center, curr.center) <= 1e-5 && Math.abs(prev.newR - curr.newR) <= 1e-5) {
+          const radial = unit(minus(v, curr.center));
+          const pt = plus(curr.center, times(radial, curr.newR));
+          corners.push({ points: [pt], enter: pt, leave: pt, isFlat: false });
+        } else {
+          return null;
+        }
+      } else {
+        // Line-Arc or Arc-Line corner at vertex v
+        const tIn = prev.tEnd, tOut = curr.tStart;
+        const linePrim = prev.kind === 'line' ? prev : curr;
+        const arcPrim = prev.kind === 'arc' ? prev : curr;
+        // Check for sharp outward cusp exceeding OFFSET_MITRE_LIMIT (e.g. 0° corner on r === size Drunkard's Path)
+        const turn = cross(tIn, tOut);
+        const isOutwardSharp = (dot(tIn, tOut) < -0.999999) ||
+          (turn * sign > 0 && 1 / Math.max(1e-9, Math.sqrt((1 + dot(tIn, tOut)) / 2)) > OFFSET_MITRE_LIMIT + OFFSET_SLACK);
+        if (isOutwardSharp) {
+          const bisector = dot(tIn, tOut) < -0.999999 ? tIn : unit(minus(tIn, tOut));
+          const flatOrigin = plus(v, times(bisector, distance));
+          const flatDir = [-bisector[1], bisector[0]];
+          const flatLine = { p: flatOrigin, u: flatDir };
+          if (Math.abs(cross(linePrim.offset.u, flatLine.u)) <= OFFSET_SLACK) return null;
+          const onLine = lineCrossing(linePrim.offset, flatLine);
+          const onArc = lineCircleNearest(flatLine, arcPrim.center, arcPrim.newR, v);
+          if (!onArc) return null;
+          const enter = prev.kind === 'line' ? onLine : onArc;
+          const leave = prev.kind === 'line' ? onArc : onLine;
+          flats += 1;
+          corners.push({ points: [enter, leave], enter, leave, isFlat: true });
+        } else {
+          const hit = lineCircleNearest(linePrim.offset, arcPrim.center, arcPrim.newR, v);
+          if (!hit) return null;
+          corners.push({ points: [hit], enter: hit, leave: hit, isFlat: false });
+        }
+      }
+    }
+
+    const outWire = [];
+    const notches = [];
+    const notchLen = Math.min(DEFAULT_NOTCH_LENGTH, 0.6 * distance);
+    for (let i = 0; i < n; i++) {
+      const c = corners[i], nextC = corners[(i + 1) % n], prim = prims[i];
+      if (c.points.length === 2) outWire.push({ p: c.points[0], bulge: 0 });
+      if (prim.kind === 'line') {
+        if (dot(minus(nextC.enter, c.leave), prim.u) <= OFFSET_SLACK) return null;
+        outWire.push({ p: c.leave, bulge: 0 });
+      } else {
+        const newBulge = bulgeBetweenOnCircle(c.leave, nextC.enter, prim.center, prim.sweepSign);
+        if (!newBulge || Math.abs(newBulge) <= OFFSET_SLACK) return null;
+        outWire.push({ p: c.leave, bulge: newBulge });
+        const cutMid = arcMidpoint(c.leave, nextC.enter, newBulge);
+        const inward = unit(minus(prim.arc.mid, cutMid));
+        notches.push([cutMid, plus(cutMid, times(inward, notchLen))]);
+      }
+    }
+    return { wire: outWire, flats, notches };
+  }
+
   Q.M = M;
   Q.geo = {
     dot,
@@ -697,6 +1017,19 @@
     isSimplePolygon,
     offsetOutline,
     OFFSET_MITRE_LIMIT,
+    BULGE_90,
+    BULGE_60,
+    bulgeFromSweep,
+    arcMidpoint,
+    arcFromBulge,
+    shapeBulgeWire,
+    transformBulgeWire,
+    bulgeWireBounds,
+    signedBulgeArea,
+    bulgeWireToSvgPath,
+    traceBulgeWire,
+    tessellateBulgeWire,
+    offsetBulgeWire,
     SHAPE_TYPES,
     MIN_SHAPE_COUNT,
     MAX_SHAPE_COUNT,

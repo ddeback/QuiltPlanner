@@ -124,4 +124,82 @@
     assert.deepEqual([st.pieces.length, st.pieces.filter((p) => p.block).length, st.quilt.width, st.quilt.height], [129, 117, 38.1838, 38.1838]);
     assert.deepEqual(QC.run(st, S0), []);
   });
+
+  // ---------------------------------------------------------------- piecing & pressing advisories (R23)
+  test('checks (R23): advisories detect valence >= 6 swirl hubs, true Y-seams, and high-density seam wave without altering QC.run()', () => {
+    // 1. Valence-8 interior hub (four QST cells meeting at (1, 1) -> 8 triangles around (1, 1)): triggers swirlPress, no ySeam.
+    const qst8 = [...qstCell(0, 0), ...qstCell(1, 0), ...qstCell(0, 1), ...qstCell(1, 1)].map((p) => ({ ...p, fabricId: 'A' }));
+    const stSwirl = lone(qst8, { width: 2, height: 2 });
+    assert.deepEqual(QC.run(stSwirl, S0), [], 'default QC.run keeps 0 errors on clean QST block');
+    const advSwirl = QC.advisories(stSwirl, S0);
+    assert.ok(advSwirl.some((a) => a.kind === 'swirlPress' && a.level === 'info'), JSON.stringify(advSwirl));
+    assert.equal(advSwirl.some((a) => a.kind === 'ySeam'), false, 'QST hub has through-running seams so it is not a Y-seam');
+    assert.deepEqual(QC.run(stSwirl, S0, { advisories: true }), advSwirl);
+
+    // Standard Nine-Patch (valence-4 interior intersections): 0 advisories.
+    const nine = fx.v2(fx.nine());
+    assert.deepEqual(QC.advisories(nine, S0), []);
+
+    // 2. Three hexagons meeting at an interior 120°+120°+120° vertex: triggers ySeam.
+    const stHex = lone([fx.at(hex, 0, 0, { fabricId: 'A' }), fx.at(hex, 0, 3.4641, { fabricId: 'A' }), fx.at(hex, 3, 1.7321, { fabricId: 'A' })], { width: 8, height: 8 });
+    const advHex = QC.advisories(stHex, S0);
+    assert.ok(advHex.some((a) => a.kind === 'ySeam' && a.pieceIds.length === 3), JSON.stringify(advHex));
+
+    // Log Cabin T-junction (two 3″ squares abutting one continuous 6″ × 3″ strip): 180° through-line -> 0 ySeam advisories.
+    const bar6x3 = fx.shape('rectangle', { w: 6, h: 3 });
+    const stT = fx.state({
+      shapes: [sq, bar6x3],
+      fabrics: [navy],
+      quilt: { width: 6, height: 6 },
+      pieces: [fx.at(sq, 0, 0, { fabricId: 'A' }), fx.at(sq, 3, 0, { fabricId: 'A' }), fx.at(bar6x3, 0, 3, { fabricId: 'A' })],
+    });
+    assert.deepEqual(QC.advisories(stT, S0), [], 'T-junction has a 180° through-running seam, never a Y-seam');
+
+    // 3. Long unpieced 24″ border abutting 9 strips of 2.6667″ (8 perpendicular seams over 24″ = 8 seams / 24″): triggers seamWave.
+    const longBorder = fx.shape('rectangle', { w: 24, h: 3 });
+    const narrow = fx.shape('rectangle', { w: 8 / 3, h: 6 });
+    const wavePieces = [
+      fx.at(longBorder, 0, 0, { id: 'b_long', fabricId: 'A' }),
+      ...fx.many(9, (i) => fx.at(narrow, (i * 8) / 3, 3, { id: 's_' + i, fabricId: 'A' })),
+    ];
+    const stWave = fx.state({ shapes: [longBorder, narrow], fabrics: [navy], quilt: { width: 24, height: 9 }, pieces: wavePieces });
+    const advWave = QC.advisories(stWave, S0);
+    assert.ok(advWave.some((a) => a.kind === 'seamWave' && a.pieceIds.includes('b_long')), JSON.stringify(advWave));
+
+    // Same 24″ border abutting only four 6″ squares (3 perpendicular seams over 24″): 0 seamWave advisories.
+    const sq6 = fx.shape('square', { size: 6 });
+    const calmPieces = [
+      fx.at(longBorder, 0, 0, { id: 'b_calm', fabricId: 'A' }),
+      ...fx.many(4, (i) => fx.at(sq6, i * 6, 3, { id: 'q_' + i, fabricId: 'A' })),
+    ];
+    const stCalm = fx.state({ shapes: [longBorder, sq6], fabrics: [navy], quilt: { width: 24, height: 9 }, pieces: calmPieces });
+    assert.equal(QC.advisories(stCalm, S0).some((a) => a.kind === 'seamWave'), false);
+  });
+
+  test('checks (R23 review fixes): seamWave recognizes custom borders with colinear midpoint vertices and ignores curved shapes cleanly', () => {
+    const colinearBorder = fx.custom([[0, 0], [12, 0], [24, 0], [24, 3], [12, 3], [0, 3]], 'Border with midpoints');
+    const narrow = fx.shape('rectangle', { w: 8 / 3, h: 6 });
+    const wavePieces = [
+      fx.at(colinearBorder, 0, 0, { id: 'b_mid', fabricId: 'A' }),
+      ...fx.many(9, (i) => fx.at(narrow, (i * 8) / 3, 3, { id: 'm_' + i, fabricId: 'A' })),
+    ];
+    const stMid = fx.state({ shapes: [colinearBorder, narrow], fabrics: [navy], quilt: { width: 24, height: 9 }, pieces: wavePieces });
+    const advMid = QC.advisories(stMid, S0);
+    assert.ok(advMid.some((a) => a.kind === 'seamWave' && a.pieceIds.includes('b_mid')), JSON.stringify(advMid));
+
+    const circ = fx.shape('circle', { d: 4 });
+    const qc = fx.shape('quarterCircle', { r: 3 });
+    const dp = fx.shape('drunkardsPath', { size: 3.5, r: 2.5 });
+    const stCurved = fx.state({
+      shapes: [circ, qc, dp],
+      fabrics: [navy],
+      quilt: { width: 12, height: 12 },
+      pieces: [
+        fx.at(circ, 0, 0, { id: 'c1', fabricId: 'A' }),
+        fx.at(qc, 4, 0, { id: 'q1', fabricId: 'A' }),
+        fx.at(dp, 8, 0, { id: 'd1', fabricId: 'A' }),
+      ],
+    });
+    assert.deepEqual(QC.advisories(stCurved, S0), []);
+  });
 })();

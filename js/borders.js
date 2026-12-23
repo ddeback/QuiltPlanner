@@ -57,22 +57,23 @@
   // on top of the drawing order; the view lays them on layout shapes, so the library gains none. The centre and
   // everything in it stay as the tree stores them. A width off the snap step lowers the step, as v0.7 did. The width is
   // stored rounded (storedWidth).
-  function addBorder(state, { width: typed, fabricId, mitred = false }, uid) {
+  function addBorder(state, { width: typed, fabricId, mitred = false, diagonalJoin = false }, uid) {
     const limit = bordersRefusal(state.layout.borders);
     if (limit) return limit;
     if (!isWidth(typed)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
-    const old = state.quilt, width = storedWidth(typed), isMitred = mitred === true;
+    const old = state.quilt, width = storedWidth(typed), isMitred = mitred === true, isDiag = diagonalJoin === true;
     const newW = Q.geo.round(old.width + 2 * width), newH = Q.geo.round(old.height + 2 * width);
     const refusal = tooBig(newW, newH) || outsideRefusal(Q.quiltChecks.readable(state), old);
     if (refusal) return refusal;
 
     const { centre } = state.layout;
-    const keys = Q.laying.borderStrips({ centre, borders: [{ width, ...(isMitred ? { mitred: true } : {}) }] }).map((strip) => strip.key);
+    const keys = Q.laying.borderStrips({ centre, borders: [{ width, ...(isMitred ? { mitred: true } : {}), ...(isDiag ? { diagonalJoin: true } : {}) }] }).map((strip) => strip.key);
     const added = keys.map(() => Q.layout.freshId(state, uid));
     const border = {
       width,
       fabric: knownFabric(state, fabricId),
       ...(isMitred ? { mitred: true } : {}),
+      ...(isDiag ? { diagonalJoin: true } : {}),
       own: Object.fromEntries(keys.map((key, i) => [key, { id: added[i] }])),
     };
     const snapStep = loweredSnapStep(old.snapStep, width);
@@ -381,7 +382,7 @@
   // when it changes nothing, `unchanged`, as Change sashing's does; a fabric alone carries layout: false, so it applies
   // on a locked quilt. Only a new width keeps to ½″ to 24″: Resize scales a border past that range. A width is stored as
   // Add border stores it (storedWidth), so one typed again that rounds to the width there changes nothing.
-  function changeBorder(state, index, { width: answeredWidth, fabricId, mitred: answeredMitred }) {
+  function changeBorder(state, index, { width: answeredWidth, fabricId, mitred: answeredMitred, diagonalJoin: answeredDiagonalJoin }) {
     const { borders } = state.layout, was = borders[index];
     if (!was) return { ok: false, message: BORDER_GONE };
     const isTyped = answeredWidth !== undefined && answeredWidth !== was.width;
@@ -390,18 +391,27 @@
     const wasMitred = was.mitred === true;
     const nextMitred = answeredMitred === undefined ? wasMitred : answeredMitred === true;
     const isNewMitre = nextMitred !== wasMitred;
+    const wasDiag = was.diagonalJoin === true;
+    const nextDiag = answeredDiagonalJoin === undefined ? wasDiag : answeredDiagonalJoin === true;
+    const isNewDiag = nextDiag !== wasDiag;
     const isAnswered = fabricId !== undefined, fabric = answeredFabric(state, was.fabric, fabricId);
     const isRestyled = isAnswered && Object.values(was.own).some(hasOwnFabric);
     const own = isRestyled ? Object.fromEntries(Object.entries(was.own).map(([key, entry]) => [key, unstyled(entry)])) : was.own;
-    if (!isNewWidth && !isNewMitre && fabric === was.fabric && own === was.own) return unchangedChange(state);
+    if (!isNewWidth && !isNewMitre && !isNewDiag && fabric === was.fabric && own === was.own) return unchangedChange(state);
 
-    const updatedBorder = { width, fabric, ...(nextMitred ? { mitred: true } : {}), own };
+    const updatedBorder = {
+      width,
+      fabric,
+      ...(nextMitred ? { mitred: true } : {}),
+      ...(nextDiag ? { diagonalJoin: true } : {}),
+      own,
+    };
     const layout = { ...state.layout, borders: borders.map((border) => (border === was ? updatedBorder : border)) };
     const sizeRefused = isNewWidth ? quiltTooBig(layout) : null;
     if (sizeRefused) return sizeRefused;
     const strips = Object.keys(was.own).map((key) => ({ key, kind: STRIP }));
     const snapStep = isNewWidth ? loweredSnapStep(state.quilt.snapStep, width) : null;
-    const isLayoutEdit = isNewWidth || isNewMitre;
+    const isLayoutEdit = isNewWidth || isNewMitre || isNewDiag;
     return Q.editCore.changeWith(state, {
       quilt: snapStep === null ? {} : { snapStep },
       tree: { blocks: state.blocks, layout, order: state.order },

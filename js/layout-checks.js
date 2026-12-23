@@ -38,7 +38,7 @@
   const TURN_FIELDS = Object.freeze(['rotation', 'flipX', 'flipY']);
   const SASHING_FIELDS = Object.freeze(['width', 'fabric', 'cornerstones', 'cornerFabric', 'own']);
   const TRIANGLES_FIELDS = Object.freeze(['fabric', 'own']);
-  const BORDER_FIELDS = Object.freeze(['width', 'fabric', 'mitred', 'own']);
+  const BORDER_FIELDS = Object.freeze(['width', 'fabric', 'mitred', 'diagonalJoin', 'own']);
   const SLOT_FIELDS = Object.freeze(['id', 'fabricId', 'fill']);
 
   const blockNameOf = (definition) => (Q.blockMath.isBlockName(definition.name) ? definition.name : null);
@@ -189,6 +189,7 @@
         width: Number(border.width),
         fabric: fabricOr(border.fabric),
         ...(border.mitred === true ? { mitred: true } : {}),
+        ...(border.diagonalJoin === true ? { diagonalJoin: true } : {}),
         own: recordOf(border.own),
       }));
     repairs.bordersRemoved += listOf(given).length - borders.length;

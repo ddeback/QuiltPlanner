@@ -409,10 +409,11 @@
 
   const pathCache = new WeakMap();
   function shapePath(shape) {
-    let d = pathCache.get(shape.points);
+    let d = pathCache.get(shape);
     if (!d) {
-      d = Q.geo.polygonPath(shape.points);
-      pathCache.set(shape.points, d);
+      const wire = Q.geo.shapeBulgeWire(shape);
+      d = wire ? Q.geo.bulgeWireToSvgPath(wire) : Q.geo.polygonPath(shape.points);
+      pathCache.set(shape, d);
     }
     return d;
   }
@@ -462,12 +463,18 @@
 
   // Outlines each piece that has an outline (a piece whose shape is missing has none) and returns the bounds of all it
   // drew, or null when it drew none. The bounds are merged piece by piece so no list of every point is kept.
+  function pieceOutlinePath(p, pts) {
+    const shape = Q.store.shapeById(p.shapeId);
+    const wire = shape && Q.geo.shapeBulgeWire(shape);
+    return wire ? Q.geo.bulgeWireToSvgPath(Q.geo.transformBulgeWire(wire, Q.geo.pieceMatrix(p, shape))) : Q.geo.polygonPath(pts);
+  }
+
   function drawOutlines(pieces) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of pieces) {
       const pts = worldPoints(p);
       if (!pts.length) continue;
-      const d = Q.geo.polygonPath(pts);
+      const d = pieceOutlinePath(p, pts);
       el('path', { d, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, overlayG);
       el('path', { d, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, overlayG);
       const b = Q.geo.bounds(pts);

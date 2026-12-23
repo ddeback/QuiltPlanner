@@ -1376,4 +1376,63 @@
     assert.equal(r30.directional, true);
     assert.equal(r30.mitredBorder, undefined);
   });
+
+  test('cut-plan (R19): MAX_ANGLE_DRIFT bounds physical edge drift to 0.015″ while keeping 0.5° forgiveness on small patches', () => {
+    assert.equal(CP.maxAngleDrift, 0.015);
+    // 4″ × 40″ custom parallelogram skewed 0.358° (within 0.5° ANGLE_SLACK, but 40·sin(0.358°) = 0.250″ > 0.015″): must cut with template.
+    const skewed4x40 = fx.custom([[0, 0], [4, 0], [4.25, 40], [0.25, 40]], 'Skewed 4x40');
+    assert.equal(CP.recipeFor(skewed4x40, 1, 0.25).kind, 'template', 'non-directional skewed 4×40 routes to template');
+    const dirSkewRow = CP.rows(fx.state({ shapes: [skewed4x40], fabrics: [dirSolid()], pieces: [fx.piece(skewed4x40, { fabricId: 'D' })] }), S0).rows[0];
+    assert.equal(dirSkewRow.recipe.kind, 'template', 'directional skewed 4×40 routes to template');
+
+    // Small 1.5″ × 1.5″ custom quad skewed 0.4° (1.5·sin(0.4°) = 0.0105″ <= 0.015″): stays rect.
+    const dSmall = 1.5 * Math.tan((0.4 * Math.PI) / 180);
+    const smallSkew = fx.custom([[0, 0], [1.5, 0], [1.5 + dSmall, 1.5], [dSmall, 1.5]], 'Small skew');
+    assert.equal(CP.recipeFor(smallSkew, 1, 0.25).kind, 'rect', 'small 1.5″ patch within 0.015″ drift stays rect');
+    const dirSmallRow = CP.rows(fx.state({ shapes: [smallSkew], fabrics: [dirSolid()], pieces: [fx.piece(smallSkew, { fabricId: 'D' })] }), S0).rows[0];
+    assert.equal(dirSmallRow.recipe.kind, 'rect', 'directional small 1.5″ patch within 0.015″ drift stays rect');
+
+    // True large half-diamond and half-hexagon stay strip; 0.3° custom vertex drift (> 0.015″) routes to template.
+    const hd20 = fx.shape('halfDiamond', { side: 20 });
+    assert.equal(CP.recipeFor(hd20, 1, 0.25).kind, 'strip');
+    const hdPts = hd20.points.map((p) => [p[0], p[1]]);
+    const tipIdx = hdPts.findIndex((p) => p[0] > 10);
+    hdPts[tipIdx] = [hdPts[tipIdx][0], hdPts[tipIdx][1] + 0.15];
+    assert.equal(CP.recipeFor(fx.custom(hdPts, 'Skewed half diamond'), 1, 0.25).kind, 'template');
+
+    const hh20 = fx.shape('halfHexagon', { side: 20 });
+    assert.equal(CP.recipeFor(hh20, 1, 0.25).kind, 'strip');
+    const hhPts = hh20.points.map(([x, y]) => (y < 1 ? [x + 0.12, y] : [x, y]));
+    assert.equal(CP.recipeFor(fx.custom(hhPts, 'Skewed half hexagon'), 1, 0.25).kind, 'template');
+  });
+
+  test('cut-plan (R20 & R21): diagonalJoin border recipes keep distinct keys and bindingGrainOf reads straight vs bias', () => {
+    const plainBorder = { ...fx.shape('rectangle', { w: 48, h: 4 }, 'b_plain'), layout: true };
+    const diagBorder = { ...fx.shape('rectangle', { w: 48, h: 4 }, 'b_diag'), layout: true, diagonalJoin: true };
+    const mitreDiag = { ...fx.shape('trapezoid', { top: 40, bottom: 48, h: 4 }, 'b_mdiag'), layout: true, mitredBorder: true, diagonalJoin: true };
+
+    const rPlain = CP.recipeFor(plainBorder, 1, 0.25);
+    const rDiag = CP.recipeFor(diagBorder, 1, 0.25);
+    const rMitreDiag = CP.recipeFor(mitreDiag, 1, 0.25);
+    assert.equal(rPlain.diagonalJoin, undefined);
+    assert.equal(rDiag.diagonalJoin, true);
+    assert.ok(rPlain.key !== rDiag.key, 'diagonal-join rect does not merge with straight-join rect');
+    assert.equal(rMitreDiag.mitredBorder, true);
+    assert.equal(rMitreDiag.diagonalJoin, true);
+    assert.ok(rMitreDiag.key.startsWith('mitre|diag|'), rMitreDiag.key);
+
+    // Directional diagonalJoin border at 0° and 90° keeps diagonalJoin; oblique 30° falls back to template.
+    const p0 = fx.piece(diagBorder, { fabricId: 'DI', fill: { rotation: 0 } });
+    const p90 = fx.piece(diagBorder, { fabricId: 'DI', fill: { rotation: 90 } });
+    const p30 = fx.piece(diagBorder, { fabricId: 'DI', fill: { rotation: 30 } });
+    const dirRows = CP.rows(fx.state({ shapes: [diagBorder], fabrics: [dirImage()], pieces: [p0, p90, p30] }), S0).rows;
+    assert.equal(dirRows.find((r) => r.pieceIds.includes(p0.id)).recipe.diagonalJoin, true);
+    assert.equal(dirRows.find((r) => r.pieceIds.includes(p90.id)).recipe.diagonalJoin, true);
+    assert.equal(dirRows.find((r) => r.pieceIds.includes(p30.id)).recipe.kind, 'template');
+
+    assert.equal(CP.bindingGrainOf({}), 'straight');
+    assert.equal(CP.bindingGrainOf({ bindingGrain: 'straight' }), 'straight');
+    assert.equal(CP.bindingGrainOf({ bindingGrain: 'bias' }), 'bias');
+    assert.equal(CP.bindingGrainOf({ bindingGrain: 'bogus' }), 'straight');
+  });
 })();

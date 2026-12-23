@@ -214,4 +214,47 @@
       Q.store.importProjectFile(saved);
     }
   });
+
+  test('renderCanvas (R22): traces analytical ctx.arc curves for circle, quarterCircle, and drunkardsPath', async () => {
+    const saved = Q.store.exportProjectFile();
+    const proto = CanvasRenderingContext2D.prototype;
+    const realArc = proto.arc;
+    let arcCalls = 0;
+    proto.arc = function (...args) {
+      arcCalls += 1;
+      return realArc.apply(this, args);
+    };
+    try {
+      Q.store.importProjectFile(JSON.stringify({
+        app: 'quilt-designer',
+        version: 2,
+        name: 'Curved Export Test',
+        quilt: {},
+        shapes: [
+          { id: 'qc', name: 'Quarter circle', type: 'quarterCircle', params: { r: 3 } },
+          { id: 'dp', name: "Drunkard's path", type: 'drunkardsPath', params: { size: 3, r: 2 } },
+        ],
+        fabrics: [{ id: 'f1', name: 'Navy', kind: 'color', color: '#1d3557' }],
+        blocks: [],
+        layout: {
+          centre: {
+            width: 6,
+            height: 6,
+            pieces: [
+              { id: 'p1', shapeId: 'qc', fabricId: 'f1', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fill: {} },
+              { id: 'p2', shapeId: 'dp', fabricId: 'f1', x: 4.5, y: 1.5, rotation: 0, flipX: -1, flipY: 1, scale: 1, fill: {} },
+            ],
+            grids: [],
+          },
+          borders: [],
+        },
+        order: ['p1', 'p2'],
+      }));
+      await Q.exporter.renderCanvas({ dpi: 20, seams: true });
+      assert.ok(arcCalls >= 2, `expected analytical ctx.arc calls for curved shapes, got ${arcCalls}`);
+    } finally {
+      proto.arc = realArc;
+      Q.store.importProjectFile(saved);
+    }
+  });
 })();

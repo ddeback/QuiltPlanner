@@ -208,3 +208,12 @@ assert.deepEqual(Array.from(ctx.Q.geo.unit([0, 0])), [0, 0]);
 console.log(
   `headless invariants OK: ${DOMAIN_MODULES.length} domain modules + ${CUTTING_PAGE_MODULES.length} cutting-page + ${EDITOR_MODULES.length} editor modules, startup 36x36, manifest/sw.js icons, 21 Q.cuttingPage exports, Q.geo vector helpers`
 );
+
+// 5. P4 pure-Node geometry, bias-binding, and advisory exports
+for (const fn of ['arcFromBulge', 'shapeBulgeWire', 'transformBulgeWire', 'bulgeWireBounds', 'signedBulgeArea', 'tessellateBulgeWire', 'offsetBulgeWire']) {
+  assert.equal(typeof ctx.Q.geo[fn], 'function', `Q.geo.${fn} must be exported in pure Node`);
+}
+assert.equal(typeof ctx.Q.yardage.biasSquareYield, 'function');
+assert.equal(typeof ctx.Q.yardage.biasBinding, 'function');
+assert.equal(typeof ctx.Q.quiltChecks.advisories, 'function');
+assert.equal(ctx.Q.cutPlan.maxAngleDrift, 0.015);

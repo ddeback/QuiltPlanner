@@ -382,6 +382,14 @@
           <small class="cg-setting-msg" id="cg-binding-msg" role="alert"></small>
         </div>
         <div class="cg-setting">
+          <label class="field inline"><span>Binding grain</span>
+            <select id="cg-binding-grain">
+              <option value="straight">Straight grain</option>
+              <option value="bias">45° continuous bias</option>
+            </select>
+          </label>
+        </div>
+        <div class="cg-setting">
           <label class="field inline"><span>Binding fabric</span>
             <select id="cg-binding-fabric"></select>
           </label>
@@ -419,8 +427,10 @@
           </label>
           <small class="cg-setting-msg" id="cg-copies-msg" role="alert"></small>
         </div>
-        <button class="btn" id="cutting-templates" hidden><svg><use href="#i-print"/></svg><span class="label">Print templates</span></button>
-        <button class="btn primary" id="cutting-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
+        <div class="cg-print-actions">
+          <button class="btn" id="cutting-templates" hidden><svg><use href="#i-print"/></svg><span class="label">Print templates</span></button>
+          <button class="btn primary" id="cutting-print"><svg><use href="#i-print"/></svg><span class="label">Print</span></button>
+        </div>
       </div>
       <div id="cutting-page" tabindex="-1"></div>
     </div>
@@ -472,6 +482,7 @@
       </label>
       <label class="field"><span>Fabric</span><select id="border-fabric" data-fabric-list></select></label>
       <label class="check"><input type="checkbox" id="border-mitred"> Mitred corners (45°)</label>
+      <label class="check"><input type="checkbox" id="border-diagonal-join"> Diagonal strip joins (45°)</label>
       <div class="tool-status">
         <p class="tool-line" id="border-line" role="status"></p>
         <button class="btn sm" type="button" id="border-show" hidden>Show</button>

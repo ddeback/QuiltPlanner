@@ -110,8 +110,20 @@
     if (option.disabled !== disabled) option.disabled = disabled;
   }
 
+  function showBindingGrain(state, guide) {
+    const list = ui.bindingGrainList;
+    if (!list) return;
+    const grain = Q.cutPlan.bindingGrainOf(state.quilt);
+    if (list.value !== grain) list.value = grain;
+    list.closest('.cg-setting').hidden = guide.settings.copies > 1;
+  }
+
   function onBindingFabricChange() {
     Q.store.setGuideState({ bindingFabricId: ui.bindingList.value });
+  }
+
+  function onBindingGrainChange() {
+    Q.store.setGuideState({ bindingGrain: ui.bindingGrainList.value });
   }
 
   // The sewing lists, each by the kind it makes the choice of (the list's data-sewing, a key of Q.cutPlan.sewingRules) and
@@ -166,6 +178,7 @@
       ui.guide = Q.cuttingPage.build(state);
       ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, { picture: ui.picture, refusal: ui.refusal });
       showBindingList(state, ui.guide);
+      showBindingGrain(state, ui.guide);
       showSewingLists(ui.guide);
       showTemplatesButton(ui.guide);
       return true;
@@ -253,7 +266,7 @@
 
   // The data attributes a control in the page is known by, from one drawing of the page to the next: a HAVE box's
   // data-have, a tick box's data-row, a Show button's data-check, Clear ticks' data-action, a Sew first button's data-see.
-  const CONTROL_KEYS = ['have', 'row', 'check', 'action', 'see'];
+  const CONTROL_KEYS = ['have', 'row', 'check', 'advisory', 'action', 'see'];
   const CONTROLS = CONTROL_KEYS.map((key) => '[data-' + key + ']').join(', ');
 
   // The control in the page that has the focus, as a redraw puts it back: its data attributes and, for a HAVE box, its
@@ -491,11 +504,19 @@
     }
   }
 
-  // A check's Show closes the guide and selects the check's pieces.
+  // A check's or advisory's Show closes the guide and selects its pieces.
   function showCheck(btn) {
     const check = ui.guide.checks[Number(btn.dataset.check)];
+    if (!check) return;
     ui.dialog.close();
     ui.select(check.pieceIds);
+  }
+
+  function showAdvisory(btn) {
+    const adv = (ui.guide.advisories || [])[Number(btn.dataset.advisory)];
+    if (!adv) return;
+    ui.dialog.close();
+    ui.select(adv.pieceIds);
   }
 
   // Sew first in a sewn row's detail brings its section to the top of the view and puts the focus on the section's
@@ -509,7 +530,9 @@
 
   function onPageClick(e) {
     const show = e.target.closest('[data-check]');
+    const adv = !show && e.target.closest('[data-advisory]');
     if (show) showCheck(show);
+    else if (adv) showAdvisory(adv);
     else if (e.target.closest('[data-see]')) showSewFirst();
     else if (e.target.closest('[data-action="clear-ticks"]')) clearTicks().catch(reportError);
   }
@@ -536,6 +559,7 @@
       printArea: $('print-area'), pageStyle: $('print-page-style'),
       settingInputs: [...document.querySelectorAll('#cutting-settings [data-setting]')],
       bindingList: $('cg-binding-fabric'),
+      bindingGrainList: $('cg-binding-grain'),
       sewingLists: sewingListsOf(),
       guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
       // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
@@ -556,6 +580,7 @@
     if (ui.templatesBtn) ui.templatesBtn.addEventListener('click', () => printTemplates().catch(reportError));
     $('cutting-settings').addEventListener('change', onSettingChange);
     if (ui.bindingList) ui.bindingList.addEventListener('change', onBindingFabricChange);
+    if (ui.bindingGrainList) ui.bindingGrainList.addEventListener('change', onBindingGrainChange);
     for (const { list } of ui.sewingLists) list.addEventListener('change', onSewingChange);
     // The test page's mock dialog has no such button.
     const wordsBtn = $('cg-words');

@@ -12,8 +12,10 @@
   const SAME_LENGTH = 0.001;
   // Two measured sides of an outline this close are the same side.
   const SAME_SIDE = 0.002;
-  // Degrees an outline's angle may sit off a right angle or a ruler angle.
+  // Degrees an outline's angle may sit off a right angle or a ruler angle, bounded by MAX_ANGLE_DRIFT physical skew.
   const ANGLE_SLACK = 0.5;
+  // Maximum perpendicular vertex drift (in inches) allowed when snapping an off-angle outline edge onto a rotary cut.
+  const MAX_ANGLE_DRIFT = 0.015;
   const EIGHTHS = ['', '⅛', '¼', '⅜', '½', '⅝', '¾', '⅞'];
 
   const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -101,6 +103,8 @@
     triangleSquares: Object.freeze(['twoAtATime', 'eightAtATime', 'oneAtATime']),
     flyingGeese: Object.freeze(['fourAtATime', 'stitchAndFlip']),
   });
+  const BINDING_GRAINS = Object.freeze(['straight', 'bias']);
+  const bindingGrainOf = (quilt) => (ownEntry(quilt, 'bindingGrain') === 'bias' ? 'bias' : 'straight');
 
   // The entry an object holds as its own, else undefined: an inherited one, and a property of something that is no
   // object, are not read.
@@ -197,24 +201,33 @@
 
   // ---------------------------------------------------------------- squares and rectangles
   // a and b are the finished sides, already scaled and snapped.
+  function withinAngleAndDrift(deg, want, span) {
+    const diff = Math.abs(deg - want);
+    if (diff > ANGLE_SLACK + EPS) return false;
+    return !(span > 0) || span * Math.sin((diff * Math.PI) / 180) <= MAX_ANGLE_DRIFT + EPS;
+  }
+
   function rectRecipe(shape, a, b, seam) {
     const big = Math.max(a, b), small = Math.min(a, b), square = big - small <= SAME_LENGTH;
     const exactW = big + 2 * seam, exactH = small + 2 * seam;
     const cutW = cutSize(big, seam), cutH = cutSize(small, seam);
     const finished = square ? [big] : [big, small];
+    const diag = shape && shape.diagonalJoin === true;
     return {
-      kind: 'rect', key: 'rect|' + cutW + '|' + cutH + '|' + finished.join('x'),
+      kind: 'rect', key: 'rect|' + (diag ? 'diag|' : '') + cutW + '|' + cutH + '|' + finished.join('x'),
       shapeType: shape.type, name: square ? 'square' : 'rectangle', finished, measures: [],
       cutW, cutH, exactW, exactH, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
+      ...(diag ? { diagonalJoin: true } : {}),
     };
   }
 
-  // Four corners, each within 0.5° of a right angle, turning the same way, with opposite sides equal.
+  // Four corners, each within 0.5° and MAX_ANGLE_DRIFT physical skew of a right angle, turning the same way, with opposite sides equal.
   function drawnRectRecipe(shape, pts, seam) {
     if (pts.length !== 4) return null;
     const turns = pts.map((_, i) => turnDegrees(pts, i));
-    if (turns.some((t) => Math.abs(Math.abs(t) - 90) > ANGLE_SLACK || Math.sign(t) !== Math.sign(turns[0]))) return null;
     const sides = pts.map((p, i) => dist(p, pts[(i + 1) % 4]));
+    if (turns.some((t, i) => Math.sign(t) !== Math.sign(turns[0]) ||
+      !withinAngleAndDrift(Math.abs(t), 90, Math.max(sides[(i + 3) % 4], sides[i])))) return null;
     if (Math.abs(sides[0] - sides[2]) > SAME_SIDE || Math.abs(sides[1] - sides[3]) > SAME_SIDE) return null;
     return rectRecipe(shape, snapEighth(sides[0]), snapEighth(sides[1]), seam);
   }
@@ -339,8 +352,8 @@
     const angles = clean.length === 3 ? insideAngles(clean) : null;
     if (!angles) return null;
     const wide = angles.indexOf(Math.max(...angles)), [first, second] = [0, 1, 2].filter((i) => i !== wide);
-    if (!isAngle(angles[first], 30) || !isAngle(angles[second], 30)) return null;
     const sideA = dist(clean[wide], clean[first]), sideB = dist(clean[wide], clean[second]);
+    if (!withinAngleAndDrift(angles[first], 30, sideA * scale) || !withinAngleAndDrift(angles[second], 30, sideB * scale)) return null;
     if (Math.abs(sideA - sideB) > SAME_SIDE) return null;
     const a = scaledSide((sideA + sideB) / 2, scale), exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
     return stripRecipe(shape, {
@@ -357,7 +370,9 @@
     const first = [0, 1, 2, 3].find((i) => [60, 60, 120, 120].every((want, n) => isAngle(angles[(i + n) % 4], want)));
     if (first === undefined) return null;
     const at = (n) => clean[(first + n) % 4], long = dist(at(0), at(1)), short = dist(at(2), at(3));
-    if (Math.abs(dist(at(1), at(2)) - dist(at(3), at(0))) > SAME_SIDE || Math.abs(long - 2 * short) > 2 * SAME_SIDE) return null;
+    const slantA = dist(at(1), at(2)), slantB = dist(at(3), at(0)), maxSlant = Math.max(slantA, slantB) * scale;
+    if (![60, 60, 120, 120].every((want, n) => withinAngleAndDrift(angles[(first + n) % 4], want, maxSlant))) return null;
+    if (Math.abs(slantA - slantB) > SAME_SIDE || Math.abs(long - 2 * short) > 2 * SAME_SIDE) return null;
     const a = scaledSide(short, scale), exactH = snapEighth((a * Math.sqrt(3)) / 2) + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
     const exactSpacing = 2 * a + 2 * seam * Math.sqrt(3), spacing = roundUp(exactSpacing, EIGHTH_INCH), lead = cutH / Math.sqrt(3);
     return stripRecipe(shape, {
@@ -476,23 +491,26 @@
     const exactW = outer + mitredBorderAllowance(seam), exactH = width + 2 * seam;
     const cutW = roundUp(exactW, EIGHTH_INCH), cutH = cutSize(width, seam);
     const finished = [outer, width];
+    const diag = shape && shape.diagonalJoin === true;
     return {
-      kind: 'rect', key: 'mitre|' + cutW + '|' + cutH + '|' + finished.join('x'),
+      kind: 'rect', key: 'mitre|' + (diag ? 'diag|' : '') + cutW + '|' + cutH + '|' + finished.join('x'),
       shapeType: shape.type, name: 'mitred border strip', mitredBorder: true, innerLength: inner,
       finished, measures: [], cutW, cutH, exactW, exactH, piecesPerCut: 1,
       odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
+      ...(diag ? { diagonalJoin: true } : {}),
     };
   }
 
   function directionalMitredBorderRecipe(shape, params, scale, qt, seam) {
     const base = mitredBorderRecipe(shape, params, scale, seam);
+    const diagTag = base.diagonalJoin ? 'diag|' : '';
     if (qt % 2 === 0) {
-      return { ...base, key: 'mitre|dir|' + base.cutW + '|' + base.cutH + '|' + base.finished.join('x'), directional: true };
+      return { ...base, key: 'mitre|dir|' + diagTag + base.cutW + '|' + base.cutH + '|' + base.finished.join('x'), directional: true };
     }
     const finished = [base.finished[1], base.finished[0]];
     return {
       ...base,
-      key: 'mitre|dir|' + base.cutH + '|' + base.cutW + '|' + finished.join('x'),
+      key: 'mitre|dir|' + diagTag + base.cutH + '|' + base.cutW + '|' + finished.join('x'),
       finished,
       cutW: base.cutH,
       cutH: base.cutW,
@@ -569,19 +587,22 @@
     const exactW = wPrint + 2 * seam, exactH = hPrint + 2 * seam;
     const cutW = cutSize(wPrint, seam), cutH = cutSize(hPrint, seam);
     const finished = square ? [Math.max(wPrint, hPrint)] : [wPrint, hPrint];
+    const diag = shape && shape.diagonalJoin === true;
     return {
-      kind: 'rect', key: 'rect|dir|' + cutW + '|' + cutH + '|' + finished.join('x'),
+      kind: 'rect', key: 'rect|dir|' + (diag ? 'diag|' : '') + cutW + '|' + cutH + '|' + finished.join('x'),
       shapeType: shape.type, name: square ? 'square' : 'rectangle', finished, measures: [],
       cutW, cutH, exactW, exactH, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
       directional: true,
+      ...(diag ? { diagonalJoin: true } : {}),
     };
   }
 
   function directionalDrawnRectRecipe(shape, ptsInPrint, seam) {
     if (ptsInPrint.length !== 4) return null;
     const turns = ptsInPrint.map((_, i) => turnDegrees(ptsInPrint, i));
-    if (turns.some((t) => Math.abs(Math.abs(t) - 90) > ANGLE_SLACK || Math.sign(t) !== Math.sign(turns[0]))) return null;
     const sides = ptsInPrint.map((p, i) => dist(p, ptsInPrint[(i + 1) % 4]));
+    if (turns.some((t, i) => Math.sign(t) !== Math.sign(turns[0]) ||
+      !withinAngleAndDrift(Math.abs(t), 90, Math.max(sides[(i + 3) % 4], sides[i])))) return null;
     if (Math.abs(sides[0] - sides[2]) > SAME_SIDE || Math.abs(sides[1] - sides[3]) > SAME_SIDE) return null;
     const edgeDeg = (Math.atan2(ptsInPrint[1][1] - ptsInPrint[0][1], ptsInPrint[1][0] - ptsInPrint[0][0]) * 180) / Math.PI;
     const qt = quarterTurn(edgeDeg);
@@ -1450,6 +1471,8 @@
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
     mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
     sewnSets, sewnCut, sewnPieces,
+    angleSlack: ANGLE_SLACK, maxAngleDrift: MAX_ANGLE_DRIFT, withinAngleAndDrift,
+    bindingGrains: BINDING_GRAINS, bindingGrainOf,
     sewingRules: SEWING_RULES, sewingOf, isCuttingFirst,
   };
 })((globalThis.Q = globalThis.Q || {}));

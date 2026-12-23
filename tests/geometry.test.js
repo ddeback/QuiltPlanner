@@ -760,4 +760,77 @@
     assert.equal(Q.shapeLabels.labels.trapezoid.params.top, 'Top');
     assert.equal(Q.geo.SHAPE_TYPES.hst.label, Q.shapeLabels.labels.hst.label);
   });
+
+  test('geometry (R22): analytical DXF bulge wires, exact radial offsetting, cusp flats, and 0.08″ notches', () => {
+    assert.near(Q.geo.BULGE_90, Math.SQRT2 - 1, 1e-12);
+    assert.near(Q.geo.BULGE_60, Math.tan(Math.PI / 12), 1e-12);
+
+    // Format 2 buildShape polygon counts stay strictly unchanged (72, 26, 28).
+    const circ = fx.shape('circle', { d: 6 });
+    const qc = fx.shape('quarterCircle', { r: 3 });
+    const dp = fx.shape('drunkardsPath', { size: 3.5, r: 2.5 });
+    assert.deepEqual([circ.points.length, qc.points.length, dp.points.length], [72, 26, 28]);
+    assert.equal(Q.geo.shapeBulgeWire(fx.shape('square', { size: 3 })), null);
+
+    // Exact signed analytical areas match πr², ¼πr², and S² - ¼πr² to machine precision.
+    const wCirc = Q.geo.shapeBulgeWire(circ);
+    const wQc = Q.geo.shapeBulgeWire(qc);
+    const wDp = Q.geo.shapeBulgeWire(dp);
+    assert.near(Math.abs(Q.geo.signedBulgeArea(wCirc)), Math.PI * 9, 1e-9);
+    assert.near(Math.abs(Q.geo.signedBulgeArea(wQc)), (Math.PI * 9) / 4, 1e-9);
+    assert.near(Math.abs(Q.geo.signedBulgeArea(wDp)), 3.5 * 3.5 - (Math.PI * 6.25) / 4, 1e-9);
+
+    // Mirror reflection negates bulge sign; 180° rotation (flipX=-1, flipY=-1) preserves bulge sign.
+    const mFlip = Q.geo.pieceMatrix(fx.piece(qc, { flipX: -1 }), qc);
+    const mRot = Q.geo.pieceMatrix(fx.piece(qc, { flipX: -1, flipY: -1 }), qc);
+    const bOrig = wQc.find((v) => v.bulge !== 0).bulge;
+    const bFlip = Q.geo.transformBulgeWire(wQc, mFlip).find((v) => v.bulge !== 0).bulge;
+    const bRot = Q.geo.transformBulgeWire(wQc, mRot).find((v) => v.bulge !== 0).bulge;
+    assert.near(bFlip, -bOrig, 1e-12);
+    assert.near(bRot, bOrig, 1e-12);
+
+    // Adaptive tessellation obeys sagitta <= 0.001″ even on a 30″ radius quarter circle.
+    const qc30 = fx.shape('quarterCircle', { r: 30 });
+    const tess30 = Q.geo.tessellateBulgeWire(Q.geo.shapeBulgeWire(qc30), 0.001);
+    assert.ok(tess30.length > 60, '30″ radius quarter circle subdivides adaptively beyond fixed 24 segments');
+    const arcPts30 = tess30.filter(([x, y]) => x > 0.01 && y > 0.01);
+    for (const [x, y] of arcPts30) {
+      assert.near(Math.hypot(x, y), 30, 1e-7);
+    }
+
+    // Exact radial offsetting: convex quarterCircle(r:3) -> outer arc r = 3.25″, box 3.5″ × 3.5″, 1 midpoint 0.08″ notch.
+    const offQc = Q.geo.offsetBulgeWire(wQc, 0.25);
+    assert.ok(offQc);
+    const qcArcIdx = offQc.wire.findIndex((v) => Math.abs(v.bulge) > 1e-9);
+    const qcArc = Q.geo.arcFromBulge(
+      offQc.wire[qcArcIdx].p,
+      offQc.wire[(qcArcIdx + 1) % offQc.wire.length].p,
+      offQc.wire[qcArcIdx].bulge
+    );
+    assert.near(qcArc.radius, 3.25, 1e-6, 'convex outer arc radius is R + s = 3.25″');
+    const qcBox = Q.geo.bulgeWireBounds(offQc.wire);
+    assert.near(qcBox.w, 3.5, 1e-6);
+    assert.near(qcBox.h, 3.5, 1e-6);
+    assert.equal(offQc.notches.length, 1);
+    assert.near(Q.geo.dist(offQc.notches[0][0], offQc.notches[0][1]), 0.08, 1e-6);
+
+    // Concave drunkardsPath(size:3.5, r:2.5) -> inner concave cut arc r = 2.25″ (R - s) and 1 midpoint 0.08″ notch.
+    const offDp = Q.geo.offsetBulgeWire(wDp, 0.25);
+    assert.ok(offDp);
+    const dpArcIdx = offDp.wire.findIndex((v) => Math.abs(v.bulge) > 1e-9);
+    const dpArc = Q.geo.arcFromBulge(
+      offDp.wire[dpArcIdx].p,
+      offDp.wire[(dpArcIdx + 1) % offDp.wire.length].p,
+      offDp.wire[dpArcIdx].bulge
+    );
+    assert.near(dpArc.radius, 2.25, 1e-6, 'concave cut arc radius is R - s = 2.25″');
+    assert.equal(offDp.notches.length, 1);
+    assert.near(Q.geo.dist(offDp.notches[0][0], offDp.notches[0][1]), 0.08, 1e-6);
+
+    // Zero-shoulder cusp drunkardsPath(size:3, r:3) clips both acute tips flat (flats === 2).
+    const dpCusp = fx.shape('drunkardsPath', { size: 3, r: 3 });
+    const offCusp = Q.geo.offsetBulgeWire(Q.geo.shapeBulgeWire(dpCusp), 0.25);
+    assert.ok(offCusp);
+    assert.equal(offCusp.flats, 2, 'both zero-shoulder cusps are clipped flat');
+  });
 })();

@@ -64,12 +64,25 @@
   const OUTLINE_PADDING = 0.06;
 
   // The outline as the quilter sees it; mirrored draws the other hand, with the viewBox moved onto the mirrored x range.
-  function outlineSvg(points, mirrored) {
-    const b = Q.geo.bounds(points), pad = Math.max(b.w, b.h) * OUTLINE_PADDING;
+  // Optional `wire` renders exact SVG circular arcs ('A') instead of polygonal chord segments.
+  function outlineSvg(points, mirrored, wire = null) {
+    const b = wire ? Q.geo.bulgeWireBounds(wire) : Q.geo.bounds(points), pad = Math.max(b.w, b.h) * OUTLINE_PADDING;
     const left = (mirrored ? -b.maxX : b.minX) - pad;
     const box = [left, b.minY - pad, b.w + 2 * pad, b.h + 2 * pad].map(svgNumber).join(' ');
-    const path = '<path d="M' + points.map(([x, y]) => svgNumber(x) + ' ' + svgNumber(y)).join(' L') + ' Z"/>';
+    const d = wire ? Q.geo.bulgeWireToSvgPath(wire, 3) : 'M' + points.map(([x, y]) => svgNumber(x) + ' ' + svgNumber(y)).join(' L') + ' Z';
+    const path = `<path d="${d}"/>`;
     return `<svg class="cg-outline" viewBox="${box}" aria-hidden="true">${mirrored ? `<g transform="scale(-1 1)">${path}</g>` : path}</svg>`;
+  }
+
+  function pieceBulgeWireInPrint(piece, shape, fabric) {
+    const wire = shape && Q.geo.shapeBulgeWire(shape);
+    if (!wire) return null;
+    const b = Q.geo.shapeBounds(shape), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
+    const scale = Q.geo.pieceScale(piece);
+    const fx = Q.cutPlan.flipSign(piece.flipX), fy = Q.cutPlan.flipSign(piece.flipY);
+    const fillRot = Q.cutPlan.fillRotationFor(piece, fabric);
+    const m = Q.M.chain(Q.M.rotate(-fillRot), Q.M.scale(fx * scale, fy * scale), Q.M.translate(-cx, -cy));
+    return Q.geo.transformBulgeWire(wire, m);
   }
 
   function pieceOutlineInPrint(piece, shape, fabric) {
@@ -89,8 +102,8 @@
       const { piece, shape, fabric } = placed.get(row.pieceIds[0]);
       const points = shape && Q.cutPlan.cleanOutline(shape.points);
       if (!points) return '';
-      if (row.directional) return outlineSvg(pieceOutlineInPrint(piece, shape, fabric), false);
-      return outlineSvg(points, isFlipped(piece));
+      if (row.directional) return outlineSvg(pieceOutlineInPrint(piece, shape, fabric), false, pieceBulgeWireInPrint(piece, shape, fabric));
+      return outlineSvg(points, isFlipped(piece), Q.geo.shapeBulgeWire(shape));
     };
   }
 
@@ -329,6 +342,7 @@
     fabricsById,
     placedPieces,
     outlineSvg,
+    pieceBulgeWireInPrint,
     pieceOutlineInPrint,
     outlineFinder,
     widestBand,

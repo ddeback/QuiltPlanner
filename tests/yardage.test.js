@@ -677,4 +677,66 @@
     assert.equal(tg.moreGives[0].trimTo, null, 'Taker 2 shares strip 1 with Taker 3 so its trimTo clears');
     assert.deepEqual(layoutProblems(threeTaker.rows), []);
   });
+
+  test('yardage (R20): mitre-tail seam redistribution and 45° diagonal border joins', () => {
+    const s40 = { width: 40, seam: 0.25 };
+    // 81.25″ × 4.5″ mitred border on 40″ WOF: greedy stub is 2.25″ (< 4.5 + 2 + 0.5 = 7″) -> redistributed to 3 × 27.5″.
+    const mitred81 = Y.joinLayout(81.25, 4.5, 2, s40, { mitred: true });
+    assert.deepEqual(mitred81.join, { fullStrips: 0, endPiece: 27.5, pieces: 3 });
+    assert.equal(mitred81.strips, 6);
+
+    // Non-mitred 81.25″ × 4.5″ border keeps greedy 2 full strips + 2.25″ stub (since 2.25″ >= 1.5″).
+    const plain81 = Y.joinLayout(81.25, 4.5, 2, s40, { mitred: false });
+    assert.deepEqual(plain81.join, { fullStrips: 2, endPiece: 2.25, pieces: 3 });
+
+    // 44″ × 4.5″ mitred border on 40″ WOF: greedy stub 4.5″ (< 7″) -> redistributed to 2 × 22.25″.
+    const mitred44 = Y.joinLayout(44, 4.5, 2, s40, { mitred: true });
+    assert.deepEqual(mitred44.join, { fullStrips: 0, endPiece: 22.25, pieces: 2 });
+
+    // 47″ × 3.5″ mitred border on 40″ WOF: greedy stub 7.5″ (>= 3.5 + 2 + 0.5 = 6″) -> keeps 1 full strip + 7.5″.
+    const mitred47 = Y.joinLayout(47, 3.5, 2, s40, { mitred: true });
+    assert.deepEqual(mitred47.join, { fullStrips: 1, endPiece: 7.5, pieces: 2 });
+
+    // 45° diagonal border join loses stripHeight (4.5″) per seam instead of 2·seam (0.5″):
+    // 81.25 + 2 * 4.5 = 90.25″ across 3 equal pieces -> 30.125″ (30⅛″) each.
+    const diagMitred81 = Y.joinLayout(81.25, 4.5, 2, s40, { mitred: true, diagonal: true });
+    assert.deepEqual(diagMitred81.join, { fullStrips: 0, endPiece: 30.125, pieces: 3, diagonal: true });
+  });
+
+  test('yardage (R21): continuous 45° bias-tube binding solver, multi-square splits, and precut eligibility', () => {
+    // Exact asymmetric 2-seam formula on 24″ square (2.5″ strip, ¼″ seam): 6 rows -> (6*23.25 + 0.5)*√2 - 2.5 ≈ 195.49″ (vs naive 230.4″).
+    const y24 = Y.biasSquareYield(24, 2.5, 0.25);
+    assert.near(y24, 140 * Math.SQRT2 - 2.5, 1e-9);
+    assert.ok(24 * 24 / 2.5 - y24 > 34, 'prevents >34″ naive area overestimate on a 24″ square');
+
+    // 50″ × 65″ throw quilt (need = 242″) on 40″ WOF: 1 square 25½″ (243.22″ >= 242″, while 25⅜″ yields 241.98″ < 242″).
+    const s40 = { width: 40, bindingStrip: 2.5, seam: 0.25, backingExtra: 4 };
+    const throwBias = Y.biasBinding(50, 65, s40);
+    assert.equal(throwBias.grain, 'bias');
+    assert.equal(throwBias.squares, 1);
+    assert.equal(throwBias.squareSide, 25.5);
+    assert.ok(throwBias.yieldInches >= 242);
+    assert.ok(Y.biasSquareYield(25.375, 2.5, 0.25) < 242, '25.5″ is the minimal ⅛″ square');
+    assert.equal(throwBias.yards, 0.875);
+
+    // Fat-quarter cap (maxSide = 17.5″): 17.5″ max yield is ~92.96″, so 242″ splits into 3 equal bias squares <= 17.5″.
+    const fqRow = Y.bindingRow({ w: 50, h: 65 }, s40, 'f1', 'fatQuarter', 'bias');
+    assert.ok(fqRow, 'fat quarter supports multi-square continuous bias binding');
+    assert.equal(fqRow.squares, 3);
+    assert.ok(fqRow.squareSide <= 17.5);
+    assert.equal(fqRow.strips, 3);
+
+    // Large perimeter exceeding one 40″ WOF square (~608.8″) splits into 2 equal squares <= 40″.
+    const hugeBias = Y.biasBinding(160, 160, s40);
+    assert.equal(hugeBias.squares, 2);
+    assert.ok(hugeBias.squareSide <= 40);
+    assert.ok(hugeBias.yieldInches >= 2 * (160 + 160) + 12);
+
+    // Precut eligibility: jelly roll holds straight binding, never 45° bias binding.
+    assert.equal(Y.holdsBinding('yd', 'bias'), true);
+    assert.equal(Y.holdsBinding('fatQuarter', 'bias'), true);
+    assert.equal(Y.holdsBinding('jellyRoll', 'straight'), true);
+    assert.equal(Y.holdsBinding('jellyRoll', 'bias'), false);
+    assert.equal(Y.bindingRow({ w: 36, h: 36 }, s40, 'f1', 'jellyRoll', 'bias'), null);
+  });
 })();

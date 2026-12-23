@@ -19,6 +19,7 @@
     guideFieldsOf,
     withoutGuideFields,
     putGuideField,
+    cleanedBindingGrain,
     cleanedSewing,
     unquoted,
     quiltFieldsOf,
@@ -621,7 +622,7 @@
     emit('cutting');
   }
 
-  const guideValueWritten = (key, value) => (key === 'sewing' ? cleanedSewing(value) : value);
+  const guideValueWritten = (key, value) => (key === 'sewing' ? cleanedSewing(value) : key === 'bindingGrain' ? cleanedBindingGrain(value) : value);
 
   function setGuideState(changes) {
     if (!isPlainObject(changes)) return;

@@ -513,6 +513,30 @@ def print_saves_a_focused_box(run):
     close_guide(run)
 
 
+def binding_grain_switches_between_straight_and_bias(run):
+    """#cg-binding-grain switches between straight crosswise WOF and 45° continuous bias tube, updating the supply table
+    and omitting quilt.bindingGrain when switched back to straight."""
+    if not run.js(GUIDE_OPEN):
+        open_guide(run)
+    initial = run.js("""() => {
+      const sel = document.querySelector('#cg-binding-grain');
+      return { value: sel ? sel.value : null, hasProp: Object.prototype.hasOwnProperty.call(Q.store.state.quilt, 'bindingGrain') };
+    }""")
+    run.page.select_option("#cg-binding-grain", "bias")
+    saved_bias = run.wait_until("() => Q.store.state.quilt.bindingGrain === 'bias'")
+    settle(run)
+    bias_text = run.js("() => document.querySelector('#cutting-page').textContent")
+    run.page.select_option("#cg-binding-grain", "straight")
+    cleared = run.wait_until("() => !Object.prototype.hasOwnProperty.call(Q.store.state.quilt, 'bindingGrain')")
+    settle(run)
+    straight_text = run.js("() => document.querySelector('#cutting-page').textContent")
+    run.check("guide_buy: #cg-binding-grain switches supply table to Binding (45° bias) and omits bindingGrain when straight",
+              initial == {"value": "straight", "hasProp": False}
+              and saved_bias and "Binding (45° bias)" in bias_text and "continuous 45° bias tube" in bias_text
+              and cleared and "Binding (45° bias)" not in straight_text and "Binding" in straight_text,
+              initial=initial, saved_bias=saved_bias, cleared=cleared)
+
+
 def run(run):
     run.open_app()
     choose_binding_fabric(run)
@@ -537,3 +561,4 @@ def run(run):
     shift_tab_to_show_keeps_focus(run)
     type_then_click_the_next_box(run)
     type_then_press_show(run, bare)
+    binding_grain_switches_between_straight_and_bias(run)

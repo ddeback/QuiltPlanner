@@ -199,7 +199,8 @@
   // A giving row's one strip holds its own cuts and another row's, so it gives no count per strip.
   function perStripText(row) {
     if (!row.perStrip || (row.gives && row.strips === 1)) return '';
-    return ', ' + (row.recipe.kind === 'square-cut' ? plural(row.perStrip, 'square') : row.perStrip) + ' per strip';
+    const isSquares = (row.recipe && row.recipe.kind === 'square-cut') || row.bindingGrain === 'bias';
+    return ', ' + (isSquares ? plural(row.perStrip, 'square') : row.perStrip) + ' per strip';
   }
 
   // The cut is the whole precut: one to a strip, the strip as tall as the precut and the cut as wide as it. Only a
@@ -255,11 +256,13 @@
   // strip is as long as the width the row is planned at: a fat quarter's or a jelly roll strip's, not the fabric width setting.
   function joinText(row, settings) {
     const j = row.join, cut = row.recipe.cutW, seams = j.pieces - 1;
-    const joined = j.fullStrips * row.width + (j.pieces - j.fullStrips) * j.endPiece - seams * 2 * settings.seam;
+    const loss = j.diagonal ? row.stripHeight : 2 * settings.seam;
+    const joined = j.fullStrips * row.width + (j.pieces - j.fullStrips) * j.endPiece - seams * loss;
     const pieces = j.fullStrips
       ? 'sew ' + plural(j.fullStrips, 'full strip') + ' and 1 piece ' + F(j.endPiece) + ' end to end'
       : 'cut ' + j.pieces + ' pieces ' + F(j.endPiece) + ' and sew them end to end';
-    const sewn = seams === 1 ? ' with a straight seam' : ' with straight seams';
+    const seamKind = j.diagonal ? 'diagonal' : 'straight';
+    const sewn = seams === 1 ? ' with a ' + seamKind + ' seam' : ' with ' + seamKind + ' seams';
     const ending = joined > cut + EPS ? ', then trim to ' + F(cut) : ', ' + F(cut) + ' long when joined';
     return 'for each piece, ' + pieces + sewn + ending;
   }
@@ -381,17 +384,31 @@
   }
 
   function rowText(row, settings) {
-    if (isBindingRow(row)) return bindingText(row);
+    if (isBindingRow(row)) return bindingText(row, settings);
     const r = row.recipe;
     return { main: (r.sewn ? sewnText(row) : cutText(row)) + handText(row) + oddText(r) + cutLargeText(r) + trimText(r), detail: detailText(row, settings) };
   }
 
-  // A binding strip is cut on the straight grain; the guide does not plan a bias binding.
   const BINDING_GRAIN = 'cut straight across the fabric, not on the bias';
+  const BIAS_BINDING_GRAIN = 'continuous 45° bias tube: bisect each square on the diagonal, offset by one strip width, sew into a tube and rotary-slice continuously';
 
-  // The binding's strips in the guide's own words for its unit (× width of fabric; × 20″ from a fat quarter). Their
-  // count already allows for the diagonal seams that join them (Q.yardage.binding).
-  function bindingText(row) {
+  function biasBindingRowText(row, settings) {
+    const stripW = F(row.bindingStrip || (settings && settings.bindingStrip) || 2.5);
+    const sqText = plural(row.squares, 'square') + ' ' + F(row.squareSide);
+    const joined = row.squares > 1 ? ', tubes joined with diagonal seams' : '';
+    const source = row.unit === 'fatQuarter'
+      ? (row.perStrip > 1 ? stripText(row) : plural(row.squares, 'square') + ' (1 from each ' + UNIT_WORDS.fatQuarter.one + ')')
+      : stripText(row);
+    return {
+      main: 'Binding (45° bias): ' + sqText + ' for ' + stripW + ' continuous bias strip' + joined,
+      detail: source + '; ' + BIAS_BINDING_GRAIN,
+    };
+  }
+
+  // The binding's strips in the guide's own words for its unit (× width of fabric; × 20″ from a fat quarter), or
+  // continuous 45° bias-tube square(s) when bias binding is chosen.
+  function bindingText(row, settings) {
+    if (row.bindingGrain === 'bias') return biasBindingRowText(row, settings);
     const joined = row.strips > 1 ? ', joined into one length with diagonal seams (the seams are allowed for)' : '';
     return { main: 'Binding: ' + stripText(row) + joined, detail: BINDING_GRAIN };
   }
@@ -500,6 +517,14 @@
   function bindingLineHtml(guide) {
     const b = guide.finishing.binding;
     const counted = bindingCountedIn(guide);
+    if (b.grain === 'bias') {
+      const countedRow = counted && counted.rows.find(isBindingRow);
+      const squares = countedRow && countedRow.bindingGrain === 'bias' ? countedRow.squares : b.squares;
+      const squareSide = countedRow && countedRow.bindingGrain === 'bias' ? countedRow.squareSide : b.squareSide;
+      const note = plural(squares, 'square') + ' ' + F(squareSide) + ' for ' + F(b.stripWidth) + ' continuous 45° bias tube';
+      if (counted) return supplyRowHtml('', 'Binding (45° bias)', 'counted in ' + fabricWords(counted) + '; ' + note, EMPTY_CELLS_HTML);
+      return supplyRowHtml('', 'Binding (45° bias)', note, usedAndNeededCellsHtml(F(b.inches), yards(b.yards)) + BOX_CELLS_HTML);
+    }
     if (counted) return supplyRowHtml('', 'Binding', 'counted in ' + fabricWords(counted) + '; ' + BINDING_GRAIN, EMPTY_CELLS_HTML);
     return supplyRowHtml('', 'Binding', plural(b.strips, 'strip') + ' ' + F(b.stripWidth) + '; ' + BINDING_GRAIN,
       usedAndNeededCellsHtml(F(b.inches), yards(b.yards)) + BOX_CELLS_HTML);
@@ -928,6 +953,17 @@
       </section>`;
   }
 
+  function advisoriesHtml(guide, print) {
+    const list = guide.advisories || [];
+    if (!list.length) return '';
+    const lines = list.map((c, i) => `<li class="cg-check ${c.level}"><span class="cg-sign" aria-hidden="true">ⓘ</span><span>${esc(c.text)}</span>${
+      !print && canShow(c) ? `<button class="btn sm" type="button" data-advisory="${i}">Show</button>` : ''}</li>`).join('');
+    return `<section class="cg-checks cg-advisories">
+        <h2>PIECING &amp; PRESSING NOTES</h2>
+        <ul>${lines}</ul>
+      </section>`;
+  }
+
   // A small picture of the quilt beside the key that ties each letter to its swatch; '' while there is no picture.
   function pictureHtml(guide, state, swatchStyle, picture) {
     if (!picture) return '';
@@ -952,7 +988,7 @@
     const pictured = (print ? pictureHtml : picturePlaceHtml)(guide, state, swatchStyle, picture);
     const body = checksHtml(guide, print) + (guide.fabrics.length
       ? pictured + fabricTableHtml(guide, { print, refusal }) + toBuyHtml(guide) + progressHtml(guide, print) +
-        guide.fabrics.map((f) => sectionOf(f, guide, state, swatchStyle, outlineOf)).join('') + sewFirstHtml(guide, print)
+        guide.fabrics.map((f) => sectionOf(f, guide, state, swatchStyle, outlineOf)).join('') + sewFirstHtml(guide, print) + advisoriesHtml(guide, print)
       : '<p class="cg-empty">Add pieces to the quilt to see what to cut.</p>');
     if (!print) return `<div class="cg-page">${head}${body}</div>`;
     return `<table class="cg-print"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td><div class="cg-page">${body}</div></td></tr></tbody></table>`;
@@ -1102,21 +1138,22 @@
   // only for binding keeps its library place and shows the letter the guide gives it, so choosing never moves an option:
   // arrow keys, which choose as they go, reach every fabric in turn. guide: build(state).
   function bindingOptions(state, guide) {
+    const grain = Q.cutPlan.bindingGrainOf(state.quilt);
     const onPage = new Map(guide.fabrics.filter((f) => f.fabricId !== null).map((f) => [f.fabricId, f]));
     const quiltFabrics = [...onPage.values()].filter((f) => !f.rows.every(isBindingRow));
     const inQuilt = new Set(quiltFabrics.map((f) => f.fabricId));
     const lettered = (f) => (onPage.has(f.id) ? fabricWords({ letter: onPage.get(f.id).letter, name: f.name }) : f.name);
     return [{ value: '', label: 'Not chosen', disabled: false },
-      ...quiltFabrics.map((f) => bindingOption(f.fabricId, fabricWords(f), f.amount.unit)),
-      ...state.fabrics.filter((f) => !inQuilt.has(f.id)).map((f) => bindingOption(f.id, lettered(f), Q.yardage.unitFor(f)))];
+      ...quiltFabrics.map((f) => bindingOption(f.fabricId, fabricWords(f), f.amount.unit, grain)),
+      ...state.fabrics.filter((f) => !inQuilt.has(f.id)).map((f) => bindingOption(f.id, lettered(f), Q.yardage.unitFor(f), grain))];
   }
 
-  // A fabric whose unit cannot carry a binding (Q.yardage.holdsBinding: charm or layer cake squares) is listed but cannot
-  // be chosen, and says why. The unit is the guide's for a fabric with pieces, so a precut fabric fallen back to the yard
-  // can be chosen.
-  function bindingOption(fabricId, label, unit) {
-    if (Q.yardage.holdsBinding(unit)) return { value: fabricId, label, disabled: false };
-    return { value: fabricId, label: label + ' (' + UNIT_WORDS[unit].many + ': too short)', disabled: true };
+  // A fabric whose unit cannot carry the chosen binding grain (charm/layer cake squares, or jelly roll strips under 45° bias)
+  // is listed as disabled with a clear reason.
+  function bindingOption(fabricId, label, unit, grain = 'straight') {
+    if (Q.yardage.holdsBinding(unit, grain)) return { value: fabricId, label, disabled: false };
+    const why = unit === 'jellyRoll' && grain === 'bias' ? 'too narrow for bias' : 'too short';
+    return { value: fabricId, label: label + ' (' + UNIT_WORDS[unit].many + ': ' + why + ')', disabled: true };
   }
 
   // raw is the text as typed; "42,5" is refused, never read as 425.

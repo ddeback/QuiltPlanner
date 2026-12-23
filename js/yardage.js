@@ -75,20 +75,32 @@
 
   const fitsWidth = (x, W) => x <= W + EPS;
 
-  // A cut longer than the width of fabric is pieced from strips sewn end to end; each join uses up two seam allowances.
-  // An end piece that would finish under 1″ is avoided by making all the pieces equal.
-  function joinLayout(length, stripHeight, count, settings) {
-    const W = settings.width, loss = 2 * settings.seam;
-    const joins = Math.max(1, Math.ceil((length - loss) / (W - loss) - EPS) - 1);
+  // Minimum clear margin past a 45° mitred border's corner triangle + safety tail before a join seam is allowed.
+  const MITRE_SEAM_CLEARANCE = 2;
+
+  // A cut longer than the width of fabric is pieced from strips sewn end to end: straight seams lose 2·seam per join, while
+  // 45° diagonal joins lose stripHeight per join. Plain strips redistribute into equal pieces whenever the trailing stub
+  // would finish under 1″; 45° mitred border strips redistribute whenever the stub would place a join inside the mitred
+  // corner zone (within stripHeight + max(2″, mitreAllowance/2) of the raw strip end).
+  function joinLayout(length, stripHeight, count, settings, options) {
+    const mitred = Boolean(options && options.mitred);
+    const diagonal = Boolean(options && options.diagonal);
+    const W = settings.width, loss = diagonal ? stripHeight : 2 * settings.seam;
+    const usableAdvance = Math.max(Q.cutPlan.eighthInch, W - loss);
+    const joins = Math.max(1, Math.ceil((length - loss) / usableAdvance - EPS) - 1);
     const end = length + joins * loss - joins * W;
+    const mitreClear = mitred
+      ? stripHeight + Math.max(MITRE_SEAM_CLEARANCE, Q.cutPlan.mitredBorderAllowance(settings.seam) / 2) + loss
+      : 1 + loss;
+    const diagFlag = diagonal ? { diagonal: true } : {};
     let join, strips;
-    if (end >= 1 + loss) {
-      join = { fullStrips: joins, endPiece: Math.min(W, Q.cutPlan.roundUp(end, Q.cutPlan.eighthInch)), pieces: joins + 1 };
-      strips = count * joins + Math.ceil(count / Q.cutPlan.fitsAcross(W, join.endPiece));
+    if (end >= mitreClear - EPS) {
+      join = { fullStrips: joins, endPiece: Math.min(W, Q.cutPlan.roundUp(end, Q.cutPlan.eighthInch)), pieces: joins + 1, ...diagFlag };
+      strips = count * joins + Math.ceil(count / Math.max(1, Q.cutPlan.fitsAcross(W, join.endPiece)));
     } else {
       const pieces = joins + 1;
-      join = { fullStrips: 0, endPiece: Q.cutPlan.roundUp((length + joins * loss) / pieces, Q.cutPlan.eighthInch), pieces };
-      strips = Math.ceil(count * pieces / Q.cutPlan.fitsAcross(W, join.endPiece));
+      join = { fullStrips: 0, endPiece: Math.min(W, Q.cutPlan.roundUp((length + joins * loss) / pieces, Q.cutPlan.eighthInch)), pieces, ...diagFlag };
+      strips = Math.ceil((count * pieces) / Math.max(1, Q.cutPlan.fitsAcross(W, join.endPiece)));
     }
     return { join, stripHeight, strips, lengthUsed: strips * stripHeight };
   }
@@ -100,6 +112,7 @@
     if (recipe.kind === 'strip') return Q.cutPlan.perStrip(recipe, W, recipe.cutW) < 1;
     if (isCutOnTheDiagonal(recipe)) return !fitsWidth(recipe.cutW, W);
     if (recipe.kind === 'template') return directional ? !fitsWidth(recipe.cutW, W) : (!fitsWidth(recipe.cutW, W) && !fitsWidth(recipe.cutH, W));
+    if (recipe.diagonalJoin && !fitsWidth(recipe.cutW, W) && recipe.cutH >= W - 1 - EPS) return true;
     return false;
   }
 
@@ -119,7 +132,8 @@
     if (fitsWidth(recipe.cutW, W)) return { ...pickWay(recipe, cuts, W), ...fits };
     // A template too wide (but not too long) is cut lengthwise: its long side runs down the strip.
     if (recipe.kind === 'template') return { ...stripLayout(recipe, cuts, W, recipe.cutW, recipe.cutH), ...fits };
-    return { ...joinLayout(recipe.cutW, recipe.cutH, cuts, settings), perStrip: null, usedWidth: null, spare: fits.spare, tooBig: false };
+    const joinOpts = { mitred: recipe.mitredBorder === true, diagonal: recipe.diagonalJoin === true };
+    return { ...joinLayout(recipe.cutW, recipe.cutH, cuts, settings, joinOpts), perStrip: null, usedWidth: null, spare: fits.spare, tooBig: false };
   }
 
   const fitsPrecut = (layout, precut) => layout.stripHeight <= precut.length + EPS && (precut.joins || !layout.join);
@@ -515,7 +529,57 @@
     return size ? { ...size } : null;
   }
 
-  function binding(w, h, settings) {
+  // Exact usable continuous 45° bias strip length from one square of side `side` via the asymmetric 2-seam bias-tube method:
+  // Yield(S) = (floor((S - s) / (b·√2)) · (S - 3s) + 2s)·√2 - b.
+  function biasSquareYield(side, stripWidth, seam) {
+    if (!(side > 3 * seam + EPS) || !(stripWidth > EPS)) return 0;
+    const rows = Math.floor((side - seam) / (stripWidth * Math.SQRT2) + EPS);
+    if (rows < 1) return 0;
+    return Math.max(0, (rows * (side - 3 * seam) + 2 * seam) * Math.SQRT2 - stripWidth);
+  }
+
+  // Solves for the smallest ⅛″-snapped square side S <= maxSide (splitting into multiple equal bias tubes joined with 45°
+  // diagonal seams only when one maxSide square cannot cover the perimeter + BINDING_EXTRA).
+  function biasBinding(w, h, settings, maxSide = settings.width) {
+    const W = settings.width, b = settings.bindingStrip, s = settings.seam, step = Q.cutPlan.eighthInch;
+    const need = 2 * (w + h) + BINDING_EXTRA;
+    const cap = Math.floor(Math.min(W, maxSide) / step + EPS) * step;
+    const minSide = Q.cutPlan.roundUp(b * Math.SQRT2 + 3 * s, step);
+    const maxOne = biasSquareYield(cap, b, s);
+    if (cap < minSide - EPS || maxOne <= b + EPS) return null;
+    const squares = maxOne >= need - EPS ? 1 : 1 + Math.ceil((need - maxOne) / (maxOne - b) - EPS);
+    const totalYield = (side) => squares * biasSquareYield(side, b, s) - (squares - 1) * b;
+    let lo = Math.round(minSide / step), hi = Math.round(cap / step);
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (totalYield(mid * step) >= need - EPS) hi = mid;
+      else lo = mid + 1;
+    }
+    const squareSide = lo * step;
+    const perStrip = Math.max(1, Q.cutPlan.fitsAcross(W, squareSide));
+    const strips = Math.ceil(squares / perStrip);
+    const lengthUsed = strips * squareSide;
+    const inches = lengthUsed + SQUARING_INCHES;
+    return {
+      grain: 'bias',
+      squares,
+      squareSide,
+      perStrip,
+      strips,
+      stripWidth: b,
+      need,
+      yieldInches: Q.geo.round(totalYield(squareSide)),
+      lengthUsed,
+      inches,
+      yards: Q.cutPlan.roundUp(inches / INCHES_PER_YARD, EIGHTH_YARD),
+    };
+  }
+
+  function binding(w, h, settings, grain = 'straight') {
+    if (grain === 'bias') {
+      const bias = biasBinding(w, h, settings);
+      if (bias) return bias;
+    }
     const W = settings.width, stripWidth = settings.bindingStrip;
     const need = 2 * (w + h) + BINDING_EXTRA;
     const strips = Q.cutPlan.spanCount(need, W, stripWidth);
@@ -523,20 +587,32 @@
     return { strips, stripWidth, inches, yards: Q.cutPlan.roundUp(inches / INCHES_PER_YARD, EIGHTH_YARD) };
   }
 
-  // A binding is strips joined end to end, so a unit whose strips may not be joined (charm and layer cake squares)
-  // cannot carry one. The guide's binding fabric list and bindingRow both ask this.
-  function holdsBinding(unit) {
+  // Straight binding needs a joinable unit (yard, fat quarter, jelly roll); continuous 45° bias binding needs a wide cut
+  // square, which excludes 2½″ jelly roll strips as well as charm and layer-cake squares.
+  function holdsBinding(unit, grain = 'straight') {
     const precut = precutOf(unit);
+    if (grain === 'bias') return !precut || unit === 'fatQuarter';
     return !precut || precut.joins;
   }
 
   // The binding as one more planned row of the fabric it is counted in, so that fabric's amount takes in its strips
-  // and the waste is added once to the sum. Its strips are cut across the unit's width, as a row's strips are (planRow).
-  // null in a unit that cannot carry a binding.
-  function bindingRow(box, settings, fabricId, unit) {
-    if (!holdsBinding(unit)) return null;
+  // (or continuous bias-tube square(s)) and the waste is added once to the sum. null in a unit that cannot carry it.
+  function bindingRow(box, settings, fabricId, unit, grain = 'straight') {
+    if (!holdsBinding(unit, grain)) return null;
     const precut = precutOf(unit);
     const width = precut ? Math.min(precut.width, settings.width) : settings.width;
+    if (grain === 'bias') {
+      const maxSide = precut ? Math.min(width, precut.length) : width;
+      const b = biasBinding(box.w, box.h, { ...settings, width }, maxSide);
+      if (!b) return null;
+      return {
+        fabricId, binding: true, bindingGrain: 'bias', squares: b.squares, squareSide: b.squareSide, bindingStrip: b.stripWidth,
+        count: 1, pieceIds: [], reversed: false, recipe: null, flags: { template: false, odd: false },
+        cuts: b.squares, strips: b.strips, stripHeight: b.squareSide, lengthUsed: b.lengthUsed,
+        perStrip: b.perStrip, usedWidth: b.strips === 1 ? b.squares * b.squareSide : null, spare: 0,
+        join: null, tooBig: false, unit, width, unitMiss: false,
+      };
+    }
     const { strips, stripWidth } = binding(box.w, box.h, { ...settings, width });
     return {
       fabricId, binding: true, count: 1, pieceIds: [], reversed: false, recipe: null, flags: { template: false, odd: false },
@@ -552,6 +628,7 @@
     const needW = Q.cutPlan.roundUp(box.w + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
     const needH = Q.cutPlan.roundUp(box.h + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
     const standard = backingOptions(needW, needH, settings.width)[0];
+    const grain = Q.cutPlan.bindingGrainOf(state.quilt);
     return {
       box,
       backing: {
@@ -561,10 +638,10 @@
         wide: backingOptions(needW, needH, WIDE_BACKING_WIDTH)[0],
         fewer: fewerBacking(box, needW, needH, settings.width, standard),
       },
-      binding: binding(box.w, box.h, settings),
+      binding: binding(box.w, box.h, settings, grain),
       batting: { w: needW, h: needH, size: battingSize(needW, needH) },
     };
   }
 
-  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, planRow, planFabric, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, quiltBox, backingOptions, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
+  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, quiltBox, backingOptions, biasSquareYield, biasBinding, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
 })((globalThis.Q = globalThis.Q || {}));

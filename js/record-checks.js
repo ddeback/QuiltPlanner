@@ -92,7 +92,7 @@
   }
 
   const CUTTING_FIELDS = Q.cutPlan.settingFields.map((f) => f.field);
-  const GUIDE_STATE_FIELDS = ['bindingFabricId', 'onHand', 'cutDone', 'sewing'];
+  const GUIDE_STATE_FIELDS = ['bindingFabricId', 'bindingGrain', 'onHand', 'cutDone', 'sewing'];
   const isGuideField = (key) => CUTTING_FIELDS.includes(key) || GUIDE_STATE_FIELDS.includes(key);
   const guideFieldsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isGuideField(k)));
   const withoutGuideFields = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isGuideField(k)));
@@ -294,8 +294,11 @@
     else quilt[key] = value;
   }
 
+  const cleanedBindingGrain = (value) => (value === 'bias' ? 'bias' : undefined);
+
   const GUIDE_STATE_REPAIRS = {
     bindingFabricId: (value) => (isOwnId(value) ? value : undefined),
+    bindingGrain: (value) => cleanedBindingGrain(value),
     onHand: (value) => (isPlainObject(value) ? cleanedOnHand(value) : undefined),
     cutDone: (value) => (isPlainObject(value) ? cleanedCutDone(value) : undefined),
     sewing: (value) => cleanedSewing(value),
@@ -474,6 +477,7 @@
     withoutGuideFields,
     isEmptyGuideValue,
     putGuideField,
+    cleanedBindingGrain,
     cleanedSewing,
     cleanedOnHand,
     cleanedCutDone,
