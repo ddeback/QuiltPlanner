@@ -222,7 +222,7 @@
       // Three 12.01″ design blocks would each sew up at 12″ with these cuts.
       assert.ok(warning.text.includes('round down'));
       assert.equal(warning.pieceIds.length, 45);
-      assert.ok(!warning.asCut, 'individual patches cannot prove the size of the entire top');
+      assert.ok(!guide.asCut, 'individual patches cannot prove the size of the entire top');
       for (const print of [false, true])
         assert.ok(CP.guideHtml(guide, state, realSwatch, { print }).includes(warning.text));
     }

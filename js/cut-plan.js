@@ -191,16 +191,16 @@
 
   // The guide's rows: { rows, missing }. sewing, a sewing choice (Q.cutPlan.sewingOf's, or part of one), is optional; absent
   // or cutting first, every piece is cut by its recipe. Sewing first, the pieces of the sets a way of sewing makes leave
-  // their rows for rows of squares sewn first (sewnRows), and the result also carries sewn: { sets, stillCut }.
+  // their rows for rows of squares sewn first (sewnRows), and the result also carries sewn: { sets, units, stillCut }.
   function rows(state, settings, sewing) {
     const choice = sewingOf({ sewing });
     if (isCuttingFirst(choice)) {
       const cut = cutRows(state, settings, null);
       return { rows: sortedRows(state, cut.rows), missing: cut.missing };
     }
-    const sewn = sewnRows(state, settings, choice);
-    const cut = cutRows(state, settings, sewn.pieceIds);
-    return { rows: sortedRows(state, [...cut.rows, ...sewn.rows]), missing: cut.missing, sewn: { sets: sewn.sets, stillCut: sewn.stillCut } };
+    const { rows: starts, pieceIds, sewn } = sewnRows(state, settings, choice);
+    const cut = cutRows(state, settings, pieceIds);
+    return { rows: sortedRows(state, [...cut.rows, ...starts]), missing: cut.missing, sewn };
   }
 
   // Each piece not in sewnPieceIds (a Set, or null for none) by its recipe: rows of one fabric, recipe key and hand,
@@ -795,9 +795,14 @@
     const found = sewnSets(state, settings);
     const fabricOrder = fabricOrderOf(state);
     const fabricOf = new Map(state.pieces.map((p) => [p.id, p.fabricId]));
-    const rowsByKey = new Map();
+    const rowsByKey = new Map(), units = [];
     const sets = wholeQuiltGathered(state, settings, sewing).map((gathered) => {
       const tally = sewnTally(gathered, settings, sewing);
+      // Keep each unit on one quilt top, independent of copies and batch spares.
+      // Stitch and flip keeps the base size. Other methods use the pressed target.
+      const base = tally.parts.base || tally.parts.goose;
+      const [width, height] = tally.trimTo || [base.cutW, base.cutH];
+      for (const set of gathered.sets) units.push({ pieceIds: piecesOfSet(set), width, height });
       for (const [name, part] of Object.entries(SEWN_WAYS[tally.set][tally.way].parts)) {
         const recipe = sewnRecipe(tally, name);
         for (const fabricId of fabricsOfParts([part], gathered.groups.map((group) => group.sets[0]))) {
@@ -809,7 +814,7 @@
       return tally;
     });
     const rows = [...rowsByKey.values()].map((row) => sewnRow(row, fabricOrder));
-    return { rows, sets, stillCut: found.stillCut, pieceIds: new Set(sets.flatMap((tally) => tally.pieceIds)) };
+    return { rows, sewn: { sets, units, stillCut: found.stillCut }, pieceIds: new Set(sets.flatMap((tally) => tally.pieceIds)) };
   }
 
   // Past this share of a quilt's pieces, the side panel takes the whole quilt's sets (sewnSets' kept answer) rather than

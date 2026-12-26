@@ -329,6 +329,10 @@
     // 60 × 1⅝″ less 59 joins of ½″ each. A block has 12 squares across.
     assert.equal(plan.grid.block.unfinishedWidth, 14);
     assert.equal(plan.grid.row.unfinishedWidth, 68);
+    const quiet = { ...guide, checks: [] };
+    assert.equal(Q.assemblyPlan.build(state, quiet).grid.row.unfinishedWidth, 68);
+    assert.equal(quiet.assembly.grid.row.unfinishedWidth, 68);
+    assert.ok(Q.cuttingPage.guideHtml(quiet, state, () => '').includes('67½″ × 67½″ from listed cuts'));
     assert.equal(plan.centre.unfinishedHeight, 68);
     assert.equal(state.quilt.width, 64.5, 'the cutting guide never changes the design');
     assert.deepEqual(guide.fabrics.map((f) => f.buy.toBuy), [3.75, 2, 2]);

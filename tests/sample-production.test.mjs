@@ -371,7 +371,7 @@ function checkGroups(groups, seam, mode) {
 }
 
 function checkGuide(plan, pieces, seam, mode) {
-  const missing = new Map(pieces), allocations = Q.cutAllocation.build(s,plan);
+  const missing = new Map(pieces), allocations = plan.allocations;
   assert.deepEqual(plan.settings, {seam,width:40,waste:10,backingExtra:4,bindingStrip:2.5,copies:1},'sample settings');
   assert.equal(allocations.count,pieces.size);
   const starts = checkGroups(plan.sewing.groups,seam,mode);
@@ -472,7 +472,7 @@ function checkFinishing(plan,pieces,seam) {
 // Rank physically placed blocks and strips by their top and left edges, including
 // a sampler stored as nine separate grids. Compare runs against assembly rows.
 function checkAssembly(pieces,seam,guide) {
-  const a = Q.assemblyPlan.build(s,guide);
+  const a = guide.assembly;
   if(!s.blocks.length && !s.layout.borders.length) return assert.equal(a,null);
   assert(a?.grid || a?.sections,a?.note||'missing linked rows or sections');
   assert.equal(a.seam,seam);
@@ -655,11 +655,6 @@ function load(file,scale) {
 
 // Build each guide at the time the user sees it. Comparing the entire guide
 // includes every fabric's rows, strip sharing, amounts and purchase rounding.
-function production(project) {
-  const guide = Q.cuttingPage.build(project);
-  return { guide, allocations: Q.cutAllocation.build(project, guide), assembly: Q.assemblyPlan.build(project, guide) };
-}
-
 function guideFor({ before, width, pieces }, seam, mode) {
   if (!before) {
     s.quilt.seamAllowance = seam;
@@ -675,18 +670,18 @@ function guideFor({ before, width, pieces }, seam, mode) {
   const preview = Q.editCore.preview(s, change);
   assert.deepEqual(preview.pieces, pieces, 'preview placements');
   const previewFile = JSON.parse(Q.store.exportProjectFile(preview));
-  const expected = production(preview);
+  const expected = Q.production.build(preview);
   apply(change);
   assert.deepEqual(s.pieces, pieces, 'committed placements');
-  assert.deepEqual(production(s), expected, 'committed cutting, purchases and assembly');
+  assert.deepEqual(Q.production.build(s), expected, 'committed cutting, purchases and assembly');
   const saved = Q.store.exportProjectFile();
   assert.deepEqual(JSON.parse(saved), previewFile, 'saved preview');
   reopen(saved);
   assert.deepEqual(s.pieces, pieces, 'reopened placements');
-  const reopened = production(s);
+  const reopened = Q.production.build(s);
   assert.deepEqual(reopened, expected, 'reopened cutting, purchases and assembly');
   totals.roundTrips++;
-  return reopened.guide;
+  return reopened;
 }
 
 // The sampler contains one Sawtooth Star. Both Star layouts contain nine.

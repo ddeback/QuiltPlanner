@@ -35,20 +35,7 @@
       const unfinished = side + 2 * settings.seam;
       add(pieceIds, unfinished, unfinished);
     }
-    if (!cut.sewn) return units;
-
-    // Each tally can make several separate units. Locate each through the same
-    // recognition pass that produced the tally. Parent squares are never edges.
-    const sets = Q.cutPlan.sewnSets(state, settings), byPiece = new Map();
-    for (const group of cut.sewn.sets) for (const id of group.pieceIds) byPiece.set(id, group);
-    for (const kind of new Set(cut.sewn.sets.map((group) => group.set))) {
-      for (const set of sets[kind]) {
-        const ids = Q.cutPlan.piecesOfSet(set), group = byPiece.get(ids[0]);
-        const base = group.parts.base || group.parts.goose;
-        if (group.trimTo) add(ids, ...group.trimTo);
-        else if (base) add(ids, base.cutW, base.cutH);
-      }
-    }
+    for (const { pieceIds, width, height } of cut.sewn?.units || []) add(pieceIds, width, height);
     return units;
   }
 
@@ -222,7 +209,7 @@
       outsideRun(centre, true, top + height, true, left, width, seam);
     const column = outsideRun(centre, false, left, false, top, height, seam) ||
       outsideRun(centre, false, left + width, true, top, height, seam);
-    if (!row && !column) return partialSizeCheck(centre, pieces, seam);
+    if (!row && !column) return { warning: partialSizeCheck(centre, pieces, seam) };
     const spans = [row, column].filter(Boolean);
     const pieceIds = [...new Set(spans.flatMap((r) => r.edges.flatMap((e) => e.unit.ids)))];
     const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
@@ -237,7 +224,7 @@
         '. To change that size, resize the design and check the new cutting list before buying fabric.'
       : 'Make a test block and check the sewn edges before cutting the remaining pieces. Resize if the cuts do not fit.';
     const text = 'Rounded cuts change the sewn size. ' + spans.map(describe).join(' ') + ' ' + advice;
-    return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds, asCut };
+    return { asCut, warning: { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds } };
   }
 
   // A border can meet unassembled triangles. Even without a measurable
@@ -273,7 +260,7 @@
     return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
   }
 
-  function checks(state, settings, cut) {
+  function analyze(state, settings, cut) {
     // A recipe's exact dimensions already include snapping to a nearby ruler
     // mark. Even tiny changes can add up across a row, so compare the runs.
     const pieces = new Map(state.pieces.map((p) => [p.id, p]));
@@ -285,12 +272,12 @@
     // consistent sewn dimension to report for the complete top yet.
     const border = borderDrift(units, pieces, settings.seam);
     if (border) mismatches.unshift(border);
-    if (mismatches.length) return mismatches;
-    const drift = sizeDrift(state, units, pieces, settings.seam);
-    return drift ? [drift] : [];
+    if (mismatches.length) return { checks: mismatches };
+    const { asCut, warning } = sizeDrift(state, units, pieces, settings.seam);
+    return { asCut, checks: warning ? [warning] : [] };
   }
 
-  const asCut = (checks) => checks.find((c) => c.kind === 'sizeDrift')?.asCut;
+  const checks = (state, settings, cut) => analyze(state, settings, cut).checks;
   const sizing = (checks) => checks.find((c) => c.kind === 'sizeDrift' || c.kind === 'edgeFit');
-  Q.edgeFit = { checks, asCut, sizing };
+  Q.edgeFit = { analyze, checks, sizing };
 })((globalThis.Q = globalThis.Q || {}));

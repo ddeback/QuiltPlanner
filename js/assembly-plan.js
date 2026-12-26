@@ -160,15 +160,13 @@
     // numbers so duplicate names still agree with the cutting list.
     const names = Q.blockMath.blockNames(state.blocks);
     const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, seam, names);
-    const cut = guide ? null : Q.cutPlan.rows(state, settings, Q.cutPlan.sewingOf(state.quilt));
-    const checks = guide ? guide.checks : Q.edgeFit.checks(state, settings, cut);
+    const result = guide || Q.productionCuts.stock(state, settings);
     if (continuous?.size) {
-      const fabrics = guide ? guide.fabrics : Q.yardage.planGroups(cut.rows, settings, Q.cuttingSvg.fabricsById(state))
-        .map((rows) => ({ rows }));
+      const fabrics = guide ? guide.fabrics : [{ rows: result.planned }];
       grid.sashing.joins = sashingJoins(continuous, fabrics);
     }
-    const sizing = Q.edgeFit.sizing(checks);
-    const sewn = Q.edgeFit.asCut(checks);
+    const sizing = Q.edgeFit.sizing(result.checks);
+    const sewn = result.asCut;
     const centre = sewn ? size(sewn.width, sewn.height, seam) : size(layout.centre.width, layout.centre.height, seam);
     // A verified uniform repeat has whole patches in every block. Use the
     // finished repeat dimensions, then add two outer seam allowances once.
@@ -328,7 +326,7 @@
   }
 
   function planHtml(state, guide, picture = '') {
-    const plan = build(state, guide);
+    const plan = guide && 'assembly' in guide ? guide.assembly : build(state, guide);
     if (!plan) return '';
     const { seam, grid, sections, centre, note, borders, sizing } = plan;
     const draw = (sections || borders.some((b) => b.pattern)) && diagramRenderer(state, picture).draw;
@@ -336,7 +334,7 @@
       <h2>ASSEMBLY PLAN</h2>
       <p>For one quilt top with ${F(seam)} seams. Unfinished sizes include the seam allowance on each outer edge.</p>
       ${sizing && html`<p class="as-note"><strong>Check the size before cutting.</strong> ${sizing.text}
-        ${sizing.asCut ? 'The checkpoints below use the listed cuts.' :
+        ${guide?.asCut ? 'The checkpoints below use the listed cuts.' :
           'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
       ${(grid || sections) && Q.draftAssembly.html(state, guide, seam)}
       ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">

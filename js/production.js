@@ -1,0 +1,322 @@
+/* Production for one project snapshot. Allocation and assembly use the same
+ * planned rows, sewn dimensions, stock and cutting choices as the shopping list. */
+(function (Q) {
+  'use strict';
+
+  const ADVISORY_KINDS = new Set(['swirlPress', 'ySeam', 'seamWave']);
+
+  const {
+    NO_FABRIC_LETTER,
+    NO_FABRIC_NAME,
+    UNIT_WORDS,
+    unitFraction,
+    templateSize,
+    plural,
+    isFlipped,
+    letterFor,
+    isBindingRow,
+    isSewnRow,
+    rowPieces,
+    fabricsById,
+  } = Q.cuttingSvg;
+  const {
+    NOT_PRINTED_REASONS,
+    drawnRow,
+    templateRowsByKey,
+    whysNotPrinted,
+  } = Q.cuttingTemplates;
+  const { figure, needed, purchases } = Q.guideMaterials;
+
+  const rowCheck = (kind, level, rows, text) => ({
+    kind, level, pieceIds: rows.flatMap((r) => r.pieceIds), fabricIds: [...new Set(rows.map((r) => r.fabricId))], text,
+  });
+
+  // One warning per fabric with a piece too big for the unit it is bought in. The name and unit come from the fabric,
+  // since a fallen-back row is planned by the yard and no longer says which unit it missed.
+  function unitMissChecks(missed, fabrics) {
+    return [...Q.yardage.rowsByFabric(missed)].map(([fabricId, rows]) => {
+      const fabric = fabrics.get(fabricId), n = rowPieces(rows), words = UNIT_WORDS[Q.yardage.unitFor(fabric)];
+      return rowCheck('unitMiss', 'warn', rows, plural(n, 'piece') + ' of ' + fabric.name + (n === 1 ? ' is' : ' are') +
+        ' too big for ' + words.withArticle + ', so ' + fabric.name + ' is counted by the yard');
+    });
+  }
+
+  // What the planned rows of pieces add to the quilt checks, counted in pieces. fabrics: the quilt's fabrics by id;
+  // templateRows: the template rows as the page lists them, by recipe key (templateRowsByKey); templateWhys: each
+  // template's why it is not printed ('' when it prints), by recipe key.
+  function rowChecks(planned, fabrics, { templateRows, templateWhys }) {
+    const checks = [], pieceRows = planned.filter((r) => !isBindingRow(r));
+    const big = pieceRows.filter((r) => r.tooBig), odd = pieceRows.filter((r) => r.flags.odd);
+    if (big.length) {
+      const n = rowPieces(big);
+      checks.push(rowCheck('tooBig', 'warn', big, n === 1
+        ? '1 piece is too big for the fabric width: work it out by hand'
+        : n + ' pieces are too big for the fabric width: work those out by hand'));
+    }
+    checks.push(...unitMissChecks(pieceRows.filter((r) => r.unitMiss), fabrics));
+    if (templateRows.size) checks.push(templateCheck(templateRows, templateWhys));
+    if (odd.length) {
+      const n = rowPieces(odd);
+      checks.push(rowCheck('odd', 'info', odd, plural(n, 'piece') + (n === 1 ? ' has' : ' have') + ' an odd size: the cut is rounded up by more than ' + unitFraction(Q.cutPlan.oddMargin)));
+    }
+    return checks;
+  }
+
+  const itOrThem = (n) => (n === 1 ? 'it' : 'them');
+
+  // How many pieces need a template, that Print templates prints them, and which templates it cannot print, why, and that
+  // the quilter draws those, in the order the pages list them. templateRows and templateWhys as rowChecks has them.
+  function templateCheck(templateRows, templateWhys) {
+    const keyRows = [...templateRows.values()], rows = keyRows.flat();
+    const n = rowPieces(rows), names = [...new Set(rows.map((r) => r.recipe.name))].join(', ');
+    const recipes = keyRows.map((one) => drawnRow(one).recipe);
+    const printed = recipes.filter((recipe) => !templateWhys.get(recipe.key)), notPrinted = recipes.filter((recipe) => templateWhys.get(recipe.key));
+    const notPrintedText = (recipe) => recipe.name + ' (' + templateSize(recipe) + '), ' + NOT_PRINTED_REASONS[templateWhys.get(recipe.key)];
+    return rowCheck('template', 'info', rows, plural(n, 'piece') + (n === 1 ? ' needs' : ' need') + ' a template (' + names + ')' +
+      (printed.length ? ': print ' + itOrThem(printed.length) + ' at full size with Print templates' : '') +
+      (notPrinted.length ? '; not printed: ' + notPrinted.map(notPrintedText).join('; ') + ': draw ' + itOrThem(notPrinted.length) + ' yourself at full size' : ''));
+  }
+
+  // Put each strip's recipients after its source, in cutting order. Resolve every reference
+  // against this final order, including rows that both use a saved end and provide another.
+  function takersAfterGivers(rows, fabric) {
+    const givesOf = Q.yardage.givesOfRow;
+    const takers = new Set(rows.flatMap((r) => givesOf(r).map((g) => g.to)));
+    const order = [];
+    const place = (i) => {
+      order.push(i);
+      for (const g of givesOf(rows[i])) place(g.to);
+    };
+    rows.forEach((row, i) => {
+      if (!takers.has(i)) place(i);
+    });
+    const placeOf = new Map(order.map((was, now) => [was, now]));
+    const moved = order.map((i) => ({ ...rows[i] }));
+    const ref = (i) => Q.cutAllocation.reference(fabric, i);
+    const target = (g) => ({ ...g, to: placeOf.get(g.to), ref: ref(placeOf.get(g.to)) });
+    moved.forEach((row, from) => {
+      if (!row.gives) return;
+      row.gives = target(row.gives);
+      if (row.moreGives) row.moreGives = row.moreGives.map(target);
+      // Keep the trim and subcut instructions on the receiving row. Only store
+      // measurements and references, never a link back to the whole source row.
+      for (const g of givesOf(row)) {
+        const taker = moved[g.to];
+        taker.takes = { ...taker.takes, from, ref: ref(from), strips: row.strips, trimTo: g.trimTo, endH: g.endH, parts: [] };
+      }
+      for (const { first, repeat, segments } of Q.cuttingSvg.bandsOf(row)) {
+        segments.forEach(({ g, given, from: x }, i) => {
+          const after = i ? segments[i - 1].g.ref : '';
+          moved[g.to].takes.parts.push({ first, repeat, given, endW: row.width - x, after });
+        });
+      }
+    });
+    return moved;
+  }
+
+  // Sewing first can change the quilt when one of its rows cuts a triangle from a square that is not a triangle to trim
+  // (a triangle to trim is cut large and trimmed whichever way it is made). The rows asked are the cut-first plan.
+  const offersSewing = (rows) => rows.some((row) => !isBindingRow(row) && row.recipe.kind === 'square-cut' && !row.recipe.trim);
+
+  // The choice that cuts every triangle from a square, whatever the kinds' choices.
+  const CUT_FIRST = { triangles: Q.cutPlan.sewingRules.triangles[0] };
+
+  // Each fabric on the page by id (null for No fabric yet), with its letter and name: letters go in the guide's order.
+  function fabricNames(amounts, quiltFabrics) {
+    let lettered = 0;
+    return new Map(amounts.map((g) => [g.fabricId, g.fabricId === null
+      ? { letter: NO_FABRIC_LETTER, name: NO_FABRIC_NAME }
+      : { letter: letterFor(lettered++), name: quiltFabrics.get(g.fabricId).name }]));
+  }
+
+  // A sewn row's partners carry their fabrics' letters and names, as the row's words name them: letter and name, and for
+  // a partner of two fabrics withLetter and withName too.
+  function withPartnerNames(row, names) {
+    if (!isSewnRow(row)) return row;
+    const named = (p) => {
+      if (p.withFabricId === undefined) return { ...p, ...names.get(p.fabricId) };
+      const other = names.get(p.withFabricId);
+      return { ...p, ...names.get(p.fabricId), withLetter: other.letter, withName: other.name };
+    };
+    return { ...row, sewn: { ...row.sewn, partners: row.sewn.partners.map(named) } };
+  }
+
+  function build(state) {
+    const { settings, choice, cut, checks: fits, asCut, measured, planned } = Q.productionCuts.stock(state);
+    // Sewing first, the cut-first plan is built beside it, with its binding and shared strips, for the Triangles list
+    // and the amounts sentence; cutting first, the plan is the cut-first plan.
+    const cutFirst = cut.sewn ? Q.productionCuts.stock(state, settings, CUT_FIRST).planned : planned;
+    const quiltFabrics = fabricsById(state);
+    const pieces = new Map(state.pieces.map((p) => [p.id, p]));
+    // The hand the quilter sees: a row's first piece as placed decides its outline picture and a parallelogram's lean.
+    // The binding row has no piece.
+    const placed = (row) => (isBindingRow(row) ? row : { ...row, firstFlipped: isFlipped(pieces.get(row.pieceIds[0])) });
+    // Each row's key, given in the planned order before takersAfterGivers moves any row, and its tick: sharing never
+    // moves a tick (Call C-4).
+    const keyFor = rowKeyGiver(settings);
+    const withTick = (row) => {
+      // The guide, the block preview and saved progress must all agree on
+      // whether a rounded rectangle is used whole or trimmed to the design.
+      if (measured && row.recipe?.kind === 'rect') row.asCut = true;
+      const key = keyFor(row);
+      return { ...row, key, tick: tickOf(state.quilt, key, tickCount(row)) };
+    };
+    const amounts = purchases(planned, settings, state.quilt), names = fabricNames(amounts, quiltFabrics);
+    const rowsOf = amounts.map((g) => takersAfterGivers(g.rows.map((row) => withTick({ ...placed(withPartnerNames(row, names)), sharesPrecuts: g.sharesPrecuts })), names.get(g.fabricId)));
+    // The template rows as the page lists them, the rows templates() reads, so the template check, Print templates and
+    // the printed pages agree on which piece draws a template, whether it prints, and in what order. templateWhys is
+    // what a redraw reads to show Print templates: templates() works out every drawing and grain arrow, which only the
+    // printed pages need.
+    const templateRows = templateRowsByKey(rowsOf.flat());
+    const templateWhys = whysNotPrinted(templateRows, state, settings.seam);
+    const allChecks = Q.quiltChecks.run(state, settings, { advisories: true });
+    const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
+    const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));
+    const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }), fits);
+    const warned = new Set(checks.filter((c) => c.level === 'warn').flatMap((c) => c.fabricIds));
+    const fabrics = amounts.map((g, i) => {
+      const fab = g.fabricId !== null ? quiltFabrics.get(g.fabricId) : null;
+      return {
+        fabricId: g.fabricId,
+        ...names.get(g.fabricId),
+        directional: Boolean(fab && fab.directional),
+        rows: rowsOf[i],
+        amount: g.amount,
+        have: g.have,
+        buy: g.buy,
+        sharesPrecuts: g.sharesPrecuts,
+        warn: warned.has(g.fabricId),
+      };
+    });
+    const guide = {
+      settings, asCut, fabrics, ...Q.guideMaterials.finishing(state, settings, fabrics, measured),
+      checks, advisories, ticks: tickTotals(fabrics, state.quilt.cutDone),
+      sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
+    };
+    return { ...guide, allocations: Q.cutAllocation.build(state, guide), assembly: Q.assemblyPlan.build(state, guide) };
+  }
+
+  // ---------------------------------------------------------------- sewn first
+  // What the guide says of sewing first: the choice; whether the Triangles list is offered, read from the cut-first plan
+  // so it stays offered once every triangle is sewn first; the Sew first blocks (groups); the triangles still cut from
+  // squares, times Make; and the fabrics whose NEEDED sewing first changes. Cutting first there are no blocks, nothing
+  // still cut and nothing changed. sewn: Q.cutPlan.rows' sewn, absent cutting first. page: build's fabrics, their names,
+  // the cut-first plan and the settings.
+  function sewingSummary(choice, sewn, { fabrics, names, cutFirst, settings, quilt }) {
+    const offered = offersSewing(cutFirst);
+    if (!sewn) return { choice, offered, groups: [], stillCut: { meetNone: 0, noFabric: 0, toTrim: 0 }, changed: [] };
+    const stillCut = Object.fromEntries(Object.entries(sewn.stillCut).map(([reason, ids]) => [reason, ids.length * settings.copies]));
+    return { choice, offered, groups: sewGroups(sewn.sets, fabrics, names), stillCut, changed: changedAmounts(fabrics, purchases(cutFirst, settings, quilt)) };
+  }
+
+  // One Sew first block per set of sets Q.cutPlan.rows tallied, its fabrics named as the guide names them, in the order of
+  // the first row in the guide that holds one of its pieces. A row holds its pieces partner by partner, so blocks whose
+  // first row is one row come in its partners' order.
+  function sewGroups(sets, fabrics, names) {
+    const setOf = new Map(sets.flatMap((tally, i) => tally.pieceIds.map((id) => [id, i])));
+    const order = new Set();
+    for (const row of fabrics.flatMap((f) => f.rows)) {
+      if (!isSewnRow(row)) continue;
+      for (const id of row.pieceIds) order.add(setOf.get(id));
+    }
+    return [...order].map((i) => {
+      const { pieceIds, fabricIds, ...group } = sets[i];
+      return { ...group, fabrics: fabricIds.map((fabricId) => ({ fabricId, ...names.get(fabricId) })) };
+    });
+  }
+
+  // Equal NEEDED can still leave different amounts to BUY when whole strips must fit on two lengths.
+  function changedAmounts(fabrics, cutFirst) {
+    const previous = new Map(cutFirst.map((f) => [f.fabricId, f]));
+    return fabrics.flatMap((f) => {
+      const before = previous.get(f.fabricId);
+      const sameUnit = before.amount.unit === f.amount.unit;
+      const needChanged = !sameUnit || before.amount.value !== f.amount.value || before.amount.atLeast !== f.amount.atLeast;
+      const buyChanged = (f.have !== null || before.have !== null) && (!sameUnit || before.buy.toBuy !== f.buy.toBuy);
+      if (!needChanged && !buyChanged) return [];
+      const change = { letter: f.letter, name: f.name };
+      if (needChanged) Object.assign(change, { neededSewn: needed(f.amount), neededCutFirst: needed(before.amount) });
+      if (buyChanged) Object.assign(change, {
+        buySewn: figure(f.buy.toBuy, f.amount), buyCutFirst: figure(before.buy.toBuy, before.amount),
+      });
+      return [change];
+    });
+  }
+
+  // ---------------------------------------------------------------- ticks
+  const { keySeparator: KEY_SEPARATOR } = Q.cutPlan.tickRules;
+  // Sizes are read to 0.001″, so a ruler cut worked out with sines keys alike in every browser (2.6600000000000006 is 2.66).
+  const keySize = (x) => String(Math.round(x * 1000) / 1000 + 0);
+
+  // FNV-1a, 32 bits, as 8 hex digits: a template's outline, however long, takes 8 characters of its row's key.
+  function fnv1a(text) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  }
+
+  // A template is known by its outline (its recipe key, already rounded and the same through turns and mirrors), never
+  // by its shape's name, so renaming a shape keeps its tick. A ruler cut is known by what the guide says of it, never by
+  // its recipe key, whose numbers differ between browsers.
+  // A part sewn first is known by its kind, way and part as well as its cut, so it never shares the key of a plain square;
+  // a base also by the corners sewn on it, their fabric's id hashed as a template's outline is, so the key stays short.
+  function recipeKeyParts(r) {
+    if (r.kind === 'template') return ['tpl', fnv1a(r.key)];
+    if (r.sewn) {
+      const corners = r.sewn.corners ? [String(r.sewn.corners.count), keySize(r.sewn.corners.leg), fnv1a(r.sewn.corners.fabricId)] : [];
+      return ['sewn', r.sewn.set, r.sewn.way, r.sewn.part, keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x'), ...corners];
+    }
+    const parts = [r.kind, r.name, r.angle === undefined ? '' : keySize(r.angle), r.diagonal || '', keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x')];
+    return r.diagonalJoin ? [...parts, 'diag'] : parts;
+  }
+
+  // The key a row's tick is saved under, before build tells apart rows that share one: opaque text under 200 characters
+  // naming the fabric, the cut, the hand its pieces are cut in and the seam allowance; for the binding row its fabric,
+  // both dimensions of the strip (or the bias square size and strip width) and the seam allowance.
+  // The usable strip length can come from a precut instead of the quilt's width setting.
+  function rowKey(row, settings) {
+    const fabric = row.fabricId === null ? '' : row.fabricId;
+    const cut = !isBindingRow(row) ? [...recipeKeyParts(row.recipe), row.hand ? 'mirrored' : 'plain']
+      : row.bindingGrain === 'bias' ? ['binding', 'bias', keySize(row.squareSide), keySize(row.bindingStrip)]
+      : ['binding', keySize(row.stripHeight), keySize(row.width)];
+    if (row.recipe?.trimTo && !row.asCut) cut.push('trim', row.recipe.trimTo.map(keySize).join('x'));
+    return [fabric, ...cut, keySize(settings.seam)].join(KEY_SEPARATOR);
+  }
+
+  // Gives each row, in turn, its key: a key an earlier row already has gets #2, #3 and on.
+  function rowKeyGiver(settings) {
+    const given = new Map();
+    return (row) => {
+      const key = rowKey(row, settings), n = (given.get(key) || 0) + 1;
+      given.set(key, n);
+      return n === 1 ? key : key + '#' + n;
+    };
+  }
+
+  // What a row's tick counts: its pieces, or the binding's strips (squares for continuous bias tubes).
+  const tickCount = (row) => (isBindingRow(row) ? (row.bindingGrain === 'bias' ? row.squares : row.strips) : row.count);
+
+  // A row's tick: the count it needs now, the count saved under its key (null when none), and whether that is the count
+  // now. A tick saved at another count leaves the row unticked, and the guide says what it was.
+  function tickOf(quilt, key, count) {
+    const cutDone = quilt.cutDone, saved = cutDone && Object.prototype.hasOwnProperty.call(cutDone, key) ? cutDone[key] : null;
+    return { count, saved, ticked: saved === count };
+  }
+
+  // A saved tick matches a row even if its count has changed. The total also includes rows outside this guide.
+  function tickTotals(fabrics, cutDone) {
+    const rows = fabrics.flatMap((f) => f.rows);
+    return {
+      rows: rows.length, ticked: rows.filter((r) => r.tick.ticked).length,
+      matched: rows.filter((r) => r.tick.saved !== null).length, total: Object.keys(cutDone || {}).length,
+    };
+  }
+
+  // Inspector quantities share the physical stock plan with the packet.
+  function neededTextByFabric(state) {
+    const { settings, planned } = Q.productionCuts.stock(state);
+    return new Map(Q.yardage.fabricAmounts(planned, settings).map((g) => [g.fabricId === null ? '' : g.fabricId, needed(g.amount)]));
+  }
+
+  Q.production = { build, rowKey, neededTextByFabric };
+})((globalThis.Q = globalThis.Q || {}));

@@ -82,7 +82,7 @@
 
   function note(entry, preview, guide) {
     if (entry.rows) {
-      const { grid, centre, seam, note } = Q.assemblyPlan.build(preview, guide);
+      const { grid, centre, seam, note } = guide.assembly;
       if (!grid) return note;
       return html`<details><summary>Assembly · ${grid.down} rows of ${F(grid.block.width)} blocks</summary>
         <ol>${grid.rows.map((row) => html`<li>${row.items.map((item) => item.name).join(' · ')}</li>`)}</ol>

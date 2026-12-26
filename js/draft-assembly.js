@@ -107,7 +107,7 @@
       ({ fabricId: id, name, letter: Q.cuttingSvg.letterFor(i) }));
     const palette = new Map(key.map((f) => [f.fabricId, { ...f, color: fabrics.get(f.fabricId)?.color || '#ded8cc' }]));
     const rows = guide ? guide.fabrics.flatMap((f) => f.rows)
-      : Q.cutPlan.rows(state, Q.cutPlan.settings(state.quilt), Q.cutPlan.sewingOf(state.quilt)).rows;
+      : Q.productionCuts.analyze(state).cut.rows;
     const recipes = new Map();
     for (const row of rows) for (const id of row.pieceIds) recipes.set(id, row.recipe);
     return [...blocks.values()].map((block) => {

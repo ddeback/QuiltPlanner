@@ -161,10 +161,10 @@
   function preview(state, newWidth) {
     const result = Q.editCore.prepare(state, propose(state, newWidth));
     if (!result.ok) return result;
-    const resized = result.project, settings = Q.cutPlan.settings(resized.quilt);
-    const plan = Q.cutPlan.rows(resized, settings, Q.cutPlan.sewingOf(resized.quilt));
+    const resized = result.project;
+    const { cut: plan, checks } = Q.productionCuts.analyze(resized);
     const rows = plan.rows, cuts = distinctCuts(rows);
-    const edgeFit = Q.edgeFit.checks(resized, settings, plan).map((check) => check.text).join(' ');
+    const edgeFit = checks.map((check) => check.text).join(' ');
     const { width, height } = resized.quilt;
     return {
       ok: true,

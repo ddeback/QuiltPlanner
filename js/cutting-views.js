@@ -403,7 +403,7 @@
   function headerHtml(guide, state, print) {
     const s = guide.settings, q = state.quilt, fq = Q.yardage.units.fatQuarter;
     const method = print && triangleMethod(guide);
-    const sewn = Q.edgeFit.asCut(guide.checks);
+    const sewn = guide.asCut;
     const dimensions = sewn ? F(sewn.width) + ' × ' + F(sewn.height) + ' from listed cuts' : F(q.width) + ' × ' + F(q.height);
     return `<header class="cg-head">
         <h1>${esc(state.name)} <small>${dimensions}${method ? ' · ' + esc(method) : ''}</small></h1>
@@ -950,8 +950,7 @@
     if (!cut) return '';
     const r = cut.recipe;
     if (r.trimTo && state.pieces.length) {
-      const plan = Q.cutPlan.rows(state, settings, sewing);
-      if (Q.edgeFit.asCut(Q.edgeFit.checks(state, settings, plan))) {
+      if (Q.productionCuts.analyze(state, settings, sewing).asCut) {
         return cutInstruction(r) + ' Use as cut. It finishes ' + asCutFinish(r, settings.seam) + '.';
       }
     }

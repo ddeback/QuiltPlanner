@@ -175,18 +175,40 @@
       }
     });
 
-  test('Pinwheel: a same-fabric pair contributes to the row even when other pairs are sewn first', () => {
+  function mixedPinwheel() {
     const unit = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'));
     const raw = JSON.parse(Q.store.exportProjectFile(unit)), parts = raw.blocks[0].parts;
     parts[0].fabricId = parts[4].fabricId;
     parts[2].fabricId = parts[6].fabricId;
     const recoloured = fx.viewFile(raw);
-    const grid = fx.applyBlockEdit(recoloured, Q.blocks.changeBlocks(recoloured,
+    return fx.applyBlockEdit(recoloured, Q.blocks.changeBlocks(recoloured,
       recoloured.layout.centre.grids[0].id, { across: 16, down: 2 }, Q.store.uid));
+  }
+
+  test('Pinwheel: a same-fabric pair contributes to the row even when other pairs are sewn first', () => {
+    const grid = mixedPinwheel();
     for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
       const base = { ...grid, quilt: { ...grid.quilt, sewing: { triangles } } };
       const preview = Q.resizeDesign.preview(base, 80.125);
       assert.ok(preview.edgeFit?.includes('32 pieces to measure 80½″ unfinished (target 80⅝″)'), triangles);
+    }
+  });
+
+  test('Pinwheel: sewing batches count both copies while loose and sewn units cover one top exactly once', () => {
+    const grid = mixedPinwheel();
+    const resized = Q.editCore.preview(grid, Q.resizeDesign.resize(grid, 80.125));
+    for (const triangles of ['sew', 'sewAndTrim']) {
+      const state = { ...resized, quilt: { ...resized.quilt, copies: 2, sewing: { triangles } } };
+      const { cut, checks } = Q.productionCuts.analyze(state);
+      const { units, sets } = cut.sewn;
+      // Each of 32 blocks contributes two pairs of different fabrics and two of the same fabric.
+      assert.equal(sets.reduce((n, set) => n + set.needed, 0), 128);
+      assert.equal(units.length, 64);
+      assert.ok(units.every((u) => u.pieceIds.length === 2 && u.width === 3 && u.height === 3));
+      const loose = cut.rows.filter((row) => row.recipe.kind === 'square-cut').flatMap((row) => row.pieceIds);
+      assert.equal(loose.length, 128);
+      assert.deepEqual(loose.concat(units.flatMap((u) => u.pieceIds)).sort(), state.pieces.map((p) => p.id).sort());
+      assert.ok(Q.edgeFit.sizing(checks).text.includes('32 pieces to measure 80½″ unfinished (target 80⅝″)'), triangles);
     }
   });
 

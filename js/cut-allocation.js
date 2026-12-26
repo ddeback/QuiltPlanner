@@ -244,7 +244,7 @@
 
   function html(state, guide, joinText) {
     if (!guide.fabrics.length) return '';
-    const { count, copies, fabrics, groups } = build(state, guide);
+    const { count, copies, fabrics, groups } = guide.allocations || build(state, guide);
     const spares = groups.filter((g) => g.spare).map((g) =>
       plural(g.spare, ...units[g.set]) + ' finishing at ' + sizes(g.finished) + ' (' + g.fabrics.map((f) => f.letter).join(' + ') + ')');
     return String(markup`<div class="ca-section">
