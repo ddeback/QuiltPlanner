@@ -52,19 +52,19 @@
     assert.equal(f(2.25 * 1024 ** 3), '2.3 GB');
   });
 
-  test('bannerText explains each failure reason and is empty when saving works', () => {
-    const t = S().bannerText;
-    assert.equal(t({ ok: true }), '');
-    assert.ok(/private/i.test(t({ ok: false, reason: 'unavailable' })), 'unavailable mentions private browsing');
-    assert.ok(/full/i.test(t({ ok: false, reason: 'quota' })), 'quota says storage is full');
-    assert.ok(/saving failed/i.test(t({ ok: false, reason: 'error', message: 'x' })), 'error says saving failed');
-  });
-
-  test('bannerText for a saved quilt that could not be read says to reload the page', () => {
-    assert.equal(
-      S().bannerText({ ok: false, reason: 'unread' }),
-      "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again."
-    );
+  test.each('save failure explains the problem and hides the storage line', [
+    { label: 'unavailable', message: /private/i },
+    { label: 'quota', message: /full/i },
+    { label: 'error', message: /saving failed/i },
+    { label: 'unread', message: "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again." },
+  ], async ({ label: reason, message }) => {
+    const status = { ok: false, reason, message: 'x' };
+    const banner = S().bannerText(status);
+    if (typeof message === 'string') assert.equal(banner, message);
+    else assert.ok(message.test(banner), banner);
+    const { section, line } = storageSection();
+    await S().fillStorageLine(line, fakeStorage(), fakeStore(status));
+    assert.equal(section.hidden, true);
   });
 
   test('renderBanner shows on failure, hides on recovery, and its button saves', () => {
@@ -75,6 +75,7 @@
     assert.ok(/full/i.test(el.textContent));
     el.querySelector('button').click();
     assert.equal(saves, 1);
+    assert.equal(S().bannerText({ ok: true }), '');
     S().renderBanner(el, { ok: true }, () => saves++);
     assert.equal(el.hidden, true);
   });
@@ -86,17 +87,18 @@
     assert.equal(storage.calls, 0);
   });
 
-  test('a photo added with a quilt or shape edit asks for storage once', async () => {
-    for (const reason of ['quilt', 'shapes']) {
-      const store = fakeStore(), storage = fakeStorage();
-      S().init({ store, storage, memory: fakeMemory(), container: document.createElement('div') });
-      store.state.fabrics = [img('pasted')];
-      store.publish(reason);
-      await settled();
-      store.publish('history');
-      await settled();
-      assert.equal(storage.calls, 1, reason);
-    }
+  test.each('adding a photo asks for storage once', [
+    { label: 'fabrics' }, { label: 'quilt' }, { label: 'shapes' },
+  ], async ({ label: reason }) => {
+    const store = fakeStore(), storage = fakeStorage();
+    S().init({ store, storage, memory: fakeMemory(), container: document.createElement('div') });
+    store.state.fabrics = [img('pasted')];
+    store.publish(reason);
+    await settled();
+    assert.equal(storage.calls, 1, 'asked on the original edit');
+    store.publish('history');
+    await settled();
+    assert.equal(storage.calls, 1, 'history does not ask again');
   });
 
   test('persist asker asks once when the user adds an image fabric', async () => {
@@ -136,14 +138,6 @@
       'Saved in this browser · 2 KB · may be cleared by the browser'
     );
     assert.equal(await S().storageLine(undefined), '', 'no API, no line');
-  });
-
-  test('fillStorageLine hides the Storage section while saving is failing, whatever the reason', async () => {
-    for (const reason of ['unread', 'quota', 'unavailable', 'error']) {
-      const { section, line } = storageSection();
-      await S().fillStorageLine(line, fakeStorage(), fakeStore({ ok: false, reason }));
-      assert.equal(section.hidden, true, reason);
-    }
   });
 
   test('init puts the save banner first in its container, before what the container already holds', () => {

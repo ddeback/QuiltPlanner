@@ -6,9 +6,10 @@ sashing or borders, then opens a Change dialog as a quilter does (task 2.3): fro
 selected, from the side panel's Change button, or by Add sashing on a grid that has sashing. The toasts are counted in
 window.toastsSeen, as the grids section counts them.
 """
-from playwright.sync_api import Error as PlaywrightError
 
-from sections.blocks import ADD_LOOSE, LAY_NINE, PIECE_COUNT_IS, SHORT_WAIT
+from guide import GUIDE_OPEN, close_guide
+from page_state import CONFIRM_GONE, GRID_COUNT_IS, PIECE_COUNT_IS, SET_LOCKED, SET_SELECTION
+from sections.blocks import ADD_LOOSE, LAY_NINE, SHORT_WAIT
 from sections.grids import KIND_IDS, SASH, SECTION_LINE_IS, lay_grid
 
 NAME = "change_layout"
@@ -34,7 +35,6 @@ ADD_ON_BORDER = """() => { ADD_LOOSE
   return Q.quiltEdits.applyChange(addLoose(Q.store.state, [corner], {})).applied; }""".replace("ADD_LOOSE", ADD_LOOSE)
 GIVE_FABRIC = "([ids, fabricId]) => Q.quiltEdits.applyChange(Q.quiltEdits.assignFabric(Q.store.state, ids, fabricId)).applied"
 DELETE = "(ids) => Q.quiltEdits.applyChange(Q.quiltEdits.removePieces(Q.store.state, ids)).applied"
-SELECT = "(ids) => Q.editor.setSelection(ids)"
 # The Quilt panel's Change button for the quilt's one grid.
 QUILT_PANEL_CHANGE = '#inspector .whole-quilt-section .change-row button[data-change="{}"]'
 # The Quilt panel's Change button for this node (a grid id or border:<i>).
@@ -60,7 +60,6 @@ BORDER_ROW = """() => { const row = document.querySelector('#inspector .border-s
 QUILT_HEADING_FOCUSED = """() => { const h = document.querySelector('#inspector .insp-head h3');
   return document.activeElement === h && h.textContent === 'Quilt'; }"""
 OPEN_REPEAT = "(ids) => Q.quiltTools.open('repeat', { pieceIds: ids })"
-SET_LOCKED = "(isLocked) => Q.store.setLocked(isLocked)"
 
 # The quilt's tree as text, its size, its first grid's counts and sashing, and the toasts seen.
 NOW = """() => { const s = Q.store.state, [grid] = s.layout.centre.grids;
@@ -85,19 +84,12 @@ DIALOG_IS_OPEN = "(name) => document.querySelector(`#${name}-dialog`).open"
 DIALOG_IS_CLOSED = "(name) => !document.querySelector(`#${name}-dialog`).open"
 CONFIRMS = "() => [...document.querySelectorAll('dialog[open] .confirm-text')].map((p) => p.textContent)"
 CONFIRM_SHOWN = "() => !!document.querySelector('dialog[open] .confirm-text')"
-CONFIRM_GONE = "() => !document.querySelector('dialog .confirm-text')"
 TREE_IS = "(tree) => JSON.stringify({ blocks: Q.store.state.blocks, layout: Q.store.state.layout, order: Q.store.state.order }) === tree"
-GRID_COUNT_IS = "(n) => Q.store.state.layout.centre.grids.length === n"
 COUNTS_ARE = "(counts) => JSON.stringify([Q.store.state.layout.centre.grids[0].across, Q.store.state.layout.centre.grids[0].down]) === JSON.stringify(counts)"
 
 
-def attempt(run, check):
-    """Runs one check; an error the page raises fails that check and the next ones still run. A dialog it left open is
-    closed, and the layout unlocked, so the next check starts clear."""
-    try:
-        check(run)
-    except PlaywrightError as exc:
-        run.check(f"change_layout: {check.__name__} raised", False, error=str(exc).splitlines()[0])
+def reset_layout(run):
+    """A failed check may leave a dialog open or the layout locked."""
     run.js("""() => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); Q.store.setLocked(false); }""")
 
 
@@ -111,7 +103,7 @@ def sashed_nine(run, sashing=None, repeat=None):
 
 def open_dialog(run, tool, name):
     """Opens a Change dialog from the Quilt panel's list, with nothing selected."""
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
     run.click(QUILT_PANEL_CHANGE.format(tool), timeout=SHORT_WAIT)
     return run.wait_until(DIALOG_IS_OPEN, arg=name)
 
@@ -367,7 +359,7 @@ def a_pieced_grid_has_no_unlink(run):
 
 def add_sashing_on_a_sashed_grid_opens_change_sashing(run):
     laid = sashed_nine(run)
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
     run.click("#q-sashing", timeout=SHORT_WAIT)
     opened = run.wait_until(DIALOG_IS_OPEN, arg="sashing")
     dialog = run.js(DIALOG, "sashing")
@@ -383,7 +375,7 @@ def locked_side_panel_change_blocks_opens_with_only_its_fabric_lists(run):
     run.js(COUNT_TOASTS)
     run.js(SET_LOCKED, True)
     part = run.js(KIND_IDS, "part")[0]
-    run.js(SELECT, [part])
+    run.js(SET_SELECTION, [part])
     run.click(SIDE_PANEL_CHANGE, timeout=SHORT_WAIT)
     opened = run.wait_until(DIALOG_IS_OPEN, arg="repeat")
     locked = run.js(DIALOG, "repeat")
@@ -401,7 +393,7 @@ def border_added_then_changed_in_width_and_fabric_and_undone_step_by_step(run):
     laid = lay_grid(run, {"across": 3, "down": 3}) > 0
     run.js(COUNT_TOASTS)
     start = run.js(NOW)
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
     run.click("#q-border", timeout=SHORT_WAIT)
     run.wait_until(DIALOG_IS_OPEN, arg="border")
     adding = run.js(DIALOG, "border")
@@ -428,7 +420,7 @@ def border_added_then_changed_in_width_and_fabric_and_undone_step_by_step(run):
               and wider["borders"] == [{"width": 3, "fabric": "cream"}] and wider["size"] == [33, 33],
               adding=adding, changing=changing, shown=shown, added={k: added[k] for k in ("borders", "size")},
               wider={k: wider[k] for k in ("borders", "size")})
-    run.js(SELECT, run.js(STRIP_IDS, 0)[:1])
+    run.js(SET_SELECTION, run.js(STRIP_IDS, 0)[:1])
     row = run.js(BORDER_ROW)
     run.click(BORDER_SIDE_PANEL_CHANGE, timeout=SHORT_WAIT)
     reopened = run.wait_until(DIALOG_IS_OPEN, arg="border")
@@ -459,7 +451,7 @@ def remove_this_border_and_unlink_a_border(run):
     run.wait_until(CONFIRM_GONE)
     kept = run.js(NOW)["tree"] == start["tree"] and run.js(DIALOG_IS_OPEN, "border")
     run.page.keyboard.press("Escape")
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
     run.click('[id="q-changeBorder-border:1"]', timeout=SHORT_WAIT)
     run.wait_until(DIALOG_IS_OPEN, arg="border")
     run.page.click("#border-unlink", timeout=SHORT_WAIT)
@@ -529,7 +521,7 @@ def change_button_opens_its_own_border(run):
     still open, with only their fabric lists, and apply."""
     laid = sashed_nine(run, repeat={"layout": "alternate", "plainFabricId": "cream"}) and run.js(ADD_BORDERS, [1, 2, 3])
     run.js(COUNT_TOASTS)
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
     middle = QUILT_PANEL_NODE_CHANGE.format("border:1")
     row_name = run.js(QUILT_PANEL_ROW_NAME, "border:1")
     run.click(middle, timeout=SHORT_WAIT)
@@ -570,13 +562,21 @@ def border_section_line_for_strips_of_two_borders(run):
     """The borders cleanup (C2) pins the Border section's line, in its v0.7.2 words, for a selection of two borders'
     strips, which no one Change changes, before its wording moves."""
     laid = lay_grid(run, {"across": 3, "down": 3}) > 0 and run.js(ADD_BORDERS, [2, 1])
-    run.js(SELECT, run.js(STRIP_IDS, 0)[:1] + run.js(STRIP_IDS, 1)[:1])
+    run.js(SET_SELECTION, run.js(STRIP_IDS, 0)[:1] + run.js(STRIP_IDS, 1)[:1])
     line = "These strips stay where their borders lay them: to change a border, click Change border in the Quilt panel."
     said = run.wait_until(SECTION_LINE_IS, arg=["border", line])
     row = run.js(BORDER_ROW)
     run.check("change_layout: strips of two borders selected, the Border section says \"" + line + "\" and offers no Change",
               laid and said and row is None, row=row)
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
+
+
+def border_guide(run):
+    run.click("#btn-cutting", timeout=SHORT_WAIT)
+    opened = run.wait_until(GUIDE_OPEN)
+    text = run.js("() => document.querySelector('#cutting-dialog .cutting-body').textContent")
+    close_guide(run, timeout=SHORT_WAIT)
+    return opened, text
 
 
 def mitred_border_added_reopened_and_toggled_back(run):
@@ -597,7 +597,7 @@ def mitred_border_added_reopened_and_toggled_back(run):
     laid = lay_grid(run, {"across": 3, "down": 3}) > 0
     run.js(COUNT_TOASTS)
     start = run.js(NOW)
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
     run.click("#q-border", timeout=SHORT_WAIT)
     run.wait_until(DIALOG_IS_OPEN, arg="border")
     started_unchecked = not run.page.is_checked("#border-mitred")
@@ -612,13 +612,9 @@ def mitred_border_added_reopened_and_toggled_back(run):
     mitred = {**run.js(NOW), **run.js(border_meta)}
 
     # Inspector cut line & Cutting Guide UI on a mitred border, plus locked-layout fabric-only edit + Undo.
-    run.js(SELECT, run.js(STRIP_IDS, 0)[:1])
+    run.js(SET_SELECTION, run.js(STRIP_IDS, 0)[:1])
     inspector_cut = run.js("() => { const n = document.querySelector('#inspector .insp-cut'); return n ? n.textContent : ''; }")
-    run.click("#btn-cutting", timeout=SHORT_WAIT)
-    guide_opened = run.wait_until("() => document.querySelector('#cutting-dialog').open")
-    guide_text = run.js("() => document.querySelector('#cutting-dialog .cutting-body').textContent")
-    run.page.click("#cutting-dialog .modal-head [data-close]", timeout=SHORT_WAIT)
-    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+    guide_opened, guide_text = border_guide(run)
 
     run.js(SET_LOCKED, True)
     locked_opened = open_dialog(run, "changeBorder", "border")
@@ -685,7 +681,7 @@ def diagonal_join_border_added_reopened_and_toggled_back(run):
     laid = lay_grid(run, {"across": 5, "down": 5}) > 0
     run.js(COUNT_TOASTS)
     start = run.js(NOW)
-    run.js(SELECT, [])
+    run.js(SET_SELECTION, [])
     run.click("#q-border", timeout=SHORT_WAIT)
     run.wait_until(DIALOG_IS_OPEN, arg="border")
     started_unchecked = not run.page.is_checked("#border-diagonal-join")
@@ -697,11 +693,7 @@ def diagonal_join_border_added_reopened_and_toggled_back(run):
     run.wait_until(DIALOG_IS_CLOSED, arg="border")
     diag = {**run.js(NOW), "border": run.js(border_meta)}
 
-    run.click("#btn-cutting", timeout=SHORT_WAIT)
-    guide_opened = run.wait_until("() => document.querySelector('#cutting-dialog').open")
-    diag_guide_text = run.js("() => document.querySelector('#cutting-dialog .cutting-body').textContent")
-    run.page.click("#cutting-dialog .modal-head [data-close]", timeout=SHORT_WAIT)
-    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+    guide_opened, diag_guide_text = border_guide(run)
 
     run.js(SET_LOCKED, True)
     locked_opened = open_dialog(run, "changeBorder", "border")
@@ -718,11 +710,7 @@ def diagonal_join_border_added_reopened_and_toggled_back(run):
     run.wait_until(DIALOG_IS_CLOSED, arg="border")
     straight_join = {**run.js(NOW), "border": run.js(border_meta)}
 
-    run.click("#btn-cutting", timeout=SHORT_WAIT)
-    straight_guide_opened = run.wait_until("() => document.querySelector('#cutting-dialog').open")
-    straight_guide_text = run.js("() => document.querySelector('#cutting-dialog .cutting-body').textContent")
-    run.page.click("#cutting-dialog .modal-head [data-close]", timeout=SHORT_WAIT)
-    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+    straight_guide_opened, straight_guide_text = border_guide(run)
 
     has_diag_words = "with a diagonal seam" in diag_guide_text or "with diagonal seams" in diag_guide_text
     has_straight_words = "with a straight seam" in straight_guide_text or "with straight seams" in straight_guide_text
@@ -766,6 +754,4 @@ CHECKS = [
 
 
 def run(run):
-    run.open_app()
-    for check in CHECKS:
-        attempt(run, check)
+    run.check_sequence(CHECKS, after=reset_layout)

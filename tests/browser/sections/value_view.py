@@ -8,9 +8,12 @@ green 3″ square touching, two touching squares of one solid from the library, 
 Clicks on a control the phone layout hides go through run.click, so on a phone they reach it as a quilter does (the More
 menu, the Fabrics sheet); a sheet is closed again before the canvas is read, so it covers no pixel read there.
 """
+
 from playwright.sync_api import Error as PlaywrightError
 
 from common import BOOTED, pixels
+from guide import open_guide
+from page_state import CANVAS, CANVAS_FOCUSED, CLEAR_TOAST, TWO_FRAMES
 
 NAME = "value_view"
 PHONE = False
@@ -44,10 +47,7 @@ OFF = {"on": False, "cls": False, "pressed": "false", "pill": False}
 SET_VIEW = "(on) => Q.editor.setValueView(on)"
 IS_ON = "() => Q.editor.valueView()"
 
-CLEAR_TOAST = "() => { document.querySelector('#toast').textContent = ''; }"
-CANVAS = "#stage .quilt-canvas"
 FOCUSED_ID = "() => document.activeElement.id || document.activeElement.tagName"
-CANVAS_FOCUSED = f"() => document.activeElement === document.querySelector('{CANVAS}')"
 BOX = """(sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect();
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; }"""
 PIECE = "#stage .piece[data-id=\"{}\"]"
@@ -69,16 +69,6 @@ EXPORTED_RED = """async () => { const c = await Q.exporter.renderCanvas({ dpi: 1
 GUIDE_RED_SWATCH = "#cutting-page .mini-swatch[style*='#ff0000']"
 PRINTED_SWATCH_FILTER = """() => { const s = document.querySelector('#print-area .mini-swatch');
   return s ? getComputedStyle(s).filter : null; }"""
-TWO_FRAMES = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
-
-
-def attempt(run, check):
-    """Runs one check; an error the page raises (a missing function, say), or a control it cannot find (a box read as
-    None), fails that check and the next ones still run."""
-    try:
-        check(run)
-    except (PlaywrightError, TypeError) as exc:
-        run.check(f"value_view: {check.__name__} raised", False, error=str(exc).splitlines()[0])
 
 
 def view(run):
@@ -284,9 +274,7 @@ def ring_keeps_its_colour(run):
 
 def guide_swatches_keep_colour(run):
     turn_on(run)
-    run.click("#btn-cutting")
-    # Open, and done opening: a pixel read mid-animation is not the colour yet (on a phone it is seen part faded).
-    run.wait_until("() => { const d = document.querySelector('#cutting-dialog'); return d.open && d.getAnimations({ subtree: true }).length === 0; }")
+    open_guide(run)
     pointer_away(run)
     b = box(run, GUIDE_RED_SWATCH)
     on_screen = pixel(run, *middle(b)) if b else None
@@ -432,8 +420,8 @@ CHECKS = [
 def run(run):
     run.open_app()
     off_at_load(run)
-    attempt(run, CHECKS[0])  # on the freshly opened app, before anything else turns the view on
+    run.attempt(NAME, CHECKS[0], exceptions=(PlaywrightError, TypeError))  # on the freshly opened app, before anything else turns the view on
     run.js(LAY_QUILT)
     run.wait_until(LAID)
     for check in CHECKS[1:]:
-        attempt(run, check)
+        run.attempt(NAME, check, exceptions=(PlaywrightError, TypeError))

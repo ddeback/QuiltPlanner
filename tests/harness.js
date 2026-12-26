@@ -22,12 +22,37 @@
     true
   );
 
-  function test(name, fn) {
-    tests.push({ name, fn });
+  const params = new URLSearchParams(window.location.search);
+  const selected = new Set(params.getAll('suite').flatMap((s) => s.split(',')));
+  const suites = new Set();
+  const registered = new Set();
+
+  function register(name, fn, isTimed) {
+    const suite = document.currentScript.dataset.suite;
+    if (!suite) throw new Error('Missing suite for ' + name);
+    suites.add(suite);
+    if (selected.size && !selected.has(suite)) return;
+    const key = suite + ' / ' + name;
+    if (registered.has(key)) throw new Error('Duplicate test name ' + key);
+    registered.add(key);
+    if (!isTimed || params.get('timing') !== 'skip') tests.push({ name, fn, suite, isTimed });
   }
 
+  function test(name, fn) {
+    register(name, fn, false);
+  }
+
+  // Register cases separately so one failure never masks the remaining rows.
+  test.each = (name, rows, fn) => {
+    if (!rows.length) throw new Error('Empty cases for ' + name);
+    for (const row of rows) {
+      if (!row.label) throw new Error('Missing case label for ' + name);
+      test(name + ' / ' + row.label, () => fn(row));
+    }
+  };
+
   // A speed test: fn must be synchronous; its PASS line shows how long it took.
-  test.timed = (name, fn) => tests.push({ name, fn, isTimed: true });
+  test.timed = (name, fn) => register(name, fn, true);
 
   class AssertionError extends Error {}
 
@@ -113,26 +138,34 @@
     const results = document.getElementById('results');
     const failures = [];
     let failed = 0;
-    for (const message of pageErrors) test(`page loads cleanly`, () => fail(message));
+    for (const suite of selected) if (!suites.has(suite)) pageErrors.push('Unknown or empty suite ' + suite);
+    if (!tests.length) pageErrors.push('No test cases selected');
+    for (const message of pageErrors) tests.push({ name: 'page loads cleanly', suite: 'runner', fn: () => fail(message) });
+    const counts = {};
     // Timed tests run first, with no await between them: no test has yet left IndexedDB work running
     // to slow their clock. So the results list them first.
     const timedFirst = [...tests.filter((t) => t.isTimed), ...tests.filter((t) => !t.isTimed)];
     for (const t of timedFirst) {
+      const count = counts[t.suite] ??= { passed: 0, failed: 0 };
       const line = t.isTimed ? runTimed(t) : await runUntimed(t);
       if (line.startsWith('FAIL')) {
         failed++;
-        failures.push(line);
-      }
+        failures.push(t.suite + ' / ' + line);
+        count.failed++;
+      } else count.passed++;
       const li = document.createElement('li');
       li.className = line.startsWith('PASS') ? 'pass' : 'fail';
       li.textContent = line;
       results.append(li);
     }
+    document.getElementById('suites').textContent = Object.entries(counts)
+      .map(([suite, c]) => suite + ' · ' + c.passed + ' passed, ' + c.failed + ' failed').join('\n');
     const marker = failed ? `RESULT: FAIL ${failed}/${tests.length}` : `RESULT: PASS ${tests.length}`;
     document.getElementById('summary').textContent = marker;
     document.title = marker;
     window.__QUILT_TESTS__ = {
       done: true,
+      suites: counts,
       passed: tests.length - failed,
       failed,
       failures,

@@ -1,7 +1,8 @@
 """Section editing: adding/duplicating/copying/pasting/cutting/deleting pieces, transforms, ordering, and lock."""
 
-from sections.shapes import LOCK_TOAST, NOTHING_TO_UNDO, TOAST_IS, LOCKED_IS, open_shapes_project
-from sections.shapes import LOCK_TOAST, LOCKED_IS, TOAST_IS, open_shapes_project
+from page_state import (CAN_UNDO, CLEAR_TOAST, LOCKED_IS, NOTHING_FOCUSED, NOTHING_TO_UNDO, PIECE_COUNT_IS,
+                        SET_SELECTION, TOAST_IS)
+from sections.shapes import LOCK_TOAST, open_shapes_project
 
 NAME = "editing"
 PHONE = False
@@ -13,7 +14,6 @@ START_IDS = ["sq0", "sq1", "sq2", "sq3", "h0", "h1", "r0"]
 
 PIECES = """() => ({ count: Q.store.state.pieces.length, canUndo: Q.store.canUndo(), selection: [...Q.editor.selection],
   snapshot: Q.store.snapshot() })"""
-PIECE_COUNT_IS = "(n) => Q.store.state.pieces.length === n"
 SHAPE_COUNT_IS = "(n) => Q.store.state.shapes.length === n"
 
 # The pieces the project did not start with, in quilt order, as [shapeId, x, y, fabricId].
@@ -35,10 +35,10 @@ LOG_NOTICES = """() => { if (!window.checkNotices) { window.checkNotices = []; Q
   window.checkNotices.length = 0; }"""
 
 
-def start_pieces(run, selection):
-    open_shapes_project(run)
-    run.js("(ids) => Q.editor.setSelection(ids)", selection)
-    run.js("() => { document.activeElement && document.activeElement.blur(); document.querySelector('#toast').textContent = ''; }")
+def start_pieces(run, selection, *, with_tilted=False):
+    open_shapes_project(run, with_tilted=with_tilted)
+    run.js(SET_SELECTION, selection)
+    run.js(NOTHING_FOCUSED)
     return run.js(PIECES)
 
 
@@ -205,6 +205,21 @@ def pieces_delete_nothing_selected(run):
               notices=notices, focus=focus, canUndo=after["canUndo"])
 
 
+def check_locked_edits(run, start, attempts, selection, count):
+    """Each blocked action must show its own toast and preserve the same selection and undo history."""
+    for what, attempt in attempts:
+        run.js(CLEAR_TOAST)
+        attempt()
+        run.wait_until(TOAST_IS, arg=LOCK_TOAST)
+        after, toast = run.js(PIECES), run.toast()
+        run.check(f"locked: {what} is refused with the lock toast and the quilt unchanged",
+                  toast == LOCK_TOAST and after["snapshot"] == start["snapshot"] and after["count"] == count
+                  and not after["canUndo"] and after["selection"] == selection,
+                  toast=toast, count=after["count"], selection=after["selection"])
+    run.click("#btn-lock")
+    run.wait_until(LOCKED_IS, arg=False)
+
+
 def pieces_locked(run):
     start = start_pieces(run, ["sq3"])
     press(run, "Control+c")  # copying changes nothing, so the lock allows it
@@ -218,16 +233,7 @@ def pieces_locked(run):
         ("Ctrl+X", lambda: press(run, "Control+x")),
         ("the Delete key", lambda: press(run, "Delete")),
     ]
-    for what, attempt in attempts:
-        run.js("() => { document.querySelector('#toast').textContent = ''; }")
-        attempt()
-        run.wait_until(TOAST_IS, arg=LOCK_TOAST)
-        after, toast = run.js(PIECES), run.toast()
-        run.check(f"locked: {what} is refused with the lock toast and the quilt unchanged",
-                  toast == LOCK_TOAST and after["snapshot"] == start["snapshot"] and after["count"] == 7
-                  and not after["canUndo"] and after["selection"] == ["sq3"], toast=toast, count=after["count"], selection=after["selection"])
-    run.click("#btn-lock")
-    run.wait_until(LOCKED_IS, arg=False)
+    check_locked_edits(run, start, attempts, ["sq3"], count=7)
 
 
 def run_pieces(run):
@@ -248,14 +254,10 @@ def run_pieces(run):
 # Each piece as [x, y, rotation, flipX, flipY, scale], by id, and the pieces' order.
 PLACES = """() => ({ at: Object.fromEntries(Q.store.state.pieces.map((p) => [p.id, [p.x, p.y, p.rotation, p.flipX, p.flipY, p.scale]])),
   order: Q.store.state.pieces.map((p) => p.id) })"""
-SOMETHING_TO_UNDO = "() => Q.store.canUndo()"
 
 
 def start_transforms(run, selection):
-    open_shapes_project(run, with_tilted=True)
-    run.js("(ids) => Q.editor.setSelection(ids)", selection)
-    run.js("() => { document.activeElement && document.activeElement.blur(); document.querySelector('#toast').textContent = ''; }")
-    return run.js(PIECES), run.js(PLACES)
+    return start_pieces(run, selection, with_tilted=True), run.js(PLACES)
 
 
 def set_box(run, box, value):
@@ -269,7 +271,7 @@ def set_box(run, box, value):
 def check_transformed(run, name, start, places, changed=None, order=None):
     """The pieces in `changed` are at their [x, y, rotation, flipX, flipY, scale], the others as they started, in
     `order` when given; the selection stays, nothing toasts, and one undo gives back the start."""
-    run.wait_until(SOMETHING_TO_UNDO)
+    run.wait_until(CAN_UNDO)
     after, now, toast = run.js(PIECES), run.js(PLACES), run.toast()
     want = {**places["at"], **(changed or {})}
     run.check(name, now["at"] == want and now["order"] == (order or places["order"]) and after["selection"] == start["selection"]
@@ -368,16 +370,7 @@ def transforms_locked(run):
         ("reorder front (To front)", lambda: run.js("() => Q.editor.reorder('front')")),
         ("reorder back (To back)", lambda: run.js("() => Q.editor.reorder('back')")),
     ]
-    for what, attempt in attempts:
-        run.js("() => { document.querySelector('#toast').textContent = ''; }")
-        attempt()
-        run.wait_until(TOAST_IS, arg=LOCK_TOAST)
-        after, toast = run.js(PIECES), run.toast()
-        run.check(f"locked: {what} is refused with the lock toast and the quilt unchanged",
-                  toast == LOCK_TOAST and after["snapshot"] == start["snapshot"] and not after["canUndo"]
-                  and after["selection"] == ["sq0", "sq1"], toast=toast, selection=after["selection"])
-    run.click("#btn-lock")
-    run.wait_until(LOCKED_IS, arg=False)
+    check_locked_edits(run, start, attempts, ["sq0", "sq1"], count=8)
 
 
 def transforms_set_rotation_nothing_selected(run):
@@ -391,7 +384,7 @@ def transforms_set_rotation_nothing_selected(run):
               toast=toast, notices=notices)
     run.click("#btn-lock")
     run.wait_until(LOCKED_IS, arg=True)
-    run.js("() => { document.querySelector('#toast').textContent = ''; }")
+    run.js(CLEAR_TOAST)
     run.js("() => Q.editor.setRotation(45)")
     run.wait_until(TOAST_IS, arg=LOCK_TOAST)
     after, toast = run.js(PIECES), run.toast()
@@ -413,6 +406,4 @@ def run_transforms(run):
 
 
 def run(run):
-    run_pieces(run)
-    run.context = run.new_context()
-    run_transforms(run)
+    run.isolated_groups(run_pieces, run_transforms)

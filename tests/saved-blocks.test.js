@@ -59,17 +59,22 @@
     }
   });
 
-  test('saved blocks: invalid names, empty files and invalid deletion keys never reach storage', async () => {
-    await withFactory(null, async () => {
-      await refusal(add('   ', '{}'), 'name');
-      await refusal(add('Star', ''), 'empty');
-      await refusal(remove('1'), 'Select');
-      await refusal(remove(0), 'Select');
-    });
+  test.each('saved blocks reject invalid input before opening storage', [
+    { label: 'blank name', operation: () => add('   ', '{}'), message: 'name' },
+    { label: 'empty file', operation: () => add('Star', ''), message: 'empty' },
+    { label: 'text key', operation: () => remove('1'), message: 'Select' },
+    { label: 'zero key', operation: () => remove(0), message: 'Select' },
+  ], async ({ operation, message }) => {
+    let opens = 0;
+    const factory = { open() { opens++; throw new Error('Unexpected open'); } };
+    await withFactory(factory, () => refusal(operation(), message));
+    assert.equal(opens, 0);
   });
 
-  test('saved blocks: storage failures explain the problem and a late blocked open cannot write', async () => {
-    await withFactory(null, () => refusal(list(), 'storage settings'));
+  test('saved blocks: unavailable storage explains the problem', () =>
+    withFactory(null, () => refusal(list(), 'storage settings')));
+
+  test('saved blocks: a late blocked open cannot write', async () => {
     let closed = false, wrote = false;
     const request = { result: { close() { closed = true; }, transaction() { wrote = true; } } };
     await withFactory({ open: () => request }, async () => {

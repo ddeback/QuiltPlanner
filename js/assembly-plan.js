@@ -4,7 +4,7 @@
   'use strict';
 
   const { html } = Q.markup;
-  const F = Q.cutPlan.formatInches;
+  const F = Q.cutPlan.formatTarget;
   const size = (width, height, seam) => ({
     width, height, unfinishedWidth: width + 2 * seam, unfinishedHeight: height + 2 * seam,
   });
@@ -12,12 +12,8 @@
   // A linked definition can have holes or overlapping patches. Check each
   // design once in its own frame, before treating its copies as rectangles.
   function fillsBlock(definition, shapes) {
-    const { width, height, parts } = definition;
-    const view = { pieces: parts, shapes };
-    const patches = Q.quiltChecks.readable(view);
-    if (patches.length !== parts.length || patches.some(({ box }) => Q.quiltChecks.reachesOutside(box, width, height))) return false;
-    const { minimumGap, hasOverlap, uncertain } = Q.quiltChecks.coverage(view, width, height);
-    return !uncertain && !hasOverlap && minimumGap <= Q.cutPlan.tolerance;
+    const { minimumGap, hasOverlap, outside, uncertain } = Q.quiltChecks.blockCoverage(definition, shapes);
+    return minimumGap <= Q.cutPlan.tolerance && !hasOverlap && !outside && !uncertain;
   }
 
   // Flips are local to a block, before its clockwise turn. Two flips are a half turn.
@@ -51,7 +47,8 @@
     const remaining = new Set(state.pieces.filter((p) => p.origin?.kind !== 'border').map((p) => p.id));
     const slot = (key, kind) => {
       const field = kind === 'cornerstone' ? 'cornerFabric' : 'fabric';
-      return { kind, name: fabric(Q.layout.slotFabric(sashing, field, key)) };
+      const fabricId = Q.layout.slotFabric(sashing, field, key);
+      return { kind, fabricId, name: fabric(fabricId) };
     };
     if (sashing && Q.laying.sashing(grid, width, height).some(({ key }) => !remaining.delete(sashing.own[key]?.id))) return incomplete;
     for (let r = 0; r < down; r++) {
@@ -62,10 +59,10 @@
         if (cell?.plain && remaining.delete(cell.plain.id)) {
           const id = Object.hasOwn(cell.plain, 'fabricId') ? cell.plain.fabricId : grid.plainFabric;
           key = 'plain:' + id;
-          item = { kind: 'plain', name: 'Plain block in ' + fabric(id) };
+          item = { kind: 'plain', fabricId: id, name: 'Plain block in ' + fabric(id) };
         } else if (cell?.copy) {
           const block = definitions.get(cell.block ?? grid.block);
-          if (!block || block.width !== width || block.height !== height ||
+          if (!Q.mixedGrids.sameSize(block, base) ||
               !block.parts.every((part) => remaining.delete(cell.ids?.[part.id]))) return incomplete;
           key = block.id;
           if (!counts.has(key) && !fillsBlock(block, state.shapes)) return incomplete;
@@ -103,25 +100,54 @@
     } };
   }
 
-  function build(state) {
+  // Duplicate names need the letters from this guide. A stand-alone plan
+  // without a guide uses library numbers, as block names use design numbers.
+  function fabricLabels(fabrics, guide) {
+    const counts = new Map();
+    for (const { name } of fabrics) counts.set(name, (counts.get(name) || 0) + 1);
+    const onPage = new Map(guide?.fabrics.map((f) => [f.fabricId, f]));
+    const labels = new Map(fabrics.map(({ id, name }, i) => {
+      if (counts.get(name) === 1) return [id, name];
+      const label = onPage.has(id) ? Q.cuttingSvg.fabricWords(onPage.get(id)) : name + ' (#' + (i + 1) + ')';
+      return [id, label];
+    }));
+    return (id) => labels.get(id) || Q.cuttingSvg.NO_FABRIC_NAME;
+  }
+
+  function build(state, guide) {
     const layout = state.layout;
     if (!layout || (!layout.centre.grids.length && !layout.borders.length)) return null;
-    const { seam, width: fabricWidth } = Q.cutPlan.settings(state.quilt);
-    const fabrics = new Map(state.fabrics.map((f) => [f.id, f.name]));
-    const fabric = (id) => fabrics.get(id) || 'No fabric yet';
-    const centre = size(layout.centre.width, layout.centre.height, seam);
+    const settings = Q.cutPlan.settings(state.quilt), { seam, width: fabricWidth } = settings;
+    const fabric = fabricLabels(state.fabrics, guide);
     const combined = layout.centre.grids.length > 1 && Q.mixedGrids.combine(state);
     const { grid = null, note = '' } = blockRows(combined || state, fabric, seam);
+    const checks = guide?.checks ?? Q.edgeFit.checks(state, settings,
+      Q.cutPlan.rows(state, settings, Q.cutPlan.sewingOf(state.quilt)));
+    const sizing = Q.edgeFit.sizing(checks);
+    const sewn = Q.edgeFit.asCut(checks);
+    const centre = sewn ? size(sewn.width, sewn.height, seam) : size(layout.centre.width, layout.centre.height, seam);
+    // A verified uniform repeat has whole patches in every block. Use the
+    // finished repeat dimensions, then add two outer seam allowances once.
+    if (grid && sewn) {
+      const x = sewn.width / layout.centre.width, y = sewn.height / layout.centre.height;
+      grid.block = size(grid.block.width * x, grid.block.height * y, seam);
+      grid.row = size(sewn.width, grid.block.height, seam);
+      if (grid.sashing) {
+        grid.sashing.width *= x;
+        grid.sashing.band = size(sewn.width, grid.sashing.band.height * y, seam);
+      }
+    }
     let inner = centre;
     const borders = layout.borders.map((border, i) => {
       const { width, height } = Q.layout.quiltSize({ centre: inner, borders: [border] });
       const outer = size(width, height, seam);
-      const sides = ['left', 'right', 'top', 'bottom'].map((side) => fabric(Q.layout.slotFabric(border, 'fabric', side)));
-      const layer = { number: i + 1, width: border.width, mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin, inner, outer, sides };
+      const fabricIds = ['left', 'right', 'top', 'bottom'].map((side) => Q.layout.slotFabric(border, 'fabric', side));
+      const layer = { number: i + 1, width: border.width, mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
+        inner, outer, fabricIds, sides: fabricIds.map(fabric) };
       inner = outer;
       return layer;
     });
-    return { seam, fabricWidth, centre, grid, borders, note };
+    return { seam, fabricWidth, centre, grid, borders, note, ...(sizing ? { sizing } : {}) };
   }
 
   const dimensions = (w, h) => F(w) + ' × ' + F(h);
@@ -140,8 +166,8 @@
     const runs = [];
     for (const item of items) {
       const label = itemLabel(item), last = runs[runs.length - 1];
-      if (last && last.label === label) last.count++;
-      else runs.push({ label, count: 1 });
+      if (last && last.fabricId === item.fabricId && last.label === label) last.count++;
+      else runs.push({ fabricId: item.fabricId, label, count: 1 });
     }
     return runs.map(({ label, count }) => count === 1 ? label : count + ' × ' + label).join(' → ');
   }
@@ -168,8 +194,8 @@
       ${down > 1 && html`<p>Pin matching points, then sew the rows together from top to bottom. Press after each seam.</p>`}`;
   }
 
-  function borderHtml({ number, width, mitred, diagonalJoin, inner, outer, sides }) {
-    const fabrics = sides.every((name) => name === sides[0]) ? sides[0]
+  function borderHtml({ number, width, mitred, diagonalJoin, inner, outer, fabricIds, sides }) {
+    const fabrics = fabricIds.every((id) => id === fabricIds[0]) ? sides[0]
       : ['Left', 'Right', 'Top', 'Bottom'].map((side, i) => side + ' in ' + sides[i]).join(' · ');
     return html`<div class="as-border">
       <h3>Border ${number} · ${F(width)} finished · ${mitred ? 'Mitred' : 'Butted'} corners</h3>
@@ -181,13 +207,16 @@
     </div>`;
   }
 
-  function planHtml(state) {
-    const plan = build(state);
+  function planHtml(state, guide) {
+    const plan = build(state, guide);
     if (!plan) return '';
-    const { seam, grid, centre, note, borders } = plan;
+    const { seam, grid, centre, note, borders, sizing } = plan;
     return String(html`<section class="as-plan">
       <h2>ASSEMBLY PLAN</h2>
       <p>For one quilt top with ${F(seam)} seams. Unfinished measurements include the seam allowance on each outer edge. Use the cutting list for cut sizes.</p>
+      ${sizing && html`<p class="as-note"><strong>Check the size before cutting.</strong> ${sizing.text}
+        ${sizing.asCut ? 'The checkpoints below use the listed cuts.' :
+          'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
       ${grid ? rowsHtml(plan) : html`<p class="as-note">${note}</p>`}
       ${(grid || borders.length > 0) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
       ${borders.length > 0 && html`<p>Measure through the centre before trimming each pair of borders. Match the ends and midpoints. Add the borders from the inside out.</p>`}

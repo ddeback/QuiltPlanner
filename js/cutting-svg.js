@@ -23,6 +23,21 @@
   // The guide counts a fabric by the yard in 'yd'; the quilt file names that unit 'yard', as a fabric's boughtAs does.
   const fileUnit = (unit) => (unit === 'yd' ? 'yard' : unit);
 
+  // A fabric's name without the copy of its letter a pattern's key puts before it: B Navy, lettered B, is Navy (and a
+  // name that is the letter alone is nothing). Case-sensitive, and only the fabric's own letter: b Navy, Bravo and A Navy,
+  // lettered B, are left as they are, and so is a name that is no string (a quilt file's names are not repaired).
+  function nameAfterLetter(letter, name) {
+    if (typeof name !== 'string') return name;
+    if (name === letter) return '';
+    return name.startsWith(letter + ' ') ? name.slice(letter.length + 1) : name;
+  }
+
+  // A fabric in the guide's words: its letter, then its name after it.
+  function fabricWords(f) {
+    const rest = nameAfterLetter(f.letter, f.name);
+    return rest ? f.letter + ' ' + rest : f.letter;
+  }
+
   const F = (x) => Q.cutPlan.formatInches(x);
   // F reads to the nearest eighth, so a finer margin such as 0.0625 is written as a ruler fraction: '1⁄16″'.
   const unitFraction = (x) => '1⁄' + Math.round(1 / x) + '″';
@@ -324,6 +339,8 @@
     isFlipped,
     offRuler,
     letterFor,
+    nameAfterLetter,
+    fabricWords,
     isBindingRow,
     isSewnRow,
     isTemplateRow,

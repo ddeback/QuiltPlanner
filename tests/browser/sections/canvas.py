@@ -1,14 +1,12 @@
 """Section canvas: interrupted drags, move/rotate gestures, print-scale slider, and touch-cancel safety."""
 
 import math
-from sections.fabric import LOOKS, SLIDE, check_looks, lock, start_fabric
-from sections.editing import PIECE_COUNT_IS, PIECES, check_one_undo, press
-from sections.shapes import LOCKED_IS, open_shapes_project
-from sections.editing import PLACES, check_transformed, set_box
-from sections.fabric import RED, click_fabric, start_fabric
-from sections.editing import NEW_PIECES, PIECE_COUNT_IS, PIECES, START_IDS, press
+
+from page_state import CAN_PAN, CAN_UNDO, LOCKED_IS, NOTHING_FOCUSED, PIECE_COUNT_IS, SET_SELECTION
+from sections.editing import (NEW_PIECES, PIECES, PLACES, START_IDS, check_one_undo, check_transformed, press,
+                              set_box)
+from sections.fabric import LOOKS, RED, SLIDE, check_looks, click_fabric, lock, start_fabric
 from sections.shapes import open_shapes_project
-from sections.editing import PLACES
 
 NAME = "canvas"
 PHONE = False
@@ -54,8 +52,8 @@ def start_gestures(run, selection):
     run.js(SNAPPING_OFF)
     run.wait_until(SNAPPING_IS_OFF)
     run.js(LOG_POINTER)
-    run.js("(ids) => Q.editor.setSelection(ids)", selection)
-    run.js("() => { document.activeElement && document.activeElement.blur(); document.querySelector('#toast').textContent = ''; }")
+    run.js(SET_SELECTION, selection)
+    run.js(NOTHING_FOCUSED)
     return run.js(PIECES), run.js(PLACES)
 
 
@@ -75,10 +73,10 @@ def move_through(run, origin, offsets):
     run.wait_until(POINTER_MOVED_TO, arg=[origin[0] + dx, origin[1] + dy])
 
 
-def release(run):
+def release(run, button="left"):
     """Lets go of the button and waits until the page has seen it."""
     ups = run.js("() => checkPointer.ups")
-    run.page.mouse.up()
+    run.page.mouse.up(button=button)
     run.wait_until(POINTER_UPS_ABOVE, arg=ups)
 
 
@@ -210,7 +208,7 @@ def gestures_angle_label(run):
     start_gestures(run, [])
     run.js(SQ2_AT_MINUS_90)
     run.wait_until(SQ2_IS_AT_MINUS_90)
-    run.js("(ids) => Q.editor.setSelection(ids)", ["sq2"])
+    run.js(SET_SELECTION, ["sq2"])
     start = run.js(PIECES)
     centre, radius = press_rotate_handle(run)
     turn_through(run, centre, radius, [3])  # under 7.5°, so the drag snaps to 0°
@@ -306,7 +304,6 @@ EMPTY = [24, 24]
 VIEW = "() => ({ ...Q.editor.view })"
 SELECTION = "() => [...Q.editor.selection]"
 PANNING = "() => document.querySelector('#stage').classList.contains('panning')"
-CAN_PAN = "() => document.querySelector('#stage').classList.contains('can-pan')"
 MARQUEE_SHOWN = "() => !!document.querySelector('.overlay .marquee')"
 
 # Escape held down: the key's auto-repeat, which Playwright's keyboard does not send.
@@ -373,7 +370,6 @@ BORDER_PROJECT = """() => {
   return Q.store.state.pieces.length;
 }"""
 PIECES_DRAWN = "(n) => document.querySelectorAll('#stage .piece').length === n"
-NOTHING_FOCUSED = "() => { document.activeElement && document.activeElement.blur(); document.querySelector('#toast').textContent = ''; }"
 
 # While installed, window.worldPointCalls counts the calls to Q.geo.pieceWorldPoints (the editor's one way to an outline).
 COUNT_WORLD_POINTS = """() => { window.worldPointCalls = 0; window.worldPointsOriginal = Q.geo.pieceWorldPoints;
@@ -495,7 +491,7 @@ def start_fixture(run, project, selection):
     run.wait_until(PIECES_DRAWN, arg=run.js(project))
     run.js(LOG_POINTER)
     run.js(LOG_EVENTS)
-    run.js("(ids) => Q.editor.setSelection(ids)", selection)
+    run.js(SET_SELECTION, selection)
     run.js(NOTHING_FOCUSED)
 
 
@@ -543,12 +539,6 @@ def drag_sq1_partway(run):
     if not drawn_now(run)["elsewhere"]:
         raise AssertionError("drag_sq1_partway: no piece drawn away, so the drag never started")
     return origin
-
-
-def release_button(run, button):
-    ups = run.js("() => checkPointer.ups")
-    run.page.mouse.up(button=button)
-    run.wait_until(POINTER_UPS_ABOVE, arg=ups)
 
 
 def canvas_escape_move(run):
@@ -619,7 +609,7 @@ def canvas_escape_pan(run):
     escaped = run.js(VIEW)
     move_through(run, origin, [(-60, -30), (-80, -40)])
     after, panning = run.js(VIEW), run.js(PANNING)
-    release_button(run, "right")
+    release(run, "right")
     run.check("canvas: Escape partway through a pan stops it", panned != before and after == escaped and not panning,
               before=before, panned=panned, escaped=escaped, after=after, panning=panning)
 
@@ -959,7 +949,7 @@ def canvas_zoom_mid_move(run):
     gap = max(abs(a - b) for a, b in zip(last_drawn, landed))
     run.check("canvas: a wheel zoom during a move drag keeps the outlines on the pieces",
               zoomed["on"] and moved["on"] and box_moved["on"] and zoomed["box"]["on"] and moved["box"]["on"]
-              and gap < 1e-3 and run.js("() => Q.store.canUndo()"),
+              and gap < 1e-3 and run.js(CAN_UNDO),
               scale=[scale, run.js("() => Q.editor.view.scale")], box_after_plain_move=box_moved, after_zoom=zoomed,
               after_next_move=moved, last_drawn=last_drawn, landed=landed, gap=gap)
 
@@ -1110,7 +1100,7 @@ def changed_then_moved(run, change, arg=None):
     """Makes `change`, then a move of sq1 straight after it, so no other redraw comes between. Returns where the canvas
     then differs from a full redraw, sq1's stroke and the background as drawn before that full redraw. The selection
     is cleared first (no redraw of the pieces): the quilt panel, which holds the Seams box, shows only then."""
-    run.js("(ids) => Q.editor.setSelection(ids)", [])
+    run.js(SET_SELECTION, [])
     run.js(change, arg)
     drag_sq1(run)
     background = run.js("() => document.querySelector('.quilt-bg').getAttribute('fill')")
@@ -1135,7 +1125,7 @@ def canvas_drag_back_to_start(run):
     the release draws the pieces where the quilt has them and builds the overlay once itself."""
     open_shapes_project(run)
     run.js(LOG_POINTER)
-    run.js("(ids) => Q.editor.setSelection(ids)", [])
+    run.js(SET_SELECTION, [])
     start, places = run.js(PIECES), run.js(PLACES)
     snapping = run.js("() => [Q.store.state.quilt.snapGrid, Q.store.state.quilt.snapPieces]")
     origin = piece_middle(run, "sq1")
@@ -1201,10 +1191,10 @@ def canvas_ghost_piece(run):
     run.js(GHOST_ADDED)
     run.wait_until(GHOST_IS_IN)
     seen = len(run.record["console"])
-    run.js("(ids) => Q.editor.setSelection(ids)", ["ghost"])
+    run.js(SET_SELECTION, ["ghost"])
     alone = {**run.js(SELECTION_DRAWN), "errors": run.record["console"][seen:]}
     seen = len(run.record["console"])
-    run.js("(ids) => Q.editor.setSelection(ids)", ["ghost", "sq0"])
+    run.js(SET_SELECTION, ["ghost", "sq0"])
     with_sq0 = {**run.js(SELECTION_DRAWN), "errors": run.record["console"][seen:]}
     seen = len(run.record["console"])
     origin = piece_middle(run, "sq0")
@@ -1240,7 +1230,7 @@ def canvas_move_of_only_a_shapeless_piece_does_not_start(run):
     ghost = after["at"]["ghost"]
     run.check("canvas: a drag that would move only a piece without a shape does not start",
               pressed == ["ghost"] and after["at"] == before["at"] and all(math.isfinite(v) for v in ghost[:2])
-              and not run.js("() => Q.store.canUndo()") and not run.record["console"][seen:],
+              and not run.js(CAN_UNDO) and not run.record["console"][seen:],
               selection_after_press=pressed, before=before["at"], after=after["at"],
               console=run.record["console"][seen:])
 
@@ -1490,10 +1480,15 @@ def touch_blur_forgets_lost_finger(run, fingers):
               view_before=before, view_after=after)
 
 
-def run_touch(run):
+def open_touch_app(run):
+    """Open a touch-capable page and attach its gesture driver."""
     context = run.new_context(has_touch=True)
     run.open_app(context)
-    fingers = Fingers(run, context.new_cdp_session(run.page))
+    return Fingers(run, context.new_cdp_session(run.page))
+
+
+def run_touch(run):
+    fingers = open_touch_app(run)
     touch_cancel(run, fingers)
     touch_second_finger(run, fingers)
     touch_blur(run, fingers)
@@ -1501,8 +1496,4 @@ def run_touch(run):
 
 
 def run(run):
-    run_gestures(run)
-    run.context = run.new_context()
-    run_canvas(run)
-    run.context = run.new_context()
-    run_touch(run)
+    run.isolated_groups(run_gestures, run_canvas, run_touch)

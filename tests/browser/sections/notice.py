@@ -7,14 +7,13 @@ menu, a sheet)."""
 
 import json
 
-from playwright.sync_api import Error as PlaywrightError
-
+from page_state import (CANVAS, CANVAS_FOCUSED, CAN_PAN, CLEAR_TOAST, CONFIRM_GONE, CONFIRM_OPEN, HELP_CLOSED,
+                        HELP_OPEN, LOCKED_IS, NOTICE_AND_QUILT, NOTICE_SAYS, TWO_FRAMES)
 from sections.files_and_storage import quilt_file
 
 NAME = "notice"
 
 REPAIRED = "Opened with repairs:"
-CANVAS = "#stage .quilt-canvas"
 ACTION = "#notice button.btn"
 
 # A 24″ quilt holding two 6″ squares, opened through the store as the Open button does.
@@ -30,28 +29,14 @@ QUILT = json.dumps({
     "order": ["p1", "p2"]})
 OPEN_QUILT = "(text) => Q.store.importProjectFile(text)"
 
-NOTICE_SAYS = "(text) => { const t = document.querySelector('#notice-text'); return !!t && t.textContent.includes(text); }"
-CLEAR_TOAST = "() => { document.querySelector('#toast').textContent = ''; }"
 TOAST_SAYS_SOMETHING = "() => document.querySelector('#toast').textContent !== ''"
-TWO_FRAMES = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
-CANVAS_FOCUSED = f"() => document.activeElement === document.querySelector('{CANVAS}')"
 FOCUSED = """() => { const a = document.activeElement;
   return { id: a.id, tag: a.tagName, text: a.textContent.trim().slice(0, 40), inNotice: !!a.closest('#notice') }; }"""
-CAN_PAN = "() => document.querySelector('#stage').classList.contains('can-pan')"
 GRID = "() => Q.store.state.quilt.showGrid"
 PIECES = "() => Q.store.state.pieces.length"
-HELP_OPEN = "() => document.querySelector('#help-dialog').open"
-HELP_CLOSED = "() => !document.querySelector('#help-dialog').open"
 DIALOG_OPEN = "(sel) => document.querySelector(sel).open"
 DIALOG_CLOSED = "(sel) => !document.querySelector(sel).open"
-# The notice's bottom edge and the quilt's top edge, in page pixels.
-NOTICE_AND_QUILT = """() => ({ noticeBottom: document.querySelector('#notice').getBoundingClientRect().bottom,
-  quiltTop: document.querySelector('#stage .quilt-bg').getBoundingClientRect().top })"""
-CONFIRM_OPEN = "() => !!document.querySelector('dialog.modal-sm[open]')"
-# The confirm dialog is removed once its answer has been given to the code that asked.
-CONFIRM_GONE = "() => !document.querySelector('dialog .confirm-text')"
 NO_PIECES = "() => Q.store.state.pieces.length === 0"
-LOCKED_IS = "(locked) => Q.store.state.locked === locked"
 
 # Draws the save banner for a save status, as storage-status.js does: shown for a failed save, hidden when saving works.
 BANNER_FOR = "(status) => Q.storageStatus.renderBanner(document.querySelector('.save-banner'), status, () => {})"
@@ -76,14 +61,6 @@ COLUMN = """() => { const box = (sel) => { const r = document.querySelector(sel)
 PLACES = "() => ({ view: { ...Q.editor.view }, pieces: Q.store.state.pieces.map((p) => [p.x, p.y]) })"
 PIECE_MIDDLE = """() => { const r = document.querySelector('#stage .piece').getBoundingClientRect();
   return [r.left + r.width / 2, r.top + r.height / 2]; }"""
-
-
-def attempt(run, check):
-    """Runs one check; an error the page raises (a missing function, say) fails that check and the next ones still run."""
-    try:
-        check(run)
-    except PlaywrightError as exc:
-        run.check(f"notice: {check.__name__} raised", False, error=str(exc).splitlines()[0])
 
 
 def show(run, text, labels=(), until_edit=False):
@@ -396,14 +373,20 @@ def space_after_a_mouse_click_still_pans(run):
               can_pan=can_pan, before=before, after=after)
 
 
+def press_space(run):
+    """Read panning state while the key is held, before the focused control handles keyup."""
+    run.page.keyboard.down("Space")
+    can_pan = run.js(CAN_PAN)
+    run.page.keyboard.up("Space")
+    return can_pan
+
+
 def space_after_click_then_alt_still_pans(run):
     """Guard: a lone modifier is no keyboard use (Alt+Tab away and back sends only Alt), so after a click Space pans."""
     run.page.click("#btn-grid")
     clicked = run.js(GRID)
     run.page.keyboard.press("Alt")
-    run.page.keyboard.down("Space")
-    can_pan = run.js(CAN_PAN)
-    run.page.keyboard.up("Space")
+    can_pan = press_space(run)
     after = run.js(GRID)
     run.check("notice: after a mouse click on Show grid and a lone Alt, Space arms panning and does not toggle the grid",
               can_pan and after == clicked, can_pan=can_pan, clicked=clicked, after_space=after)
@@ -491,9 +474,7 @@ def space_presses_the_opener_a_dialog_gave_back_to_the_keyboard(run):
     opened = run.wait_until(DIALOG_OPEN, arg=dialog)
     run.page.keyboard.press("Escape")
     closed = run.wait_until(DIALOG_CLOSED, arg=dialog)
-    run.page.keyboard.down("Space")
-    can_pan = run.js(CAN_PAN)
-    run.page.keyboard.up("Space")
+    can_pan = press_space(run)
     reopened = run.wait_until(DIALOG_OPEN, arg=dialog)
     run.check(f"notice: Tab to {opener}, Enter opens its dialog, Escape closes it, and Space opens it again",
               reached["id"] == opener[1:] and opened and closed and reopened and not can_pan,
@@ -508,9 +489,7 @@ def space_presses_a_button_tabbed_to_after_mouse_use(run):
     run.page.keyboard.press("Tab")
     focus = run.js(FOCUSED)
     before = run.js(GRID)
-    run.page.keyboard.down("Space")
-    can_pan = run.js(CAN_PAN)
-    run.page.keyboard.up("Space")
+    can_pan = press_space(run)
     after = run.js(GRID)
     run.check("notice: after a mouse click on Fit, Tab to Show grid and Space toggles the grid and does not arm panning",
               focus["id"] == "btn-grid" and after == (not before) and not can_pan, focus=focus, grid_before=before,
@@ -531,9 +510,7 @@ def space_presses_a_button_reached_by_keyboard(run):
     no_pill_or_banner(run)
     tab_to_grid(run)
     before = run.js(GRID)
-    run.page.keyboard.down("Space")
-    can_pan = run.js(CAN_PAN)
-    run.page.keyboard.up("Space")
+    can_pan = press_space(run)
     after = run.js(GRID)
     run.check("notice: Space on Show grid reached with Tab toggles the grid and does not arm panning",
               after == (not before) and not can_pan, focus=run.js(FOCUSED), grid_before=before, grid_after=after,
@@ -545,9 +522,7 @@ def space_presses_the_notice_button(run):
     show(run, "Press me", ["Go"])
     run.page.focus(CANVAS)
     run.page.keyboard.press("Tab")
-    run.page.keyboard.down("Space")
-    can_pan = run.js(CAN_PAN)
-    run.page.keyboard.up("Space")
+    can_pan = press_space(run)
     pressed = run.js("() => window.pressed")
     run.check("notice: Space on the notice's button reached with Tab presses it", pressed == ["Go"] and not can_pan,
               pressed=pressed, can_pan=can_pan)
@@ -575,9 +550,7 @@ def space_on_a_shape_adds_it_without_panning(run):
     before = run.js(PIECES)
     run.reach("#shape-library")  # on a phone, the Shapes sheet
     run.page.focus("#shape-library .shape-item")
-    run.page.keyboard.down("Space")
-    can_pan = run.js(CAN_PAN)
-    run.page.keyboard.up("Space")
+    can_pan = press_space(run)
     after = run.js(PIECES)
     run.close_sheet()
     run.check("notice: Space on a shape in the library adds it and does not arm panning",
@@ -623,6 +596,4 @@ CHECKS = [
 
 
 def run(run):
-    run.open_app()
-    for check in CHECKS:
-        attempt(run, check)
+    run.check_sequence(CHECKS)

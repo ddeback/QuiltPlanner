@@ -11,8 +11,7 @@
     return fx.state({ shapes: [sq, re], fabrics: [fx.fabric('Navy', 'A'), fx.fabric('<b>Cream</b>', 'B')], pieces: [
       ...fx.many(22, () => fx.piece(sq, { fabricId: 'A' })), ...fx.many(6, () => fx.piece(re, { fabricId: 'B' })), fx.piece(sq)] }); };
   const realSwatch = (f) => 'background:' + f.color;
-  const guideOf = (shape, n, o = {}, quilt = {}) => CP.build(fx.state({ shapes: [shape], fabrics: [fx.fabric('Navy', 'A')],
-    pieces: fx.many(n, () => fx.piece(shape, { fabricId: 'A', ...o })), quilt }));
+  const guideOf = (shape, count, piece, quilt) => CP.build(fx.oneShape(shape, count, piece, quilt));
   const one = (shape, n, o = {}, quilt = {}) => { const g = guideOf(shape, n, o, quilt); return CP.rowText(g.fabrics[0].rows[0], g.settings); };
   const count = (html, s) => html.split(s).length - 1;
   const rowMains = (html) => [...html.matchAll(/<span class="cg-main">([\s\S]*?)<\/span>/g)].map((m) => m[1]);
@@ -87,10 +86,19 @@
     assert.ok(html.includes('<thead>')); assert.ok(html.indexOf('Cut sizes include') < html.indexOf('</thead>')); assert.ok(html.includes('src="data:image/png;base64,AAAA"'));
     assert.ok(!CP.guideHtml(CP.build(st), st, () => '', {}).includes('<thead>')); });
   test('guide: triangles cut from squares', () => {
-    assert.deepEqual(one(fx.shape('hst', { size: 3 }), 12), { main: '12 triangles from 6 squares 3⅞″ (finish 3″ on the short sides)', detail: '1 strip 3⅞″ × 23¼″; cut each square once on the diagonal' });
-    assert.equal(one(fx.shape('hst', { size: 3 }), 50).detail, '3 strips 3⅞″ × width of fabric, 10 squares per strip; cut each square once on the diagonal');
+    assert.deepEqual(one(fx.shape('hst', { size: 3 }), 12), { main: '12 triangles from 6 squares 3⅞″ (finish 3″ on the short sides)', detail: '1 strip 3⅞″ × 23¼″; cut each square once on the diagonal; if making a square, press and square up to 3½″' });
+    assert.equal(one(fx.shape('hst', { size: 3 }), 50).detail, '3 strips 3⅞″ × width of fabric, 10 squares per strip; cut each square once on the diagonal; if making a square, press and square up to 3½″');
     assert.equal(one(fx.shape('hst', { size: 3 }), 2).main, '2 triangles from 1 square 3⅞″ (finish 3″ on the short sides)');
     assert.deepEqual(one(fx.shape('qst', { size: 6 }), 7), { main: '7 triangles from 2 squares 7¼″ (finish 6″ on the long side)', detail: '1 strip 7¼″ × 14½″; cut each square twice on the diagonal; 1 spare' }); });
+  test.each('guide: a loose HST pair gives the unfinished square-up target', [
+    { label: 'on the ruler', size: 2, seamAllowance: 0.375, target: '2¾″' },
+    { label: 'resized sampler', size: 3.1875, seamAllowance: 0.25, target: '3 11/16″' },
+    { label: 'off the ruler', size: 2.11, seamAllowance: 0.375, target: '2.86″' },
+  ], ({ size, seamAllowance, target }) => {
+    const { detail } = one(fx.shape('hst', { size }), 2, {}, { seamAllowance });
+    assert.equal(Q.cutPlan.formatTarget(size + 2 * seamAllowance), target);
+    assert.ok(detail.includes('if making a square, press and square up to ' + target), detail);
+  });
   test('guide: a triangle cut large says to trim it, and is not an odd size', () => { const qst = fx.shape('qst', { size: 14.1421 });
     assert.equal(one(qst, 12).main,
       '12 triangles from 3 squares 15½″ (finish about 14⅛″ on the long side) — cut large and trim after sewing: the exact square is about 15⅜″');
@@ -333,17 +341,16 @@
   test('guide: stripLine is empty unless the shape is cut from a strip', () => {
     assert.equal(stripOf(fx.shape('square', { size: 3 })), ''); assert.equal(stripOf(fx.shape('quarterDiamond', { side: 2 })), '');
     assert.equal(stripOf(fx.custom([[0, 0], [1, 0]])), '', 'unreadable outline'); });
-  test('guide: stripLine words the strip from its cut size and the seam allowance', () => {
-    assert.equal(stripOf(fx.shape('equilateral', { size: 4 })), 'Cut from 4¼″ strips (¼″ seam allowance)');
-    assert.equal(stripOf(fx.shape('angleDiamond', { side: 3, angle: 45 })), 'Cut from 2⅝″ strips (¼″ seam allowance)');
-    assert.equal(stripOf(fx.shape('halfDiamond', { side: 2 })), 'Cut from 1⅝″ strips (¼″ seam allowance)');
-    assert.equal(stripOf(fx.shape('angleDiamond', { side: 2, angle: 60 })), 'Cut from 2¼″ strips (¼″ seam allowance)'); });
-  test('guide: stripLine follows the quilt\'s seam allowance', () => {
-    assert.equal(stripOf(fx.shape('angleDiamond', { side: 2, angle: 60 }), { seamAllowance: 0.375 }), 'Cut from 2½″ strips (⅜″ seam allowance)');
-    assert.equal(stripOf(fx.shape('equilateral', { size: 4 }), { seamAllowance: 0.5 }), 'Cut from 5″ strips (½″ seam allowance)'); });
-  test('guide: stripLine says so when the strip finishes a little larger than drawn', () => {
-    assert.equal(stripOf(fx.shape('angleDiamond', { side: 2, angle: 45 })),
-      'Cut from 2″ strips (¼″ seam allowance) — an odd size: it finishes a little larger than drawn'); });
+  test.each('guide: stripLine uses the cut width and quilt seam allowance', [
+    { label: 'equilateral triangle', type: 'equilateral', params: { size: 4 }, line: 'Cut from 4¼″ strips (¼″ seam allowance)' },
+    { label: '45° diamond', type: 'angleDiamond', params: { side: 3, angle: 45 }, line: 'Cut from 2⅝″ strips (¼″ seam allowance)' },
+    { label: 'half diamond', type: 'halfDiamond', params: { side: 2 }, line: 'Cut from 1⅝″ strips (¼″ seam allowance)' },
+    { label: '60° diamond', type: 'angleDiamond', params: { side: 2, angle: 60 }, line: 'Cut from 2¼″ strips (¼″ seam allowance)' },
+    { label: '60° diamond at ⅜″', type: 'angleDiamond', params: { side: 2, angle: 60 }, quilt: { seamAllowance: 0.375 }, line: 'Cut from 2½″ strips (⅜″ seam allowance)' },
+    { label: 'equilateral triangle at ½″', type: 'equilateral', params: { size: 4 }, quilt: { seamAllowance: 0.5 }, line: 'Cut from 5″ strips (½″ seam allowance)' },
+    { label: 'odd-size 45° diamond', type: 'angleDiamond', params: { side: 2, angle: 45 },
+      line: 'Cut from 2″ strips (¼″ seam allowance) — an odd size: it finishes a little larger than drawn' },
+  ], ({ type, params, quilt, line }) => assert.equal(stripOf(fx.shape(type, params), quilt), line));
   test('guide: stripLine is empty when a placed piece of the shape is not at 100%', () => {
     const d = fx.shape('angleDiamond', { side: 2, angle: 60 }), other = fx.shape('square', { size: 3 }), line = 'Cut from 2¼″ strips (¼″ seam allowance)';
     const of = (...pieces) => CP.stripLine(d, fx.state({ shapes: [d, other], pieces }));
@@ -1217,20 +1224,10 @@
   const sampleState = (slug) => { let n = 0; const library = fx.state({}), uid = (prefix) => prefix + '-' + ++n;
     const change = Q.sampleQuilts.changeFrom(library, Q.sampleQuiltFiles.files[slug], uid), seen = Q.layout.view(change.tree, change.shapes);
     return { ...library, fabrics: change.fabrics, shapes: seen.shapes, pieces: [...seen.pieces], quilt: { ...library.quilt, ...change.quilt, width: seen.width, height: seen.height } }; };
-  const SHARE = {
-    A: [['square', { size: 12 }, 6], ['square', { size: 2 }, 10]],
-    B: [['square', { size: 12 }, 6], ['square', { size: 3 }, 10]],
-    C: [['square', { size: 12 }, 6], ['square', { size: 2 }, 4], ['square', { size: 1.5 }, 20]],
-    E: [['square', { size: 12 }, 6], ['square', { size: 2 }, 20], ['square', { size: 1.5 }, 7]],
-    F: [['hst', { size: 4 }, 36], ['rectangle', { w: 4, h: 2 }, 36]],
-    G: [['square', { size: 6 }, 4], ['square', { size: 3 }, 6]],
-    H: [['square', { size: 18 }, 1], ['square', { size: 5 }, 1]],
-    I: [['square', { size: 12 }, 2], ['hst', { size: 2 }, 8]],
-    K: [['square', { size: 12 }, 3], ['square', { size: 2 }, 5]],
-  };
+  const SHARE = fx.stripSharing;
   const FAT_QUARTER = { boughtAs: 'fatQuarter' };
   test('guide: Churn Dash navy\'s triangle row gives to its rectangles, and each says so', () => assert.deepEqual(detailsOf(shareState(SHARE.F)), [
-    '3 strips 4⅞″ × width of fabric, 8 squares per strip; cut each square once on the diagonal; what is left of the last strip (30¼″ × 4⅞″): trim its 4⅞″ side to 4½″, then cut 12 rectangles 4½″ × 2½″ for the row below',
+    '3 strips 4⅞″ × width of fabric, 8 squares per strip; cut each square once on the diagonal; if making a square, press and square up to 4½″; what is left of the last strip (30¼″ × 4⅞″): trim its 4⅞″ side to 4½″, then cut 12 rectangles 4½″ × 2½″ for the row below',
     'cut 12 rectangles from what is left of 1 strip in the row above; for the other 24: 3 strips 2½″ × width of fabric, 8 per strip']));
   test('guide: two full strips give, and the row below takes all its squares from them', () => assert.deepEqual(detailsOf(shareState(SHARE.A)), [
     '2 strips 12½″ × width of fabric, 3 per strip; what is left of 2 strips (2½″ × 12½″ each): cut 10 squares 2½″ for the row below',
@@ -1245,7 +1242,7 @@
     'cut 1 square from what is left of 1 strip in the row above']));
   test('guide: a square-cut row takes squares and cuts them on the diagonal', () => assert.deepEqual(detailsOf(shareState(SHARE.I)), [
     '1 strip 12½″ × width of fabric; what is left of the strip (15″ × 12½″): cut 4 squares 2⅞″ for the row below',
-    'cut all 4 squares from what is left of 1 strip in the row above; cut each square once on the diagonal']));
+    'cut all 4 squares from what is left of 1 strip in the row above; cut each square once on the diagonal; if making a square, press and square up to 2½″']));
   test('guide: one full strip gives', () => assert.deepEqual(detailsOf(shareState(SHARE.K)), [
     '1 strip 12½″ × width of fabric; what is left of the strip (2½″ × 12½″): cut 5 squares 2½″ for the row below',
     'cut all 5 squares from what is left of 1 strip in the row above']));
@@ -1540,7 +1537,7 @@
          '2 strips 2½″ × width of fabric, 3 per strip',
          'fabric-cream|rect|rectangle|||12.5x2.5|12x2|plain|0.25'],
         ['36 triangles from 18 squares 4⅞″ (finish 4″ on the short sides)',
-         '3 strips 4⅞″ × width of fabric, 8 squares per strip; cut each square once on the diagonal; what is left of the last strip (30¼″ × 4⅞″): trim its 4⅞″ side to 4½″, then cut 6 squares 4½″ for the row below',
+         '3 strips 4⅞″ × width of fabric, 8 squares per strip; cut each square once on the diagonal; if making a square, press and square up to 4½″; what is left of the last strip (30¼″ × 4⅞″): trim its 4⅞″ side to 4½″, then cut 6 squares 4½″ for the row below',
          'fabric-cream|square-cut|triangle||once|4.875x4.875|4|plain|0.25'],
         ['9 squares, cut 4½″ (finish 4″)',
          'cut 6 squares from what is left of 1 strip in the row above; for the other 3: 1 strip 4½″ × width of fabric; what is left of the strip (26½″ × 4½″): cut 10 rectangles 4½″ × 2½″ for the row below',
@@ -1551,7 +1548,7 @@
       ] },
       'fabric-navy': { needed: '¾ yd', rows: [
         ['36 triangles from 18 squares 4⅞″ (finish 4″ on the short sides)',
-         '3 strips 4⅞″ × width of fabric, 8 squares per strip; cut each square once on the diagonal; what is left of the last strip (30¼″ × 4⅞″): trim its 4⅞″ side to 4½″, then cut 12 rectangles 4½″ × 2½″ for the row below',
+         '3 strips 4⅞″ × width of fabric, 8 squares per strip; cut each square once on the diagonal; if making a square, press and square up to 4½″; what is left of the last strip (30¼″ × 4⅞″): trim its 4⅞″ side to 4½″, then cut 12 rectangles 4½″ × 2½″ for the row below',
          'fabric-navy|square-cut|triangle||once|4.875x4.875|4|plain|0.25'],
         ['36 rectangles, cut 4½″ × 2½″ (finish 4″ × 2″)',
          'cut 12 rectangles from what is left of 1 strip in the row above; for the other 24: 3 strips 2½″ × width of fabric, 8 per strip',
@@ -1581,7 +1578,7 @@
          '2 strips 6½″ × width of fabric, 6 per strip',
          'fabric-navy|rect|square|||6.5x6.5|6|plain|0.25'],
         ['72 triangles from 36 squares 3⅞″ (finish 3″ on the short sides)',
-         '4 strips 3⅞″ × width of fabric, 10 squares per strip; cut each square once on the diagonal',
+         '4 strips 3⅞″ × width of fabric, 10 squares per strip; cut each square once on the diagonal; if making a square, press and square up to 3½″',
          'fabric-navy|square-cut|triangle||once|3.875x3.875|3|plain|0.25'],
       ] },
     },
@@ -1618,9 +1615,11 @@
     return Object.fromEntries(g.fabrics.map((f) => [f.fabricId, { needed: needed.get(f.fabricId),
       rows: f.rows.map((row) => { const t = CP.rowText(row, g.settings); return [t.main, t.detail, row.key]; }) }]));
   };
-  for (const [slug, name] of [['churn-dash', 'Churn Dash'], ['sawtooth-star', 'Sawtooth Star'], ['ohio-star', 'Ohio Star']]) {
-    test('guide: ' + name + ' at the default keeps its rows, keys and amounts', () => assert.deepEqual(sampleGuide(slug), SAMPLE_GUIDES[slug]));
-  }
+  test.each('guide: default rows, keys and amounts', [
+    { label: 'Churn Dash', slug: 'churn-dash' },
+    { label: 'Sawtooth Star', slug: 'sawtooth-star' },
+    { label: 'Ohio Star', slug: 'ohio-star' },
+  ], ({ slug }) => assert.deepEqual(sampleGuide(slug), SAMPLE_GUIDES[slug]));
 
   // The sewing choice (D1.2)
   // The guide offers its Triangles list when the cut-first rows hold a triangle cut from a square that is not a triangle to trim;
@@ -1628,13 +1627,10 @@
   // a triangle to trim.
   const trimmedHsts = (n) => shareState([['hst', { size: 4.1 }, n]]);
   const isOffered = (st) => CP.build(st).sewing.offered;
-  test('guide: the Triangles list is offered for Churn Dash and not for Nine Patch', () => {
-    assert.equal(isOffered(sampleState('churn-dash')), true);
-    assert.equal(isOffered(sampleState('nine-patch')), false);
-  });
-  test('guide: the Triangles list is offered for the six samples with triangles cut from squares, and for no other', () => {
+  test('guide: exactly the six samples with triangles cut from squares offer the Triangles list', () => {
     const offered = Object.keys(Q.sampleQuiltFiles.files).filter((slug) => isOffered(sampleState(slug)));
     assert.deepEqual(offered.sort(), ['card-trick', 'churn-dash', 'hunters-star', 'ohio-star', 'pinwheel', 'sawtooth-star']);
+    assert.equal(isOffered(sampleState('nine-patch')), false);
   });
   test('guide: a quilt whose only triangles are triangles to trim is not offered the list', () => {
     const rows = rowsOf(trimmedHsts(4));
@@ -1672,8 +1668,10 @@
   const wordsOf = (st, fabricId) => { const g = CP.build(st);
     return g.fabrics.find((f) => f.fabricId === fabricId).rows.map((r) => { const t = CP.rowText(r, g.settings); return [t.main, t.detail]; }); };
   const hst4 = fx.shape('hst', { size: 4 });
-  const pairState = (pairs, extra = []) => sewnFirst(fx.state({ shapes: [hst4], fabrics: [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy'), fx.fabric('Teal', 'teal')],
-    pieces: [...pairs.flatMap(([a, b], i) => [fx.at(hst4, i * 4, 0, { fabricId: a }), fx.at(hst4, i * 4, 0, { rotation: 180, fabricId: b })]), ...extra] }));
+  const pairState = (pairs, extra = []) => {
+    const { shapes, pieces } = fx.triangleRow(pairs, hst4);
+    return sewnFirst(fx.state({ shapes, pieces: pieces.concat(extra), fabrics: fx.sewingFabrics() }));
+  };
   const sewSection = (html) => { const section = domOf(html).querySelector('.cg-sew');
     if (!section) return null;
     return { heading: textOf(section.querySelector('h2')), lines: [...section.querySelectorAll(':scope > p')].map(textOf),
@@ -1686,7 +1684,7 @@
     steps: ['Put each A Cream 4⅞″ square on a B Navy 4⅞″ square, right sides together.',
       'Draw a line from corner to corner on the back of the lighter square.',
       'Sew ¼″ from the line on both sides.',
-      'Cut on the line and press open: 2 triangle squares, each 4½″ with its seam allowance.'],
+      'Cut on the line and press open: 2 triangle squares. Square up each unit to 4½″, with the ruler\'s 45° line on the seam.'],
     closing: '18 pairs make 36 triangle squares.',
   };
   const CN = ['cream', 'navy'], CT = ['cream', 'teal'];
@@ -1726,7 +1724,7 @@
     assert.deepEqual(section.groups, [CHURN_STEPS]);
     const wide = sewSection(pageOf(churnSewn({ seamAllowance: 0.375 }))).groups[0];
     assert.deepEqual(wide.steps, ['Put each A Cream 5⅜″ square on a B Navy 5⅜″ square, right sides together.', CHURN_STEPS.steps[1],
-      'Sew ⅜″ from the line on both sides.', 'Cut on the line and press open: 2 triangle squares, each 4¾″ with its seam allowance.']);
+      'Sew ⅜″ from the line on both sides.', 'Cut on the line and press open: 2 triangle squares. Square up each unit to 4¾″, with the ruler\'s 45° line on the seam.']);
     const spare = sewSection(pageOf(pairState([CN, CN, CN]))).groups[0];
     assert.deepEqual([spare.heading, spare.closing], ['3 triangle squares from A Cream and B Navy, two at a time (finish 4″)', '2 pairs make 4 triangle squares; 1 is spare.']);
     const one = sewSection(pageOf(pairState([CN]))).groups[0];
@@ -1769,7 +1767,7 @@
     // One pair at 20″: sewn first, Navy also pairs with Teal, so each pair takes its own 20⅞″ square where cutting first
     // cuts Navy's two triangles from one.
     const big = fx.shape('hst', { size: 20 });
-    const st = sewnFirst(fx.state({ shapes: [big], fabrics: [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy'), fx.fabric('Teal', 'teal')], quilt: { width: 40, height: 20 },
+    const st = sewnFirst(fx.state({ shapes: [big], fabrics: fx.sewingFabrics(), quilt: { width: 40, height: 20 },
       pieces: [fx.at(big, 0, 0, { fabricId: 'cream' }), fx.at(big, 0, 0, { rotation: 180, fabricId: 'navy' }),
         fx.at(big, 20, 0, { fabricId: 'navy' }), fx.at(big, 20, 0, { rotation: 180, fabricId: 'teal' })] }));
     const sewnNavy = CP.neededTextByFabric(st).get('navy'), cutNavy = CP.neededTextByFabric(sewnFirst(st, { triangles: 'cut' })).get('navy');
@@ -1832,7 +1830,7 @@
   // rowState(row, pairs) fx.hourglassRow's or fx.geeseRow's pieces in Cream, Navy and Teal (ids cream, navy, teal), sewn
   // first; mainsOf(state, fabricId) the main words of that fabric's rows; OHIO_STEPS and SAWTOOTH_STEPS each sample's
   // Sew first block at ¼″.
-  const rowState = (row, pairs) => sewnFirst(fx.state({ ...row(pairs), fabrics: [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy'), fx.fabric('Teal', 'teal')],
+  const rowState = (row, pairs) => sewnFirst(fx.state({ ...row(pairs), fabrics: fx.sewingFabrics(),
     quilt: { width: 240, height: 6 } }));
   const mainsOf = (st, fabricId) => wordsOf(st, fabricId).map(([main]) => main);
   const times = (n, pair) => fx.many(n, () => pair);
@@ -1842,7 +1840,7 @@
     steps: ['Put each A Cream 5¼″ square on a B Navy 5¼″ square, right sides together.',
       'Draw a line from corner to corner on the back of the lighter square, sew ¼″ from the line on both sides, cut on the line and press open: 2 triangle squares.',
       'Put two of them right sides together, A Cream on B Navy, the seams nested.',
-      'Draw a line from corner to corner across the seam, sew ¼″ from it on both sides, cut on the line and press open: 2 hourglass squares, each 4½″ with its seam allowance.'],
+      'Draw a line from corner to corner across the seam, sew ¼″ from it on both sides, cut on the line and press open: 2 hourglass squares. Square up each unit to 4½″, the seams crossing at the centre, 2¼″ from each side.'],
     closing: '18 pairs make 36 hourglass squares.',
   };
   const SAWTOOTH_STEPS = {
@@ -1850,7 +1848,7 @@
     steps: ['Put two B Navy 3⅞″ squares on an A Cream 7¼″ square, right sides together, in opposite corners; they overlap in the middle.',
       'Draw a line from corner to corner across both small squares, sew ¼″ from the line on both sides, and cut on the line.',
       'Press the small triangles open. Put a B Navy 3⅞″ square on the corner of each large triangle, right sides together.',
-      'Draw a line on it from the corner of the large triangle to the point between the two small triangles, sew ¼″ from the line on both sides, cut on the line and press open: 4 flying geese, each 6½″ × 3½″ with its seam allowance.'],
+      'Draw a line on it from the corner of the large triangle to the point between the two small triangles, sew ¼″ from the line on both sides, cut on the line and press open: 4 flying geese. Square up each unit to 6½″ × 3½″, keeping the point ¼″ below the top edge, at the middle (3¼″ from each side).'],
     closing: '9 large squares make 36 flying geese.',
   };
 
@@ -1917,21 +1915,22 @@
     return { ...st, pieces: st.pieces.filter((p) => p.shapeId === 'shape-half-square-triangle-4') }; };
   const sewnRowWords = (st, fabricId) => { const g = CP.build(st);
     return g.fabrics.find((f) => f.fabricId === fabricId).rows.filter((r) => r.sewn).map((r) => CP.rowText(r, g.settings).main); };
-  test('four at a time: Churn Dash shows the bias warning, starting cuts and square-up target in both guides', () => {
-    for (const [triangles, side] of [['sew', 6.875], ['sewAndTrim', 7.125]]) {
-      const state = sewnFirst(fx.sampleFile('churn-dash'), { triangles, triangleSquares: 'fourAtATime' });
-      const guide = CP.build(state), g = guide.sewing.groups[0];
-      assert.deepEqual([g.needed, g.sewings, g.made, g.spare, g.parts.square.cutW], [36, 9, 36, 0, side]);
-      for (const fabric of guide.fabrics) {
-        const row = fabric.rows.find((r) => r.sewn);
-        assert.deepEqual([row.cuts, row.recipe.cutW, row.key.includes('|triangleSquares|fourAtATime|')], [9, side, true]);
-      }
-      for (const print of [false, true]) {
-        const html = CP.guideHtml(guide, state, () => '', { print });
-        assert.ok(html.includes('Sew ¼″ inside all four edges') && html.includes('both diagonals'));
-        assert.ok(html.includes('on the bias') && html.includes('Square up each unit to 4½″'));
-        assert.ok(!html.includes('Compare the alternatives'));
-      }
+  test.each('four at a time: Churn Dash bias warning, starting cuts and square-up target in both guides', [
+    { label: 'sew first', triangles: 'sew', side: 6.875 },
+    { label: 'sew and trim', triangles: 'sewAndTrim', side: 7.125 },
+  ], ({ triangles, side }) => {
+    const state = sewnFirst(fx.sampleFile('churn-dash'), { triangles, triangleSquares: 'fourAtATime' });
+    const guide = CP.build(state), g = guide.sewing.groups[0];
+    assert.deepEqual([g.needed, g.sewings, g.made, g.spare, g.parts.square.cutW], [36, 9, 36, 0, side]);
+    for (const fabric of guide.fabrics) {
+      const row = fabric.rows.find((r) => r.sewn);
+      assert.deepEqual([row.cuts, row.recipe.cutW, row.key.includes('|triangleSquares|fourAtATime|')], [9, side, true]);
+    }
+    for (const print of [false, true]) {
+      const html = CP.guideHtml(guide, state, () => '', { print });
+      assert.ok(html.includes('Sew ¼″ inside all four edges') && html.includes('both diagonals'));
+      assert.ok(html.includes('on the bias') && html.includes('Square up each unit to 4½″'));
+      assert.ok(!html.includes('Compare the alternatives'));
     }
   });
 
@@ -1958,7 +1957,7 @@
     steps: ['Put each A Cream 9¾″ square on a B Navy 9¾″ square, right sides together.',
       'Draw both lines from corner to corner on the back of the lighter square.',
       'Sew ¼″ from both lines on both sides.',
-      'Cut the square in half across and down, then on both lines, and press open: 8 triangle squares, each 4½″ with its seam allowance.'],
+      'Cut the square in half across and down, then on both lines, and press open: 8 triangle squares. Square up each unit to 4½″, with the ruler\'s 45° line on the seam.'],
     closing: '5 pairs make 40 triangle squares; 4 are spare.',
   };
 
@@ -1979,7 +1978,7 @@
     assert.deepEqual(section.groups, [EIGHT_CHURN_STEPS]);
     const wide = sewSection(pageOf(sewnFirst(churnSewn({ seamAllowance: 0.375 }), EIGHT))).groups[0];
     assert.deepEqual(wide.steps, ['Put each A Cream 10⅝″ square on a B Navy 10⅝″ square, right sides together.', EIGHT_CHURN_STEPS.steps[1],
-      'Sew ⅜″ from both lines on both sides.', 'Cut the square in half across and down, then on both lines, and press open: 8 triangle squares, each 4¾″ with its seam allowance.']);
+      'Sew ⅜″ from both lines on both sides.', 'Cut the square in half across and down, then on both lines, and press open: 8 triangle squares. Square up each unit to 4¾″, with the ruler\'s 45° line on the seam.']);
     const exact = sewSection(pageOf(sewnFirst(pairState(Array(8).fill(CN)), EIGHT))).groups[0];
     assert.deepEqual([exact.heading, exact.closing], ['8 triangle squares from A Cream and B Navy, eight at a time (finish 4″)', '1 pair makes 8 triangle squares.']);
   });
@@ -2188,7 +2187,7 @@
     'Put an A Cream 5¼″ square on each B Navy 5¼″ square and on each C Teal 5¼″ square, right sides together.',
     'Draw a line from corner to corner on the back of the lighter square, sew ¼″ from the line on both sides, cut on the line, open each triangle square and press its seam towards B Navy or C Teal, never A Cream: 2 triangle squares from each pair.',
     'Put a triangle square of A Cream and C Teal on one of A Cream and B Navy, right sides together, its A Cream on the B Navy, the seams nested.',
-    'Draw a line from corner to corner across the seam, sew ¼″ from it on both sides, cut on the line and press open: 2 hourglass squares, each 4½″ with its seam allowance.'];
+    'Draw a line from corner to corner across the seam, sew ¼″ from it on both sides, cut on the line and press open: 2 hourglass squares. Square up each unit to 4½″, the seams crossing at the centre, 2¼″ from each side.'];
 
   test('guide: three-fabric hourglass rows name the shared fabric\'s partners, and another\'s shared fabric on two sides', () => {
     const st = OHIO_THREE();
@@ -2246,7 +2245,8 @@
   const TRIM = { triangles: 'sewAndTrim' };
   const trimmed = (st, kinds = {}) => sewnFirst(st, { ...TRIM, ...kinds });
   const TRIM_SQUARES = 'Trim each to 4½″, with the ruler\'s 45° line on the seam.';
-  const TRIM_HOURGLASSES = 'Trim each to 4½″, the seams crossing at the centre, 2¼″ from each side.';
+  const TRIM_HOURGLASSES = 'Draw a line from corner to corner across the seam, sew ¼″ from it on both sides, cut on the line and press open: 2 hourglass squares. ' +
+    'Trim each to 4½″, the seams crossing at the centre, 2¼″ from each side.';
   const lastStep = (st) => sewSection(pageOf(st)).groups[0].steps.slice(-1)[0];
 
   test('guide: trim to size, Churn Dash cuts 18 + 18 squares 5″ to trim to 4½″', () => {
@@ -2256,64 +2256,41 @@
     const guide = CP.build(st), cream = guide.fabrics[0].rows.find((r) => r.sewn);
     assert.equal(cream.key, 'fabric-cream|sewn|triangleSquares|twoAtATime|square|5x5|4|plain|0.25');
     assert.ok(CROSS_DETAIL.test(CP.rowText(cream, guide.settings).detail), 'the detail sends the quilter to Sew first');
+    assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...CHURN_STEPS,
+      steps: ['Put each A Cream 5″ square on a B Navy 5″ square, right sides together.', CHURN_STEPS.steps[1], CHURN_STEPS.steps[2],
+        'Cut on the line and press open: 2 triangle squares. ' + TRIM_SQUARES] }]);
   });
-  test('guide: trim to size, the steps and rows for each sew-first method', () => {
-    const cases = [
-      {
-        name: 'triangle squares two at a time',
-        state: trimmed(fx.sampleFile('churn-dash')),
-        check: (st) => {
-          assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...CHURN_STEPS,
-            steps: ['Put each A Cream 5″ square on a B Navy 5″ square, right sides together.', CHURN_STEPS.steps[1], CHURN_STEPS.steps[2],
-              'Cut on the line and press open: 2 triangle squares. ' + TRIM_SQUARES] }]);
-        },
-      },
-      {
-        name: 'triangle squares eight at a time',
-        state: trimmed(fx.sampleFile('churn-dash'), { triangleSquares: 'eightAtATime' }),
-        check: (st) => {
-          assert.deepEqual(sewnRowWords(st, 'fabric-cream'), ['5 squares, cut 10″, for 40 triangle squares with B Navy, 4 spare (trim to 4½″, finish 4″)']);
-          assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...EIGHT_CHURN_STEPS,
-            steps: ['Put each A Cream 10″ square on a B Navy 10″ square, right sides together.', EIGHT_CHURN_STEPS.steps[1], EIGHT_CHURN_STEPS.steps[2],
-              'Cut the square in half across and down, then on both lines, and press open: 8 triangle squares. ' + TRIM_SQUARES] }]);
-        },
-      },
-      {
-        name: 'hourglass squares',
-        state: trimmed(fx.sampleFile('ohio-star')),
-        check: (st) => {
-          assert.equal(mainsOf(st, 'fabric-cream')[3], '18 squares, cut 5½″, for 36 hourglass squares with B Navy (trim to 4½″, finish 4″)');
-          assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...OHIO_STEPS,
-            steps: ['Put each A Cream 5½″ square on a B Navy 5½″ square, right sides together.', OHIO_STEPS.steps[1], OHIO_STEPS.steps[2],
-              'Draw a line from corner to corner across the seam, sew ¼″ from it on both sides, cut on the line and press open: 2 hourglass squares. ' + TRIM_HOURGLASSES] }]);
-        },
-      },
-      {
-        name: 'hourglass squares of three fabrics',
-        state: trimmed(fx.ohioHourglasses([[36, TEAL_FOR_NAVY]], 'Teal')),
-        check: (st) => {
-          assert.deepEqual(sewnRowWords(st, 'fabric-cream'), ['18 squares, cut 5½″, for 36 hourglass squares with B Navy and C Teal (trim to 4½″, finish 4″)']);
-          assert.deepEqual(sewnRowWords(st, 'fabric-navy'), ['9 squares, cut 5½″, for 36 hourglass squares with A Cream on two sides and C Teal (trim to 4½″, finish 4″)']);
-          assert.deepEqual(threeGroupOf(st).steps, ['Put an A Cream 5½″ square on each B Navy 5½″ square and on each C Teal 5½″ square, right sides together.',
-            THREE_STEPS[1], THREE_STEPS[2],
-            'Draw a line from corner to corner across the seam, sew ¼″ from it on both sides, cut on the line and press open: 2 hourglass squares. ' + TRIM_HOURGLASSES]);
-        },
-      },
-      {
-        name: 'flying geese four at a time',
-        state: trimmed(fx.sampleFile('sawtooth-star')),
-        check: (st) => {
-          assert.deepEqual(sewnRowWords(st, 'fabric-cream'), ['9 squares, cut 7½″, for 36 flying geese with side triangles of B Navy (trim to 6½″ × 3½″, finish 6″ × 3″)']);
-          assert.deepEqual(sewnRowWords(st, 'fabric-navy'), ['36 squares, cut 4″, for the side triangles of 36 flying geese in A Cream (trim to 6½″ × 3½″, finish 6″ × 3″)']);
-          assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...SAWTOOTH_STEPS,
-            steps: ['Put two B Navy 4″ squares on an A Cream 7½″ square, right sides together, in opposite corners; they overlap in the middle.', SAWTOOTH_STEPS.steps[1],
-              'Press the small triangles open. Put a B Navy 4″ square on the corner of each large triangle, right sides together.',
-              'Draw a line on it from the corner of the large triangle to the point between the two small triangles, sew ¼″ from the line on both sides, cut on the line and press open: 4 flying geese. ' +
-                'Trim each to 6½″ × 3½″, keeping the point ¼″ below the top edge, at the middle (3¼″ from each side).'] }]);
-        },
-      },
-    ];
-    for (const c of cases) c.check(c.state);
+  test('guide: trim to size, triangle squares eight at a time', () => {
+    const st = trimmed(fx.sampleFile('churn-dash'), { triangleSquares: 'eightAtATime' });
+    assert.deepEqual(sewnRowWords(st, 'fabric-cream'), ['5 squares, cut 10″, for 40 triangle squares with B Navy, 4 spare (trim to 4½″, finish 4″)']);
+    assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...EIGHT_CHURN_STEPS,
+      steps: ['Put each A Cream 10″ square on a B Navy 10″ square, right sides together.', EIGHT_CHURN_STEPS.steps[1], EIGHT_CHURN_STEPS.steps[2],
+        'Cut the square in half across and down, then on both lines, and press open: 8 triangle squares. ' + TRIM_SQUARES] }]);
+  });
+  test('guide: trim to size, hourglass squares', () => {
+    const st = trimmed(fx.sampleFile('ohio-star'));
+    assert.equal(mainsOf(st, 'fabric-cream')[3], '18 squares, cut 5½″, for 36 hourglass squares with B Navy (trim to 4½″, finish 4″)');
+    assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...OHIO_STEPS,
+      steps: ['Put each A Cream 5½″ square on a B Navy 5½″ square, right sides together.', OHIO_STEPS.steps[1], OHIO_STEPS.steps[2],
+        TRIM_HOURGLASSES] }]);
+  });
+  test('guide: trim to size, hourglass squares of three fabrics', () => {
+    const st = trimmed(fx.ohioHourglasses([[36, TEAL_FOR_NAVY]], 'Teal'));
+    assert.deepEqual(sewnRowWords(st, 'fabric-cream'), ['18 squares, cut 5½″, for 36 hourglass squares with B Navy and C Teal (trim to 4½″, finish 4″)']);
+    assert.deepEqual(sewnRowWords(st, 'fabric-navy'), ['9 squares, cut 5½″, for 36 hourglass squares with A Cream on two sides and C Teal (trim to 4½″, finish 4″)']);
+    assert.deepEqual(threeGroupOf(st).steps, ['Put an A Cream 5½″ square on each B Navy 5½″ square and on each C Teal 5½″ square, right sides together.',
+      THREE_STEPS[1], THREE_STEPS[2],
+      TRIM_HOURGLASSES]);
+  });
+  test('guide: trim to size, flying geese four at a time', () => {
+    const st = trimmed(fx.sampleFile('sawtooth-star'));
+    assert.deepEqual(sewnRowWords(st, 'fabric-cream'), ['9 squares, cut 7½″, for 36 flying geese with side triangles of B Navy (trim to 6½″ × 3½″, finish 6″ × 3″)']);
+    assert.deepEqual(sewnRowWords(st, 'fabric-navy'), ['36 squares, cut 4″, for the side triangles of 36 flying geese in A Cream (trim to 6½″ × 3½″, finish 6″ × 3″)']);
+    assert.deepEqual(sewSection(pageOf(st)).groups, [{ ...SAWTOOTH_STEPS,
+      steps: ['Put two B Navy 4″ squares on an A Cream 7½″ square, right sides together, in opposite corners; they overlap in the middle.', SAWTOOTH_STEPS.steps[1],
+        'Press the small triangles open. Put a B Navy 4″ square on the corner of each large triangle, right sides together.',
+        'Draw a line on it from the corner of the large triangle to the point between the two small triangles, sew ¼″ from the line on both sides, cut on the line and press open: 4 flying geese. ' +
+          'Trim each to 6½″ × 3½″, keeping the point ¼″ below the top edge, at the middle (3¼″ from each side).'] }]);
   });
   // Guard: stitch and flip and corners are cut exact and trimmed past the seam in their own steps, whatever is chosen.
   test('guide: trim to size leaves the stitch and flip and corner rows and steps as sew first gives them', () => {

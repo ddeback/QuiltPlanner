@@ -3,6 +3,7 @@ one release a script of another, answers a missing file offline with no page in 
 the network is slow, lays a sample quilt offline after one visit, and keeps an unstamped copy's offline files current.
 It still answers online when its cache cannot be read, never makes a deleted cache again, and refuses to install another
 release's page."""
+
 import pathlib
 import shutil
 import tempfile
@@ -159,12 +160,18 @@ def slow_network(run, context, server):
               page_seconds=page_seconds)
 
 
-def fresh_install_offline(run, server):
-    """Review focus 4: a single visit is enough for the app to open offline in a new tab."""
+def install_worker(run, server):
+    """Visit once in a clean context and close the first tab after the worker takes control."""
     context = run.new_context(service_workers="allow")
     page = run.open_app(context, server.url)
     run.wait_until(CONTROLLED)
     page.close()
+    return context
+
+
+def fresh_install_offline(run, server):
+    """Review focus 4: a single visit is enough for the app to open offline in a new tab."""
+    context = install_worker(run, server)
     context.set_offline(True)
     run.open_app(context, server.url)
     which = run.js(WHICH)
@@ -191,10 +198,7 @@ def sample_quilt_offline(run):
 def context_under_a(run, server):
     """A context whose worker is A's, once B is deployed but before the browser has picked up B's worker."""
     server.release, server.worker_release = "A", None
-    context = run.new_context(service_workers="allow")
-    page = run.open_app(context, server.url)
-    run.wait_until(CONTROLLED)
-    page.close()
+    context = install_worker(run, server)
     server.release, server.worker_release = "B", "A"
     return context
 
@@ -211,18 +215,14 @@ def open_with_delays(run, context, server, path_delays):
     return releases_seen(run), seconds
 
 
-def slow_script_under_old_worker(run, server):
-    context = context_under_a(run, server)
-    seen, seconds = open_with_delays(run, context, server, {"/js/app.js": 6000})
-    run.check("offline: under the old worker, a new page whose script is slow runs its own release's script",
-              seen == {"page": "B", "script": "B"}, seen=seen, seconds=seconds)
-
-
-def slow_page_under_old_worker(run, server):
-    context = context_under_a(run, server)
-    seen, seconds = open_with_delays(run, context, server, {"/": 6000})
-    run.check("offline: under the old worker, a slow page gives the cached page with its own release's script",
-              seen == {"page": "A", "script": "A"}, seen=seen, seconds=seconds)
+def slow_paths_under_old_worker(run, server):
+    for path, release, label in [
+        ("/js/app.js", "B", "offline: under the old worker, a new page whose script is slow runs its own release's script"),
+        ("/", "A", "offline: under the old worker, a slow page gives the cached page with its own release's script"),
+    ]:
+        context = context_under_a(run, server)
+        seen, seconds = open_with_delays(run, context, server, {path: 6000})
+        run.check(label, seen == {"page": release, "script": release}, seen=seen, seconds=seconds)
 
 
 def online_visit_then_offline(run, server):
@@ -237,10 +237,7 @@ def online_visit_then_offline(run, server):
 
 def fresh_tab_slow_network(run, server):
     server.release, server.worker_release = "B", None
-    context = run.new_context(service_workers="allow")
-    page = run.open_app(context, server.url)
-    run.wait_until(CONTROLLED)
-    page.close()
+    context = install_worker(run, server)
     server.delay_ms = 6000  # every answer 6 s late by design: a load under 5 s can only come from the worker's cache
     try:
         seen, seconds = open_with_delays(run, context, server, {})
@@ -253,10 +250,7 @@ def fresh_tab_slow_network(run, server):
 def unstamped_copy_stays_current(run, server, dev_dir):
     """Served unstamped, the cache name never changes, so only the worker's runtime copies keep it current."""
     server.release, server.worker_release = "dev", None
-    context = run.new_context(service_workers="allow")
-    page = run.open_app(context, server.url)
-    run.wait_until(CONTROLLED)
-    page.close()
+    context = install_worker(run, server)
     set_dev_marker(dev_dir, "dev2")
     run.open_app(context, server.url)
     stored = run.js(DEV_APP_JS_HOLDS, "dev2")
@@ -341,8 +335,7 @@ def run(run):
             missing_file(run)
             slow_network(run, context, server)
             fresh_install_offline(run, server)
-            slow_script_under_old_worker(run, server)
-            slow_page_under_old_worker(run, server)
+            slow_paths_under_old_worker(run, server)
             online_visit_then_offline(run, server)
             fresh_tab_slow_network(run, server)
             unstamped_copy_stays_current(run, server, releases["dev"])

@@ -322,9 +322,9 @@
     assert.deepEqual(Object.keys(geo.SHAPE_TYPES).sort(), Object.keys(SHAPES).sort());
   });
 
-  for (const [type, want] of Object.entries(SHAPES)) {
-    test(`buildShape('${type}') at default size: points, area, bounds`, () => {
-      const pts = geo.buildShape(type, {});
+  test.each('buildShape default points, area and bounds',
+    Object.entries(SHAPES).map(([label, want]) => ({ label, want })), ({ label, want }) => {
+      const pts = geo.buildShape(label, {});
       const b = geo.bounds(pts);
       assert.equal(pts.length, want.n, 'point count');
       assert.near(geo.polygonArea(pts), want.area, 1e-3, 'area');
@@ -333,7 +333,6 @@
       assert.near(b.w, want.w, 1e-3, 'width');
       assert.near(b.h, want.h, 1e-3, 'height');
     });
-  }
 
   test('buildShape: an HST is half the square of the same size', () => {
     const sq = geo.polygonArea(geo.buildShape('square', { size: 5 }));
@@ -342,12 +341,12 @@
     assert.equal(hst, 12.5);
   });
 
-  test('buildShape: invalid or non-positive params fall back to the default', () => {
-    assert.equal(geo.polygonArea(geo.buildShape('square', { size: -1 })), 9);
-    assert.equal(geo.polygonArea(geo.buildShape('square', { size: 0 })), 9);
-    assert.equal(geo.polygonArea(geo.buildShape('square', { size: 'abc' })), 9);
-    assert.equal(geo.polygonArea(geo.buildShape('square', { size: '5' })), 25);
-  });
+  test.each('buildShape square parameters', [
+    { label: 'negative', size: -1, area: 9 },
+    { label: 'zero', size: 0, area: 9 },
+    { label: 'invalid string', size: 'abc', area: 9 },
+    { label: 'numeric string', size: '5', area: 25 },
+  ], ({ size, area }) => assert.equal(geo.polygonArea(geo.buildShape('square', { size })), area));
 
   test('buildShape: polygon sides are rounded and at least 3', () => {
     assert.equal(geo.buildShape('polygon', { sides: 1, side: 2 }).length, 3);

@@ -194,10 +194,10 @@ class Run:
 
     expect = staticmethod(expect)  # Playwright's auto-retrying assertions; a failed one raises and ends the section
 
-    def __init__(self, browser, app_dir, viewport, record):
+    def __init__(self, browser, app_dir, viewport, record, app_url):
         self.browser = browser
         self.app_dir = app_dir  # the temp copy of the shipped files
-        self.app_url = (app_dir / "index.html").as_uri()
+        self.app_url = app_url
         self.viewport = viewport
         self.phone_layout = viewport["width"] <= PHONE_MAX_WIDTH
         self.record = record
@@ -243,6 +243,20 @@ class Run:
         self.page.goto(url or self.app_url)
         self.page.wait_for_function(BOOTED)
         return self.page
+
+    def save_and_reopen(self):
+        """Keep the browser's storage but start a new page, returning the original save status."""
+        saved = self.js("() => Q.store.saveNow()")
+        self.page.close()
+        self.open_app()
+        return saved
+
+    def isolated_groups(self, *groups):
+        """Run each group in a separate browser context while keeping one section report."""
+        for index, group in enumerate(groups):
+            if index:
+                self.context = self.new_context()
+            group(self)
 
     # ------------------------------------------------------------ checks and reading the page
 
@@ -325,6 +339,12 @@ class Run:
         finally:
             if after:
                 after(self)
+
+    def check_sequence(self, checks, *, after=None):
+        """Run ordered checks on one page. Report browser errors per check so later checks still run."""
+        self.open_app()
+        for check in checks:
+            self.attempt(self.record["section"], check, after=after)
 
     def open_dialog_button(self, trigger, wait_js, *, already_open_js=None):
         """Clicks a toolbar button (reaching it on phone) unless already open, then waits for wait_js."""

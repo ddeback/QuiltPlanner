@@ -185,6 +185,8 @@
     const stHex = lone([fx.at(hex, 0, 0, { fabricId: 'A' }), fx.at(hex, 0, 3.4641, { fabricId: 'A' }), fx.at(hex, 3, 1.7321, { fabricId: 'A' })], { width: 8, height: 8 });
     const advHex = QC.advisories(stHex, S0);
     assert.ok(advHex.some((a) => a.kind === 'ySeam' && a.pieceIds.length === 3), JSON.stringify(advHex));
+    const junction = QC.advisories(stHex, { ...S0, seam: 0.375 }).find((a) => a.kind === 'ySeam');
+    assert.ok(junction.text.includes('Mark where the seam lines meet, ⅜″ from both raw edges. Stop stitching at the mark'));
 
     // Log Cabin T-junction (two 3″ squares abutting one continuous 6″ × 3″ strip): 180° through-line -> 0 ySeam advisories.
     const bar6x3 = fx.shape('rectangle', { w: 6, h: 3 });

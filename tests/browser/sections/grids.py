@@ -6,11 +6,11 @@ Each check lays the Nine Patch of the blocks section (nine 3″ squares) and rep
 quilt fitted to the stage and nothing selected. The toasts the editor and the panel show are counted in
 window.toastsSeen, so a toast shown twice is seen twice.
 """
-from playwright.sync_api import Error as PlaywrightError
 
-from sections.blocks import (ADD_PLAIN_SQUARE, BLOCKS_STAY, DIALOG_CLOSED, DIALOG_OPEN, LAY_NINE, LINE_IS, PIECE_COUNT_IS,
-                             SELECTION_SIZE_IS, SHORT_WAIT, TOAST_IS, select, type_counts)
-from sections.canvas import LOG_POINTER, MOVED_BY, move_through, piece_middle, press_at, release
+from page_state import CANVAS, GRID_COUNT_IS, PIECE_COUNT_IS, SELECTION_SIZE_IS, TOAST_IS
+from sections.blocks import (ADD_PLAIN_SQUARE, BLOCKS_STAY, DIALOG_CLOSED, DIALOG_OPEN, LAY_NINE, LINE_IS,
+                             SHORT_WAIT, drag_piece, lay_nine_for_drag, select, type_counts)
+from sections.canvas import MOVED_BY, release
 
 NAME = "grids"
 PHONE = False
@@ -82,40 +82,38 @@ CONTROLS = """() => ({ rotate: document.querySelectorAll('#inspector [data-rot]'
   remove: !!document.querySelector('#s-del') })"""
 TOASTS_ARE = "(n) => window.toastsSeen.length === n"
 GRID_HEADING_FOCUSED = "() => document.activeElement === document.querySelector('#inspector .grid-section h4')"
-GRID_COUNT_IS = "(n) => Q.store.state.layout.centre.grids.length === n"
 # True once every one of the given pieces is a cell's own piece, as Unlink leaves a freed block's.
 ALL_IN_CELLS = "(ids) => Q.store.state.pieces.filter((p) => ids.includes(p.id)).every((p) => p.origin.kind === 'cell')"
 MOVES = "(ids) => Q.quiltEdits.moveBy(Q.store.state, ids, 1, 0).ok"
 GRIDS_ARE_NOT = "(places) => JSON.stringify(Q.store.state.layout.centre.grids.map((g) => [g.left, g.top])) !== JSON.stringify(places)"
 
 
-def attempt(run, check):
-    """Runs one check; an error the page raises fails that check and the next ones still run."""
-    try:
-        check(run)
-    except PlaywrightError as exc:
-        run.check(f"grids: {check.__name__} raised", False, error=str(exc).splitlines()[0])
-
-
 def lay_grid(run, answers):
     """The nine squares repeated with `answers`. Returns the quilt's piece count, 0 when Repeat refused."""
-    run.js(LAY_NINE)
-    run.wait_until(PIECE_COUNT_IS, arg=9)
-    run.js(LOG_POINTER)
+    lay_nine_for_drag(run)
     return run.js(REPEAT_NINE, answers)
 
 
 def drag(run, piece_id, offsets):
-    origin = piece_middle(run, piece_id)
-    press_at(run, origin)
-    move_through(run, origin, offsets)
+    drag_piece(run, piece_id, offsets)
     release(run)
 
 
-def drag_on_a_whole_block_pans(run):
+def select_middle_block(run):
     laid = lay_grid(run, {"across": 3, "down": 3}) == 81
     block = run.js(COPY_IDS, 4)
     select(run, block)
+    return laid, block
+
+
+def unlink_middle_block(run):
+    laid, block = select_middle_block(run)
+    run.click("#s-unlink", timeout=SHORT_WAIT)
+    return laid, block, run.wait_until(ALL_IN_CELLS, arg=block)
+
+
+def drag_on_a_whole_block_pans(run):
+    laid, block = select_middle_block(run)
     before = run.js(NOW)
     drag(run, block[0], [(10, 5), (30, 15), (60, 30)])
     after = run.js(NOW)
@@ -186,7 +184,7 @@ def select_the_whole_grid_then_unlink(run):
 
 def select_all_then_delete_empties_the_quilt(run):
     count = lay_grid(run, {"across": 2, "down": 2, "setting": "onPoint"})
-    run.page.focus("#stage .quilt-canvas")
+    run.page.focus(CANVAS)
     run.page.keyboard.press("Control+a")
     run.wait_until(SELECTION_SIZE_IS, arg=count)
     run.page.keyboard.press("Delete")
@@ -205,7 +203,7 @@ def mixed_selection_line_and_freed_pieces_refused(run):
     said = run.wait_until(SECTION_LINE_IS, arg=["block", MIXED_LINE])
     mixed = run.js(SECTION, "block")
     run.click("#s-unlink", timeout=SHORT_WAIT)
-    run.wait_until("(ids) => Q.store.state.pieces.filter((p) => ids.includes(p.id)).every((p) => p.origin.kind === 'cell')", arg=second)
+    run.wait_until(ALL_IN_CELLS, arg=second)
     select(run, second + ["plain"])
     run.click("#s-repeat", timeout=SHORT_WAIT)
     run.wait_until(DIALOG_OPEN)
@@ -223,17 +221,13 @@ def mixed_selection_line_and_freed_pieces_refused(run):
 def freed_pieces_say_they_move_on_their_own(run):
     """A block freed by Unlink keeps its place in the grid as a cell's own pieces, which a drag moves on their own (design
     §9.1), so the Grid section says so, with Select the whole grid; held after Unlink or selected again."""
-    laid = lay_grid(run, {"across": 3, "down": 3}) == 81
-    block = run.js(COPY_IDS, 4)
-    select(run, block)
-    run.click("#s-unlink", timeout=SHORT_WAIT)
-    freed = run.wait_until("(ids) => Q.store.state.pieces.filter((p) => ids.includes(p.id)).every((p) => p.origin.kind === 'cell')", arg=block)
+    laid, block, freed = unlink_middle_block(run)
     run.wait_until(SECTION_LINE_IS, arg=["grid", OWN_PIECES_LINE])
     held = run.js(SECTION, "grid")
     select(run, block[:1])
     run.wait_until(SECTION_LINE_IS, arg=["grid", OWN_PIECE_LINE])
     one = run.js(SECTION, "grid")
-    moves = run.js("(ids) => Q.quiltEdits.moveBy(Q.store.state, ids, 1, 0).ok", block[:1])
+    moves = run.js(MOVES, block[:1])
     run.check("grids: pieces freed by Unlink read that a drag moves them on their own, with Select the whole grid, and they move",
               laid and freed and held == {"line": OWN_PIECES_LINE, "buttons": ["Select the whole grid"], "change": None}
               and one == {"line": OWN_PIECE_LINE, "buttons": ["Select the whole grid"], "change": None} and moves,
@@ -243,11 +237,7 @@ def freed_pieces_say_they_move_on_their_own(run):
 
 def side_panel_unlink_says_unlinked(run):
     """The m4 review, M17: the side panel's Unlink says what it did, in the toast Change's Unlink… shows."""
-    laid = lay_grid(run, {"across": 3, "down": 3}) == 81
-    block = run.js(COPY_IDS, 4)
-    select(run, block)
-    run.click("#s-unlink", timeout=SHORT_WAIT)
-    freed = run.wait_until(ALL_IN_CELLS, arg=block)
+    laid, _, freed = unlink_middle_block(run)
     said = run.wait_until(TOAST_IS, arg=UNLINKED)
     run.check("grids: the side panel's Unlink says \"Unlinked — Ctrl+Z to undo\"", laid and freed and said, toast=run.toast())
     run.close_sheet()
@@ -256,11 +246,7 @@ def side_panel_unlink_says_unlinked(run):
 def whole_grid_with_a_freed_block_says_unlink_takes_it_all(run):
     """The m4 review, I4.1: Unlink unlinks a whole grid among the selection whole, its freed blocks too, so the Block
     section says so rather than that the blocks' pieces stay in their grid."""
-    laid = lay_grid(run, {"across": 3, "down": 3}) == 81
-    block = run.js(COPY_IDS, 4)
-    select(run, block)
-    run.click("#s-unlink", timeout=SHORT_WAIT)
-    freed = run.wait_until(ALL_IN_CELLS, arg=block)
+    laid, _, freed = unlink_middle_block(run)
     select(run, run.js(ALL_IDS))
     said = run.wait_until(SECTION_LINE_IS, arg=["block", WHOLE_GRID_LINE])
     section = run.js(SECTION, "block")
@@ -327,7 +313,7 @@ def duplicate_past_the_grid_limit_says_so(run):
     """The task 1.7 review, I2: 506 whole blocks duplicated into a quilt of one grid make 499 new 1 × 1 grids; the other
     7 are added as loose pieces, and a notice says so."""
     laid = lay_grid(run, {"across": 23, "down": 22}) == 4554
-    run.page.focus("#stage .quilt-canvas")
+    run.page.focus(CANVAS)
     run.page.keyboard.press("Control+a")
     run.wait_until(SELECTION_SIZE_IS, arg=4554)
     run.page.keyboard.press("Control+d")
@@ -431,6 +417,4 @@ CHECKS = [
 
 
 def run(run):
-    run.open_app()
-    for check in CHECKS:
-        attempt(run, check)
+    run.check_sequence(CHECKS)

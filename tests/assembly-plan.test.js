@@ -4,8 +4,7 @@
 
   const { build, html } = Q.assemblyPlan;
   const linked = (edit) => fx.viewFile(JSON.parse(fx.linkedFile(edit)));
-  const sampler = () => Q.blockLayouts.sampler(Q.blockLibrary.samples()).state;
-  const cloth = (state, name) => state.fabrics.find((f) => f.name === name).id;
+  const { sampler, cloth } = fx;
   const add = (state, edit, options) => {
     const change = edit(state, options, Q.store.uid);
     assert.ok(change.ok, change.message);
@@ -72,6 +71,43 @@
     assert.ok(!html(wider).includes('Join pieces end to end'));
   });
 
+  test('assembly: resizing the 48″ sampler to 51″ preserves all rows despite four-place patch positions', () => {
+    const framed = Q.blockLayouts.framedSampler(sampler(), true);
+    const state = fx.viewFile(JSON.parse(Q.store.exportProjectFile(framed)));
+    const resized = add(state, Q.resizeDesign.resize, 51);
+    const { grid } = build(resized);
+    assert.deepEqual(grid.rows.map((r) => r.label), ['Row 1', 'Sashing 1', 'Row 2', 'Sashing 2', 'Row 3']);
+    assert.deepEqual(dimensions(grid.block), [13.25, 13.25]);
+    assert.ok(html(resized).includes('as-rows'));
+    const guide = Q.cuttingPage.build(resized);
+    assert.ok(Q.edgeFit.sizing(guide.checks).text.includes('trim targets'));
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, resized, () => '', { print });
+      assert.ok(page.includes('trim to 3 11/16″ before sewing'));
+      assert.ok(page.includes('square up to 3 11/16″'));
+    }
+
+    // A real gap around the centre square is still too large for a 9″ block.
+    const gap = linked((file) => { file.blocks[0].parts[4].scale = 0.99975; });
+    assert.equal(build(gap).grid, null);
+  });
+
+  test('assembly: mixed cells tolerate floating-point noise but require equal block sizes', () => {
+    const state = sash(sampler(), true);
+    const other = state.blocks.find((b) => b.id !== state.layout.centre.grids[0].block);
+    other.width = 12.000000000000002;
+    assert.ok(build(state).grid);
+    other.width = 12.00001;
+    assert.equal(build(state).grid, null);
+  });
+
+  test('assembly: the rounded positions of 144 squares do not add up to a missing patch', () => {
+    const state = add(fx.patchwork(3), Q.resizeDesign.resize, 64.5);
+    const [block] = state.blocks;
+    assert.ok(Q.quiltChecks.coverage({ pieces: block.parts, shapes: state.shapes }, block.width, block.height).minimumGap > 0.01);
+    assert.equal(build(state).grid.rows.length, 3);
+  });
+
   test('assembly: each saved copy uses its own mirror and turn, including plain block fabric overrides', () => {
     const state = linked((file) => {
       const grid = file.layout.centre.grids[0];
@@ -116,6 +152,37 @@
     assert.ok(text.includes('&lt;ink&gt;') && !text.includes('<ink>') && !text.includes('A <b>'));
   });
 
+  test('assembly: same-named border sides, strips and cornerstones use the cutting guide letters', () => {
+    const file = JSON.parse(Q.store.exportProjectFile(border(sash(sampler(), true))));
+    file.fabrics.unshift(fx.fabric('Unused')); // Library positions are not guide letters.
+    file.fabrics.push(fx.fabric('Navy', 'more_navy'));
+    const layer = file.layout.borders[0], { own } = file.layout.centre.grids[0].sashing;
+    layer.own.left.fabricId = 'more_navy';
+    own['u:r0:c0'].fabricId = layer.fabric;
+    own['u:r0:c1'].fabricId = own['k:r0:c0'].fabricId = 'more_navy';
+    const state = fx.viewFile(file), guide = Q.cuttingPage.build(state);
+    const plan = build(state, guide);
+    assert.deepEqual(plan.borders[0].sides, ['E Navy', 'B Navy', 'B Navy', 'B Navy']);
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      for (const part of ['Left in E Navy · Right in B Navy · Top in B Navy · Bottom in B Navy',
+        'B Navy strip → Sawtooth Star → E Navy strip', 'E Navy cornerstone']) assert.ok(page.includes(part), part);
+    }
+  });
+
+  test('assembly: adjacent plain blocks in two fabrics named Navy stay separate', () => {
+    const state = linked((file) => {
+      file.fabrics.push(fx.fabric('Navy', 'more_navy'));
+      const grid = file.layout.centre.grids[0];
+      grid.plainFabric = 'fab_navy';
+      grid.cells[0] = { plain: { id: 'plain1' } };
+      grid.cells[1] = { plain: { id: 'plain2', fabricId: 'more_navy' } };
+    });
+    const guide = Q.cuttingPage.build(state);
+    assert.ok(html(state, guide).includes('Plain block in A Navy → Plain block in C Navy'));
+    assert.ok(!html(state).includes('2 × Plain block in Navy'));
+  });
+
   test('assembly: skip loose-only tops and withhold unsafe rows for incomplete, overlaid, off-grid or on-point layouts', () => {
     const loose = fx.v2(fx.ninePatch(12));
     assert.equal(build(loose), null);
@@ -137,5 +204,39 @@
     }
     const framed = border(freed);
     assert.ok(html(framed).includes('Border 1') && !html(framed).includes('Prepare the blocks'));
+  });
+
+  test('assembly: matching rounded rows still change block, quilt and finishing sizes', () => {
+    const repeated = fx.patchwork(5);
+    const state = fx.applied(repeated, Q.resizeDesign.resize(repeated, 64.5));
+    const guide = Q.cuttingPage.build(state), plan = Q.assemblyPlan.build(state, guide);
+    const warning = guide.checks.find((c) => c.kind === 'sizeDrift');
+    assert.equal(warning.level, 'warn');
+    assert.equal(Q.resizeDesign.preview(repeated, 64.5).edgeFit, warning.text);
+    assert.ok(warning.text.includes('68″ unfinished (target 65″)'));
+    // 60 × 1⅝″ less 59 joins of ½″ each. A block has 12 squares across.
+    assert.equal(plan.grid.block.unfinishedWidth, 14);
+    assert.equal(plan.grid.row.unfinishedWidth, 68);
+    assert.equal(plan.centre.unfinishedHeight, 68);
+    assert.equal(state.quilt.width, 64.5, 'the cutting guide never changes the design');
+    assert.deepEqual(guide.fabrics.map((f) => f.buy.toBuy), [3.75, 2, 2]);
+    assert.deepEqual(guide.finishing.box, { w: 67.5, h: 67.5 });
+    assert.equal(guide.finishing.batting.w, 75.5);
+    assert.equal(guide.finishing.backing.needH, 75.5);
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      for (const word of ['67½″ × 67½″ from listed cuts', '14″ × 14″ unfinished', '68″ × 14″ unfinished', '68″ × 68″ unfinished'])
+        assert.ok(page.includes(word), word);
+      assert.ok(!page.includes('Block rows should measure 65″'));
+    }
+    const fabricId = guide.fabrics[0].fabricId;
+    const bound = { ...state, quilt: { ...state.quilt, fabricWidth: 41, bindingFabricId: fabricId } };
+    const boundGuide = Q.cuttingPage.build(bound);
+    // Seven joined 41″ strips supply 272″, enough for 64½″ but short of 282″.
+    assert.equal(boundGuide.finishing.binding.strips, 8);
+    assert.equal(boundGuide.fabrics[0].rows.find((row) => row.binding).strips, 8);
+    assert.equal(Q.cuttingPage.neededTextByFabric(bound).get(fabricId), Q.cutPlan.formatYards(boundGuide.fabrics[0].amount.value));
+    const aligned = fx.applied(state, Q.resizeDesign.resize(state, 67.5));
+    assert.ok(!Q.cuttingPage.build(aligned).checks.some((c) => c.kind === 'sizeDrift'));
   });
 })();

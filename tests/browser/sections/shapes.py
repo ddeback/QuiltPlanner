@@ -2,6 +2,9 @@
 
 import base64
 
+from page_state import (CLEAR_TOAST, CONFIRM_OPEN, LOCKED_IS, NOTHING_TO_UNDO, PIECE_COUNT_IS, SHAPE_DIALOG_CLOSED,
+                        SHAPE_DIALOG_OPEN, SNAPSHOT, TOAST_IS)
+
 NAME = "shapes"
 PHONE = False
 
@@ -30,11 +33,7 @@ SHAPES_PROJECT = """(withTilted) => {
 OPENED = """([pieces, shapes]) => document.querySelectorAll('#stage .piece').length === pieces
   && document.querySelectorAll('#shape-library .shape-item').length === shapes && !Q.store.canUndo()"""
 
-TOAST_IS = "(text) => document.querySelector('#toast').textContent === text"
 LIBRARY_HOLDS = "(n) => document.querySelectorAll('#shape-library .shape-item').length === n"
-NOTHING_TO_UNDO = "() => !Q.store.canUndo()"
-SHAPE_DIALOG_CLOSED = "() => !document.querySelector('#shape-dialog').open"
-LOCKED_IS = "(locked) => Q.store.state.locked === locked"
 
 # An 8 × 6 checkerboard of dark and light blocks, 40 px each, as a PNG data URL.
 PICTURE = """() => {
@@ -63,7 +62,6 @@ IMPORT_SAYS = "(text) => document.querySelector('#import-summary').textContent =
 # The Shape builder's refusal line: its text and whether it shows, or null when the page has no such line.
 SHAPE_REFUSAL = """() => { const n = document.querySelector('#shape-refusal'); return n && { text: n.textContent, hidden: n.hidden }; }"""
 SHAPE_REFUSAL_IS_HIDDEN = "() => { const n = document.querySelector('#shape-refusal'); return !!n && n.hidden; }"
-SHAPE_DIALOG_OPEN = "() => document.querySelector('#shape-dialog').open"
 TOO_BIG = "That shape is too big."
 TOO_FAR = "That would put a piece too far from the canvas."
 
@@ -105,7 +103,7 @@ def shapes_edit(run):
     run.wait_until(SHAPE_DIALOG_CLOSED)
     after, toast = run.state(), run.toast()
     shown = run.js("() => document.querySelector('#shape-library .shape-item .meta').textContent")
-    dialog_open = run.js("() => document.querySelector('#shape-dialog').open")
+    dialog_open = run.js(SHAPE_DIALOG_OPEN)
     run.check("shapes: editing a shape keeps its id and place, and pieces cut from it stay",
               title == "Edit shape" and not dialog_open and toast == "Shape updated" and after["shapes"] == ["sq3", "hst3", "rect"]
               and after["sizes"][0] == 4 and after["pieces"] == 7 and "4″ × 4″" in shown and after["canUndo"],
@@ -238,7 +236,7 @@ def import_refused(run):
 
 
 def import_applied(run):
-    snap = run.js("() => Q.store.snapshot()")
+    snap = run.js(SNAPSHOT)
     line = set_cell(run, 3)
     cols, rows = line["cols"], line["rows"]
     count = int(line["button"].split()[1])
@@ -285,17 +283,17 @@ def locked(run):
     run.check("locked: the import button refuses with the lock toast", not import_open and toast == LOCK_TOAST,
               import_open=import_open, toast=toast)
 
-    run.js("() => { document.querySelector('#toast').textContent = ''; }")
+    run.js(CLEAR_TOAST)
     run.library_button(0, "edit").click()
     run.wait_until(TOAST_IS, arg=LOCK_TOAST)
-    builder_open, toast = run.js("() => document.querySelector('#shape-dialog').open"), run.toast()
+    builder_open, toast = run.js(SHAPE_DIALOG_OPEN), run.toast()
     run.check("locked: the library's Edit refuses with the lock toast", not builder_open and toast == LOCK_TOAST,
               builder_open=builder_open, toast=toast)
 
-    run.js("() => { document.querySelector('#toast').textContent = ''; }")
+    run.js(CLEAR_TOAST)
     run.library_button(0, "delete").click()
     run.wait_until(TOAST_IS, arg=LOCK_TOAST)
-    asked, toast, after = run.js("() => !!document.querySelector('dialog.modal-sm[open]')"), run.toast(), run.state()
+    asked, toast, after = run.js(CONFIRM_OPEN), run.toast(), run.state()
     run.check("locked: the library's Delete refuses with the lock toast", not asked and toast == LOCK_TOAST and after["shapes"] == ["sq3", "hst3", "rect"],
               asked=asked, toast=toast, after=after)
 
@@ -326,7 +324,6 @@ ROW_BUTTONS_SHOWN = """(index) => { const isShown = """ + IS_SHOWN + """;
 FOCUS_IN_ROW = """(index) => document.querySelectorAll('#shape-library .shape-item')[index].contains(document.activeElement)"""
 SHAPE_FOCUS_IS = """(want) => { const a = document.activeElement, rows = [...document.querySelectorAll('#shape-library .shape-item')];
   return want === 'new' ? a.id === 'btn-new-shape' : rows.indexOf(a) === want; }"""
-CONFIRM_OPEN = "() => !!document.querySelector('dialog.modal-sm[open]')"
 # The browser sends a dialog's close event a moment after the dialog closes, and the app gives the focus back on it:
 # NOTE_CLOSE (given the dialog's selector) before closing, then wait for CLOSE_HANDLED.
 NOTE_CLOSE = """(selector) => { window.closeHandled = false;
@@ -354,7 +351,7 @@ def library_by_keyboard(run):
     run.page.keyboard.press("Tab")
     on_edit = run.js(SHAPE_FOCUS)
     run.page.keyboard.press("Enter")
-    opened = run.wait_until("() => document.querySelector('#shape-dialog').open")
+    opened = run.wait_until(SHAPE_DIALOG_OPEN)
     after = run.state()
     run.check("shapes: Tab from a library row reaches its Edit button, and Enter opens the builder without adding a piece",
               on_edit == {"index": 0, "on": "edit", "shown": True, "id": ""} and opened and after["pieces"] == 7
@@ -822,7 +819,7 @@ def half_hexagon_in_guide(run):
     choose_tile(run, "halfHexagon")
     run.click("#shape-save")
     run.wait_until(SHAPE_DIALOG_CLOSED)
-    from sections.editing import PIECE_COUNT_IS, click_library_shape
+    from sections.editing import click_library_shape
     click_library_shape(run, run.state()["libraryItems"] - 1)
     run.wait_until(PIECE_COUNT_IS, arg=1)
     run.close_sheet()
@@ -914,6 +911,4 @@ def run_angled_shapes(run):
 
 
 def run(run):
-    run_shapes(run)
-    run.context = run.new_context()
-    run_angled_shapes(run)
+    run.isolated_groups(run_shapes, run_angled_shapes)

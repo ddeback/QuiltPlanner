@@ -3,10 +3,9 @@
   'use strict';
 
   const {
-    store, S, fresh, withIndexedDB, memoryIndexedDB, getMemory, storeTest,
-    openQuilt, projectFile, stored, putRecord, putFabricRecord, saveCentre,
-    saveQuilt, saveDamagedRecord, changeAndSave, addPiece, v1RecordOf,
-    options, PNG, withCentrePieces, repairs, sq, zigzag,
+    store, S, storeTest, fresh, openQuilt, projectFile, stored, writesDuring,
+    putRecord, putFabricRecord, saveCentre, saveQuilt, saveDamagedRecord, changeAndSave,
+    PNG, UNREADABLE, NO_REPAIRS, repairs, withCentrePieces, sq, zigzag, colourFabric,
   } = window.QTestStore;
 
   // ---------------------------------------------------------------- quoted numbers
@@ -86,45 +85,25 @@
     await store().saveNow();
   });
 
-
   // ---------------------------------------------------------------- untrusted colours and ids
 
-  const UNREADABLE = 'This file holds a piece, shape or fabric that cannot be read.';
   const colourFile = (fabricColor, quilt) => JSON.stringify(fx.v2File({ name: 'Colours', quilt,
     shapes: [sq()], fabrics: [{ id: 'f1', name: 'Probe', kind: 'color', color: fabricColor }],
     pieces: [fx.piece(sq(), { id: 'p1', fabricId: 'f1' })] }));
   const colours = () => [store().fabricById('f1').color, S().quilt.background, S().quilt.seamColor];
 
-  storeTest("store: an opened file's bad colours are replaced", async () => {
+  // The order is fabric, background, seam.
+  const DEFAULT_COLOURS = ['#bdbdbd', '#fbfaf7', '#2b2b2b'];
+  storeTest.each('opening a quilt normalizes colours without a repair notice', [
+    { label: 'unsafe markup', input: ['red"><img src=x onerror="window.__ran=1">', '#fff" onload="x', 'url(javascript:x)'], expected: DEFAULT_COLOURS },
+    { label: 'preserve case', input: ['#ABC', '#aabbcc', '#AABBCC'], expected: ['#AABBCC', '#aabbcc', '#AABBCC'] },
+    { label: 'expand short hex', input: ['#fA0', '#fff', '#000'], expected: ['#ffAA00', '#ffffff', '#000000'] },
+    ...['#ffff', '#ffffffff', 'fff'].map((bad) => ({ label: bad, input: [bad, bad, bad], expected: DEFAULT_COLOURS })),
+  ], async ({ input: [fabric, background, seamColor], expected }) => {
     await fresh();
-    store().importProjectFile(colourFile('red"><img src=x onerror="window.__ran=1">', { background: '#fff" onload="x', seamColor: 'url(javascript:x)' }));
-    assert.deepEqual(colours(), ['#bdbdbd', '#fbfaf7', '#2b2b2b']);
-    await store().saveNow();
-  });
-
-  storeTest('store: hex colours keep their case, and a short one is written out in full', async () => {
-    await fresh();
-    store().importProjectFile(colourFile('#ABC', { background: '#aabbcc', seamColor: '#AABBCC' }));
-    assert.deepEqual(colours(), ['#AABBCC', '#aabbcc', '#AABBCC']);
-    await store().saveNow();
-  });
-
-  storeTest('store: a 3-digit colour opens as 6 digits, each digit doubled as written, without a notice', async () => {
-    await fresh();
-    store().importProjectFile(colourFile('#fA0', { background: '#fff', seamColor: '#000' }));
-    assert.deepEqual(colours(), ['#ffAA00', '#ffffff', '#000000']);
-    assert.deepEqual(store().lastRepairs(), repairs({}));
-    await store().saveNow();
-  });
-
-  // guard: only #RGB and #RRGGBB are colours; the others open as the default, without a notice.
-  storeTest('store: a 4-digit colour, an 8-digit colour and one with no # are not accepted', async () => {
-    await fresh();
-    for (const bad of ['#ffff', '#ffffffff', 'fff']) {
-      store().importProjectFile(colourFile(bad, { background: bad, seamColor: bad }));
-      assert.deepEqual(colours(), ['#bdbdbd', '#fbfaf7', '#2b2b2b'], bad);
-      assert.deepEqual(store().lastRepairs(), repairs({}), bad);
-    }
+    store().importProjectFile(colourFile(fabric, { background, seamColor }));
+    assert.deepEqual(colours(), expected);
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
     await store().saveNow();
   });
 
@@ -132,20 +111,14 @@
     await fresh();
     S().name = 'Open quilt';
     const shape = sq();
-    const fabric = { id: 'f1', name: 'Plain', kind: 'color', color: '#123456' };
+    const fabric = colourFabric();
     const piece = fx.piece(shape, { id: 'p1', fabricId: 'f1' });
-    const file = (shapes, fabrics, pieces) => JSON.stringify({
-      app: 'quilt-designer', version: 2, name: 'Bad', quilt: {}, locked: false,
-      shapes, fabrics, blocks: [],
-      layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] },
-      order: [],
-    });
     const files = {
-      'piece id': file([shape], [fabric], [{ ...piece, id: 'p"><x' }]),
-      'piece shapeId': file([shape], [fabric], [{ ...piece, shapeId: 'sq" onload="x' }]),
-      'piece fabricId': file([shape], [fabric], [{ ...piece, fabricId: '<f1>' }]),
-      'shape id': file([{ ...shape, id: 'a b' }], [fabric], [piece]),
-      'fabric id': file([shape], [{ ...fabric, id: 'x'.repeat(65) }], [piece]),
+      'piece id': libraryFile([shape], [fabric], [{ ...piece, id: 'p"><x' }]),
+      'piece shapeId': libraryFile([shape], [fabric], [{ ...piece, shapeId: 'sq" onload="x' }]),
+      'piece fabricId': libraryFile([shape], [fabric], [{ ...piece, fabricId: '<f1>' }]),
+      'shape id': libraryFile([{ ...shape, id: 'a b' }], [fabric], [piece]),
+      'fabric id': libraryFile([shape], [{ ...fabric, id: 'x'.repeat(65) }], [piece]),
     };
     for (const [what, text] of Object.entries(files)) {
       let message = null;
@@ -184,7 +157,7 @@
     await store().load();
     assert.deepEqual([store().fabricById(solid.id).color, S().quilt.background, S().quilt.seamColor], ['#ffAA00', '#ffffff', '#000000']);
     assert.deepEqual([store().fabricById(print.id).widthIn, S().pieces[0].fill], [6, { zoom: 2 }]);
-    assert.deepEqual(store().lastRepairs(), repairs({}));
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
   });
 
   storeTest('store: a stored record with an unreadable piece id is refused like a damaged one', async () => {
@@ -202,7 +175,6 @@
 
   // ---------------------------------------------------------------- a library that cannot be drawn is repaired
 
-  const colourFabric = () => ({ id: 'f1', name: 'Plain', kind: 'color', color: '#123456' });
   const printFabric = (overrides = {}) => ({ id: 'f2', name: 'Print', kind: 'image', widthIn: 8, dataUrl: PNG, imgW: 1, imgH: 1, ...overrides });
   const libraryFile = (shapes, fabrics, pieces = []) => JSON.stringify({
     app: 'quilt-designer', version: 2, name: 'Bad', quilt: {}, locked: false,
@@ -213,8 +185,6 @@
   const goodShapes = () => [sq(), fx.shape('hst', { size: 3 }, 'hst')];
   const openQuiltFile = () => libraryFile(goodShapes(), [colourFabric()], [fx.piece(sq(), { id: 'p1', fabricId: 'f1' })]);
   const quiltInMemory = () => JSON.stringify([S().name, S().pieces, S().shapes, S().fabrics]);
-  // The store's own zero counts, so a count a later format adds needs no edit here.
-  const NO_REPAIRS = Q.store.NO_REPAIRS;
 
   // Opens each file over the same open quilt and says what became of it: the message it was refused with (else
   // 'opened'), whether the quilt in memory is as it was, and what look() reads from the quilt now open.
@@ -285,7 +255,7 @@
     };
     assert.equal(JSON.parse(files['a number past the range']).shapes[2].points[1][1], Infinity, 'the file really holds 1e999');
     const built = { message: 'opened', untouched: false, shapes: ['sq', 'hst', 'bad'], points: Q.geo.buildShape('hst', { size: 3 }),
-      pieceShapes: ['bad'], repairs: repairs({}) };
+      pieceShapes: ['bad'], repairs: NO_REPAIRS };
     assert.deepEqual(attemptsAt(files, withRepairs(badShape)), allAs(files, built));
 
     // A size that cannot be used is drawn at its default, as the shape dialog does.
@@ -355,7 +325,7 @@
     const files = { '1,001 points': withBadShape({ type: 'custom', params: null, points: zigzag(1001) }) };
     assert.deepEqual(attemptsAt(files, withRepairs(badShape)), allAs(files, farRemoved));
     store().importProjectFile(withBadShape({ type: 'custom', params: null, points: zigzag(1000) }));
-    assert.deepEqual([badShape().points, store().lastRepairs()], [zigzag(1000), repairs({})]);
+    assert.deepEqual([badShape().points, store().lastRepairs()], [zigzag(1000), NO_REPAIRS]);
     await store().saveNow();
   });
 
@@ -409,33 +379,17 @@
     await store().saveNow();
   });
 
-  // What opening each print fabric's file leaves its width as, and the repairs counted.
-  const widthsOpened = (widths) => {
-    const files = Object.fromEntries(Object.entries(widths).map(([what, widthIn]) =>
-      [what, libraryFile(goodShapes(), [printFabric({ widthIn })]).replace('"FAR"', '1e999')]));
-    const look = () => ({ widthIn: store().fabricById('f2').widthIn });
-    return attemptsAt(files, withRepairs(look));
-  };
-  const openedWith = (widthIn) => ({ message: 'opened', untouched: false, widthIn, repairs: repairs({}) });
-
-  storeTest('store: an image fabric width that is not a number above 0 opens as 6, without a notice', async () => {
+  storeTest.each('opening a print fabric normalizes its width without a repair notice', [
+    ...['wide', 0, -3, null, ''].map((widthIn) => ({ label: JSON.stringify(widthIn), widthIn, expected: 6 })),
+    { label: 'missing', widthIn: undefined, expected: 6 },
+    { label: 'overflow', widthIn: 'FAR', expected: 6 },
+    { label: 'quoted number', widthIn: '12.5', expected: 12.5 },
+    ...[0.25, 8, 12.5].map((widthIn) => ({ label: String(widthIn), widthIn, expected: widthIn })),
+  ], async ({ widthIn, expected }) => {
     await fresh();
-    const unusable = { "'wide'": 'wide', 0: 0, '-3': -3, null: null, 'no width': undefined, '1e999': 'FAR', "''": '' };
-    assert.deepEqual(widthsOpened(unusable), allAs(unusable, openedWith(6)));
-    await store().saveNow();
-  });
-
-  storeTest('store: an image fabric width that is a quoted number opens as that number', async () => {
-    await fresh();
-    assert.deepEqual(widthsOpened({ "'12.5'": '12.5' }), { "'12.5'": openedWith(12.5) });
-    await store().saveNow();
-  });
-
-  // guard: a width the drawing can use is kept, with no notice.
-  storeTest('store: an image fabric width above 0 opens as it is', async () => {
-    await fresh();
-    const widths = { 0.25: 0.25, 8: 8, 12.5: 12.5 };
-    assert.deepEqual(widthsOpened(widths), Object.fromEntries(Object.keys(widths).map((w) => [w, openedWith(+w)])));
+    const file = libraryFile(goodShapes(), [printFabric({ widthIn })]).replace('"FAR"', '1e999');
+    const look = withRepairs(() => ({ widthIn: store().fabricById('f2').widthIn }));
+    assert.deepEqual(attemptsAt({ file }, look).file, { message: 'opened', untouched: false, widthIn: expected, repairs: NO_REPAIRS });
     await store().saveNow();
   });
 
@@ -574,7 +528,7 @@
       const ids = opened.map((p) => p.id);
       assert.deepEqual(opened.map((p) => p.x), [1, 2, 3], `${what}: the pieces keep their order`);
       assert.deepEqual([ids[0], new Set(ids).size, opened.every((p) => p.shapeId === 'sq' && p.fabricId === 'f1')], ['p1', 3, true], `${what}: three ids, the first kept`);
-      assert.deepEqual(store().lastRepairs(), repairs({}), `${what}: nothing is counted`);
+      assert.deepEqual(store().lastRepairs(), NO_REPAIRS, `${what}: nothing is counted`);
       if (what === 'two ids, the first again') assert.equal(ids[1], 'p2', 'the other piece keeps its id');
       await store().saveNow();
       await store().load();
@@ -604,8 +558,7 @@
   });
 
   storeTest('store: a stored quilt with a piece id used twice opens with new ids, silently', async () => {
-    await saveQuilt();
-    const { project } = await stored();
+    const { project } = await saveQuilt();
     const [first] = project.layout.centre.pieces;
     await putRecord({ ...withCentrePieces(project, [first, { ...first, x: 7 }]), order: [first.id, first.id] });
     try {
@@ -619,8 +572,7 @@
   });
 
   storeTest('store: a stored quilt with a shape id used twice opens with the first, is written back, and opens clean next time', async () => {
-    await saveQuilt();
-    const { project } = await stored();
+    const { project } = await saveQuilt();
     const [first, second] = [project.shapes.find((s) => s.type === 'square'), project.shapes.find((s) => s.type === 'hst')];
     await putRecord({ ...project, shapes: [...project.shapes, { ...second, id: first.id }] });
     try {
@@ -638,8 +590,7 @@
   });
 
   storeTest('store: a stored v2 quilt with a broken drawn shape or missing image fabric opens repaired, is written back, and opens clean next time', async () => {
-    await saveQuilt();
-    const { project } = await stored();
+    const { project } = await saveQuilt();
     await putRecord({
       ...project,
       shapes: [...project.shapes, { id: 'drawn', name: 'Drawn', type: 'custom', params: null, points: [[0, 0], [1, 1]] }],
@@ -647,16 +598,13 @@
     });
     await putFabricRecord({ id: 'gone', name: 'Gone', kind: 'image', widthIn: 8, imgW: 1, imgH: 1 });
     try {
-      const wroteBefore = getMemory().connections.map((c) => c.wrote.length);
-      await store().load();
+      const { written, transactions } = await writesDuring(() => store().load());
       const opened = { name: S().name, status: store().saveStatus(), repairs: store().lastRepairs() };
-      const written = await stored();
-      const loadWrote = getMemory().connections.flatMap((c, i) => c.wrote.slice(wroteBefore[i] || 0));
       await store().load();
       assert.deepEqual(opened, { name: 'Saved quilt', status: { ok: true }, repairs: repairs({ shapesRemoved: 1, picturesLost: 1 }) });
       assert.ok(!written.project.shapes.some((s) => s.id === 'drawn'), 'the removed shape is gone from storage');
       assert.deepEqual(written.fabrics.find((f) => f.id === 'gone'), { id: 'gone', name: 'Gone', kind: 'color', color: '#bdbdbd' }, 'the fabric record is stored solid');
-      assert.deepEqual(loadWrote, ['kv', 'fabrics'], 'one transaction writes the record and the library back');
+      assert.deepEqual(transactions, [['kv', 'fabrics']], 'one transaction writes the record and the library back');
       assert.deepEqual([store().lastRepairs(), store().saveStatus()], [NO_REPAIRS, { ok: true }], 'the next load repairs nothing');
     } finally {
       await fresh();
@@ -716,8 +664,7 @@
   });
 
   storeTest('store: a saved quilt whose name is not text, or is blank, opens as Untitled quilt and saves under it', async () => {
-    await saveQuilt();
-    const { project } = await stored();
+    const { project } = await saveQuilt();
     try {
       for (const name of NOT_NAMES) {
         await putRecord({ ...project, name });

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const Y = Q.yardage, S0 = { seam: 0.25, width: 40, waste: 10, backingExtra: 4, bindingStrip: 2.5, copies: 1 }, S = (o) => ({ ...S0, ...o });
+  const Y = Q.yardage, S = fx.cuttingSettings;
   const row = (recipe, count, fabricId = 'A') => ({ fabricId, count, pieceIds: [], reversed: false,
     recipe: { kind: 'rect', key: 'k' + recipe.cutW + 'x' + recipe.cutH, piecesPerCut: 1, odd: false, ...recipe }, flags: { template: false, odd: false } });
   const plan = (rows, s = S()) => rows.map((r) => Y.planRow(r, s));
@@ -10,11 +10,8 @@
 
   // Rows as Q.cutPlan.rows makes them, for the buying units.
   const settings = Q.cutPlan.settings({}), noWaste = { ...settings, waste: 0 };
-  function rowOf(count, w, h = w) {
-    const shape = w === h ? fx.shape('square', { size: w }) : fx.shape('rectangle', { w, h });
-    const pieces = fx.many(count, () => fx.piece(shape, { fabricId: 'A' }));
-    return Q.cutPlan.rows(fx.state({ shapes: [shape], fabrics: [fx.fabric('A', 'A')], pieces }), settings).rows[0];
-  }
+  const rowOfShape = (shape, count) => Q.cutPlan.rows(fx.oneShape(shape, count), settings).rows[0];
+  const rowOf = (count, w, h = w) => rowOfShape(w === h ? fx.shape('square', { size: w }) : fx.shape('rectangle', { w, h }), count);
   const fq = (r, s = settings) => Y.planRow(r, s, 'fatQuarter');
   const fabricOf = (rows, s = settings, unit = 'fatQuarter') => Y.fabricAmounts(rows.map((r) => Y.planRow(r, s, unit)), s)[0];
   const amount = (rows, s = settings, unit = 'fatQuarter') => fabricOf(rows, s, unit).amount;
@@ -43,13 +40,15 @@
     assert.equal(Y.fabricAmounts(plan([row({ cutW: 4.5, cutH: 4.5 }, 80)]), S())[0].amount.value, 1.375); });                          // 10 strips × 4.5 = 45; 45 + 4.5 (10%) = 49.5; ÷ 36 = 1.375, exactly 1⅜
   test('yardage: one entry per fabric, in row order', () => assert.deepEqual(
     Y.fabricAmounts(plan([row({ cutW: 3.5, cutH: 3.5 }, 1, 'A'), row({ cutW: 2.5, cutH: 2.5 }, 1, 'B'), row({ cutW: 2.5, cutH: 2.5 }, 1, null)]), S()).map((f) => f.fabricId), ['A', 'B', null]));
-  test('yardage: the squaring allowance is the larger of the waste percentage and 2″, never both', () => {
-    const yards = (lengthUsed, waste) => Y.fabricAmounts([{ fabricId: 'A', lengthUsed, unit: 'yd', tooBig: false }], S({ waste }))[0].amount.value;
-    assert.equal(yards(10.5, 10), 0.375);                                 // 10.5 + 2 (10% is 1.05) = 12.5; ÷ 36 = 0.347
-    assert.equal(yards(123.25, 10), 3.875);                               // 123.25 + 12.325 = 135.575; ÷ 36 = 3.766
-    assert.equal(yards(30, 0), 1);                                        // 30 + 2 = 32; ÷ 36 = 0.889
-    assert.equal(yards(20, 10), 0.625);                                   // the tie, 2 either way: 22; ÷ 36 = 0.611
-    assert.equal(yards(60, 10), 1.875);                                   // 60 + 6 (more than 2) = 66; ÷ 36 = 1.833; both added would be 68, 2 yd
+  test.each('yardage: use the larger of waste or 2″ for squaring', [
+    { label: 'short cut', inches: 10.5, waste: 10, yards: 0.375 },
+    { label: 'long cut', inches: 123.25, waste: 10, yards: 3.875 },
+    { label: 'zero waste', inches: 30, waste: 0, yards: 1 },
+    { label: 'tie at 2″', inches: 20, waste: 10, yards: 0.625 },
+    { label: 'never add both allowances', inches: 60, waste: 10, yards: 1.875 },
+  ], ({ inches, waste, yards }) => {
+    const row = { fabricId: 'A', lengthUsed: inches, unit: 'yd', tooBig: false };
+    assert.equal(Y.fabricAmounts([row], S({ waste }))[0].amount.value, yards);
   });
 
   // ---------------------------------------------------------------- yardage on hand
@@ -363,26 +362,15 @@
   });
 
   // Strip sharing (C2)
-  // rowOfShape(shape, n) n pieces of one shape in fabric A as Q.cutPlan.rows makes their row; trianglesOf(type, n, size) that of n
-  // half-square ('hst') or quarter-square ('qst') triangles finishing size″. SHARING_CASES are the plan's hand-worked cases at
-  // 40″, each { rows, s, unit }; shared(c) a case's rows through planFabric, with the fabric's amount; layoutOf(row) its strips,
-  // length used and used width.
-  const rowOfShape = (shape, count) => Q.cutPlan.rows(fx.state({ shapes: [shape], fabrics: [fx.fabric('A', 'A')],
-    pieces: fx.many(count, () => fx.piece(shape, { fabricId: 'A' })) }), settings).rows[0];
+  // Use the same shape counts as the guide. Construct independent cut rows
+  // in the specified order so the yardage check never depends on guide sorting.
   const trianglesOf = (type, count, size) => rowOfShape(fx.shape(type, { size }), count);
   const byYard = (rows) => ({ rows, s: settings, unit: 'yd' });
-  const SHARING_CASES = {
-    A: () => byYard([rowOf(6, 12), rowOf(10, 2)]),
-    B: () => byYard([rowOf(6, 12), rowOf(10, 3)]),
-    C: () => byYard([rowOf(6, 12), rowOf(4, 2), rowOf(20, 1.5)]),
-    D: () => byYard([rowOf(6, 12), rowOf(16, 2), rowOf(6, 1.5)]),
-    E: () => byYard([rowOf(6, 12), rowOf(20, 2), rowOf(7, 1.5)]),
-    F: () => byYard([trianglesOf('hst', 36, 4), rowOf(36, 4, 2)]),
-    G: () => ({ rows: [rowOf(4, 6), rowOf(6, 3)], s: noWaste, unit: 'fatQuarter' }),
-    H: () => ({ rows: [rowOf(1, 18), rowOf(1, 5)], s: settings, unit: 'fatQuarter' }),
-    I: () => byYard([rowOf(2, 12), trianglesOf('hst', 8, 2)]),
-    K: () => byYard([rowOf(3, 12), rowOf(5, 2)]),
-  };
+  function sharingCase(name) {
+    const rows = fx.stripSharing[name].map(([type, params, count]) => rowOfShape(fx.shape(type, params), count));
+    if (name === 'G' || name === 'H') return { rows, s: name === 'G' ? noWaste : settings, unit: 'fatQuarter' };
+    return byYard(rows);
+  }
   function shared({ rows, s, unit }) {
     const planned = Y.planFabric(rows, s, unit);
     return { rows: planned, amount: Y.fabricAmounts(planned, s)[0].amount };
@@ -391,33 +379,33 @@
   const EPS = Q.cutPlan.tolerance;
 
   test('sharing: a full last strip counts as a full strip (case A)', () => {
-    const { rows: [big, small], amount } = shared(SHARING_CASES.A());
+    const { rows: [big, small], amount } = shared(sharingCase('A'));
     assert.deepEqual([layoutOf(big), big.takes], [[2, 25, null], undefined]);
     assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 2, perFullEnd: 5, cuts: 10, trimTo: null });
     assert.deepEqual([layoutOf(small), small.takes, small.gives], [[0, 0, null], { from: 0, cuts: 10, ends: 2 }, undefined]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 25, atLeast: false });   // 25 + 2.5 (10%) = 27.5; ÷ 36 = 0.76
-    assert.equal(shared({ ...SHARING_CASES.A(), s: noWaste }).amount.value, 0.75);             // 25 + 2 = 27; unshared 27.5 + 2 = 29.5, ⅞ yd
+    assert.equal(shared({ ...sharingCase('A'), s: noWaste }).amount.value, 0.75);             // 25 + 2 = 27; unshared 27.5 + 2 = 29.5, ⅞ yd
   });
   test('sharing: nothing to share when the cut does not fit (case B, guard)', () => {
-    const c = SHARING_CASES.B();                                          // what is left is 2½″ wide; the cut is 3½″ either way
+    const c = sharingCase('B');                                          // what is left is 2½″ wide; the cut is 3½″ either way
     assert.deepEqual(Y.planFabric(c.rows, c.s, c.unit), c.rows.map((r) => Y.planRow(r, c.s)));
   });
   test('sharing: a row takes from as few strips as it needs (case C)', () => {
-    const { rows: [big, middle, small], amount } = shared(SHARING_CASES.C());
+    const { rows: [big, middle, small], amount } = shared(sharingCase('C'));
     assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 5, cuts: 4, trimTo: null });
     assert.deepEqual([layoutOf(middle), middle.takes], [[0, 0, null], { from: 0, cuts: 4, ends: 1 }]);
     assert.deepEqual([layoutOf(small), small.takes, small.gives], [[1, 2, 40], undefined, undefined]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 27, atLeast: false });   // 27 + 2.7 = 29.7; ÷ 36 = 0.825; unshared 29.5, 1 yd
   });
   test('sharing: a row takes only when it saves a strip (case D)', () => {
-    const { rows: [big, passed, small], amount } = shared(SHARING_CASES.D());
+    const { rows: [big, passed, small], amount } = shared(sharingCase('D'));
     assert.deepEqual([layoutOf(passed), passed.takes], [[1, 2.5, 40], undefined], 'sixteen 2½″ squares keep their strip after taking ten');
     assert.deepEqual(big.gives, { to: 2, name: 'square', cutW: 2, cutH: 2, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 6, cuts: 6, trimTo: null });
     assert.deepEqual([layoutOf(small), small.takes], [[0, 0, null], { from: 0, cuts: 6, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 27.5, atLeast: false });   // unshared 29.5, 1 yd
   });
   test('sharing: a row that took gives from the strips it has left (case E)', () => {
-    const { rows: [big, middle, small], amount } = shared(SHARING_CASES.E());
+    const { rows: [big, middle, small], amount } = shared(sharingCase('E'));
     assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 2, perFullEnd: 5, cuts: 10, trimTo: null });
     assert.deepEqual([layoutOf(middle), middle.takes], [[1, 2.5, null], { from: 0, cuts: 10, ends: 2 }]);
     assert.deepEqual(middle.gives, { to: 2, name: 'square', cutW: 2, cutH: 2, endW: 0, endH: 2.5, lastEnd: 7, lastEndW: 15, fullEnds: 0, perFullEnd: 0, cuts: 7, trimTo: 2 });
@@ -425,39 +413,39 @@
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 27.5, atLeast: false });   // unshared 32, 1 yd
   });
   test('sharing: a rectangle is turned in what is left when that way takes more (case F, Churn Dash navy)', () => {
-    const { rows: [triangles, rectangles], amount } = shared(SHARING_CASES.F());
+    const { rows: [triangles, rectangles], amount } = shared(sharingCase('F'));
     assert.deepEqual(layoutOf(triangles), [3, 14.625, null]);
     assert.deepEqual(triangles.gives, { to: 1, name: 'rectangle', cutW: 2.5, cutH: 4.5, endW: 1, endH: 4.875, lastEnd: 12, lastEndW: 30.25, fullEnds: 0, perFullEnd: 0, cuts: 12, trimTo: 4.5 });
     assert.deepEqual([layoutOf(rectangles), rectangles.takes, rectangles.cuts, rectangles.perStrip], [[3, 7.5, null], { from: 0, cuts: 12, ends: 1 }, 36, 8]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.75, usedInches: 22.125, atLeast: false });   // 22.125 × 1.1 = 24.34; ÷ 36 = 0.68; unshared 27⅛″, ⅞ yd
   });
   test('sharing: what is left is trimmed only with one row of cuts across', () => {
-    assert.equal(shared(SHARING_CASES.F()).rows[0].gives.trimTo, 4.5);   // 4⅞″ holds one 4½″ row
+    assert.equal(shared(sharingCase('F')).rows[0].gives.trimTo, 4.5);   // 4⅞″ holds one 4½″ row
     const sawtoothCream = shared(byYard([trianglesOf('qst', 36, 6), rowOf(36, 3)])).rows[0];   // 7¼″ strips holding two 3½″ rows
     assert.deepEqual([sawtoothCream.gives.cuts, sawtoothCream.gives.endH, sawtoothCream.gives.trimTo], [8, 7.25, null]);
   });
   test('sharing: a fat-quarter fabric shares its strips (case G)', () => {
-    const { rows: [big, small], amount } = shared(SHARING_CASES.G());
+    const { rows: [big, small], amount } = shared(sharingCase('G'));
     assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 3.5, cutH: 3.5, endW: 0.5, endH: 6.5, lastEnd: 3, lastEndW: 13.5, fullEnds: 0, perFullEnd: 0, cuts: 3, trimTo: 3.5 });
     assert.deepEqual([layoutOf(small), small.takes], [[1, 3.5, 10.5], { from: 0, cuts: 3, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'fatQuarter', value: 1, usedInches: 16.5, atLeast: false });   // 13 + 3½ fits one fat quarter's 17½″; unshared 20″, 2
-    assert.equal(shared({ ...SHARING_CASES.G(), s: settings }).amount.value, 2);                    // 16.5 × 1.1 = 18.15 > 17½
+    assert.equal(shared({ ...sharingCase('G'), s: settings }).amount.value, 2);                    // 16.5 × 1.1 = 18.15 > 17½
   });
   test('sharing: a fat-quarter fabric fallen back to the yard shares by the yard (case H)', () => {
-    const { rows: [big, small], amount } = shared(SHARING_CASES.H());
+    const { rows: [big, small], amount } = shared(sharingCase('H'));
     assert.deepEqual([big.unit, big.unitMiss, layoutOf(big)], ['yd', true, [1, 18.5, null]]);
     assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 5.5, cutH: 5.5, endW: 3, endH: 18.5, lastEnd: 1, lastEndW: 21.5, fullEnds: 0, perFullEnd: 0, cuts: 1, trimTo: null });
     assert.deepEqual([layoutOf(small), small.takes], [[0, 0, null], { from: 0, cuts: 1, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.625, usedInches: 18.5, atLeast: false });   // 18.5 + 2 = 20.5; ÷ 36 = 0.57
   });
   test('sharing: a row of squares cut into triangles takes them as squares (case I)', () => {
-    const { rows: [big, triangles], amount } = shared(SHARING_CASES.I());
+    const { rows: [big, triangles], amount } = shared(sharingCase('I'));
     assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.875, cutH: 2.875, endW: 2.5, endH: 12.5, lastEnd: 4, lastEndW: 15, fullEnds: 0, perFullEnd: 0, cuts: 4, trimTo: null });
     assert.deepEqual([triangles.recipe.name, layoutOf(triangles), triangles.takes], ['triangle', [0, 0, null], { from: 0, cuts: 4, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.5, usedInches: 12.5, atLeast: false });     // unshared 15⅜″, ½ yd as well
   });
   test('sharing: one full strip gives (case K)', () => {
-    const { rows: [big, small], amount } = shared(SHARING_CASES.K());
+    const { rows: [big, small], amount } = shared(sharingCase('K'));
     assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 5, cuts: 5, trimTo: null });
     assert.deepEqual([layoutOf(small), small.takes], [[0, 0, null], { from: 0, cuts: 5, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.5, usedInches: 12.5, atLeast: false });
@@ -486,7 +474,7 @@
     for (const unit of ['charm', 'layerCake']) assert.deepEqual(Y.planFabric(OWN_SQUARES, settings, unit), today(OWN_SQUARES, unit), unit);
   });
   test('sharing: shareStrips leaves its input as it was', () => {
-    const planned = SHARING_CASES.A().rows.map((r) => Y.planRow(r, settings)), before = JSON.stringify(planned);
+    const planned = sharingCase('A').rows.map((r) => Y.planRow(r, settings)), before = JSON.stringify(planned);
     const after = Y.shareStrips(planned);
     assert.equal(JSON.stringify(planned), before);
     assert.ok(after[0].gives, 'it shares');
@@ -575,12 +563,13 @@
     }
     return problems;
   }
-  test('sharing: the strips and their cuts lie on the fabric without overlapping', () => {
-    for (const [name, make] of Object.entries(SHARING_CASES)) {
-      const rows = shared(make()).rows;
-      assert.equal(rows.some((r) => r.gives), name !== 'B', 'case ' + name + ' shares');
-      assert.deepEqual(layoutProblems(rows), [], 'case ' + name);
-    }
+  test.each('sharing: cuts fit on the fabric without overlap',
+    Object.keys(fx.stripSharing).map((label) => ({ label })), ({ label }) => {
+      const rows = shared(sharingCase(label)).rows;
+      assert.equal(rows.some((r) => r.gives), label !== 'B');
+      assert.deepEqual(layoutProblems(rows), []);
+    });
+  test('sharing: generated mixes fit on the fabric without overlap', () => {
     const random = seeded(9);
     for (let i = 0; i < 50; i++) {
       const s = { ...settings, width: pick(random, [40, 42, 44]) };
@@ -605,9 +594,9 @@
 
   // One home for a row's own cuts (C3 review): what is left of a row's strips and the guide's strip picture read one rule.
   test('sharing: a row\'s own cuts and its last strip\'s cuts have one rule, which what is left of its strips follows', () => {
-    const [giver, middle] = shared(SHARING_CASES.E()).rows;
+    const [giver, middle] = shared(sharingCase('E')).rows;
     assert.deepEqual([giver, middle].map((r) => [Y.ownCuts(r), Y.cutsInLastStrip(r)]), [[6, 3], [10, 10]], 'a giver; a row that took 10 of its 20');
-    const [f] = shared(SHARING_CASES.F()).rows;
+    const [f] = shared(sharingCase('F')).rows;
     assert.deepEqual([Y.ownCuts(f), Y.cutsInLastStrip(f)], [18, 2]);
     assert.equal(f.gives.lastEndW, f.width - Y.cutsInLastStrip(f) * Y.alongStrip(f), 'the last strip\'s width left');
     assert.equal(middle.gives.lastEndW, middle.width - Y.cutsInLastStrip(middle) * Y.alongStrip(middle), 'a row that took');

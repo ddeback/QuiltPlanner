@@ -1,0 +1,287 @@
+/* Shared store and record-repair fixtures. Each fresh() starts a separate in-memory database. */
+(function () {
+  'use strict';
+
+  const store = () => Q.store;
+  const S = () => Q.store.state;
+  const options = window.QUILT_STORE_OPTIONS;
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const UNREADABLE = 'This file holds a piece, shape or fabric that cannot be read.';
+  const colourFabric = () => ({ id: 'f1', name: 'Plain', kind: 'color', color: '#123456' });
+  const NO_REPAIRS = Q.store.NO_REPAIRS;
+  const repairs = (counts) => ({ ...NO_REPAIRS, ...counts });
+  const sq = () => fx.shape('square', { size: 3 }, 'sq');
+  const zigzag = (count) => Array.from({ length: count }, (_, i) => [i, i % 2]);
+
+  // A stalled save should fail only its own test.
+  async function withTimeout(fn) {
+    let timer;
+    const limit = new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('timed out after 1 s')), 1000);
+    });
+    try {
+      return await Promise.race([fn(), limit]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const storeTest = (name, fn) => test(name, () => withTimeout(fn));
+  storeTest.each = (name, rows, fn) => test.each(name, rows, (row) => withTimeout(() => fn(row)));
+
+  let memory;
+  const db = () => memory;
+  async function resetDatabase() {
+    await store().closeDatabase();
+    memory = memoryIndexedDB();
+    options.indexedDB = memory;
+  }
+
+  // An empty database, a new quilt with the default library, no history and a completed save.
+  async function fresh() {
+    await resetDatabase();
+    store().newProject(false);
+    await store().saveNow();
+  }
+
+  // Enough of IndexedDB for the store: named databases at a version, with object stores, put/get/getAll/delete/clear,
+  // and transactions that commit in a microtask. Record read-write transactions in the order they start,
+  // across all connections. Each connection refuses transactions once closed.
+  // A transaction copies the rows when it is created, so a read made before an earlier write's commit sees the old rows.
+  // An open at a higher version than the database's (a new database is at 0) runs onupgradeneeded first, where
+  // objectStoreNames lists the stores and createObjectStore refuses one that exists with a ConstraintError, which fails
+  // the open and leaves the version; an open at a lower version fails with a VersionError; one with no version opens
+  // the database as it is.
+  function memoryIndexedDB() {
+    const databases = new Map(); // name -> { version, stores: Map(storeName -> { keyPath, rows: Map }) }
+    const connections = [], transactions = [];
+    let failWriteOn = null;
+    function connect(stores) {
+      const connection = {
+        closed: false,
+        objectStoreNames: { contains: (name) => stores.has(name) },
+        createObjectStore(name, { keyPath } = {}) {
+          if (stores.has(name)) throw new DOMException(`An object store named ${name} already exists.`, 'ConstraintError');
+          stores.set(name, { keyPath, rows: new Map() });
+        },
+        transaction(names, mode) {
+          if (connection.closed) throw new DOMException('The database connection is closing.', 'InvalidStateError');
+          const list = [].concat(names);
+          if (mode === 'readwrite') transactions.push(list);
+          const staged = new Map(list.map((n) => [n, new Map(stores.get(n).rows)]));
+          const t = { error: null, abort() {} };
+          t.objectStore = (name) => {
+            const { keyPath } = stores.get(name);
+            const rows = staged.get(name);
+            const request = (result) => ({ result });
+            const writable = () => {
+              if (mode !== 'readwrite') throw new DOMException('The transaction is read-only.', 'ReadOnlyError');
+            };
+            return {
+              put(value, key) {
+                writable();
+                rows.set(keyPath ? value[keyPath] : key, structuredClone(value));
+                return request(undefined);
+              },
+              delete(key) {
+                writable();
+                rows.delete(key);
+                return request(undefined);
+              },
+              clear() {
+                writable();
+                rows.clear();
+                return request(undefined);
+              },
+              get: (key) => request(rows.has(key) ? structuredClone(rows.get(key)) : undefined),
+              getAll: () => request([...rows.values()].map((v) => structuredClone(v))),
+            };
+          };
+          queueMicrotask(() => {
+            if (mode === 'readwrite' && failWriteOn && failWriteOn(list)) {
+              t.error = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+              t.onabort();
+              return;
+            }
+            for (const [name, rows] of staged) stores.get(name).rows = rows;
+            t.oncomplete();
+          });
+          return t;
+        },
+        close() {
+          connection.closed = true;
+        },
+      };
+      connections.push(connection);
+      return connection;
+    }
+    function upgraded(database, version, req) {
+      const was = database.version;
+      database.version = version;
+      try {
+        if (req.onupgradeneeded) req.onupgradeneeded();
+        return true;
+      } catch (error) {
+        database.version = was;
+        req.error = error;
+        if (req.onerror) req.onerror();
+        return false;
+      }
+    }
+    return {
+      connections, transactions,
+      open(name, version) {
+        const req = {};
+        queueMicrotask(() => {
+          if (!databases.has(name)) databases.set(name, { version: 0, stores: new Map() });
+          const database = databases.get(name);
+          const wanted = version === undefined ? Math.max(database.version, 1) : version;
+          if (wanted < database.version) {
+            req.error = new DOMException('The requested version is less than the existing version.', 'VersionError');
+            if (req.onerror) req.onerror();
+            return;
+          }
+          req.result = connect(database.stores);
+          if (wanted > database.version && !upgraded(database, wanted, req)) return;
+          req.onsuccess();
+        });
+        return req;
+      },
+      databaseNames: () => [...databases.keys()],
+      versionOf: (name) => databases.get(name).version,
+      setFailWriteOn(fn) {
+        failWriteOn = fn;
+      },
+    };
+  }
+
+  async function withIndexedDB(factory, fn) {
+    await store().closeDatabase();
+    options.indexedDB = factory;
+    try {
+      await fn();
+    } finally {
+      options.indexedDB = memory;
+      await store().closeDatabase();
+    }
+  }
+
+  // The project record and the fabric records a database holds, read past the store.
+  function stored(factory = memory) {
+    return new Promise((resolve) => {
+      const opening = factory.open(options.dbName);
+      opening.onsuccess = () => {
+        const t = opening.result.transaction(['kv', 'fabrics'], 'readonly');
+        const project = t.objectStore('kv').get('project');
+        const fabrics = t.objectStore('fabrics').getAll();
+        t.oncomplete = () => resolve({ project: project.result, fabrics: fabrics.result });
+      };
+    });
+  }
+
+  // Let the memory database commit in microtasks, without a timer or a forced save.
+  // Keep transaction boundaries so two separate writes cannot pass an atomicity check.
+  async function writesDuring(edit) {
+    const before = memory.transactions.length;
+    const result = await edit();
+    const written = await stored();
+    return { result, written, transactions: memory.transactions.slice(before) };
+  }
+
+  // Writes one row into a store of the in-memory database, past the store module and its repairs.
+  function putRow(storeName, value, key) {
+    return new Promise((resolve) => {
+      const opening = memory.open(options.dbName);
+      opening.onsuccess = () => {
+        const t = opening.result.transaction(storeName, 'readwrite');
+        t.objectStore(storeName).put(value, key);
+        t.oncomplete = resolve;
+      };
+    });
+  }
+  // Replaces the project record, or adds a fabric record.
+  const putRecord = (project) => putRow('kv', project, 'project');
+  const putFabricRecord = (fabric) => putRow('fabrics', fabric);
+
+  // Saves the quilt, then gives its record's centre the fields of `centre`, past the store, as a hand edit or a damaged
+  // disk might leave it; the drawing order is the centre's pieces in their order.
+  async function saveCentre(centre) {
+    await store().saveNow();
+    const { project } = await stored();
+    const merged = { ...project.layout.centre, ...centre };
+    await putRecord({ ...project, layout: { ...project.layout, centre: merged }, order: merged.pieces.map((p) => p.id) });
+  }
+
+  // A record's centre with `pieces` for its pieces: the damage a test writes past the store.
+  const withCentrePieces = (record, pieces) => ({ ...record, layout: { ...record.layout, centre: { ...record.layout.centre, pieces } } });
+
+  const projectFile = (quilt = {}, pieces = []) => {
+    const hasW = Object.prototype.hasOwnProperty.call(quilt, 'width');
+    const hasH = Object.prototype.hasOwnProperty.call(quilt, 'height');
+    const { width, height, ...rest } = quilt;
+    const loose = Array.isArray(pieces) ? pieces : [];
+    const order = loose.filter((p) => p && typeof p.id === 'string').map((p) => p.id);
+    return JSON.stringify({
+      app: 'quilt-designer', version: 2, name: 'File', quilt: rest, locked: false,
+      shapes: [], fabrics: [], blocks: [],
+      layout: { centre: { width: hasW ? width : 36, height: hasH ? height : 36, pieces: loose, grids: [] }, borders: [] },
+      order,
+    });
+  };
+
+  // A quilt with exactly these shapes and pieces and no history.
+  async function openQuilt(quilt, shapes, pieces, fabrics = []) {
+    await fresh();
+    store().importProjectFile(JSON.stringify(fx.v2File({ name: 'T', quilt, shapes, fabrics, pieces })));
+  }
+
+  // The quilt's tree with `edit(tree)` run on a deep copy of it: the tree a change carries.
+  function treeEdited(edit) {
+    const tree = JSON.parse(JSON.stringify({ blocks: S().blocks, layout: S().layout, order: S().order }));
+    edit(tree);
+    return tree;
+  }
+  // Applies the tree treeEdited(edit) gives, with the change's other fields in `more`, as one undo step.
+  const applyTree = (edit, more = {}) => Q.quiltEdits.applyChange(Q.quiltEdits.changeWith(S(), { tree: treeEdited(edit), ...more }));
+
+  // A piece of the first shape at (0, 0), added to the centre and the drawing order as one undo step.
+  function addPiece(fabricId) {
+    const piece = { id: store().uid('pc'), shapeId: S().shapes[0].id, x: 0, y: 0, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} };
+    applyTree((tree) => {
+      tree.layout.centre.pieces.push(piece);
+      tree.order.push(piece.id);
+    });
+    return piece;
+  }
+
+  // A saved quilt with its own name, a piece and an added fabric; resolves with what the database holds.
+  async function saveQuilt() {
+    await fresh();
+    S().name = 'Saved quilt';
+    store().addFabric({ name: 'Saved', kind: 'color', color: '#123456' });
+    addPiece(null);
+    await store().saveNow();
+    return stored();
+  }
+
+  // A fabric write and a project write: one fabric and one piece added, then saveNow().
+  function changeAndSave() {
+    store().addFabric({ name: 'Later', kind: 'color', color: '#654321' });
+    addPiece(null);
+    return store().saveNow();
+  }
+
+  // A saved quilt whose project record damage(record) then replaces; resolves with what the database holds.
+  async function saveDamagedRecord(damage) {
+    const { project } = await saveQuilt();
+    await putRecord(damage({ ...project }));
+    return stored();
+  }
+
+  window.QTestStore = {
+    store, S, storeTest, fresh, openQuilt, projectFile, applyTree, addPiece,
+    db, memoryIndexedDB, resetDatabase, withIndexedDB, stored, writesDuring,
+    putRecord, putFabricRecord, saveCentre, saveQuilt, saveDamagedRecord, changeAndSave,
+    PNG, UNREADABLE, NO_REPAIRS, repairs, withCentrePieces, sq, zigzag, colourFabric,
+  };
+})();

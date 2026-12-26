@@ -5,21 +5,15 @@
   const { combine, mixed, storedCount } = Q.mixedGrids;
   const { assignFabric, clipboardOf, paste, unlinkPieces } = Q.quiltEdits;
   const { uid } = Q.store;
-  const sampler = () => Q.blockLayouts.sampler(Q.blockLibrary.samples()).state;
+  const { sampler, cloth, applyBlockEdit: applied } = fx;
   const framed = (withSashing) => Q.blockLayouts.framedSampler(sampler(), withSashing);
   const file = (state) => JSON.parse(Q.store.exportProjectFile(state));
   const grids = (state) => state.layout.centre.grids;
   const grid = (state) => grids(state)[0];
   const ids = (state, cell) => state.pieces.filter((p) => p.origin.cell === cell).map((p) => p.id);
-  const cloth = (state, name) => state.fabrics.find((f) => f.name === name).id;
   const drawing = (state) => state.pieces.map((p) =>
     [p.id, p.block?.id, p.block?.part, p.shapeId, p.x, p.y, p.rotation, p.flipX, p.flipY, p.scale, p.fabricId, p.fill]);
   const names = (state) => grid(state).cells.map((c) => state.blocks.find((b) => b.id === (c.block || grid(state).block)).name);
-  const applied = (state, change) => {
-    assert.ok(change.ok, change.message);
-    return { ...fx.applied(state, change), fabrics: state.fabrics.concat(change.fabrics || []) };
-  };
-
   test('mixed grids: join by position even when the saved grids are shuffled, preserving hand turns and mirrors', () => {
     const data = file(sampler()), source = grids(data);
     source[1].cells[0].copy = { rotation: 90, flipX: -1, flipY: 1 };
@@ -41,6 +35,7 @@
       (gs) => { gs[0].left = gs[1].left; },
       (gs) => { gs[0].top += 0.25; },
       (gs, state) => { state.blocks[1].width = 10; },
+      (gs, state) => { state.blocks[1].height += 0.000001; },
       (gs) => { gs[0].arrangement = 'onPoint'; },
     ]) {
       const state = sampler();
@@ -48,6 +43,28 @@
       assert.equal(combine(state), null);
       assert.equal(Q.borders.addSashing(state, { width: 2 }, uid).ok, false);
     }
+  });
+
+  test('mixed grids: resize back to 12″, join with another 12″ design and keep the links through sashing and reopening', () => {
+    const samples = Q.blockLibrary.samples(), nine = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
+    const card = samples.find((e) => e.slug === 'card-trick');
+    const resize = (state, width) => applied(state, Q.resizeDesign.resize(state, width));
+    const back = resize(resize(nine, 11.75), 12);
+    const pair = applied(back, paste(back, card.clipboard, { corner: [12, 0] }, uid));
+    const joined = combine(pair);
+    assert.deepEqual(names(joined), ['Nine Patch', 'Card Trick']);
+    assert.deepEqual(drawing(joined), drawing(pair));
+    const reopen = (state, gap) => {
+      const data = file(state), opened = fx.viewFile(data);
+      assert.deepEqual([opened.quilt.width, opened.quilt.height], [24 + gap, 12]);
+      assert.near(grids(data)[1].left, 12 + gap);
+      assert.deepEqual(opened.layout, state.layout);
+      assert.deepEqual(opened.pieces, state.pieces);
+      return opened;
+    };
+    reopen(joined, 0);
+    const sashed = reopen(applied(pair, Q.borders.addSashing(pair, { width: 2, fabricId: null }, uid)), 2);
+    reopen(applied(sashed, Q.borders.changeSashing(sashed, grid(sashed).id, { width: 1 }, uid)), 1);
   });
 
   test('mixed grids: keep a loose overlay where it is and refuse to spread the blocks under it', () => {
@@ -107,8 +124,10 @@
     assert.deepEqual(fx.viewFile(data).layout, state.layout);
     for (const [label, change, count, patches] of [
       ['moved', (f, g) => { g.top += 0.001; }, 2, 179],
+      ['small move', (f, g) => { g.left += 0.000001; }, 2, 179],
       ['old serial id', (f, g) => { g.id = 'grd_member_99'; }, 2, 179],
       ['different size', (f, g) => { f.blocks.find((b) => b.id === g.block).height = 13; }, 2, 179],
+      ['small resize', (f, g) => { f.blocks.find((b) => b.id === g.block).width += 0.000001; }, 2, 179],
       ['occupied', (f) => { grid(f).cells[1] = { plain: { id: 'extra' } }; }, 2, 180],
       ['two members in one place', (f, g) => { grids(f)[2].left = g.left; }, 3, 179],
     ]) {

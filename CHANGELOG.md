@@ -10,7 +10,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Added
 
 - Block library with 12 sample blocks, cutting lists, suggested positions, local saved blocks and import from a second quilt.
-- A mixed sampler and two Tumbling Cubes quilts with printable sewing diagrams. Both cube designs start with square cuts and sew in straight rows.
+- A mixed sampler and a Tumbling Cubes quilt with printable sewing diagrams. The cube illusion uses half-square triangles and plain squares in straight rows.
 - Join equal-size linked blocks in one grid, with optional sashing and cornerstones. Copies of each design keep their links. Older Format 2 readers see the component grids.
 - Download the [44″ or 48″ sampler](examples/SAMPLER-48.md) with a 4″ border. The 48″ version adds 2″ sashing and cornerstones.
 - Fabric requirements pair swatches with quantities and uses. Printed guides repeat the triangle method and label cuts to match their destinations. Supporting browsers number the pages.
@@ -21,7 +21,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Resize and the cutting guide warn when rounded cuts make adjoining straight edges different lengths after sewing.
 - Repeat and Change blocks warn about overlap before placing blocks. The guide accounts for overlapping rectangles when checking for gaps.
 
+### Changed
+
+- Grouped browser tests by task and shared the setup for repeated cases. The sample production suite cross-checks cuts, strips, purchases, assembly and finishing across sizes and seams.
+- Retired the all-square pixel interpretation from the block library and example downloads. Saved quilts remain editable. The traditional diamond sample and the half-square triangle example remain available.
+
 ### Fixed
+
+- Compare rounded cuts against the planned span even when adjacent rows match. Use the sewn size for a verified uniform grid, including finishing supplies.
+- Preserve the assembly rows of resized mixed samplers while rejecting actual holes, unreadable patches and overlaps.
+- Let blocks with only floating-point differences in size share a grid, including after saving and reopening.
+- Preserve empty margins of linked blocks during paste, duplication and placement suggestions.
+- Preview cuts and unfinished sizes in the block library with the open quilt’s seam allowance and distinguish the download defaults.
+- Use the fabric key to distinguish identically named fabrics in sashing, cornerstones and borders.
+- Start saving standalone fabric edits immediately so a quick reload keeps new solids, renamed fabrics and uploaded prints.
+- Show precise trim targets for resized patches, square up pressed triangle units and mark Y-seams at the seam-line intersections.
 
 - A paste with missing dependencies now leaves the destination unchanged. Conflicting shape, fabric and block IDs no longer cause partial transfers or substitute a different print.
 - Edits publish the library and layout together and save both in one browser transaction. Undo and redo preserve the original print even when another image reuses its ID.

@@ -12,14 +12,13 @@ lists the geese as rectangles. Sew first, trim to size cuts Churn Dash's squares
 it opens with the list reading it. A goose selected, the side panel says what it is sewn from, and with nothing selected
 its amounts are sewing first's."""
 
-from sections.controls import LOCKED_IS, close_guide
-from sections.guide_buy import GUIDE_SETTLED
+from guide import BINDING_LIST, TICK_SAVED, close_guide, open_guide
+from page_state import HELP_CLOSED, HELP_OPEN, LOCKED_IS
 from sections.sample import BY_FILE, CHURN_DASH, NINE_PATCH, empty_quilt, lay
 
 NAME = "guide_sew"
 PHONE = False
 
-BINDING_LIST = "#cg-binding-fabric"
 CUT, SEW, TRIM = "cut", "sew", "sewAndTrim"
 TWO, FOUR, EIGHT, ONE = "twoAtATime", "fourAtATime", "eightAtATime", "oneAtATime"
 FLIP = "stitchAndFlip"
@@ -81,13 +80,10 @@ SEWN_TICK_KEY = """() => { const box = [...document.querySelectorAll('#cutting-p
   return box ? box.dataset.row : null; }"""
 TICK_SHOWN = """(key) => { const box = [...document.querySelectorAll('#cutting-page input.cg-tick')].find((b) => b.dataset.row === key);
   return !!box && box.checked; }"""
-TICK_SAVED = "([key, count]) => (Q.store.state.quilt.cutDone || {})[key] === count"
 # Tips' quilting words: whether triangle square is one, what it means, and what spare means.
 TIPS_WORDS = """() => { const dts = [...document.querySelectorAll('#help-dialog dl.words dt')];
   const meaning = (term) => { const dt = dts.find((d) => d.textContent.trim() === term); return dt ? dt.nextElementSibling.textContent : null; };
   return { terms: dts.map((dt) => dt.textContent.trim()), square: meaning('triangle square'), spare: meaning('spare') }; }"""
-HELP_OPEN = "() => document.querySelector('#help-dialog').open"
-HELP_CLOSED = "() => !document.querySelector('#help-dialog').open"
 
 
 # Sew first in a sewn row's detail, on screen a button known by its row's key (data-see); and whether the section's
@@ -111,7 +107,7 @@ PRINTED_SEE = """() => { const area = document.querySelector('#print-area');
 # Eight at a time (D1.6).
 OHIO_STAR = BY_FILE["ohio-star"]
 CREAM_EIGHT_ROW = "5 squares, cut 9¾″, for 40 triangle squares with B Navy, 4 spare (finish 4″)"
-EIGHT_STEP = "Cut the square in half across and down, then on both lines, and press open: 8 triangle squares, each 4½″ with its seam allowance."
+EIGHT_STEP = "Cut the square in half across and down, then on both lines, and press open: 8 triangle squares. Square up each unit to 4½″, with the ruler's 45° line on the seam."
 # The Sew first section's step texts and closing line, as the quilter reads them.
 SECTION_WORDS = """() => { const text = (el) => el.textContent.replace(/\\s+/g, ' ').trim(), group = document.querySelector('#cutting-page .cg-sew-group');
   return group && { heading: text(group.querySelector('h3')), steps: [...group.querySelectorAll('li')].map(text), closing: text(group.querySelector('p')) }; }"""
@@ -161,11 +157,6 @@ ONE_LEAD = "Sewing first changes these amounts: A Cream 1¼ yd (1 yd cutting fir
 ONE_SHOWN = "() => { const h = document.querySelector('#cutting-page .cg-sew-group h3'); return !!h && h.textContent.includes('one at a time'); }"
 
 
-def open_guide(run):
-    run.click("#btn-cutting")
-    run.wait_until(GUIDE_SETTLED)
-
-
 def list_facts(run, kind):
     return run.js(FACTS, LISTS[kind][0])
 
@@ -181,6 +172,13 @@ def choose(run, kind, value):
     run.page.locator(selector).select_option(value)
     run.wait_until("([kind, value, byDefault]) => (Q.store.state.quilt.sewing || {})[kind] === (value === byDefault ? undefined : value)",
                    arg=[kind, value, by_default])
+
+
+def switch_to_sample(run, sample):
+    """Change the sample without resetting the sewing choices."""
+    empty_quilt(run)
+    lay(run, sample)
+    open_guide(run)
 
 
 def close_and_empty(run):
@@ -236,9 +234,7 @@ def choosing_writes_the_choice(run):
 
 def sewing_choice_survives_reload(run):
     """The saved quilt opens with the choice: the list reads Sew first, the other kind's choice is still held."""
-    saved = run.js("() => Q.store.saveNow()")
-    run.page.close()
-    run.open_app()
+    saved = run.save_and_reopen()
     open_guide(run)
     facts = list_facts(run, TRIANGLES)
     run.check("guide_sew: the Triangles choice survives a reload",
@@ -428,9 +424,7 @@ def triangle_squares_list(run):
               visible and facts["label"] == "Triangle squares" and facts["after"] == LISTS[TRIANGLES][0] and facts["value"] == TWO
               and facts["options"] == [[TWO, "Two at a time"], [FOUR, "Four at a time (bias edges)"], [EIGHT, "Eight at a time"], [ONE, "One at a time"]] and facts["saved"] == {"triangles": SEW}
               and not under_cut, facts=facts, visible=visible, under_cut=under_cut)
-    empty_quilt(run)
-    lay(run, OHIO_STAR)
-    open_guide(run)
+    switch_to_sample(run, OHIO_STAR)
     ohio = list_facts(run, SQUARES)
     ohio_shown = shown(run, SQUARES)
     close_guide(run)
@@ -442,9 +436,7 @@ def eight_at_a_time_reaches_the_guide(run):
     """Eight at a time chosen for Churn Dash: the choice is written, the Cream row reads 5 squares 9¾″ for 40 triangle
     squares with 4 spare, the section's steps and closing line are eight at a time's, and the amounts are as before. Cut
     from squares keeps the choice, and Sew first brings it back on the list."""
-    empty_quilt(run)
-    lay(run, CHURN_DASH)
-    open_guide(run)
+    switch_to_sample(run, CHURN_DASH)
     before = run.js(GUIDE_READ, "#cutting-page")
     choose(run, SQUARES, EIGHT)
     run.wait_until("() => !!document.querySelector('#cutting-page .cg-sew') && document.querySelector('#cutting-page .cg-sew-group h3').textContent.includes('eight at a time')")
@@ -475,9 +467,7 @@ def flying_geese_list(run):
     """Sawtooth Star under Sew first holds flying geese: the Flying geese list shows after the Triangle squares setting,
     reading Four at a time, with Four at a time and Stitch and flip to choose. Stitch and flip lists the Cream geese as
     rectangles. Churn Dash, which holds no flying goose, has the list hidden."""
-    empty_quilt(run)
-    lay(run, SAWTOOTH_STAR)
-    open_guide(run)
+    switch_to_sample(run, SAWTOOTH_STAR)
     facts = list_facts(run, GEESE)
     visible = shown(run, GEESE)
     before = run.js(GUIDE_READ, "#cutting-page")
@@ -493,9 +483,7 @@ def flying_geese_list(run):
               and flipped and CREAM_FLIP_ROW in after["mains"] and CREAM_FOUR_ROW not in after["mains"]
               and written["value"] == FLIP and written["saved"] == {"triangles": SEW, "triangleSquares": EIGHT, "flyingGeese": FLIP},
               facts=facts, visible=visible, before=before["mains"], after=after["mains"], written=written)
-    empty_quilt(run)
-    lay(run, CHURN_DASH)
-    open_guide(run)
+    switch_to_sample(run, CHURN_DASH)
     churn = list_facts(run, GEESE)
     churn_shown = shown(run, GEESE)
     close_guide(run)
@@ -527,9 +515,7 @@ def saved_trim_shows_on_list(run):
     """A quilt saved with Sew first, trim to size opens with the Triangles list showing it (not a blank list), and its
     rows cut to trim."""
     run.js("() => Q.store.setGuideState({ sewing: { triangles: 'sewAndTrim' } })")
-    saved = run.js("() => Q.store.saveNow()")
-    run.page.close()
-    run.open_app()
+    saved = run.save_and_reopen()
     open_guide(run)
     reopened = list_facts(run, TRIANGLES)
     shows = run.js(LIST_SHOWS, LISTS[TRIANGLES][0])
@@ -564,9 +550,7 @@ def one_at_a_time_reaches_the_guide(run):
     says which amounts change."""
     name = ("guide_sew: One at a time is written, lists 36 Cream squares 4½″ for 36 triangle squares, gives the section's one at a time "
             "steps and closing line, and says Cream and Navy take more")
-    empty_quilt(run)
-    lay(run, CHURN_DASH)
-    open_guide(run)
+    switch_to_sample(run, CHURN_DASH)
     offered = [value for value, _ in list_facts(run, SQUARES)["options"]]
     if ONE not in offered:
         close_guide(run)

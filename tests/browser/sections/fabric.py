@@ -3,12 +3,15 @@
 Four 3″ squares in a row, f0 to f3. f0 and f1 are in the print: f0 with its print placed, f1 from an old file with
 no placement at all. f2 and f3 are in White, with an empty placement. The library: White, Red, the print.
 """
+
 import base64
 
 from common import SHEET_SETTLED
+from guide import GUIDE_CLOSED
+from page_state import (CAN_UNDO, CLEAR_TOAST, LOCKED_IS, NOTHING_FOCUSED, SELECTION_SIZE_IS, SET_SELECTION,
+                        TOAST_IS)
 from sections.editing import PIECES, check_one_undo, press
-from sections.shapes import CLOSE_HANDLED, IS_SHOWN, LOCKED_IS, NOTE_CLOSE, TOAST_IS
-from sections.editing import SOMETHING_TO_UNDO
+from sections.shapes import CLOSE_HANDLED, IS_SHOWN, NOTE_CLOSE
 
 NAME = "fabric"
 
@@ -77,8 +80,8 @@ LAID_OUT_AT = """([width, phone]) => innerWidth === width
 def start_fabric(run, selection):
     run.js(FABRIC_PROJECT)
     run.wait_until(FABRIC_OPENED)
-    run.js("(ids) => Q.editor.setSelection(ids)", selection)
-    run.js("() => { document.activeElement && document.activeElement.blur(); document.querySelector('#toast').textContent = ''; }")
+    run.js(SET_SELECTION, selection)
+    run.js(NOTHING_FOCUSED)
     return run.js(PIECES), run.js(LOOKS)
 
 
@@ -120,13 +123,13 @@ def lock(run):
     was_locked = run.js("() => Q.store.state.locked")
     run.click("#btn-lock")
     run.wait_until(LOCKED_IS, arg=not was_locked)
-    run.js("() => { document.querySelector('#toast').textContent = ''; }")
+    run.js(CLEAR_TOAST)
 
 
 def check_looks(run, name, start, looks, changed, locked=False):
     """The pieces in `changed` have their [fabricId, fill] and the others are as they started; the selection stays,
     nothing toasts, the layout is (or is not) locked, and one undo gives back the start."""
-    run.wait_until(SOMETHING_TO_UNDO)
+    run.wait_until(CAN_UNDO)
     after, now, toast = run.js(PIECES), run.js(LOOKS), run.toast()
     is_locked = run.js("() => Q.store.state.locked")
     run.check(name, now == {**looks, **changed} and after["selection"] == start["selection"] and toast == "" and after["canUndo"]
@@ -161,7 +164,7 @@ def check_two_undo_steps(run, name, start, looks, added_name):
               fabrics=[f[1] for f in fabrics], changed={i: now[i] for i in ("f2", "f3")})
     run.click("#btn-undo")
     run.wait_until(F2_F3_IN_WHITE)
-    first = run.js(LOOKS), run.js("() => Q.store.state.fabrics.map((f) => f.name)"), run.js("() => Q.store.canUndo()")
+    first = run.js(LOOKS), run.js("() => Q.store.state.fabrics.map((f) => f.name)"), run.js(CAN_UNDO)
     run.check(name + "; the first undo takes the fabric off the pieces and leaves it in the library",
               first[0] == looks and first[1] == ["White", "Red", "Print", added_name] and first[2], looks=first[0], fabrics=first[1])
     check_one_undo(run, name + "; the second undo takes it out of the library", start)
@@ -335,7 +338,6 @@ FABRIC_FOCUS = """() => { const isShown = """ + IS_SHOWN + """, a = document.act
 # Whether the Edit button of the fabric tile at this index shows.
 FABRIC_EDIT_SHOWN = """(index) => (""" + IS_SHOWN + """)(document.querySelectorAll('#fabric-library .fabric-item .edit')[index])"""
 FABRIC_DIALOG_OPEN = "(open) => document.querySelector('#fabric-dialog').open === open"
-SELECTION_SIZE_IS = "(n) => Q.editor.selection.size === n"
 
 
 def fabric_by_keyboard(run):
@@ -425,7 +427,7 @@ def guide_summary(run):
       };
     }""")
     press(run, "Escape")
-    run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+    run.wait_until(GUIDE_CLOSED)
     run.close_sheet()
     return data
 
@@ -441,7 +443,7 @@ def fabric_directional(run):
     run.page.click("#fabric-save")
     run.wait_until(FABRIC_DIALOG_OPEN, arg=False)
     run.check("fabric directional: saving an untouched fabric records no undo step",
-              not run.js("() => Q.store.canUndo()"), canUndo=run.js("() => Q.store.canUndo()"))
+              not run.js(CAN_UNDO), canUndo=run.js(CAN_UNDO))
 
     before = guide_summary(run)
     # Toggle directional ON
@@ -511,7 +513,7 @@ def fabric_xss_smoke(run):
           xss: typeof window.__xss,
         })""")
         press(run, "Escape")
-        run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+        run.wait_until(GUIDE_CLOSED)
         run.check("fabric xss: HTML payload in shape, fabric and quilt names renders as literal text with no execution",
                   insp_text == [XSS_PAYLOAD, XSS_PAYLOAD] and fab_text == XSS_PAYLOAD and shape_text == XSS_PAYLOAD
                   and XSS_PAYLOAD in confirm_text and guide_xss["injected"] == 0

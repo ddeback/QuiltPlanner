@@ -1,169 +1,17 @@
-/* Store tests (lane D): save status and undoable fabric changes.
- *
- * tests/run.sh dumps the page from headless Chrome on virtual time, which does not wait for real
- * IndexedDB I/O, so these tests run the store on an in-memory IndexedDB (memoryIndexedDB) through
- * window.QUILT_STORE_OPTIONS.indexedDB. Q.store.closeDatabase() makes the next write reopen with
- * whatever that option holds; fresh() and withIndexedDB() swap it. */
+/* Store persistence, project editing, history and migration. */
 (function () {
   'use strict';
 
-  const store = () => Q.store;
-  const S = () => Q.store.state;
+  const {
+    store, S, storeTest, fresh, openQuilt, projectFile, applyTree, addPiece,
+    db, memoryIndexedDB, resetDatabase, withIndexedDB, stored, writesDuring,
+    putRecord, saveCentre, saveQuilt, saveDamagedRecord, changeAndSave,
+    PNG, UNREADABLE, NO_REPAIRS, repairs, withCentrePieces, sq, zigzag, colourFabric,
+  } = window.QTestStore;
   const pieceById = (id) => S().pieces.find((p) => p.id === id);
   // Remove fabric as the fabric dialog's Delete applies it: one edit on the tree (design §9.2).
   const removeFabric = (id) => Q.quiltEdits.applyChange(Q.quiltEdits.removeFabric(S(), id));
   const options = window.QUILT_STORE_OPTIONS;
-  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-
-  // Enough of IndexedDB for the store: named databases at a version, with object stores, put/get/getAll/delete/clear,
-  // and transactions that commit on a timer, or apply nothing when a request throws. Each connection
-  // is kept in `connections`, records the stores it wrote in `wrote`, and refuses transactions once closed.
-  // A transaction copies the rows when it is created, so a read made before an earlier write's commit sees the old rows.
-  // An open at a higher version than the database's (a new database is at 0) runs onupgradeneeded first, where
-  // objectStoreNames lists the stores and createObjectStore refuses one that exists with a ConstraintError, which fails
-  // the open and leaves the version; an open at a lower version fails with a VersionError; one with no version opens
-  // the database as it is.
-  function memoryIndexedDB() {
-    const databases = new Map(); // name -> { version, stores: Map(storeName -> { keyPath, rows: Map }) }
-    const connections = [];
-    let failWriteOn = null;
-    function connect(stores) {
-      const connection = {
-        closed: false,
-        wrote: [],
-        transactions: [],
-        objectStoreNames: { contains: (name) => stores.has(name) },
-        createObjectStore(name, { keyPath } = {}) {
-          if (stores.has(name)) throw new DOMException(`An object store named ${name} already exists.`, 'ConstraintError');
-          stores.set(name, { keyPath, rows: new Map() });
-        },
-        transaction(names, mode) {
-          if (connection.closed) throw new DOMException('The database connection is closing.', 'InvalidStateError');
-          const list = [].concat(names);
-          if (mode === 'readwrite') {
-            connection.wrote.push(...list);
-            connection.transactions.push(list);
-          }
-          const staged = new Map(list.map((n) => [n, new Map(stores.get(n).rows)]));
-          const t = { error: null, abort() {} };
-          t.objectStore = (name) => {
-            const { keyPath } = stores.get(name);
-            const rows = staged.get(name);
-            const request = (result) => ({ result });
-            const writable = () => {
-              if (mode !== 'readwrite') throw new DOMException('The transaction is read-only.', 'ReadOnlyError');
-            };
-            return {
-              put(value, key) {
-                writable();
-                rows.set(keyPath ? value[keyPath] : key, structuredClone(value));
-                return request(undefined);
-              },
-              delete(key) {
-                writable();
-                rows.delete(key);
-                return request(undefined);
-              },
-              clear() {
-                writable();
-                rows.clear();
-                return request(undefined);
-              },
-              get: (key) => request(rows.has(key) ? structuredClone(rows.get(key)) : undefined),
-              getAll: () => request([...rows.values()].map((v) => structuredClone(v))),
-            };
-          };
-          queueMicrotask(() => {
-            if (mode === 'readwrite' && failWriteOn && failWriteOn(list)) {
-              t.error = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-              t.onabort();
-              return;
-            }
-            for (const [name, rows] of staged) stores.get(name).rows = rows;
-            t.oncomplete();
-          });
-          return t;
-        },
-        close() {
-          connection.closed = true;
-        },
-      };
-      connections.push(connection);
-      return connection;
-    }
-    function upgraded(database, version, req) {
-      const was = database.version;
-      database.version = version;
-      try {
-        if (req.onupgradeneeded) req.onupgradeneeded();
-        return true;
-      } catch (error) {
-        database.version = was;
-        req.error = error;
-        if (req.onerror) req.onerror();
-        return false;
-      }
-    }
-    return {
-      connections,
-      open(name, version) {
-        const req = {};
-        queueMicrotask(() => {
-          if (!databases.has(name)) databases.set(name, { version: 0, stores: new Map() });
-          const database = databases.get(name);
-          const wanted = version === undefined ? Math.max(database.version, 1) : version;
-          if (wanted < database.version) {
-            req.error = new DOMException('The requested version is less than the existing version.', 'VersionError');
-            if (req.onerror) req.onerror();
-            return;
-          }
-          req.result = connect(database.stores);
-          if (wanted > database.version && !upgraded(database, wanted, req)) return;
-          req.onsuccess();
-        });
-        return req;
-      },
-      databaseNames: () => [...databases.keys()],
-      versionOf: (name) => databases.get(name).version,
-      setFailWriteOn(fn) {
-        failWriteOn = fn;
-      },
-    };
-  }
-
-  // The harness has no time limit; a save that never settles should fail its test, not stall the page.
-  // Timers run on virtual time under tests/run.sh, so this costs nothing when tests pass.
-  function storeTest(name, fn) {
-    test(name, () => {
-      let timer;
-      const limit = new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('timed out after 1 s')), 1000);
-      });
-      return Promise.race([fn(), limit]).finally(() => clearTimeout(timer));
-    });
-  }
-
-  // A new empty in-memory database, a new quilt with the default library, no history, saving ok.
-  let memory = null;
-  async function fresh() {
-    await store().closeDatabase();
-    memory = memoryIndexedDB();
-    options.indexedDB = memory;
-    store().newProject(false);
-    await store().saveNow();
-  }
-
-  async function withIndexedDB(factory, fn) {
-    await store().closeDatabase();
-    options.indexedDB = factory;
-    try {
-      await fn();
-    } finally {
-      options.indexedDB = memory;
-      await store().closeDatabase();
-    }
-  }
-
   // An indexedDB stand-in. Transactions whose store names match failOn abort with the given error,
   // the way a full disk reports QuotaExceededError; the rest complete.
   function fakeIndexedDB({ failOn = () => true, name = 'QuotaExceededError', message = 'The quota has been exceeded.' } = {}) {
@@ -203,34 +51,15 @@
 
   const ids = (list) => list.map((f) => f.id);
   const imageFabric = () => S().fabrics.find((f) => f.kind === 'image');
-  // The quilt's tree with `edit(tree)` run on a deep copy of it: the tree a change carries.
-  function treeEdited(edit) {
-    const tree = JSON.parse(JSON.stringify({ blocks: S().blocks, layout: S().layout, order: S().order }));
-    edit(tree);
-    return tree;
-  }
-  // Applies the tree treeEdited(edit) gives, with the change's other fields in `more`, as one undo step.
-  const applyTree = (edit, more = {}) => Q.quiltEdits.applyChange(Q.quiltEdits.changeWith(S(), { tree: treeEdited(edit), ...more }));
-
-  // A piece of the first shape at (0, 0), added to the centre and the drawing order as one undo step.
-  function addPiece(fabricId) {
-    const piece = { id: store().uid('pc'), shapeId: S().shapes[0].id, x: 0, y: 0, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} };
-    applyTree((tree) => {
-      tree.layout.centre.pieces.push(piece);
-      tree.order.push(piece.id);
-    });
-    return piece;
-  }
-
   // ---------------------------------------------------------------- test database
 
   storeTest('store opens the test database named in QUILT_STORE_OPTIONS, never the real one', async () => {
     await fresh();
     const opened = [];
-    const recording = { open: (name, version) => (opened.push(name), memory.open(name, version)) };
+    const recording = { open: (name, version) => (opened.push(name), db().open(name, version)) };
     await withIndexedDB(recording, () => store().saveNow());
     assert.deepEqual(opened, ['quilt-designer-tests']);
-    assert.deepEqual(memory.databaseNames(), ['quilt-designer-tests']);
+    assert.deepEqual(db().databaseNames(), ['quilt-designer-tests']);
   });
 
   // ---------------------------------------------------------------- save status
@@ -296,33 +125,27 @@
 
   storeTest('store: newProject and importProjectFile write kv and fabrics in one atomic transaction and roll back on quota error', async () => {
     await fresh();
-    const txCountBefore = () => memory.connections.reduce((n, c) => n + c.transactions.length, 0);
-    const txsSince = (before) => memory.connections.flatMap((c) => c.transactions).slice(before);
     const baseline = await stored();
 
-    memory.setFailWriteOn((names) => names.includes('fabrics'));
-    const beforeImport = txCountBefore();
-    store().importProjectFile(JSON.stringify({
+    db().setFailWriteOn((names) => names.includes('fabrics'));
+    const imported = await writesDuring(() => store().importProjectFile(JSON.stringify({
       app: 'quilt-designer', version: 2, name: 'Imported Quilt', quilt: {}, shapes: [],
       fabrics: [{ id: 'imp1', name: 'Teal', kind: 'color', color: '#008080' }],
       blocks: [], layout: { centre: { width: 20, height: 20, pieces: [], grids: [] }, borders: [] }, order: [],
-    }));
-    await new Promise((r) => setTimeout(r, 20));
-    assert.deepEqual(txsSince(beforeImport), [['kv', 'fabrics']], 'importProjectFile uses one atomic transaction');
-    assert.deepEqual(await stored(), baseline, 'aborted transaction leaves both stores untouched');
+    })));
+    assert.deepEqual(imported.transactions, [['kv', 'fabrics']], 'importProjectFile uses one atomic transaction');
+    assert.deepEqual(imported.written, baseline, 'aborted transaction leaves both stores untouched');
     assert.equal(store().saveStatus().ok, false);
     assert.equal(store().saveStatus().reason, 'quota');
 
-    memory.setFailWriteOn(null);
-    const beforeRecover = txCountBefore();
-    assert.deepEqual(await store().saveNow(), { ok: true });
-    assert.deepEqual(txsSince(beforeRecover), [['kv', 'fabrics']], 'recovery rewrites both stores together');
-    assert.equal((await stored()).project.name, 'Imported Quilt');
+    db().setFailWriteOn(null);
+    const recovered = await writesDuring(() => store().saveNow());
+    assert.deepEqual(recovered.result, { ok: true });
+    assert.deepEqual(recovered.transactions, [['kv', 'fabrics']], 'recovery rewrites both stores together');
+    assert.equal(recovered.written.project.name, 'Imported Quilt');
 
-    const beforeNew = txCountBefore();
-    store().newProject(false);
-    await new Promise((r) => setTimeout(r, 20));
-    assert.deepEqual(txsSince(beforeNew), [['kv', 'fabrics']], 'newProject uses one atomic transaction');
+    const created = await writesDuring(() => store().newProject(false));
+    assert.deepEqual(created.transactions, [['kv', 'fabrics']], 'newProject uses one atomic transaction');
     assert.equal(store().saveStatus().ok, true);
   });
 
@@ -334,21 +157,22 @@
 
   storeTest('store: a connection the browser closes is reopened by the next save', async () => {
     await fresh();
-    const [first] = memory.connections;
+    const [first] = db().connections;
+    const before = db().transactions.length;
     browserCloses(first);
     const status = await store().saveNow();
     assert.deepEqual(status, { ok: true });
-    assert.equal(memory.connections.length, 2, 'the save opened a second connection');
-    assert.ok(memory.connections[1].wrote.includes('fabrics'), 'the save rewrote the fabric library');
+    assert.equal(db().connections.length, 2, 'the save opened a second connection');
+    assert.deepEqual(db().transactions.slice(before), [['kv', 'fabrics']], 'the save rewrote the fabric library');
   });
 
   storeTest('store: a version change closes the connection', async () => {
     await fresh();
-    const [first] = memory.connections;
+    const [first] = db().connections;
     if (first.onversionchange) first.onversionchange(new Event('versionchange'));
     assert.ok(first.closed, 'close() was called');
     assert.deepEqual(await store().saveNow(), { ok: true });
-    assert.equal(memory.connections.length, 2, 'the save opened a second connection');
+    assert.equal(db().connections.length, 2, 'the save opened a second connection');
   });
 
   storeTest('missing IndexedDB means saving is unavailable, and the store keeps working in memory', async () => {
@@ -407,6 +231,20 @@
   });
 
   // ---------------------------------------------------------------- undoable fabrics
+
+  storeTest('standalone fabric changes save the library and its order together before the next event', async () => {
+    await fresh();
+    async function checkSave(edit) {
+      const { transactions, written: { project, fabrics } } = await writesDuring(edit);
+      assert.deepEqual(transactions, [['kv', 'fabrics']]);
+      assert.deepEqual(project.fabricOrder, ids(S().fabrics));
+      assert.deepEqual(fabrics, S().fabrics);
+    }
+    await checkSave(() => store().addFabric({ id: 'solid', name: 'Rust', kind: 'color', color: '#a0522d' }));
+    await checkSave(() => store().addFabric(pastedImage));
+    await checkSave(() => store().updateFabric(pastedImage.id, { name: 'Renamed', widthIn: 12 }));
+    await checkSave(() => store().removeFabric('solid'));
+  });
 
   storeTest('addFabric is one undo step, and redo brings the same fabric back', async () => {
     await fresh();
@@ -517,8 +355,12 @@
   storeTest('grouped adds (commit: false, then one commit) make one undo step', async () => {
     await fresh();
     const before = ids(S().fabrics);
+    const { transactions } = db();
+    const writes = transactions.length;
     const a = store().addFabric({ name: 'A', kind: 'color', color: '#111111' }, { commit: false });
     const b = store().addFabric({ name: 'B', kind: 'color', color: '#222222' }, { commit: false });
+    await Promise.resolve();
+    assert.equal(transactions.length, writes, 'no separate writes for the staged fabrics');
     assert.equal(store().canUndo(), false, 'no step yet');
     const imported = { id: 'pc_import', shapeId: S().shapes[0].id, x: 0, y: 0, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: a.id, fill: {} };
     applyTree((tree) => {
@@ -533,6 +375,7 @@
     assert.ok(store().fabricById(a.id) && store().fabricById(b.id));
     assert.equal(pieceById('pc_import').fabricId, a.id);
     await store().saveNow();
+    assert.deepEqual(transactions.slice(writes), [['kv', 'fabrics']], 'one transaction for the whole import');
   });
 
   storeTest('an undo that changes fabrics emits history (the app re-renders the library on it)', async () => {
@@ -790,19 +633,6 @@
   // ---------------------------------------------------------------- cutting settings
 
   const CUTTING_DEFAULTS = { seamAllowance: 0.25, fabricWidth: 40, wastePercent: 10, backingOverage: 4, bindingStripWidth: 2.5, copies: 1 };
-  const projectFile = (quilt = {}, pieces = []) => {
-    const hasW = Object.prototype.hasOwnProperty.call(quilt, 'width');
-    const hasH = Object.prototype.hasOwnProperty.call(quilt, 'height');
-    const { width, height, ...rest } = quilt;
-    const loose = Array.isArray(pieces) ? pieces : [];
-    const order = loose.filter((p) => p && typeof p.id === 'string').map((p) => p.id);
-    return JSON.stringify({
-      app: 'quilt-designer', version: 2, name: 'File', quilt: rest, locked: false,
-      shapes: [], fabrics: [], blocks: [],
-      layout: { centre: { width: hasW ? width : 36, height: hasH ? height : 36, pieces: loose, grids: [] }, borders: [] },
-      order,
-    });
-  };
   const cuttingOf = (quilt) => Object.fromEntries(Object.keys(CUTTING_DEFAULTS).map((k) => [k, quilt[k]]));
 
   storeTest('cutting: a project file without cutting settings loads the defaults and keeps its size', async () => {
@@ -935,68 +765,81 @@
 
   // ---------------------------------------------------------------- the guide's state (B1)
   // What the quilter chooses or notes in the cutting guide. The quilt holds a field only while it holds something.
-  const GUIDE_STATE_FIELDS = ['bindingFabricId', 'onHand', 'cutDone'];
+  const TICKS = { 'fab1|rect|square||4.5x4.5|4|plain|0.25': 12, 'fab1|binding|2.5|0.25': 7 };
+  const SEWN = { triangles: 'sew', flyingGeese: 'stitchAndFlip' };
+  // Insert raw JSON so hostile keys and very large maps reach the file reader unchanged.
+  const guideFile = (field, json) => projectFile({ width: 40, height: 40, [field]: 'RAW' }).replace('"RAW"', () => json);
+  const guideCases = [
+    { label: 'bindingFabricId', value: (id) => id },
+    { label: 'bindingGrain', value: () => 'bias' },
+    { label: 'onHand', value: (id) => ({ [id]: { amount: 1.5, unit: 'yard' } }) },
+    { label: 'cutDone', value: () => TICKS },
+    { label: 'sewing', value: () => SEWN },
+  ];
+  const GUIDE_STATE_FIELDS = guideCases.map(({ label }) => label);
   const guideStateOf = (quilt) => GUIDE_STATE_FIELDS.filter((key) => Object.prototype.hasOwnProperty.call(quilt, key));
   // A quilt as v0.4.2 writes it: the canvas, its look and the six cutting settings, and nothing of the guide's state.
   const V042_QUILT = { width: 44, height: 44, background: '#fbfaf7', gridSize: 1, snapStep: 0.5, showGrid: true, snapGrid: true, snapPieces: true,
     seams: true, seamColor: '#2b2b2b', seamAllowance: 0.25, fabricWidth: 40, wastePercent: 10, backingOverage: 4, bindingStripWidth: 2.5, copies: 1 };
+  // A quilt as v0.5.0 writes it: v0.4.2's, and the three fields of the guide's state.
+  const V050_QUILT = { ...V042_QUILT, bindingFabricId: 'fab1', onHand: { fab1: { amount: 2, unit: 'yard' } }, cutDone: TICKS };
   const quiltKeys = (quilt) => Object.keys(quilt).sort();
   // The keys a quilt file's quilt holds for this quilt: from format 2 the size is the centre's.
   const fileQuiltKeys = (quilt) => quiltKeys(quilt).filter((key) => key !== 'width' && key !== 'height');
 
-  storeTest('guide state: kept with the quilt, out of undo, through a quilt file and back', async () => {
+  storeTest.each('guide state survives undo, redo, file export and reload', guideCases, async ({ label: field, value }) => {
     await fresh();
-    const fabricId = S().fabrics[0].id;
+    const expected = value(S().fabrics[0].id);
     store().setLocked(true);
     const emits = recordEmits();
-    store().setGuideState({ bindingFabricId: fabricId, width: 1 });
-    emits.stop();
-    store().setLocked(false);
-    assert.deepEqual([S().quilt.bindingFabricId, S().quilt.width, emits.reasons], [fabricId, 36, ['cutting']], 'set while locked; nothing else');
+    try {
+      store().setGuideState({ [field]: expected, width: 1 });
+    } finally {
+      emits.stop();
+      store().setLocked(false);
+    }
+    assert.deepEqual([S().quilt[field], S().quilt.width, emits.reasons], [expected, 36, ['cutting']], 'only guide fields change while locked');
+    if (field === 'sewing') assert.ok(S().quilt[field] !== expected, 'the quilt holds its own copy');
     assert.equal(store().canUndo(), false, 'no undo step');
     store().commit('change');
     assert.equal(store().canUndo(), false, 'a commit with nothing else changed adds none');
     addPiece(null);
     store().undo();
-    assert.equal(S().quilt.bindingFabricId, fabricId, 'an undo keeps it');
+    assert.deepEqual(S().quilt[field], expected, 'undo keeps the guide choice');
     store().redo();
-    assert.equal(S().quilt.bindingFabricId, fabricId, 'a redo keeps it');
+    assert.deepEqual(S().quilt[field], expected, 'redo keeps it');
     const written = store().exportProjectFile();
-    assert.equal(JSON.parse(written).quilt.bindingFabricId, fabricId, 'the quilt file holds it');
+    assert.deepEqual(JSON.parse(written).quilt[field], expected, 'the quilt file holds it');
     store().newProject(true);
     assert.deepEqual(guideStateOf(S().quilt), [], 'New quilt clears it');
     store().importProjectFile(written);
-    assert.deepEqual([S().quilt.bindingFabricId, store().lastRepairs()], [fabricId, NO_REPAIRS], 'the file opens with it');
+    assert.deepEqual([S().quilt[field], store().lastRepairs()], [expected, NO_REPAIRS], 'the file opens with it');
     await store().saveNow();
     await store().load();
-    assert.deepEqual([S().quilt.bindingFabricId, store().lastRepairs()], [fabricId, NO_REPAIRS], 'the saved quilt opens with it');
+    assert.deepEqual([S().quilt[field], store().lastRepairs()], [expected, NO_REPAIRS], 'the saved quilt opens with it');
   });
 
   storeTest('guide state: setGuideState alone writes the saved quilt, and is no edit of pieces or libraries', async () => {
     await fresh();
     const fabricId = S().fabrics[0].id, edits = store().pieceOrLibraryEdits();
-    store().setGuideState({ bindingFabricId: fabricId });
-    // No saveNow(): the record must hold what setGuideState wrote. Its write lands within a few timer turns; 100 ms is
-    // well short of the 400 ms autosave, so no other save writes it. One read only: the memory database commits a
-    // read's copy too, so a read taken while the write is under way would put the old record back.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const { project } = await stored();
+    const { transactions, written: { project } } = await writesDuring(() => store().setGuideState({ bindingFabricId: fabricId }));
+    assert.deepEqual(transactions, [['kv']], 'only the project is written');
     assert.equal(project.quilt.bindingFabricId, fabricId, 'the saved quilt holds the choice');
     assert.equal(store().pieceOrLibraryEdits(), edits, 'no edit of pieces or libraries counted');
   });
 
   storeTest('guide state: an empty value removes the key', async () => {
     await fresh();
-    const held = { bindingFabricId: 'fab1', onHand: { fab1: { amount: 1, unit: 'yard' } }, cutDone: { 'row|fab1': 4 } };
+    const held = Object.fromEntries(guideCases.map(({ label, value }) => [label, value('fab1')]));
     for (const [what, empty] of [["''", ''], ['{}', {}], ['null', null], ['undefined', undefined]]) {
       store().setGuideState(held);
-      assert.deepEqual(guideStateOf(S().quilt), GUIDE_STATE_FIELDS, `${what}: all three held first`);
-      store().setGuideState({ bindingFabricId: empty, onHand: empty, cutDone: empty });
-      assert.deepEqual(guideStateOf(S().quilt), [], `${what}: all three removed`);
+      assert.deepEqual(guideStateOf(S().quilt), GUIDE_STATE_FIELDS, `${what}: all fields held first`);
+      store().setGuideState(Object.fromEntries(GUIDE_STATE_FIELDS.map((key) => [key, empty])));
+      assert.deepEqual(guideStateOf(S().quilt), [], `${what}: all fields removed`);
     }
     store().setGuideState(held);
     store().setGuideState({ cutDone: null });
-    assert.deepEqual(guideStateOf(S().quilt), ['bindingFabricId', 'onHand'], 'a key not named is left alone');
+    assert.deepEqual(guideStateOf(S().quilt), ['bindingFabricId', 'bindingGrain', 'onHand', 'sewing'], 'a key not named is left alone');
     await store().saveNow();
   });
 
@@ -1019,17 +862,19 @@
     }
   });
 
-  // Guard: v0.4.2 wrote none of the three, and opening its quilt here must add none.
-  storeTest('guide state: a v0.4.2 quilt gains no key on open, file or saved', async () => {
+  storeTest.each('guide state adds no fields to older quilts', [
+    { label: 'v0.4.2', quilt: V042_QUILT },
+    { label: 'v0.5.0', quilt: V050_QUILT },
+  ], async ({ quilt }) => {
     await fresh();
-    store().importProjectFile(projectFile(V042_QUILT));
-    assert.deepEqual([quiltKeys(S().quilt), store().lastRepairs()], [quiltKeys(V042_QUILT), NO_REPAIRS], 'file');
-    assert.deepEqual(quiltKeys(JSON.parse(store().exportProjectFile()).quilt), fileQuiltKeys(V042_QUILT), 'the file written');
+    store().importProjectFile(projectFile(quilt));
+    assert.deepEqual([quiltKeys(S().quilt), store().lastRepairs()], [quiltKeys(quilt), NO_REPAIRS], 'file');
+    assert.deepEqual(quiltKeys(JSON.parse(store().exportProjectFile()).quilt), fileQuiltKeys(quilt), 'the file written');
     const { project } = await saveQuilt();
     try {
-      await putRecord({ ...project, quilt: { ...V042_QUILT } });
+      await putRecord({ ...project, quilt: { ...quilt } });
       await store().load();
-      assert.deepEqual([quiltKeys(S().quilt), store().lastRepairs()], [quiltKeys(V042_QUILT), NO_REPAIRS], 'saved');
+      assert.deepEqual([quiltKeys(S().quilt), store().lastRepairs()], [quiltKeys(quilt), NO_REPAIRS], 'saved');
     } finally {
       await fresh();
     }
@@ -1052,26 +897,6 @@
 
   // ---------------------------------------------------------------- on hand (B2)
   // The amounts the quilter has of each fabric, by fabric id, in the unit a fabric's boughtAs names.
-  storeTest('on hand: kept with the quilt, out of undo, through a quilt file and back', async () => {
-    await fresh();
-    const fabricId = S().fabrics[0].id, onHand = { [fabricId]: { amount: 1.5, unit: 'yard' } };
-    store().setLocked(true);
-    store().setGuideState({ onHand });
-    store().setLocked(false);
-    assert.deepEqual(S().quilt.onHand, onHand, 'set while locked');
-    assert.equal(store().canUndo(), false, 'no undo step');
-    addPiece(null);
-    store().undo();
-    assert.deepEqual(S().quilt.onHand, onHand, 'an undo keeps it');
-    const written = store().exportProjectFile();
-    assert.deepEqual(JSON.parse(written).quilt.onHand, onHand, 'the quilt file holds it');
-    store().newProject(true);
-    store().importProjectFile(written);
-    assert.deepEqual([S().quilt.onHand, store().lastRepairs()], [onHand, NO_REPAIRS], 'the file opens with it');
-    await store().saveNow();
-    await store().load();
-    assert.deepEqual([S().quilt.onHand, store().lastRepairs()], [onHand, NO_REPAIRS], 'the saved quilt opens with it');
-  });
 
   storeTest('on hand: the file says yard, not yd', async () => {
     await fresh();
@@ -1098,7 +923,7 @@
   storeTest('repair: on hand of 1e308, -1, 2.5 charm squares, "<img>", the unit "yd", a key that is not an id, or a __proto__ key is dropped with no repair counted; the cleaned map\'s prototype is unchanged; a map left empty is removed', async () => {
     const good = { amount: 2, unit: 'charm' };
     // JSON.parse makes "__proto__" an own key, as a hostile file would hold it.
-    const file = (onHand) => '{"app":"quilt-designer","version":2,"name":"File","quilt":{"onHand":' + onHand + '},"shapes":[],"fabrics":[],"blocks":[],"layout":{"centre":{"width":40,"height":40,"pieces":[],"grids":[]},"borders":[]},"order":[]}';
+    const file = (onHand) => guideFile('onHand', onHand);
     const bad = ['{"amount":1e308,"unit":"yard"}', '{"amount":-1,"unit":"yard"}', '{"amount":2.5,"unit":"charm"}', '{"amount":"<img>","unit":"yard"}',
       '{"amount":1,"unit":"<img>"}', '{"amount":1,"unit":"yd"}', '{"amount":1}', '{"unit":"yard"}', '1', 'null', '[1,"yard"]'];
     await fresh();
@@ -1135,40 +960,11 @@
   });
 
   // Guard: New quilt starts with nothing on hand.
-  storeTest('on hand: New quilt has none', async () => {
-    await fresh();
-    store().setGuideState({ onHand: { fab1: { amount: 1, unit: 'yard' } } });
-    store().newProject(true);
-    assert.equal(Object.prototype.hasOwnProperty.call(S().quilt, 'onHand'), false);
-    await store().saveNow();
-  });
 
   // ---------------------------------------------------------------- ticks (B3)
   // The rows ticked as cut, by row key (opaque text the guide makes), each with the count the row had when ticked.
-  const TICKS = { 'fab1|rect|square||4.5x4.5|4|plain|0.25': 12, 'fab1|binding|2.5|0.25': 7 };
-  const ticksFile = (cutDone) => '{"app":"quilt-designer","version":2,"name":"File","quilt":{"cutDone":' + cutDone + '},"shapes":[],"fabrics":[],"blocks":[],"layout":{"centre":{"width":40,"height":40,"pieces":[],"grids":[]},"borders":[]},"order":[]}';
+  const ticksFile = (cutDone) => guideFile('cutDone', cutDone);
   const holdsTicks = () => Object.prototype.hasOwnProperty.call(S().quilt, 'cutDone');
-
-  storeTest('ticks: kept with the quilt, out of undo, through a quilt file and back', async () => {
-    await fresh();
-    store().setLocked(true);
-    store().setGuideState({ cutDone: TICKS });
-    store().setLocked(false);
-    assert.deepEqual(S().quilt.cutDone, TICKS, 'set while locked');
-    assert.equal(store().canUndo(), false, 'no undo step');
-    addPiece(null);
-    store().undo();
-    assert.deepEqual(S().quilt.cutDone, TICKS, 'an undo keeps them');
-    const written = store().exportProjectFile();
-    assert.deepEqual(JSON.parse(written).quilt.cutDone, TICKS, 'the quilt file holds them');
-    store().newProject(true);
-    assert.equal(holdsTicks(), false, 'New quilt clears them');
-    store().importProjectFile(written);
-    assert.deepEqual([S().quilt.cutDone, store().lastRepairs()], [TICKS, NO_REPAIRS], 'the file opens with them');
-    await store().saveNow();
-    await store().load();
-    assert.deepEqual([S().quilt.cutDone, store().lastRepairs()], [TICKS, NO_REPAIRS], 'the saved quilt opens with them');
-  });
 
   storeTest('ticks: a key no row has is kept', async () => {
     await fresh();
@@ -1245,11 +1041,10 @@
   ];
   const PUT_BACK = [['a', 0, 3, 2], ['b', 4, 0, 1], ['c', 100000, -100000, 1000], ['d', 5, 5, 2]];
   const placesAndSizes = () => S().pieces.map((p) => [p.id, p.x, p.y, p.scale]);
-  const fileOf = (quilt, pieces) => projectFile(quilt, pieces);
 
   storeTest('pieces: far positions and huge scales in a quilt file are put back, and counted once a piece', async () => {
     await fresh();
-    store().importProjectFile(fileOf({}, farPieces()));
+    store().importProjectFile(projectFile({}, farPieces()));
     assert.deepEqual(placesAndSizes(), PUT_BACK);
     assert.deepEqual(store().lastRepairs(), repairs({ piecesPutBack: 2 }));
     await store().saveNow();
@@ -1270,7 +1065,7 @@
 
   storeTest('quilt: a side over 1000 opens as 1000 and is counted; a 500 inch side is kept', async () => {
     await fresh();
-    store().importProjectFile(fileOf({ width: 1e12, height: 500 }, []));
+    store().importProjectFile(projectFile({ width: 1e12, height: 500 }, []));
     assert.deepEqual([S().quilt.width, S().quilt.height], [1000, 500]);
     assert.deepEqual(store().lastRepairs(), repairs({ sidesReduced: 1 }));
     await store().saveNow();
@@ -1278,7 +1073,7 @@
 
   storeTest('quilt: a grid or snap step under 1/64 opens as the default, without a notice', async () => {
     await fresh();
-    store().importProjectFile(fileOf({ gridSize: 1e-320, snapStep: 0.001 }, []));
+    store().importProjectFile(projectFile({ gridSize: 1e-320, snapStep: 0.001 }, []));
     assert.deepEqual([S().quilt.gridSize, S().quilt.snapStep], [1, 0.5]);
     assert.deepEqual(store().lastRepairs(), repairs({}));
     await store().saveNow();
@@ -1287,7 +1082,7 @@
   // guard: the limits themselves are kept, with no notice.
   storeTest('quilt: sides of exactly 1000 and steps of exactly 1/64 open as they are, without a notice', async () => {
     await fresh();
-    store().importProjectFile(fileOf({ width: 1000, height: 1000, gridSize: 1 / 64, snapStep: 1 / 64 }, []));
+    store().importProjectFile(projectFile({ width: 1000, height: 1000, gridSize: 1 / 64, snapStep: 1 / 64 }, []));
     assert.deepEqual([S().quilt.width, S().quilt.height, S().quilt.gridSize, S().quilt.snapStep], [1000, 1000, 1 / 64, 1 / 64]);
     assert.deepEqual(store().lastRepairs(), repairs({}));
     await store().saveNow();
@@ -1297,7 +1092,7 @@
   storeTest('pieces: unreadable positions and scales in a quilt file are reset without a notice', async () => {
     await fresh();
     // JSON.stringify cannot write Infinity, so the file's text carries 1e999 by hand, which JSON.parse reads as Infinity.
-    const text = fileOf({}, [{ id: 'a', x: 'x', y: 3, scale: -2 }, { id: 'b', x: 'FAR', y: 'NaN', scale: 0 }]).replace('"FAR"', '1e999');
+    const text = projectFile({}, [{ id: 'a', x: 'x', y: 3, scale: -2 }, { id: 'b', x: 'FAR', y: 'NaN', scale: 0 }]).replace('"FAR"', '1e999');
     assert.equal(JSON.parse(text).layout.centre.pieces[1].x, Infinity, 'the file really holds 1e999');
     store().importProjectFile(text);
     assert.deepEqual(placesAndSizes(), [['a', 0, 3, 1], ['b', 0, 0, 1]]);
@@ -1309,7 +1104,7 @@
   const fillsOpenedFrom = (fills) => {
     // JSON.stringify cannot write a number past the double range, so the file's text carries 1e999 by hand.
     const pieces = fills.map((fill, i) => ({ id: `p${i}`, x: i, y: 0, fill }));
-    store().importProjectFile(fileOf({}, pieces).replaceAll('"FAR"', '1e999'));
+    store().importProjectFile(projectFile({}, pieces).replaceAll('"FAR"', '1e999'));
     return S().pieces.map((p) => p.fill);
   };
 
@@ -1367,11 +1162,6 @@
 
   // ---------------------------------------------------------------- whole-quilt changes (Q.quiltEdits)
 
-  // A quilt with exactly these shapes and pieces and no history. fresh() alone leaves the 12 default shapes.
-  async function openQuilt(quilt, shapes, pieces, fabrics = []) {
-    await fresh();
-    store().importProjectFile(JSON.stringify(fx.v2File({ name: 'T', quilt, shapes, fabrics, pieces })));
-  }
   const sizes = () => [S().quilt.width, S().quilt.height, S().pieces.length, S().shapes.length];
 
   storeTest('cutting: a border is one undo step, and undo takes its shapes back out of the library', async () => {
@@ -1567,8 +1357,7 @@
     await store().saveNow();
     const original = store().exportProjectFile(), asset = store().fabricAsset(imageFabric());
     await asset.ready;
-    const transactions = () => memory.connections.flatMap((c) => c.transactions);
-    const before = transactions(), emits = recordEmits();
+    const before = db().transactions.length, emits = recordEmits();
     const blue = fx.fabric('Blue');
     try {
       for (const bad of [
@@ -1591,21 +1380,21 @@
     assert.deepEqual(emits.reasons, []);
     assert.equal(store().canUndo(), false);
     await new Promise((resolve) => setTimeout(resolve, 420));
-    assert.deepEqual(transactions(), before, 'no autosave was queued');
+    assert.equal(db().transactions.length, before, 'no autosave was queued');
   });
 
   storeTest('edits: a pasted photo, shape and piece save together on quota retry, undo and redo', async () => {
     await openQuilt({}, [], []);
     await store().saveNow();
-    const before = await stored(), transactions = () => memory.connections.flatMap((c) => c.transactions);
-    const count = transactions().length;
+    const before = await stored();
+    const count = db().transactions.length;
     const sq = fx.shape('square', { size: 3 }), p = fx.at(sq, 0, 0, { fabricId: pastedImage.id });
     const change = piecesChange([p], { added: [p.id], shapes: [sq], fabrics: [pastedImage] });
-    memory.setFailWriteOn((names) => names.includes('fabrics'));
+    db().setFailWriteOn((names) => names.includes('fabrics'));
     assert.deepEqual(Q.quiltEdits.applyChange(change), { applied: true });
     assert.equal((await store().saveNow()).reason, 'quota');
     assert.deepEqual(await stored(), before);
-    memory.setFailWriteOn(null);
+    db().setFailWriteOn(null);
     assert.deepEqual(await store().saveNow(), { ok: true });
     const saved = await stored();
     assert.deepEqual(saved.fabrics, [pastedImage]);
@@ -1617,7 +1406,7 @@
     store().redo();
     await store().saveNow();
     assert.deepEqual(await stored(), saved);
-    assert.deepEqual(transactions().slice(count), fx.many(4, () => ['kv', 'fabrics']));
+    assert.deepEqual(db().transactions.slice(count), fx.many(4, () => ['kv', 'fabrics']));
     await store().load();
     assert.deepEqual(store().fabricById(pieceById(p.id).fabricId), pastedImage);
   });
@@ -1917,36 +1706,6 @@
     };
   }
 
-  // The project record and the fabric records a database holds, read past the store.
-  function stored(factory = memory) {
-    return new Promise((resolve) => {
-      const opening = factory.open(options.dbName);
-      opening.onsuccess = () => {
-        const t = opening.result.transaction(['kv', 'fabrics'], 'readonly');
-        const project = t.objectStore('kv').get('project');
-        const fabrics = t.objectStore('fabrics').getAll();
-        t.oncomplete = () => resolve({ project: project.result, fabrics: fabrics.result });
-      };
-    });
-  }
-
-  // A saved quilt with its own name, a piece and an added fabric; resolves with what the database holds.
-  async function saveQuilt() {
-    await fresh();
-    S().name = 'Saved quilt';
-    store().addFabric({ name: 'Saved', kind: 'color', color: '#123456' });
-    addPiece(null);
-    await store().saveNow();
-    return stored();
-  }
-
-  // A fabric write and a project write: one fabric and one piece added, then saveNow().
-  function changeAndSave() {
-    store().addFabric({ name: 'Later', kind: 'color', color: '#654321' });
-    addPiece(null);
-    return store().saveNow();
-  }
-
   // Loads through standIn and runs fn there, then leaves a fresh store, so no later test is left holding writes.
   async function loadThrough(standIn, fn) {
     try {
@@ -1961,7 +1720,7 @@
 
   storeTest('store: a saved quilt that cannot be read is never written over, even after changes', async () => {
     const saved = await saveQuilt();
-    await loadThrough(failingReads(memory, 'kv'), async () => {
+    await loadThrough(failingReads(db(), 'kv'), async () => {
       assert.deepEqual([S().name, S().pieces.length], ['Untitled quilt', 0], 'a blank quilt in memory');
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored project and fabrics are unchanged');
@@ -1971,7 +1730,7 @@
 
   storeTest('store: a fabric library that cannot be read keeps the saved quilt from being written over too', async () => {
     const saved = await saveQuilt();
-    await loadThrough(failingReads(memory, 'fabrics'), async () => {
+    await loadThrough(failingReads(db(), 'fabrics'), async () => {
       assert.deepEqual([S().name, S().pieces.length], ['Untitled quilt', 0], 'a blank quilt in memory');
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored project and fabrics are unchanged');
@@ -1981,7 +1740,7 @@
 
   storeTest('store: after a failed read, a new quilt is written and saving is ok again', async () => {
     const saved = await saveQuilt();
-    await loadThrough(failingReads(memory, 'kv'), async () => {
+    await loadThrough(failingReads(db(), 'kv'), async () => {
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'nothing written before the quilter replaced the quilt');
       store().newProject(false);
@@ -1993,7 +1752,7 @@
 
   storeTest('store: after a failed read, an opened file is written and saving is ok again', async () => {
     const saved = await saveQuilt();
-    await loadThrough(failingReads(memory, 'kv'), async () => {
+    await loadThrough(failingReads(db(), 'kv'), async () => {
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'nothing written before the quilter replaced the quilt');
       store().importProjectFile(projectFile({ width: 50, height: 65 }));
@@ -2005,7 +1764,7 @@
 
   storeTest('store: a database that fails to open at load is not written over when it opens later', async () => {
     const saved = await saveQuilt();
-    await loadThrough(failingFirstOpen(memory), async () => {
+    await loadThrough(failingFirstOpen(db()), async () => {
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored project and fabrics are unchanged');
       assert.equal(store().saveStatus().reason, 'unavailable');
@@ -2014,37 +1773,13 @@
 
   storeTest('store: after a failed read, a later load that reads the quilt lets saving resume', async () => {
     await saveQuilt();
-    await withIndexedDB(failingReads(memory, 'kv'), () => store().load());
+    await withIndexedDB(failingReads(db(), 'kv'), () => store().load());
     await store().load();
     assert.deepEqual([S().name, store().saveStatus()], ['Saved quilt', { ok: true }]);
     const piece = addPiece(null);
     await store().saveNow();
     assert.ok((await stored()).project.layout.centre.pieces.some((p) => p.id === piece.id), 'the change is written');
   });
-
-  // Writes one row into a store of the in-memory database, past the store module and its repairs.
-  function putRow(storeName, value, key) {
-    return new Promise((resolve) => {
-      const opening = memory.open(options.dbName);
-      opening.onsuccess = () => {
-        const t = opening.result.transaction(storeName, 'readwrite');
-        t.objectStore(storeName).put(value, key);
-        t.oncomplete = resolve;
-      };
-    });
-  }
-  // Replaces the project record, or adds a fabric record.
-  const putRecord = (project) => putRow('kv', project, 'project');
-  const putFabricRecord = (fabric) => putRow('fabrics', fabric);
-
-  // Saves the quilt, then gives its record's centre the fields of `centre`, past the store, as a hand edit or a damaged
-  // disk might leave it; the drawing order is the centre's pieces in their order.
-  async function saveCentre(centre) {
-    await store().saveNow();
-    const { project } = await stored();
-    const merged = { ...project.layout.centre, ...centre };
-    await putRecord({ ...project, layout: { ...project.layout, centre: merged }, order: merged.pieces.map((p) => p.id) });
-  }
 
   // The saved record as v0.7.1 wrote it (file format 1): no version, the quilt's size in its quilt, its pieces in one list
   // in drawing order, and every shape with its points (a shape given a points key keeps it as given).
@@ -2053,13 +1788,6 @@
     const byId = new Map(pieces.map((p) => [p.id, p]));
     const shapes = record.shapes.map((s) => ('points' in s ? s : { ...s, points: Q.geo.buildShape(s.type, s.params) }));
     return { ...record, quilt: { ...record.quilt, width, height }, shapes, pieces: order.map((id) => byId.get(id)) };
-  }
-
-  // A saved quilt whose project record damage(record) then replaces; resolves with what the database holds.
-  async function saveDamagedRecord(damage) {
-    const { project } = await saveQuilt();
-    await putRecord(damage({ ...project }));
-    return stored();
   }
 
   storeTest('store: a stored record without a quilt is never written over, even after changes', async () => {
@@ -2077,9 +1805,6 @@
       await fresh();
     }
   });
-
-  // A record's centre with `pieces` for its pieces: the damage a test writes past the store.
-  const withCentrePieces = (record, pieces) => ({ ...record, layout: { ...record.layout, centre: { ...record.layout.centre, pieces } } });
 
   storeTest('store: a stored record with a null piece is never written over, and load() still resolves', async () => {
     const saved = await saveDamagedRecord((record) => withCentrePieces(record, [...record.layout.centre.pieces, null]));
@@ -2109,15 +1834,6 @@
     assert.deepEqual(status, { ok: true });
     assert.ok((await stored(empty)).project, 'a project record is written');
   });
-
-
-  const UNREADABLE = 'This file holds a piece, shape or fabric that cannot be read.';
-  const colourFabric = () => ({ id: 'f1', name: 'Plain', kind: 'color', color: '#123456' });
-  const NO_REPAIRS = Q.store.NO_REPAIRS;
-  const repairs = (counts) => ({ ...NO_REPAIRS, ...counts });
-  const sq = () => fx.shape('square', { size: 3 }, 'sq');
-  const zigzag = (count) => Array.from({ length: count }, (_, i) => [i, i % 2]);
-  const brokenDrawn = { id: 's1', name: 'Broken', type: 'custom', params: null, points: [[0, 0], [1, 1]] };
 
   // ---------------------------------------------------------------- the library a first visit starts with
   test('store: the default library holds a diamond at each angle, the half and quarter diamond and the half hexagon', () => {
@@ -2178,14 +1894,6 @@
     await putRecord(record);
   }
 
-  // What the database holds after `loading`, and the stores it wrote to, in the order it wrote them.
-  async function storesWrittenBy(loading) {
-    const wroteBefore = memory.connections.map((c) => c.wrote.length);
-    await loading();
-    const written = await stored();
-    return { written, wrote: memory.connections.flatMap((c, i) => c.wrote.slice(wroteBefore[i] || 0)) };
-  }
-
   storeTest('store: a saved quilt from before the new starting shapes gains them at the end, once', async () => {
     await putSavedLibrary(OLD_LIBRARY);
     try {
@@ -2214,8 +1922,6 @@
     await putSavedLibrary(OLD_LIBRARY);
     try {
       await store().load();
-      // load()'s write-back commits on a timer. stored() opens a new connection, which lands on a later timer, after
-      // that commit, so it reads the written record and the next load opens what the first one wrote.
       assert.equal((await stored()).project.starterLevel, 1, 'the first load wrote the record back');
       await store().load();
       assert.deepEqual([S().shapes.length, store().lastShapesAdded()], [17, 0]);
@@ -2262,11 +1968,11 @@
     const library = store().defaultShapes();
     await putSavedLibrary(library);
     try {
-      const { written, wrote } = await storesWrittenBy(() => store().load());
+      const { written, transactions } = await writesDuring(() => store().load());
       assert.deepEqual(S().shapes.map((s) => s.id), library.map((s) => s.id), 'the same seventeen, in order');
       assert.equal(store().lastShapesAdded(), 0);
       assert.equal(written.project.starterLevel, 1, 'the stored record is marked');
-      assert.deepEqual(wrote, ['kv'], 'load() wrote the record alone');
+      assert.deepEqual(transactions, [['kv']], 'load() wrote the record alone');
     } finally {
       await fresh();
     }
@@ -2316,12 +2022,12 @@
     delete record.starterLevel;
     await putRecord(record);
     try {
-      const { written, wrote } = await storesWrittenBy(() => store().load());
+      const { written, transactions } = await writesDuring(() => store().load());
       assert.deepEqual([store().lastRepairs(), store().lastShapesAdded()], [repairs({ shapesRemoved: 1 }), 5]);
       const { shapes, starterLevel } = written.project;
       assert.equal(shapes.some((s) => s.id === 'bad_drawn'), false);
       assert.deepEqual([shapeNames(shapes.slice(12)), starterLevel], [NEW_FIVE, 1], 'the five new ones and the level are stored');
-      assert.deepEqual(wrote, ['kv', 'fabrics'], 'one transaction writes the record and the library back');
+      assert.deepEqual(transactions, [['kv', 'fabrics']], 'one transaction writes the record and the library back');
     } finally {
       await fresh();
     }
@@ -2341,37 +2047,8 @@
   // The sewing choice (D1.2)
   // How the guide makes triangles, by kind (Q.cutPlan.sewingRules). The quilt holds only the choices that are not a kind's
   // default, and no sewing at all while none is.
-  const SEWN = { triangles: 'sew', flyingGeese: 'stitchAndFlip' };
   const holdsSewing = () => Object.prototype.hasOwnProperty.call(S().quilt, 'sewing');
-  const sewingFile = (sewing) => '{"app":"quilt-designer","version":2,"name":"File","quilt":{"sewing":' + sewing + '},"shapes":[],"fabrics":[],"blocks":[],"layout":{"centre":{"width":40,"height":40,"pieces":[],"grids":[]},"borders":[]},"order":[]}';
-  // A quilt as v0.5.0 writes it: v0.4.2's, and the three fields of the guide's state.
-  const V050_QUILT = { ...V042_QUILT, bindingFabricId: 'fab1', onHand: { fab1: { amount: 2, unit: 'yard' } }, cutDone: TICKS };
-
-  storeTest('guide state: sewing is kept with the quilt, out of undo, through a quilt file and back', async () => {
-    await fresh();
-    store().setLocked(true);
-    const emits = recordEmits();
-    store().setGuideState({ sewing: SEWN });
-    emits.stop();
-    store().setLocked(false);
-    assert.deepEqual([S().quilt.sewing, emits.reasons], [SEWN, ['cutting']], 'set while locked; nothing else');
-    assert.ok(S().quilt.sewing !== SEWN, 'the quilt holds its own copy');
-    assert.equal(store().canUndo(), false, 'no undo step');
-    addPiece(null);
-    store().undo();
-    assert.deepEqual(S().quilt.sewing, SEWN, 'an undo keeps it');
-    store().redo();
-    assert.deepEqual(S().quilt.sewing, SEWN, 'a redo keeps it');
-    const written = store().exportProjectFile();
-    assert.deepEqual(JSON.parse(written).quilt.sewing, SEWN, 'the quilt file holds it');
-    store().newProject(true);
-    assert.equal(holdsSewing(), false, 'New quilt clears it');
-    store().importProjectFile(written);
-    assert.deepEqual([S().quilt.sewing, store().lastRepairs()], [SEWN, NO_REPAIRS], 'the file opens with it');
-    await store().saveNow();
-    await store().load();
-    assert.deepEqual([S().quilt.sewing, store().lastRepairs()], [SEWN, NO_REPAIRS], 'the saved quilt opens with it');
-  });
+  const sewingFile = (sewing) => guideFile('sewing', sewing);
 
   storeTest('guide state: a sewing choice at its defaults removes the key', async () => {
     await fresh();
@@ -2436,22 +2113,6 @@
     }
     await store().saveNow();
     assert.equal('sewing' in (await stored()).project.quilt, false, 'the saved quilt holds none');
-  });
-
-  // Guard: v0.5.0 wrote the three fields of the guide's state and no sewing, and opening its quilt here must add none.
-  storeTest('guide state: a v0.5.0 quilt gains no sewing key on open, file or saved', async () => {
-    await fresh();
-    store().importProjectFile(projectFile(V050_QUILT));
-    assert.deepEqual([quiltKeys(S().quilt), store().lastRepairs()], [quiltKeys(V050_QUILT), NO_REPAIRS], 'file');
-    assert.deepEqual(quiltKeys(JSON.parse(store().exportProjectFile()).quilt), fileQuiltKeys(V050_QUILT), 'the file written');
-    const { project } = await saveQuilt();
-    try {
-      await putRecord({ ...project, quilt: { ...V050_QUILT } });
-      await store().load();
-      assert.deepEqual([quiltKeys(S().quilt), store().lastRepairs()], [quiltKeys(V050_QUILT), NO_REPAIRS], 'saved');
-    } finally {
-      await fresh();
-    }
   });
 
   // One at a time (after D3c): a third value of triangleSquares, kept as the other two are.
@@ -2625,14 +2286,12 @@
 
   storeTest('format 2: opening a version 1 database upgrades schema version to 2 without losing kv and fabrics stores', async () => {
     const { project, fabrics } = await saveQuilt();
-    await store().closeDatabase();
-    memory = memoryIndexedDB();
-    options.indexedDB = memory;
-    await versionOneDatabase(memory, project, fabrics);
+    await resetDatabase();
+    await versionOneDatabase(db(), project, fabrics);
     try {
       await store().load();
       assert.deepEqual([S().name, S().fabrics.some((f) => f.name === 'Saved'), store().saveStatus()], ['Saved quilt', true, { ok: true }], 'the v2 quilt opened');
-      assert.equal(memory.versionOf(options.dbName), 2, 'the database is at version 2');
+      assert.equal(db().versionOf(options.dbName), 2, 'the database is at version 2');
       const after = await stored();
       assert.deepEqual([after.project.version, after.fabrics.length], [2, fabrics.length], 'both stores keep their rows');
     } finally {
@@ -3077,7 +2736,6 @@
     }
   });
 
-
   storeTest('R17 & R18b: Q.store exposes slimmed persistence surface while Q.recordChecks owns pure validators and Q.swStatus tracks SW lifecycle', async () => {
     const prunedFromStore = [
       'repairPiece', 'repairFill', 'repairShape', 'repairFabric', 'repairLibrary', 'repairQuilt',
@@ -3248,35 +2906,4 @@
     assert.equal(Q.editorStage.MIN_ZOOM, 1);
     assert.equal(Q.editorStage.MAX_ZOOM, 400);
   });
-
-  window.QTestStore = {
-    store,
-    S,
-    fresh,
-    withIndexedDB,
-    memoryIndexedDB,
-    getMemory: () => memory,
-    storeTest,
-    openQuilt,
-    projectFile,
-    stored,
-    putRecord,
-    putFabricRecord,
-    saveCentre,
-    saveQuilt,
-    saveDamagedRecord,
-    changeAndSave,
-    addPiece,
-    v1RecordOf,
-    options,
-    PNG,
-    UNREADABLE,
-    NO_REPAIRS,
-    repairs,
-    sq,
-    zigzag,
-    withCentrePieces,
-    colourFabric,
-    brokenDrawn,
-  };
 })();

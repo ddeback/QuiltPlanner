@@ -2,6 +2,9 @@
 
 Names are read the way a screen reader gets them: from Chromium's accessibility tree through CDP.
 """
+
+from guide import GUIDE_CLOSED, GUIDE_OPEN, close_guide
+from page_state import CAN_UNDO, FOCUSED_ID, HELP_CLOSED, HELP_OPEN, LOCKED_IS, TOAST_IS
 from sections.shapes import open_shapes_project, tile_scrolling
 
 NAME = "controls"
@@ -15,13 +18,7 @@ TOOLTIP = """() => { const t = document.querySelector('.tooltip');
   return { shown: t.classList.contains('show'), text: t.textContent, role: t.getAttribute('role') }; }"""
 TOOLTIP_SAYS = "(text) => { const t = document.querySelector('.tooltip'); return t.classList.contains('show') && t.textContent === text; }"
 TOOLTIP_HIDDEN = "() => !document.querySelector('.tooltip').classList.contains('show')"
-FOCUSED = "() => document.activeElement && document.activeElement.id"
-CAN_UNDO = "() => Q.store.canUndo()"
 SELECTED_FABRIC_SHOWN = "() => !!document.querySelector('#s-same-fabric')"
-LOCKED_IS = "(locked) => Q.store.state.locked === locked"
-HELP_OPEN = "() => document.querySelector('#help-dialog').open"
-HELP_CLOSED = "() => !document.querySelector('#help-dialog').open"
-TOAST_SAYS = "(text) => document.querySelector('#toast').textContent === text"
 # The browser answers null when it cannot encode a canvas; the stub makes every picture fail that way.
 PICTURES_FAIL = """() => { window.realToBlob = HTMLCanvasElement.prototype.toBlob;
   HTMLCanvasElement.prototype.toBlob = function (done) { done(null); }; }"""
@@ -83,8 +80,6 @@ TIPS_OVER_GUIDE = """() => { const tips = document.querySelector('#help-dialog')
 OPENS_OVER_GUIDE = "controls: What the words mean opens Tips over the guide with Quilting words in view"
 ESCAPE_BACK_TO_BUTTON = "controls: Escape closes Tips alone, the guide stays open and the focus is back on What the words mean"
 OPENS_AT_THE_TOP = "controls: Tips opened with ? starts at its top, after the guide's button had scrolled it to Quilting words"
-GUIDE_OPEN = "() => document.querySelector('#cutting-dialog').open"
-GUIDE_CLOSED = "() => !document.querySelector('#cutting-dialog').open"
 TIPS_SCROLL_TOP = "() => document.querySelector('#help-dialog .modal-body').scrollTop"
 # The words button's display under print rules, and whether it exists at all.
 WORDS_BUTTON_PRINTED = """() => { const b = document.querySelector('#cg-words');
@@ -180,7 +175,7 @@ def keyboard_tooltip(run):
     run.js("() => Q.editor.setSelection(['sq0'])")
     run.page.focus("#project-name")
     run.page.keyboard.press("Tab")
-    focused = run.js(FOCUSED)
+    focused = run.js(FOCUSED_ID)
     run.wait_until(TOOLTIP_SAYS, 2000, arg="Undo (Ctrl+Z)")
     shown = run.js(TOOLTIP)
     run.check("controls: tabbing to Undo shows its tooltip, which has role=tooltip",
@@ -188,7 +183,7 @@ def keyboard_tooltip(run):
               focused=focused, tooltip=shown)
     run.page.keyboard.press("Escape")
     run.wait_until(TOOLTIP_HIDDEN, 2000)
-    after = {"tooltip": run.js(TOOLTIP), "selection": run.js("() => Q.editor.selection.size"), "focused": run.js(FOCUSED)}
+    after = {"tooltip": run.js(TOOLTIP), "selection": run.js("() => Q.editor.selection.size"), "focused": run.js(FOCUSED_ID)}
     run.check("controls: Escape hides the keyboard tooltip and still reaches the app (the selection clears)",
               not after["tooltip"]["shown"] and after["selection"] == 0 and after["focused"] == "btn-undo", after=after)
 
@@ -307,11 +302,6 @@ def help_lists_quilting_words(run):
     run.wait_until(HELP_CLOSED)
 
 
-def close_guide(run):
-    run.page.click("#cutting-dialog .modal-head [data-close]")
-    run.wait_until(GUIDE_CLOSED)
-
-
 def guide_link_opens_words(run):
     """The cutting guide's What the words mean opens Tips over the guide at Quilting words; Escape closes Tips alone and
     returns to the button. The button is not printed."""
@@ -371,7 +361,7 @@ def print_says_when_the_picture_fails(run):
     run.js(PICTURES_FAIL)
     try:
         run.click("#btn-print")
-        said = run.wait_until(TOAST_SAYS, 2000, arg="Print failed: The picture could not be made.")
+        said = run.wait_until(TOAST_IS, 2000, arg="Print failed: The picture could not be made.")
     finally:
         run.js(PICTURES_WORK)
     run.check("controls: Print says so in a toast when the picture cannot be made", said, toast=run.toast())

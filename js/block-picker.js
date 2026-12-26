@@ -43,20 +43,24 @@
   function card(entry, index) {
     return html`<button class="bl-card ${entry.rows ? 'bl-sampler' : ''}" data-index="${index}" data-block="${entry.slug || ''}" aria-pressed="false">
       ${picture(entry, 'bl-card-' + index)}
-      <span>${entry.rows ? html`<small>9 blocks · 7 designs</small>` : ''}
+      <span>${entry.rows ? html`<small>${entry.rows.flat().length} blocks · ${entry.state.blocks.length} designs</small>` : ''}
         <strong>${entry.name}</strong>
         <span>${dimensions(entry)} · ${pieces(entry)}</span>
       </span>
     </button>`;
   }
 
-  // One block at the open quilt's cutting settings. Do not multiply by
+  // One block or sampler at the open quilt's cutting settings. Do not multiply by
   // copies, add binding, or use the destination's on-hand stock here.
-  function fabricInfo(entry) {
+  function sewingInfo(entry) {
     const state = stateOf(entry), q = Q.store.state.quilt;
     const quilt = { ...q, width: entry.width, height: entry.height, copies: 1, bindingFabricId: '', onHand: {}, cutDone: {} };
-    const { fabrics, settings } = Q.cuttingPage.build({ ...state, quilt });
+    const preview = { ...state, quilt };
+    const guide = Q.cuttingPage.build(preview);
+    const { fabrics, settings } = guide;
     const { seam, width } = settings;
+    const sizing = guide.checks.filter((c) => c.kind === 'sizeDrift' || c.kind === 'edgeFit');
+    const download = Q.cutPlan.settings(state.quilt);
     const swatches = fabrics.map(({ fabricId, amount }) => {
       const f = state.fabrics.find((fabric) => fabric.id === fabricId);
       const swatch = f?.kind === 'image' ? html`<img alt="" class="mini-swatch" src="${f.dataUrl}">` :
@@ -64,19 +68,26 @@
       return html`<li>${swatch}<span>${f?.name || 'No fabric yet'}</span><b>${Q.cuttingViews.needed(amount)}</b></li>`;
     });
     const cuts = fabrics.map(({ name, rows }) => html`<h4>${name}</h4>
-      <ul>${rows.map((r) => html`<li>${Q.cuttingPage.rowText(r, settings).main}</li>`)}</ul>`);
-    return html`<h4>Fabric for ${entry.rows ? 'this top' : 'one block'}</h4>
+      <ul>${rows.map((r) => html`<li>${Q.cuttingPage.rowText(r, settings, sizing[0]).main}</li>`)}</ul>`);
+    return html`<p>${dimensions(entry)} ${sizing.length ? 'design' : 'finished'} · ${pieces(entry)}</p>
+      ${sizing.map((check) => html`<p class="bl-note">${check.text}</p>`)}
+      <div class="bl-note">${note(entry, preview, guide)}</div>
+      <h4>Fabric for ${entry.rows ? 'this top' : 'one block'}</h4>
       <ul class="usage">${swatches}</ul>
       <details class="bl-note bl-cuts"><summary>Cutting list</summary>${cuts}</details>
-      <p class="hint">${F(seam)} seam · ${F(width)} fabric width. Check the cutting guide for combined yardage after placing.</p>`;
+      <p class="hint">Open quilt · ${F(seam)} seam · ${F(width)} fabric width. Check the cutting guide for combined yardage after placing.</p>
+      <p class="hint">${entry.rows ? 'Sampler downloads' : 'Downloads'} start with ${F(download.seam)} seams and ${F(download.width)} fabric width.</p>`;
   }
 
-  function note(entry) {
-    if (entry.rows) return html`<details><summary>Assembly · 3 rows of 12″ blocks</summary>
-      <ol>${entry.rows.map((row) => html`<li>${row.join(' · ')}</li>`)}</ol>
-      <p>Join three 12½″ unfinished blocks per row with ¼″ seams. Join the rows for a 36½″ unfinished top.</p>
-    </details>`;
-    if (entry.slug === 'tumbling-squares') return 'Use whole squares only. Keep Cream on top, Denim on the left and Navy on the right. Join the rows without turning any blocks.';
+  function note(entry, preview, guide) {
+    if (entry.rows) {
+      const { grid, centre, seam, note } = Q.assemblyPlan.build(preview, guide);
+      if (!grid) return note;
+      return html`<details><summary>Assembly · ${grid.down} rows of ${F(grid.block.width)} blocks</summary>
+        <ol>${grid.rows.map((row) => html`<li>${row.items.map((item) => item.name).join(' · ')}</li>`)}</ol>
+        <p>Check each block at ${F(grid.block.unfinishedWidth)} unfinished. Sew the blocks and rows together with ${F(seam)} seams for a ${F(centre.unfinishedWidth)} unfinished top.</p>
+      </details>`;
+    }
     if (entry.slug === 'tumbling-hst') return 'Use plain squares and half-square triangles. Choose Sew first → Two at a time for the method in the 36″ example. Keep all blocks facing the same way.';
     return '';
   }
@@ -88,9 +99,7 @@
     const info = $('bl-info');
     info.innerHTML = html`${picture(entry, 'bl-detail-picture')}
       <h3 id="bl-name" tabindex="-1">${entry.name}</h3>
-      <p>${dimensions(entry)} finished · ${pieces(entry)}</p>
-      <div class="bl-note">${note(entry)}</div>
-      ${fabricInfo(entry)}`;
+      ${sewingInfo(entry)}`;
     $('bl-place').textContent = entry.rows ? 'Place sampler' : 'Place block';
     $('bl-place').hidden = draft;
     $('bl-place').disabled = Q.store.state.locked;
@@ -99,10 +108,10 @@
     $('bl-name-field').hidden = !draft;
     $('bl-save').hidden = saved || Boolean(entry.rows);
     $('bl-remove').hidden = !saved;
-    const cube = entry.slug === 'tumbling-hst' || entry.slug === 'tumbling-squares';
+    const cube = entry.slug === 'tumbling-hst';
     $('bl-example').hidden = !cube;
     $('bl-framed').hidden = !entry.rows;
-    $('bl-download').textContent = cube ? 'Download 12″ block' : 'Download .quilt';
+    $('bl-download').textContent = cube ? 'Download ' + F(entry.width) + ' block' : 'Download .quilt';
     detail.hidden = false;
     dialog.classList.toggle('bl-show-detail', focus || draft);
     detail.scrollTop = 0;

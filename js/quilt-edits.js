@@ -252,11 +252,17 @@
     return out;
   }
 
-  // The box around the pieces' outlines; null when the library holds none of their shapes.
-  function boxOf(shapes, pieces) {
+  // For placement, measure each whole linked copy by its finished frame. A
+  // partial selection and loose pieces still use their own patch outlines.
+  function boxOf(shapes, pieces, frames = []) {
     const shapeById = new Map(shapes.map((s) => [s.id, s]));
-    const points = [];
+    const points = [], framed = frames.length ? new Set() : null;
+    for (const { box, pieces: block } of frames) {
+      points.push([box.minX, box.minY], [box.maxX, box.maxY]);
+      for (const p of block) framed.add(p);
+    }
     for (const p of pieces) {
+      if (framed?.has(p)) continue;
       const shape = shapeById.get(p.shapeId);
       if (shape) points.push(...Q.geo.pieceWorldPoints(p, shape));
     }
@@ -291,7 +297,8 @@
       const step = q.snapStep || 0.25;
       return [inCentre(snapTo(at[0] - box.w / 2, step)), inCentre(snapTo(at[1] - box.h / 2, step))];
     }
-    const after = boxOf(state.shapes, state.pieces.filter(isOneOf(afterIds)));
+    const selected = state.pieces.filter(isOneOf(afterIds));
+    const after = boxOf(state.shapes, selected, blockFrames(state, selected));
     const rightEdge = Q.layout.toQuilt(borders, state.layout.centre.width);
     if (after) return after.maxX + box.w > rightEdge + RIGHT_EDGE_NOISE ? [0, inCentre(after.maxY)] : [inCentre(after.maxX), inCentre(after.minY)];
     if (state.pieces.every((piece) => piece.origin.kind === BORDER)) return [0, 0];
@@ -309,31 +316,29 @@
     const { shapeIdOf, made } = libraryShapes(state, pieces, uid);
     const shapes = state.shapes.concat(made);
     const copies = pieces.map((piece) => ({ ...JSON.parse(JSON.stringify(piece)), shapeId: shapeIdOf(piece) }));
-    const box = boxOf(shapes, copies);
+    const frames = blockFrames(state, copies), box = boxOf(shapes, copies, frames);
     if (!box) return changeWith(state, {});
     const [left, top] = groupCorner(state, box, place);
-    const moved = movePieces(copies, left - box.minX, top - box.minY);
-    const tree = treeOf(state), idOf = new Map(moved.map((piece) => [piece, Q.layout.freshId(tree, uid)]));
+    const dx = left - box.minX, dy = top - box.minY;
+    const tree = treeOf(state), idOf = new Map(copies.map((piece) => [piece, Q.layout.freshId(tree, uid)]));
     const { centre } = state.layout, grids = [], linked = new Set(), room = Q.layout.MAX_GRIDS - Q.mixedGrids.storedCount(centre.grids);
     let pastLimit = 0;
-    for (const { definition, pieces: block } of wholeBlocks(state, moved)) {
+    for (const frame of frames) {
       if (grids.length >= room) {
         pastLimit++;
         continue;
       }
       const taken = { layout: { centre: { grids: centre.grids.concat(grids) } } };
-      const grid = singleGrid(definition, block, idOf, () => Q.blocks.freshGridId(taken, uid));
-      if (!grid) continue;
-      grids.push(grid);
-      for (const piece of block) linked.add(piece);
+      grids.push(singleGrid(frame, dx, dy, idOf, Q.blocks.freshGridId(taken, uid)));
+      for (const piece of frame.pieces) linked.add(piece);
     }
-    if (keepLinks && moved.some((piece) => piece.block && !linked.has(piece))) {
+    if (keepLinks && copies.some((piece) => piece.block && !linked.has(piece))) {
       return { ok: false, message: pastLimit ? 'This quilt has no room for all the copied grids. Unlink or remove a grid first.' :
         'The whole block cannot be placed at this angle. Check the copied selection.' };
     }
-    const loose = moved.filter((piece) => !linked.has(piece)).map((piece) => {
+    const loose = copies.filter((piece) => !linked.has(piece)).map((piece) => {
       const { origin, block, outline, ...stored } = piece;
-      return { ...stored, id: idOf.get(piece) };
+      return { ...stored, id: idOf.get(piece), x: Q.geo.round(piece.x + dx), y: Q.geo.round(piece.y + dy) };
     });
     const roomForGroup = place.corner ? {
       width: Math.max(centre.width, Q.geo.round(left + box.w)),
@@ -345,7 +350,7 @@
       const tooBig = Q.editCore.quiltTooBig({ ...state.layout, centre: grown });
       if (tooBig) return tooBig;
     }
-    const added = moved.map((piece) => idOf.get(piece)), notice = pastLimit ? { notice: gridLimitNotice(pastLimit) } : {};
+    const added = copies.map((piece) => idOf.get(piece)), notice = pastLimit ? { notice: gridLimitNotice(pastLimit) } : {};
     return changeWith(state, { shapes: made, tree: withCentre(state, grown, state.order.concat(added)), added, ...notice });
   }
 
@@ -369,19 +374,32 @@
 
   const ON_POINT = 'onPoint';
 
-  // A 1 × 1 grid laying a copy of the definition where the pieces of one whole block lie, its cell naming each part's new
-  // id (idOf); null when the block's turn covers no grid's cell (Q.blocks.coveringGrid).
-  function singleGrid(definition, pieces, idOf, newGridId) {
-    const [first] = definition.parts;
-    const placement = Q.blocks.placementOf(definition, first, pieces.find((piece) => piece.block.part === first.id));
-    const covering = Q.blocks.coveringGrid(definition, placement.rotation);
-    if (!covering) return null;
-    const { arrangement, rotation } = covering;
-    // An on-point grid's one block lies in the middle of the square its corners touch.
-    const side = arrangement === ON_POINT ? definition.width * Math.SQRT2 : null, w = side ?? definition.width, h = side ?? definition.height;
+  // Recover each frame before translating the group. A deleted edge patch
+  // leaves the definition's size and centre intact. On point, use the square
+  // touched by the four corners, as for a one-cell grid.
+  function blockFrames(state, pieces = state.pieces) {
+    const frames = [];
+    for (const { definition, pieces: block } of wholeBlocks(state, pieces)) {
+      const [first] = definition.parts;
+      const placement = Q.blocks.placementOf(definition, first, block.find((piece) => piece.block.part === first.id));
+      const covering = Q.blocks.coveringGrid(definition, placement.rotation);
+      if (!covering) continue;
+      const { arrangement, rotation } = covering;
+      const side = arrangement === ON_POINT ? definition.width * Math.SQRT2 : null;
+      const w = side ?? definition.width, h = side ?? definition.height;
+      const minX = placement.x - w / 2, minY = placement.y - h / 2;
+      const box = { minX, minY, maxX: minX + w, maxY: minY + h };
+      const copy = { rotation, flipX: placement.flipX, flipY: placement.flipY };
+      frames.push({ block: definition.id, pieces: block, box, arrangement, copy });
+    }
+    return frames;
+  }
+
+  // Translate the frame once and keep its pose, with new ids for every part.
+  function singleGrid({ block, pieces, box, arrangement, copy }, dx, dy, idOf, id) {
     return {
-      id: newGridId(), left: Q.geo.roundWithoutMinusZero(placement.x - w / 2), top: Q.geo.roundWithoutMinusZero(placement.y - h / 2), block: definition.id, arrangement,
-      across: 1, down: 1, cells: [{ copy: { rotation, flipX: placement.flipX, flipY: placement.flipY }, ids: Object.fromEntries(pieces.map((piece) => [piece.block.part, idOf.get(piece)])) }],
+      id, left: Q.geo.roundWithoutMinusZero(box.minX + dx), top: Q.geo.roundWithoutMinusZero(box.minY + dy), block, arrangement,
+      across: 1, down: 1, cells: [{ copy, ids: Object.fromEntries(pieces.map((piece) => [piece.block.part, idOf.get(piece)])) }],
       plainFabric: null, triangles: null, sashing: null,
     };
   }
@@ -1262,6 +1280,7 @@
     addPiece,
     duplicate,
     clipboardOf,
+    blockFrames,
     paste,
     removePieces,
     // Whole grids and Unlink (design §9.1)

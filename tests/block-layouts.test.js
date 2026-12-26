@@ -24,6 +24,16 @@
     assert.deepEqual(Q.blockLayouts.nextSpace(state, 12, 12.5), [36, 0], 'a taller block would cover the next row');
   });
 
+  test('block library: the next space starts after the empty right edge of a linked block', () => {
+    const nine = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((e) => e.slug === 'nine-patch'));
+    const column = nine.pieces.filter((p) => p.x > 8).map((p) => p.id);
+    const source = fx.applied(nine, Q.quiltEdits.removePieces(nine, column));
+    const wider = fx.applied(source, Q.quiltEdits.canvasSize(source, { width: 24 }));
+    assert.deepEqual(next(wider), [12, 0]);
+    const duplicate = Q.quiltEdits.duplicate(wider, wider.order, Q.store.uid);
+    assert.equal(duplicate.tree.layout.centre.grids[1].left, 12);
+  });
+
   test('block library: top and left offsets start inside all borders', () => {
     let id = 0;
     const bordered = (state, width) => fx.applied(state,

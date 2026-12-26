@@ -780,34 +780,51 @@
     ]);
   });
 
-  storeTest('schema (R18c): Border.mitred accepts boolean in raw schema, rejects non-boolean, and exports true while omitting false or non-boolean', () => {
+  const flagCases = [[true, 'meets'], [false, 'meets'], ['yes', 'fails'], [1, 'fails']];
+  for (const key of ['mitred', 'diagonalJoin']) {
+    storeTest('schema: border ' + key + ' accepts booleans and exports only true', () => {
+      const set = (value) => (file) => { file.layout.borders[0][key] = value; };
+      assertSchemaVerdicts(flagCases.map(([value, verdict]) => [String(value), set(value), verdict]));
+      for (const [value] of flagCases) {
+        const saved = savedAfterOpening(changed(set(value)));
+        const border = saved.layout.borders[0];
+        assert.deepEqual(errorsOf(saved), [], 'saved ' + value);
+        if (value === true) assert.equal(border[key], true, 'exports true');
+        else assert.equal(hasOwn(border, key), false, 'omits ' + value);
+      }
+    });
+  }
+
+  storeTest('schema: binding grain and diagonal joins survive together only when selected', () => {
     assertSchemaVerdicts([
-      ['border mitred true', (f) => { f.layout.borders[0].mitred = true; }, 'meets'],
-      ['border mitred false', (f) => { f.layout.borders[0].mitred = false; }, 'meets'],
-      ['border mitred string', (f) => { f.layout.borders[0].mitred = 'yes'; }, 'fails'],
-      ['border mitred number', (f) => { f.layout.borders[0].mitred = 1; }, 'fails'],
+      ['straight', (f) => { f.quilt.bindingGrain = 'straight'; }, 'meets'],
+      ['bias', (f) => { f.quilt.bindingGrain = 'bias'; }, 'meets'],
+      ['crosswise', (f) => { f.quilt.bindingGrain = 'crosswise'; }, 'fails'],
     ]);
-    const savedTrue = savedAfterOpening(changed((f) => { f.layout.borders[0].mitred = true; }));
-    const savedFalse = savedAfterOpening(changed((f) => { f.layout.borders[0].mitred = false; }));
-    const savedString = savedAfterOpening(changed((f) => { f.layout.borders[0].mitred = 'yes'; }));
-    assert.deepEqual(errorsOf(savedTrue), [], 'mitred true saved meets schema');
-    assert.deepEqual(errorsOf(savedFalse), [], 'mitred false saved meets schema');
-    assert.deepEqual(errorsOf(savedString), [], 'mitred string saved meets schema');
-    assert.equal(savedTrue.layout.borders[0].mitred, true, 'exports mitred: true');
-    assert.equal(Object.prototype.hasOwnProperty.call(savedFalse.layout.borders[0], 'mitred'), false, 'omits mitred when false');
-    assert.equal(Object.prototype.hasOwnProperty.call(savedString.layout.borders[0], 'mitred'), false, 'omits mitred when non-boolean');
+    for (const [diagonalJoin, bindingGrain] of [[true, 'bias'], [false, 'straight'], ['yes', 'crosswise']]) {
+      const saved = savedAfterOpening(changed((file) => {
+        file.layout.borders[0].diagonalJoin = diagonalJoin;
+        file.quilt.bindingGrain = bindingGrain;
+      }));
+      assert.deepEqual(errorsOf(saved), [], bindingGrain);
+      const border = saved.layout.borders[0];
+      if (bindingGrain === 'bias') {
+        assert.equal(border.diagonalJoin, true);
+        assert.equal(saved.quilt.bindingGrain, 'bias');
+      } else {
+        assert.equal(hasOwn(border, 'diagonalJoin'), false, bindingGrain);
+        assert.equal(hasOwn(saved.quilt, 'bindingGrain'), false, bindingGrain);
+      }
+    }
   });
 
   test('schema: a fabric directional flag is an optional boolean on solid and image fabrics', () => {
-    const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
-    assertSchemaVerdicts([
-      ['solid directional true', (f) => { f.fabrics[0].directional = true; }, 'meets'],
-      ['solid directional false', (f) => { f.fabrics[0].directional = false; }, 'meets'],
-      ['solid directional string', (f) => { f.fabrics[0].directional = 'yes'; }, 'fails'],
-      ['image directional true', (f) => { f.fabrics.push({ id: 'imgdir', name: 'Img', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: true }); }, 'meets'],
-      ['image directional false', (f) => { f.fabrics.push({ id: 'imgdir', name: 'Img', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: false }); }, 'meets'],
-      ['image directional string', (f) => { f.fabrics.push({ id: 'imgdir', name: 'Img', kind: 'image', dataUrl: PNG1, imgW: 1, imgH: 1, widthIn: 6, directional: 'yes' }); }, 'fails'],
-    ]);
+    const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+    const image = { id: 'imgdir', name: 'Img', kind: 'image', dataUrl, imgW: 1, imgH: 1, widthIn: 6 };
+    assertSchemaVerdicts(flagCases.flatMap(([directional, verdict]) => [
+      ['solid ' + directional, (f) => { f.fabrics[0].directional = directional; }, verdict],
+      ['image ' + directional, (f) => { f.fabrics.push({ ...image, directional }); }, verdict],
+    ]));
   });
 
   // The task 4.5 review, M9: the fields the open keeps on each record are the fields the schema names for it, so a field
@@ -845,37 +862,5 @@
     ];
     assert.deepEqual(pairs.map(([what, fields]) => [what, namesOf(fields || [])]), pairs.map(([what, , named]) => [what, named]));
     assert.deepEqual([Object.isFrozen(kept), Object.isFrozen(laid)], [true, true], 'read only');
-  });
-
-  storeTest('schema (R20 & R21): Border.diagonalJoin and QuiltSettings.bindingGrain validate in schema and round-trip cleanly', () => {
-    assertSchemaVerdicts([
-      ['border diagonalJoin true', (f) => { f.layout.borders[0].diagonalJoin = true; }, 'meets'],
-      ['border diagonalJoin false', (f) => { f.layout.borders[0].diagonalJoin = false; }, 'meets'],
-      ['border diagonalJoin string', (f) => { f.layout.borders[0].diagonalJoin = 'yes'; }, 'fails'],
-      ['quilt bindingGrain straight', (f) => { f.quilt.bindingGrain = 'straight'; }, 'meets'],
-      ['quilt bindingGrain bias', (f) => { f.quilt.bindingGrain = 'bias'; }, 'meets'],
-      ['quilt bindingGrain invalid', (f) => { f.quilt.bindingGrain = 'crosswise'; }, 'fails'],
-    ]);
-    const savedTrue = savedAfterOpening(changed((f) => {
-      f.layout.borders[0].diagonalJoin = true;
-      f.quilt.bindingGrain = 'bias';
-    }));
-    const savedDefault = savedAfterOpening(changed((f) => {
-      f.layout.borders[0].diagonalJoin = false;
-      f.quilt.bindingGrain = 'straight';
-    }));
-    const savedBogus = savedAfterOpening(changed((f) => {
-      f.layout.borders[0].diagonalJoin = 'yes';
-      f.quilt.bindingGrain = 'crosswise';
-    }));
-    assert.deepEqual(errorsOf(savedTrue), []);
-    assert.deepEqual(errorsOf(savedDefault), []);
-    assert.deepEqual(errorsOf(savedBogus), []);
-    assert.equal(savedTrue.layout.borders[0].diagonalJoin, true);
-    assert.equal(savedTrue.quilt.bindingGrain, 'bias');
-    assert.equal(Object.prototype.hasOwnProperty.call(savedDefault.layout.borders[0], 'diagonalJoin'), false);
-    assert.equal(Object.prototype.hasOwnProperty.call(savedDefault.quilt, 'bindingGrain'), false);
-    assert.equal(Object.prototype.hasOwnProperty.call(savedBogus.layout.borders[0], 'diagonalJoin'), false);
-    assert.equal(Object.prototype.hasOwnProperty.call(savedBogus.quilt, 'bindingGrain'), false);
   });
 })();

@@ -309,7 +309,7 @@
   // contribute at most their own area. Where these overlap or cross an edge,
   // only the lower bound on missing area is known. A full rectangle underneath
   // appliqué still proves coverage regardless of the shapes above it.
-  function coverageOf({ readable, unreadable, stackOf, overlapping }, w, h) {
+  function coverageOf({ readable, unreadable, stackOf, overlapping }, w, h, edgeSlack = 0) {
     const events = [], hits = new Set(overlapping);
     let otherArea = 0, uncertain = unreadable.length > 0, hasOverlap = hits.size > 0;
     readable.forEach(({ points, shape, box, scale }, i) => {
@@ -323,8 +323,8 @@
         if (curved || stacked || hits.has(readable[i]) || reachesOutside(box, w, h)) uncertain = true;
         return;
       }
-      const left = Math.max(0, box.minX), right = Math.min(w, box.maxX);
-      const top = Math.max(0, box.minY), bottom = Math.min(h, box.maxY);
+      const left = Math.max(0, box.minX - edgeSlack), right = Math.min(w, box.maxX + edgeSlack);
+      const top = Math.max(0, box.minY - edgeSlack), bottom = Math.min(h, box.maxY + edgeSlack);
       if (left < right && top < bottom) events.push({ x: left, top, bottom, delta: 1 }, { x: right, top, bottom, delta: -1 });
     });
     const remaining = w * h - rectangleUnion(events);
@@ -334,6 +334,16 @@
 
   const coverage = (state, w, h) => coverageOf(inspect(state), w, h);
   const coverageNote = 'Check for gaps by eye. The area covered by these outlines cannot be measured exactly.';
+
+  // Resize rounds each patch centre to 0.0001″. Allow half a step on each
+  // rectangle edge before measuring gaps so a dense grid's tiny seams do
+  // not add up to a hole. Overlaps and outside edges use the original boxes.
+  function blockCoverage({ parts, width, height }, shapes) {
+    const checked = inspect({ pieces: parts, shapes });
+    const { minimumGap, hasOverlap, uncertain } = coverageOf(checked, width, height, 0.00005);
+    const outside = checked.readable.some(({ box }) => reachesOutside(box, width, height));
+    return { minimumGap, hasOverlap, outside, uncertain: uncertain || checked.unreadable.length > 0 };
+  }
 
   function uncovered(checked, w, h, settings) {
     if (settings.copies > 1) return null;
@@ -529,8 +539,9 @@
       out.push(check(
         'ySeam', 'info', items.map((it) => it.piece.id), fabricsOf(items, fabricIds),
         plural(ySeamVertices,
-          `1 interior point meets in a Y-seam with no straight seam through it: stop stitching ${seamText} from the corner (or paper-piece in sections)`,
-          `N interior points meet in Y-seams with no straight seam through them: stop stitching ${seamText} from each corner (or paper-piece in sections)`)
+          '1 interior point meets in a Y-seam with no straight seam through it.',
+          'N interior points meet in Y-seams with no straight seam through them.') +
+        ` Mark where the seam lines meet, ${seamText} from both raw edges. Stop stitching at the mark (or paper-piece in sections).`
       ));
     }
     return out;
@@ -670,5 +681,5 @@
   }
 
   // readable and reachesOutside are shared with the border tools, so their refusals agree with these checks.
-  Q.quiltChecks = { run, advisories, readable: (state) => prepare(state).readable, reachesOutside, coverage, coverageNote, overlapWith };
+  Q.quiltChecks = { run, advisories, readable: (state) => prepare(state).readable, reachesOutside, coverage, coverageNote, blockCoverage, overlapWith };
 })((globalThis.Q = globalThis.Q || {}));

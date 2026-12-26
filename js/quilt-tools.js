@@ -155,8 +155,8 @@
   // A definition's parts are already in its own frame, even when the grid
   // turns them on point. Count overlaps separately from missing coverage.
   function blockCoverageText(state, definition) {
-    const { parts, width, height } = definition;
-    const { minimumGap, hasOverlap, uncertain } = Q.quiltChecks.coverage({ shapes: state.shapes, pieces: parts }, width, height);
+    const { width, height } = definition;
+    const { minimumGap, hasOverlap, uncertain } = Q.quiltChecks.blockCoverage(definition, state.shapes);
     const gaps = minimumGap > GAP_AREA
       ? ` These pieces do not fill their ${sizeText(width, height)} rectangle, so the blocks will have gaps between them.`
       : '';

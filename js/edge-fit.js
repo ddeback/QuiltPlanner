@@ -141,6 +141,93 @@
     return { kind: 'edgeFit', level: 'warn', text, pieceIds, fabricIds };
   }
 
+  // Matching neighbours can *both* be too long. Measure a whole outside
+  // run against its own design span. A gap, overlap or unrecognised edge
+  // makes that measurement unsafe. The two outside allowances stay.
+  function outsideRun(units, across, at, far, start, span, seam) {
+    const edges = [];
+    for (const unit of units) {
+      const { minX, maxX, minY, maxY } = unit.box;
+      const position = across ? (far ? maxY : minY) : (far ? maxX : minX);
+      if (!near(position, at)) continue;
+      edges.push({ start: across ? minX : minY, end: across ? maxX : maxY,
+        length: across ? unit.width : unit.height, unit });
+    }
+    if (edges.length < 2) return null;
+    edges.sort((a, b) => a.start - b.start);
+    let cursor = start, sewn = 2 * seam;
+    for (const edge of edges) {
+      if (!near(cursor, edge.start)) return null;
+      cursor = edge.end;
+      sewn += edge.length - 2 * seam;
+    }
+    const target = span + 2 * seam;
+    if (!near(cursor, start + span) || near(sewn, target)) return null;
+    return { across, far, sewn, target, edges };
+  }
+
+  // Only extrapolate to the entire quilt when every position is occupied
+  // exactly once by the same size rectangular cut. Other layouts get the
+  // measured edge and a caution, never a guessed finished size.
+  function uniformCuts(state, units, seam) {
+    if (units.length !== state.pieces.length || !units.length || state.layout?.borders?.length) return null;
+    const { width, height } = state.quilt;
+    const { width: cutW, height: cutH, box } = units[0];
+    const across = Math.round(width / box.w), down = Math.round(height / box.h);
+    if (across * down !== units.length) return null;
+    const w = width / across, h = height / down, seen = new Set();
+    for (const u of units) {
+      const x = Math.round(u.box.minX / w), y = Math.round(u.box.minY / h);
+      if (u.ids.length !== 1 || u.width !== cutW || u.height !== cutH || x < 0 || x >= across || y < 0 || y >= down ||
+          !near(u.box.w, w) || !near(u.box.h, h) || !near(u.box.minX, x * w) || !near(u.box.minY, y * h)) return null;
+      seen.add(y * across + x);
+    }
+    if (seen.size !== units.length) return null;
+    return { width: across * (cutW - 2 * seam), height: down * (cutH - 2 * seam), across, down, cutW, cutH };
+  }
+
+  const exact = Q.cutPlan.formatTarget;
+
+  // A partial block edge may meet triangles that are trimmed after piecing.
+  // We can report overcut rectangles here without guessing the sewn span.
+  function trimCheck(state, units, pieces, seam) {
+    if (!state.layout?.centre?.grids?.length) return null;
+    const oversize = units.filter((u) => u.ids.length === 1 && pieces.get(u.ids[0]).origin?.kind === 'part' &&
+      (u.width - 2 * seam > u.box.w + NEAR || u.height - 2 * seam > u.box.h + NEAR));
+    if (!oversize.length) return null;
+    const pieceIds = oversize.map((u) => u.ids[0]);
+    const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
+    const text = 'Some block patches round up to the next ruler mark. Check the trim targets in the cutting list. ' +
+      'Make one block and measure it before cutting the rest or joining the sashing.';
+    return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
+  }
+
+  function sizeDrift(state, units, pieces, seam) {
+    const inset = (state.layout?.borders || []).reduce((sum, b) => sum + b.width, 0);
+    const { width, height } = state.layout?.centre || state.quilt;
+    const centre = inset ? units.filter((u) => pieces.get(u.ids[0]).origin?.kind !== 'border') : units;
+    const row = outsideRun(centre, true, inset, false, inset, width, seam) ||
+      outsideRun(centre, true, inset + height, true, inset, width, seam);
+    const column = outsideRun(centre, false, inset, false, inset, height, seam) ||
+      outsideRun(centre, false, inset + width, true, inset, height, seam);
+    if (!row && !column) return trimCheck(state, centre, pieces, seam);
+    const spans = [row, column].filter(Boolean);
+    const pieceIds = [...new Set(spans.flatMap((r) => r.edges.flatMap((e) => e.unit.ids)))];
+    const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
+    const asCut = uniformCuts(state, units, seam);
+    const describe = (r) => {
+      const side = r.across ? (r.far ? 'bottom' : 'top') : (r.far ? 'right' : 'left');
+      return 'The ' + side + ' edge' + (inset ? ' of the centre' : '') + ' joins ' + r.edges.length +
+        ' pieces to measure ' + exact(r.sewn) + ' unfinished (target ' + exact(r.target) + ').';
+    };
+    const advice = asCut
+      ? 'With these cuts the quilt finishes at ' + exact(asCut.width) + ' × ' + exact(asCut.height) +
+        '. To change that size, resize the design and check the new cutting list before buying fabric.'
+      : 'Make a test block and check the sewn edges before cutting the remaining pieces. Resize if the cuts do not fit.';
+    const text = 'Rounded cuts change the sewn size. ' + spans.map(describe).join(' ') + ' ' + advice;
+    return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds, asCut };
+  }
+
   function checks(state, settings, cut) {
     // A recipe's exact dimensions already include snapping to a nearby ruler
     // mark. Even tiny changes can add up across a row, so compare the runs.
@@ -148,8 +235,15 @@
     const units = unitsOf(state, settings, cut, pieces);
     const horizontal = worstFit(units, settings.seam, true), vertical = worstFit(units, settings.seam, false);
     const repeated = horizontal && vertical && near(horizontal.long.length, vertical.long.length) && near(horizontal.short.length, vertical.short.length);
-    return [horizontal, repeated ? null : vertical].filter(Boolean).map((fit) => check(fit, pieces));
+    const mismatches = [horizontal, repeated ? null : vertical].filter(Boolean).map((fit) => check(fit, pieces));
+    // When adjoining runs disagree, resolve those first. There is no
+    // consistent sewn dimension to report for the complete top yet.
+    if (mismatches.length) return mismatches;
+    const drift = sizeDrift(state, units, pieces, settings.seam);
+    return drift ? [drift] : [];
   }
 
-  Q.edgeFit = { checks };
+  const asCut = (checks) => checks.find((c) => c.kind === 'sizeDrift')?.asCut;
+  const sizing = (checks) => checks.find((c) => c.kind === 'sizeDrift' || c.kind === 'edgeFit');
+  Q.edgeFit = { checks, asCut, sizing };
 })((globalThis.Q = globalThis.Q || {}));

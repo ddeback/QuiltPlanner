@@ -3,14 +3,13 @@ HAVE boxes with BUY and To buy, and a page that survives its own redraw.
 
 Lays Churn Dash (Cream is A, Navy B) on the default library and works the guide's Binding fabric list, then its HAVE boxes."""
 
-from sections.controls import GUIDE_OPEN, close_guide
+from guide import BINDING_LIST, GUIDE_CLOSED, GUIDE_OPEN, GUIDE_SETTLED, close_guide
 from sections.editing import press
 from sections.sample import CHURN_DASH, lay
 
 NAME = "guide_buy"
 PHONE = False
 
-LIST = "#cg-binding-fabric"
 NOT_ON_THE_BIAS = "cut straight across the fabric, not on the bias"
 
 # The guide as the quilter reads it: the fabric table's lines (letter and name, NEEDED), the fabric sections' binding
@@ -72,7 +71,7 @@ def open_guide(run):
 
 
 def choose(run, value):
-    run.page.locator(LIST).select_option(value)
+    run.page.locator(BINDING_LIST).select_option(value)
     run.wait_until("(value) => (Q.store.state.quilt.bindingFabricId || '') === value", arg=value)
     return run.js(GUIDE)
 
@@ -120,7 +119,7 @@ def choose_binding_fabric(run):
     run.check("guide_buy: the guide's settings offer a Binding fabric list, Not chosen at first",
               before["list"] is not None and before["list"]["value"] == "" and before["list"]["shown"], list=before["list"])
     if before["list"] is None:
-        raise AssertionError(f"{LIST} is not in the guide")
+        raise AssertionError(f"{BINDING_LIST} is not in the guide")
     navy = run.js(FABRIC_ID, "Navy")
     after = choose(run, navy)
     needed = lambda guide: next((f["needed"] for f in guide["fabrics"] if f["name"] == "B Navy"), None)
@@ -143,7 +142,7 @@ def arrows_reach_every_fabric(run):
     from Not chosen reaches every fabric in turn, in list order, and the list keeps the focus."""
     choose(run, "")
     values = [o["value"] for o in run.js(GUIDE)["list"]["options"] if not o["disabled"]][1:]
-    run.page.focus(LIST)
+    run.page.focus(BINDING_LIST)
     seen = []
     for _ in values:
         press(run, "ArrowDown")
@@ -204,9 +203,7 @@ def choosing_an_unused_fabric_moves_no_letter(run):
 
 def binding_choice_survives_reload(run):
     teal = run.js(FABRIC_ID, "Teal")
-    saved = run.js("() => Q.store.saveNow()")
-    run.page.close()
-    run.open_app()
+    saved = run.save_and_reopen()
     guide = open_guide(run)
     run.check("guide_buy: the binding fabric chosen survives a reload",
               saved["ok"] and run.js(SAVED_CHOICE) == teal and guide["list"]["value"] == teal
@@ -254,7 +251,6 @@ TWO_FRAMES = "async () => { for (let i = 0; i < 2; i++) await new Promise((resol
 MIDDLE_OF = """([selector, n]) => { const el = document.querySelectorAll(selector)[n]; el.scrollIntoView({ block: 'center' });
   const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }"""
 SAVED_AMOUNT = "([id, amount]) => { const e = (Q.store.state.quilt.onHand || {})[id]; return !!e && e.amount === amount; }"
-GUIDE_SETTLED = """() => { const d = document.querySelector('#cutting-dialog'); return d.open && d.getAnimations({ subtree: true }).length === 0; }"""
 TO_BUY = """() => [...document.querySelectorAll('#cutting-page .cg-buy p, #cutting-page .cg-buy li')].map((el) => el.textContent.trim())"""
 # The printed fabric rows: letter and name, HAVE and BUY.
 PRINTED_ROWS = """() => [...document.querySelectorAll('#print-area .cg-table tr')].filter((r) => r.cells[0] && r.cells[0].querySelector('.cg-letter'))
@@ -339,7 +335,7 @@ def press_on_a_settings_list_does_not_hold_redraws(run):
     meanwhile shows its BUY at once. The press is held down here, the state Escape leaves."""
     ids = [b["id"] for b in fresh_guide(run)["boxes"]]
     chosen = run.js(SAVED_CHOICE)
-    run.page.mouse.move(*run.js(MIDDLE_OF, [LIST, 0]))
+    run.page.mouse.move(*run.js(MIDDLE_OF, [BINDING_LIST, 0]))
     run.page.mouse.down()
     try:
         run.js("() => document.querySelector('#cutting-page [data-have]').focus()")
@@ -397,7 +393,7 @@ def type_then_press_show(run, piece_ids):
     ids = [b["id"] for b in fresh_guide(run)["boxes"]]
     type_into(run, 0, "6")
     slow_press(run, "#cutting-page [data-check]", 0)
-    closed = run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+    closed = run.wait_until(GUIDE_CLOSED)
     selection = run.js("() => [...Q.editor.selection]")
     run.check("guide_buy: typing an amount, then a 120 ms press on Show, saves it, closes the guide and selects the pieces",
               closed and run.js(SAVED_AMOUNT, [ids[0], 6]) and sorted(selection) == sorted(piece_ids),
@@ -474,9 +470,7 @@ def on_hand_survives_reload(run):
     type_into(run, 0, "2")
     press(run, "Tab")
     saved(run, ids[0], 2)
-    stored = run.js("() => Q.store.saveNow()")
-    run.page.close()
-    run.open_app()
+    stored = run.save_and_reopen()
     open_guide(run)
     after = run.js(BOXES)
     run.check("guide_buy: an amount on hand survives a reload",

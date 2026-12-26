@@ -1,19 +1,18 @@
 """Section files_and_storage: .quilt open/repair safety, Import pattern frame drags, and IndexedDB reconnect/upgrade."""
 
 import json
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from common import BOOTED
-from sections.canvas import LOG_EVENTS
-from sections.canvas import LOG_POINTER, MIDDLE, POINTER_MOVED_TO, POINTER_UPS_ABOVE
-from sections.shapes import IMPORT_LINE, open_import_with_picture
-from sections.canvas import Fingers
-import atexit
-import shutil
 import subprocess
 import tarfile
-import tempfile
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urljoin
+
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+from common import BOOTED
+from page_state import CLEAR_TOAST, NOTICE_AND_QUILT, TWO_FRAMES
+from sections.canvas import LOG_EVENTS, LOG_POINTER, MIDDLE, POINTER_MOVED_TO, open_touch_app, release
+from sections.shapes import IMPORT_LINE, open_import_with_picture
 
 NAME = "files_and_storage"
 PHONE = False
@@ -118,8 +117,6 @@ def quilt_file(name, points=SQUARE, fabric=COLOUR_FABRIC):
                        "order": ["p1"]})
 
 
-# Clears the toast so the next message is the one that follows the Open, not the last one left in it.
-CLEAR_TOAST = "() => { document.querySelector('#toast').textContent = ''; }"
 # A plain Open says so in a toast; one that repaired says so in the notice.
 SAYS = """(text) => ['#toast', '#notice-text'].some((sel) => { const el = document.querySelector(sel);
   return !!el && el.textContent.includes(text); })"""
@@ -400,10 +397,6 @@ HOLD_RESIZES = """{ const held = [], Native = window.ResizeObserver;
   window.releaseResizes = () => { holding = false; for (const call of held.splice(0)) call(); }; }"""
 STARTED_WITH_NOTICE = """() => !!document.querySelector('.save-banner')
   && document.querySelector('#notice-text').textContent.includes('added to your library')"""
-TWO_FRAMES = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
-# The notice's bottom edge and the quilt's top edge, in page pixels.
-NOTICE_AND_QUILT = """() => ({ noticeBottom: document.querySelector('#notice').getBoundingClientRect().bottom,
-  quiltTop: document.querySelector('#stage .quilt-bg').getBoundingClientRect().top })"""
 
 
 def start_up_notice_leaves_the_quilt_below_it(run):
@@ -520,12 +513,6 @@ def press_handle(run, dx):
     return start, moved
 
 
-def lift_mouse(run):
-    ups = run.js("() => checkPointer.ups")
-    run.page.mouse.up()
-    run.wait_until(POINTER_UPS_ABOVE, arg=ups)
-
-
 def frame_touch_cancel(run, fingers, width, line):
     start = handle_point(run)
     fingers.put_down(start)
@@ -552,7 +539,7 @@ def guard_mouse_drag(run):
     """Guard: a mouse drag of the handle, released, keeps the new width, and the import is analysed again for it."""
     start, moved = press_handle(run, -20)
     run.js(BLANK_SUMMARY)
-    lift_mouse(run)
+    release(run)
     ready = run.wait_until(SUMMARY_SAYS_PIECES)
     line = run.js(IMPORT_LINE)
     run.check("import frame: a mouse drag of the handle, released, keeps the new width and the summary line updates",
@@ -586,7 +573,7 @@ def lost_capture(run, width):
     mouse_to(run, [start[0] - 40, start[1]])  # the pointer event the browser sends lostpointercapture before
     run.check("import frame: a pointer the browser lets go of partway through a frame drag puts the frame back",
               run.js(FRAME_WIDTH) == width, width=width, after=run.js(FRAME_WIDTH))
-    lift_mouse(run)
+    release(run)
 
 
 def move_with_no_button(run, width):
@@ -594,7 +581,7 @@ def move_with_no_button(run, width):
     run.js(MOVE_WITH_NO_BUTTON, [start[0] - 60, start[1]])
     run.check("import frame: a move with no button down ends a frame drag without resizing the frame",
               run.js(FRAME_WIDTH) == width, width=width, after=run.js(FRAME_WIDTH))
-    lift_mouse(run)
+    release(run)
 
 
 def press_elsewhere(run, width):
@@ -603,13 +590,11 @@ def press_elsewhere(run, width):
     mouse_to(run, [start[0] - 40, start[1]])
     run.check("import frame: a press that lands on the picture ends the frame drag an earlier pointer left",
               run.js(FRAME_WIDTH) == width, width=width, after=run.js(FRAME_WIDTH))
-    lift_mouse(run)
+    release(run)
 
 
 def run_import_frame(run):
-    context = run.new_context(has_touch=True)
-    run.open_app(context)
-    fingers = Fingers(run, context.new_cdp_session(run.page))
+    fingers = open_touch_app(run)
     line = open_import_with_picture(run)
     run.js(LOG_POINTER)
     run.js(LOG_EVENTS)
@@ -625,8 +610,6 @@ def run_import_frame(run):
 
 
 # ============================================================ storage_reconnect
-
-ORIGIN = "file://"
 
 # Renames the quilt as the quilter would, then saves at once. Resolves with the save status.
 RENAME_AND_SAVE = """async (name) => {
@@ -654,7 +637,7 @@ def cleared_site_data(run):
     before = run.js(RENAME_AND_SAVE, "Before clearing")
     fabrics = run.js(QUILT)["fabrics"]
     cdp = run.context.new_cdp_session(run.page)
-    cdp.send("Storage.clearDataForOrigin", {"origin": ORIGIN, "storageTypes": "indexeddb"})
+    cdp.send("Storage.clearDataForOrigin", {"origin": run.js("() => location.origin"), "storageTypes": "indexeddb"})
     # The connection's close event follows the clear; the page offers nothing to wait on, so give it the review's 300 ms.
     run.page.wait_for_timeout(300)
     after = run.js(RENAME_AND_SAVE, "After clearing")
@@ -674,7 +657,7 @@ def upgrade_from_another_tab(run):
     run.open_app(context)
     run.js(RENAME_AND_SAVE, "Open in the old tab")
     other = context.new_page()
-    other.goto((run.app_dir / "manifest.webmanifest").as_uri())
+    other.goto(urljoin(run.app_url, "manifest.webmanifest"))
     events = other.evaluate(OPEN_VERSION_3)
     run.check("storage_reconnect: another tab's version-3 open is not blocked by the app", events == ["success"],
               events=events)
@@ -695,22 +678,22 @@ READ_RECORD = """() => new Promise((done, fail) => {
 })"""
 
 
-def old_release_copy():
+def old_release_copy(run):
     """The shipped files of OLD_RELEASE, unpacked from git into a new temp folder. Returns its index.html's URL."""
     archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", OLD_RELEASE],
                              check=True, capture_output=True).stdout
-    folder = Path(tempfile.mkdtemp(prefix="quilt-old-release-"))
-    atexit.register(shutil.rmtree, folder, True)
+    folder = run.app_dir.parent / "old"
+    folder.mkdir()
     with tarfile.open(fileobj=BytesIO(archive)) as tar:
         tar.extractall(folder, filter="data")
-    return (folder / "index.html").as_uri()
+    return urljoin(run.app_url, "../old/index.html")
 
 
 def old_tab_left_open(run):
     """A v0.7.1 tab saves a Format 1 record; this version opens the database at version 2, holds writes so it never
     overwrites the Format 1 record, and the old tab's next save fails cleanly on the upgraded database version."""
     context = run.new_context()
-    old = run.open_app(context, old_release_copy())
+    old = run.open_app(context, old_release_copy(run))
     saved_old = old.evaluate(RENAME_AND_SAVE, "Saved by v0.7.1")
     before = old.evaluate(READ_RECORD)
     new = run.open_app(context)
@@ -760,8 +743,4 @@ def run_storage_reconnect(run):
 
 
 def run(run):
-    run_quilt_file_safety(run)
-    run.context = run.new_context()
-    run_import_frame(run)
-    run.context = run.new_context()
-    run_storage_reconnect(run)
+    run.isolated_groups(run_quilt_file_safety, run_import_frame, run_storage_reconnect)

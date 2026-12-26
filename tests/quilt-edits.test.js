@@ -1202,6 +1202,25 @@
   const cellIds = (state, cell) => idsOf(state.pieces.filter((p) => p.origin.kind === 'part' && p.origin.cell === cell));
   const gridsIn = (tree) => tree.layout.centre.grids;
 
+  test('paste: keep the full linked frame inside borders while partial selections use their patch bounds', () => {
+    const block = repeatedNine(1, 1);
+    const source = fx.applied(block, Q.quiltEdits.removePieces(block, block.pieces.filter((p) => p.x < 2 || p.y < 2).map((p) => p.id)));
+    const target = withBorder(quiltOf(6, 6), 1);
+    const paste = (ids) => {
+      const clipboard = Q.quiltEdits.clipboardOf(source, ids);
+      const change = untouched(clipboard, () => Q.quiltEdits.paste(target, clipboard, { corner: [6, 7] }, uid));
+      assert.ok(change.ok, change.message);
+      return fx.applied(target, change);
+    };
+    const whole = paste(source.order), [grid] = gridsIn(whole);
+    assert.deepEqual([grid.left, grid.top, whole.quilt.width, whole.quilt.height], [6, 7, 14, 15]);
+    const linked = whole.pieces.filter((p) => p.block);
+    assert.deepEqual(linked.map(spot), source.pieces.map((p) => [7 + p.x, 8 + p.y]));
+    const part = paste([source.order[0]]);
+    assert.deepEqual([gridsIn(part).length, part.quilt.width, part.quilt.height], [0, 10, 11]);
+    assert.deepEqual(spot(part.layout.centre.pieces[1]), [7, 8]);
+  });
+
   // An on-point copy pasted with its box at the quilt's top left: its grid's place is worked out from the block's centre,
   // a hair below 0 by rounding, and is stored as 0. A -0 would print as 0 but fail a deepEqual of the tree.
   test('grids: a whole on-point block pasted at the top left stores its grid at 0, never -0', () => {

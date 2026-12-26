@@ -50,7 +50,7 @@ files you save.
   blocks to change on their own. A whole block stays in its grid: to move the grid, choose *Select
   the whole grid* and drag.
 - **Block library**. Choose *Block library* (*Blocks* on a phone) to browse 12 repeats from the
-  sample quilts and two Tumbling Cubes blocks. Choose a block to see its finished size, cuts and
+  sample quilts and a Tumbling Cubes block. Choose a block to see its finished size, cuts and
   fabric needs at your current settings. Choose *Place block*, check the suggested open spot
   and choose *Add to quilt*. Use the cutting guide for combined yardage after placing.
   - Select a whole linked block or the loose pieces of one design and choose *Save as block*.
@@ -65,10 +65,10 @@ files you save.
     [44″ without sashing](examples/Mixed-sampler-44.quilt) or
     [48″ with 2″ sashing and cornerstones](examples/Mixed-sampler-48.quilt).
     The [cut lists and sewing instructions](examples/SAMPLER-48.md) cover both sizes.
-  - Both [Tumbling Cubes examples](examples/TUMBLING.md) offer a 12″ block and a 36″ quilt.
-    One uses only whole squares. The other pairs plain squares with half-square triangles.
-    Both sew in straight rows. The original Tumbling Blocks quilt in Samples uses diamonds.
-    See the [illustrated cutting and sewing guide](examples/QuiltPlanner-sewing-guide.pdf) for all three projects.
+  - [Tumbling Cubes](examples/TUMBLING.md) offers a 12″ block and a 36″ quilt.
+    Plain squares and half-square triangles sew together in straight rows.
+    The original Tumbling Blocks quilt in Samples uses 60° diamonds and Y-seams.
+    The [illustrated sewing guide](examples/QuiltPlanner-sewing-guide.pdf) covers the 36″ Cubes and mixed sampler.
 - **Copy a block to another quilt**. Save the source quilt first. Select the whole linked block
   and choose *Copy to another quilt*. Open or create the destination in the **same tab**. With
   nothing selected, choose *Paste* in the Quilt panel. You can also use Ctrl+C and Ctrl+V
@@ -115,7 +115,10 @@ files you save.
     ruler (template pieces are not checked). Resize and the cutting guide also compare adjoining
     straight rows and columns using the rounded cuts, seam allowances and any trim targets.
     When the unfinished lengths differ, measure the sewn row before cutting sashing to length.
-    The check skips ambiguous seams and never trims a patch for you.
+    For a regular grid of identical rectangles the guide can also calculate the sewn size
+    from the listed cuts. It uses that measurement for assembly, backing, batting and binding.
+    In a mixed layout, check the trim targets and sew one test block before cutting the rest.
+    Gaps, overlaps and angled outlines can prevent a reliable prediction.
   - **Change**: select a piece of a border, the sashing or a grid of linked blocks, or use the list
     under **Whole quilt**, and choose *Change border*, *Change sashing* or *Change blocks*. The dialog
     that laid it opens filled in, to change its width, fabric, number of blocks or how they are set.
@@ -298,6 +301,10 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 ## Development
 
 The app itself needs nothing but a browser.
+
+See [Running the checks](tests/README.md) for the geometry, design, cutting, editor and
+storage suites. Run `node tests/sample-production.test.mjs` to check sample quilts across
+sizes, seam allowances and cutting methods.
 
 ### Keeping it browser-only
 

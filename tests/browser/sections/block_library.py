@@ -27,16 +27,49 @@ def place(run, left):
     run.click("#paste-apply")
 
 
+def rounded_block(run):
+    """Two 2 1/16-inch squares per side finish at 4 1/4 inches after rounding the cuts."""
+    side = 2.0625
+    pieces = [{"id": f"p{i}", "shapeId": "square", "fabricId": "blue", "rotation": 0,
+               "x": (i % 2 + 0.5) * side, "y": (i // 2 + 0.5) * side,
+               "scale": 1, "flipX": 1, "flipY": 1, "fill": {}} for i in range(4)]
+    project = {"app": "quilt-designer", "version": 2, "name": "Tiles", "quilt": {}, "locked": False,
+               "shapes": [{"id": "square", "name": "Square", "type": "square", "params": {"size": side}}],
+               "fabrics": [{"id": "blue", "name": "Blue", "kind": "color", "color": "#0000ff"}], "blocks": [],
+               "layout": {"centre": {"width": 2 * side, "height": 2 * side, "pieces": pieces, "grids": []}, "borders": []},
+               "order": [p["id"] for p in pieces]}
+    page = run.page
+    page.set_input_files("#bl-file", {"name": "tiles.quilt", "mimeType": "application/json", "buffer": json.dumps(project).encode()})
+    run.click("#block-library[data-source=import] .bl-card")
+    run.click(".bl-cuts summary")
+    detail = page.inner_text("#bl-info")
+    run.check("block library: the drawn block and its finished size from rounded cuts are distinguished",
+              all(part in detail for part in ["4⅛″ × 4⅛″ design", "4¼″ × 4¼″", "5″ unfinished", "cut 2⅞″"]), detail=detail)
+    page.keyboard.press("Escape")
+
+
 def run(run):
     page = run.open_app()
+    run.js("() => Q.store.setCuttingSettings({ seamAllowance: 0.375, fabricWidth: 42 })")
     blank = run.js(FILE)
     open_library(run)
     run.click("[data-block=mixed-sampler]")
     run.check("block library: the sampler shows four fabrics and three assembly rows",
               page.locator("#bl-info .usage li").count() == 4 and page.locator("#bl-info ol li").count() == 3)
+    run.click("#bl-info .bl-note details summary")
+    run.click(".bl-cuts summary")
+    assembly = page.inner_text("#bl-info .bl-note details")
+    run.check("block library: the sampler preview uses the open quilt's seams for cuts and assembly",
+              all(part in assembly for part in ["12¾″ unfinished", "⅜″ seams", "36¾″ unfinished top"])
+              and "cut 4¾″ (finish 4″)" in page.inner_text(".bl-cuts")
+              and "⅜″ seam · 42″ fabric width" in page.inner_text("#bl-info"), assembly=assembly)
     with page.expect_download() as download:
         run.click("#bl-download")
     sampler = download.value.path().read_bytes()
+    settings = json.loads(sampler)["quilt"]
+    run.check("block library: the downloaded sampler retains the stated default settings",
+              settings["seamAllowance"] == 0.25 and settings["fabricWidth"] == 40
+              and "Sampler downloads start with ¼″ seams and 40″ fabric width" in page.inner_text("#bl-info"))
     run.click("#bl-place")
     page.keyboard.press("Escape")
     run.check("block library: cancelling the sampler preview returns to the design with the quilt unchanged",
@@ -48,17 +81,22 @@ def run(run):
     run.check("block library: one undo restores the original file", run.js(FILE) == blank)
 
     open_library(run)
-    for cube, count, cut in [("tumbling-squares", 1296, "1½″"), ("tumbling-hst", 540, "2⅞″")]:
-        run.click(f"[data-block={cube}]")
-        run.click(".bl-cuts summary")
-        with page.expect_download() as download:
-            run.click("#bl-example")
-        project = json.loads(download.value.path().read_bytes())
-        run.check(f"block library: {cube} shows the cut size and downloads a full quilt",
-                  cut in page.inner_text(".bl-cuts") and len(project["order"]) == count
-                  and project["layout"]["centre"]["width"] == project["layout"]["centre"]["height"] == 36 and run.js(FILE) == blank)
-        if run.phone_layout:
-            run.click("#bl-back")
+    run.click("[data-block=tumbling-hst]")
+    run.click(".bl-cuts summary")
+    with page.expect_download() as download:
+        run.click("#bl-example")
+    project = json.loads(download.value.path().read_bytes())
+    run.check("block library: HST cuts use the open quilt's seam and the full example uses the stated defaults",
+              "3⅜″" in page.inner_text(".bl-cuts") and len(project["order"]) == 540
+              and "Downloads start with ¼″ seams and 40″ fabric width" in page.inner_text("#bl-info")
+              and project["quilt"]["seamAllowance"] == 0.25 and project["quilt"]["fabricWidth"] == 40
+              and project["layout"]["centre"]["width"] == project["layout"]["centre"]["height"] == 36 and run.js(FILE) == blank)
+    if run.phone_layout:
+        run.click("#bl-back")
+    rounded_block(run)
+    run.js("() => Q.store.setCuttingSettings({ seamAllowance: 0.25, fabricWidth: 40 })")
+    blank = run.js(FILE)
+    open_library(run)
     run.click("[data-block=churn-dash]")
     run.click("#bl-place")
     run.click("#paste-apply")

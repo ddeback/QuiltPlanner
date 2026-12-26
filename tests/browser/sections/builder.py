@@ -1,9 +1,8 @@
 """Section builder: Shape builder keyboard/drawing-board behaviour, size limits, and touch-cancel safety."""
 
-from sections.canvas import LOG_EVENTS
-from sections.canvas import LOG_POINTER, MIDDLE
-from sections.shapes import LIBRARY_HOLDS, SHAPE_DIALOG_CLOSED
-from sections.canvas import Fingers
+from page_state import CLEAR_TOAST, SHAPE_DIALOG_CLOSED, SHAPE_DIALOG_OPEN, SNAPSHOT
+from sections.canvas import LOG_EVENTS, LOG_POINTER, MIDDLE, open_touch_app
+from sections.shapes import LIBRARY_HOLDS
 
 NAME = "builder"
 PHONE = False
@@ -23,7 +22,6 @@ OUTLINE_CLOSED = "() => !!document.querySelector('#draw-svg .draw-shape')"
 AIM_SHOWN = "() => !!document.querySelector('#draw-svg .draw-cursor')"
 CORNER_COUNT_IS = "(n) => document.querySelectorAll('#draw-svg .vertex').length === n"
 
-DIALOG_OPEN = "() => document.querySelector('#shape-dialog').open"
 DRAWING_MODE_OPEN = """() => { const dlg = document.querySelector('#shape-dialog');
   return dlg.open && !dlg.querySelector('[data-pane=draw]').hidden; }"""
 BUILDER_NOW = """() => { const dlg = document.querySelector('#shape-dialog');
@@ -48,13 +46,13 @@ DRAG = [(8, 8), (20, 20)]  # finger moves, in client pixels from where it went d
 
 def open_drawing_board(run):
     run.click("#btn-new-shape")
-    run.wait_until(DIALOG_OPEN)
+    run.wait_until(SHAPE_DIALOG_OPEN)
     run.page.click("#shape-dialog [data-tab=draw]")
     run.wait_until(DRAWING_MODE_OPEN)
 
 
 def close_builder(run):
-    if run.js(DIALOG_OPEN):
+    if run.js(SHAPE_DIALOG_OPEN):
         run.page.click("#shape-cancel")
         run.wait_until(SHAPE_DIALOG_CLOSED)
 
@@ -139,11 +137,9 @@ def cancelled_midpoint_drag_adds_no_corner(run, fingers):
 
 
 def run_builder_safety(run):
-    context = run.new_context(has_touch=True)
-    run.open_app(context)
+    fingers = open_touch_app(run)
     run.js(LOG_POINTER)
     run.js(LOG_EVENTS)
-    fingers = Fingers(run, context.new_cdp_session(run.page))
     open_drawing_board(run)
     cancelled_touch_adds_no_corner(run, fingers)
     run.page.click("#draw-clear")  # the next checks start from an empty board, whatever the first one found
@@ -178,8 +174,6 @@ SQ, DRAWN = 0, 1  # the library's order
 FOCUSED = "() => { const a = document.activeElement; return a.id || (a.dataset && a.dataset.tab) || a.tagName; }"
 BASIC_SHOWN = "() => !document.querySelector('#shape-dialog [data-pane=basic]').hidden"
 BOARD_SIZE = "() => document.querySelector('#draw-board').value"
-CLEAR_TOAST = "() => { document.querySelector('#toast').textContent = ''; }"
-SNAPSHOT = "() => Q.store.snapshot()"
 BASIC_TAB = """() => ({ dims: document.querySelector('#basic-dims').textContent, preview: !!document.querySelector('#basic-preview svg'),
   strip: document.querySelector('#basic-strip').textContent, name: document.querySelector('#shape-name').value,
   saveEnabled: !document.querySelector('#shape-save').disabled,
@@ -206,7 +200,7 @@ def board_reading(run):
 
 def edit(run, index):
     run.library_button(index, "edit").click()
-    run.wait_until(DIALOG_OPEN)
+    run.wait_until(SHAPE_DIALOG_OPEN)
 
 
 def console_count(run):
@@ -294,7 +288,7 @@ def enter_on_board_list(run):
     run.page.keyboard.press("Enter")
     after = board_reading(run)
     run.page.keyboard.press("Escape")  # Enter opened the list; one Escape closes the list, not the dialog
-    still_open = run.js(DIALOG_OPEN)
+    still_open = run.js(SHAPE_DIALOG_OPEN)
     run.check("builder_dialog: Enter on the Board list does not finish the shape",
               focused == "draw-board" and len(after["corners"]) == 3 and not after["closed"] and still_open,
               focused=focused, after=after, still_open=still_open)
@@ -360,7 +354,7 @@ def size_box(run):
 
 def too_big_says_so(run):
     run.click("#btn-new-shape")
-    run.wait_until(DIALOG_OPEN)
+    run.wait_until(SHAPE_DIALOG_OPEN)
     run.page.click('#type-grid [data-type="square"]')
     seen = {}
     for size in ["1e308", "1e100", "200000"]:
@@ -368,7 +362,7 @@ def too_big_says_so(run):
         size_box(run).fill(size)
         seen[size] = {**run.js(BASIC_TAB), "console": console_count(run) - before}
     run.page.click("#shape-save")  # enabled at 200000: Save refuses, as today
-    refused = {"open": run.js(DIALOG_OPEN), **run.js(BASIC_TAB)["refusal"]}
+    refused = {"open": run.js(SHAPE_DIALOG_OPEN), **run.js(BASIC_TAB)["refusal"]}
     shows_line = all(s["dims"] == TOO_BIG and not s["preview"] and s["console"] == 0 for s in seen.values())
     run.check("builder_dialog: a size too big to draw says so, with no preview",
               shows_line and not seen["1e308"]["saveEnabled"] and seen["200000"]["saveEnabled"]
@@ -430,6 +424,4 @@ def run_builder_dialog(run):
 
 
 def run(run):
-    run_builder_safety(run)
-    run.context = run.new_context()
-    run_builder_dialog(run)
+    run.isolated_groups(run_builder_safety, run_builder_dialog)

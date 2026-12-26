@@ -137,7 +137,7 @@
   }
 
   function fabricHtml(f, joinText) {
-    const label = f.name === f.letter || String(f.name).startsWith(f.letter + ' ') ? f.name : f.letter + ' ' + f.name;
+    const label = Q.cuttingSvg.fabricWords(f);
     return markup`<section class="ca-fabric"><h3>${label} · ${patches(f.count)}</h3>
       <p class="ca-total">${supply(f)}</p>
       <table class="ca-table" aria-label="${label}"><tbody>

@@ -16,6 +16,28 @@
     // overlap cases. Open 0.3″ (1.85 to 2.15), its ¼″ seam allowance overlaps itself; open 0.6″ (1.7 to 2.3), it does not.
     ring: (low, high) => [[0, 0], [4, 0], [4, low], [3, low], [3, 1], [1, 1], [1, 3], [3, 3], [3, high], [4, high], [4, 4], [0, 4]],
     state: ({ shapes = [], fabrics = [], pieces = [], quilt = {} } = {}) => ({ name: 'Test quilt', quilt: { width: 36, height: 36, ...quilt }, shapes, fabrics, pieces, locked: false }),
+    // Independent reference values for strip, recipe and chart tests.
+    seams: Object.freeze([0.125, 0.25, 0.375, 0.5]),
+    cuttingSettings: (overrides) => ({ seam: 0.25, width: 40, waste: 10, backingExtra: 4, bindingStrip: 2.5, copies: 1, ...overrides }),
+    oneShape: (shape, count, piece = {}, quilt = {}) => fx.state({
+      shapes: [shape], fabrics: [fx.fabric('Navy', 'A')], quilt,
+      pieces: fx.many(count, () => fx.piece(shape, { fabricId: 'A', ...piece })),
+    }),
+    // Hand-worked strip sharing examples. Each row gives the shape, finished
+    // measures and patch count. The guide and yardage tests check different outputs.
+    stripSharing: {
+      A: [['square', { size: 12 }, 6], ['square', { size: 2 }, 10]],
+      B: [['square', { size: 12 }, 6], ['square', { size: 3 }, 10]],
+      C: [['square', { size: 12 }, 6], ['square', { size: 2 }, 4], ['square', { size: 1.5 }, 20]],
+      D: [['square', { size: 12 }, 6], ['square', { size: 2 }, 16], ['square', { size: 1.5 }, 6]],
+      E: [['square', { size: 12 }, 6], ['square', { size: 2 }, 20], ['square', { size: 1.5 }, 7]],
+      F: [['hst', { size: 4 }, 36], ['rectangle', { w: 4, h: 2 }, 36]],
+      G: [['square', { size: 6 }, 4], ['square', { size: 3 }, 6]],
+      H: [['square', { size: 18 }, 1], ['square', { size: 5 }, 1]],
+      I: [['square', { size: 12 }, 2], ['hst', { size: 2 }, 8]],
+      K: [['square', { size: 12 }, 3], ['square', { size: 2 }, 5]],
+    },
+
     // A flat fx.state object converted into a Format 2 .quilt JSON object (for Q.store.importProjectFile).
     v2File(state) {
       const q = state.quilt || {};
@@ -63,6 +85,15 @@
       }
       return fx.viewFile(Q.sampleQuiltFiles.files[slug]);
     },
+    // Each fabric pair fills a square with the second triangle turned 180°.
+    triangleRow(pairs, shape) {
+      const { size } = shape.params;
+      return { shapes: [shape], pieces: pairs.flatMap(([a, b], i) => [
+        fx.at(shape, i * size, 0, { fabricId: a }),
+        fx.at(shape, i * size, 0, { rotation: 180, fabricId: b }),
+      ]) };
+    },
+    sewingFabrics: () => [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy'), fx.fabric('Teal', 'teal')],
     // A row of hourglass squares of side size from (0, 0), each four quarter-square triangles in the fabrics of one [a, b]
     // of pairs: a above and below its centre, b left and right of it, as Ohio Star lays them. { shapes, pieces }.
     hourglassRow(pairs, size = 4) {

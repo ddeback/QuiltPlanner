@@ -16,16 +16,20 @@ closed dialog uncovered), so a step that presses again after choosing waits that
 A laid sample shows a notice that stays, giving the next step (Fabrics, Cutting guide) until the pieces are edited; the
 quilt is fitted below it, and so is every later fit the Fit button or the 0 key asks for while it shows.
 """
+
 import base64
 import pathlib
 from collections import namedtuple
 
+from guide import GUIDE_OPEN, close_guide
+from page_state import (CANVAS, LOCKED_IS, NAME_IS, NOTICE_AND_QUILT, PIECE_COUNT_IS, SHAPE_DIALOG_CLOSED,
+                        SHAPE_DIALOG_OPEN, SNAPSHOT, TOAST_IS)
 from sections.canvas import SELECTION, VIEW
 from sections.controls import names_of
+from sections.editing import click_library_shape, press
 from sections.fabric import PHOTO
 from sections.panel import type_into
-from sections.editing import PIECE_COUNT_IS, click_library_shape, press
-from sections.shapes import LOCK_TOAST, LOCKED_IS, SHAPE_DIALOG_CLOSED, TOAST_IS
+from sections.shapes import LOCK_TOAST
 
 NAME = "sample"
 
@@ -78,17 +82,12 @@ HALF_DIAMOND_ROW = ("18 half diamonds (from a 60° diamond), finish 2″ on the 
                     " — cut a little large: match the wide corners; the extra is on the long edge")
 TEMPLATE_LINE = "4 pieces need a template (Quarter diamond): print it at full size with Print templates"
 
-SNAPSHOT = "() => Q.store.snapshot()"
-CUTTING_OPEN = "() => document.querySelector('#cutting-dialog').open"
-CUTTING_CLOSED = "() => !document.querySelector('#cutting-dialog').open"
 DIALOG_OPEN = "() => !!document.querySelector('#sample-dialog[open]')"
 # Open, and its opening animation (css/styles.css, .modal[open]) over, so it is measured and pictured at its full size.
 DIALOG_SETTLED = """() => { const d = document.querySelector('#sample-dialog');
   return d.open && d.getAnimations().length === 0; }"""
 NO_DIALOG_OPEN = "() => !document.querySelector('dialog[open]')"
-NAME_IS = "(name) => Q.store.state.name === name"
 FABRIC_COUNT_IS = "(n) => Q.store.state.fabrics.length === n"
-SHAPE_DIALOG_OPEN = "() => document.querySelector('#shape-dialog').open"
 OPEN_SHEET = "() => document.body.dataset.sheet || ''"
 # New quilt confirmed: an empty quilt with no undo step and no dialog left open.
 NEW_QUILT_OPENED = """() => Q.store.state.pieces.length === 0 && !Q.store.canUndo()
@@ -147,9 +146,6 @@ FITTED = """(gap) => { const v = Q.editor.view, stage = document.querySelector('
   return left >= 0 && top >= under && right <= stage.clientWidth && bottom <= stage.clientHeight
     && Math.abs(left - (stage.clientWidth - right)) < 1 && Math.abs((top - under) - (stage.clientHeight - bottom)) < 1; }"""
 
-# The notice's bottom edge and the quilt's top edge, in page pixels.
-NOTICE_AND_QUILT = """() => ({ noticeBottom: document.querySelector('#notice').getBoundingClientRect().bottom,
-  quiltTop: document.querySelector('#stage .quilt-bg').getBoundingClientRect().top })"""
 
 # Whether the notice is clear of the float bar, and each of its buttons, whether a press at its middle reaches it.
 NOTICE_FACTS = """() => { const rect = (el) => el.getBoundingClientRect();
@@ -175,7 +171,8 @@ FIT_OPTIONS = """() => { const views = {}, fit = (name, ...args) => { Q.editor.f
 
 # A pointer's click (detail 1) on the notice's first button.
 POINTER_CLICK_ON_FIRST_ACTION = """() => { const b = document.querySelector('#notice button.btn');
-  if (b) b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); }"""
+  if (!b) throw new Error('No action on the sample notice');
+  return b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); }"""
 
 # Where the hidden button sits, and whether the canvas (inside #stage) is what a press there reaches.
 UNDER_BUTTON = """() => { const r = document.querySelector('#btn-sample').getBoundingClientRect();
@@ -245,7 +242,7 @@ def undo(run):
 
 def empty_quilt(run):
     """Select all and Delete from the canvas, and waits until the quilt has no pieces."""
-    run.page.focus("#stage .quilt-canvas")
+    run.page.focus(CANVAS)
     press(run, "Control+a")
     press(run, "Delete")
     run.wait_until(PIECE_COUNT_IS, arg=0)
@@ -263,8 +260,7 @@ def guide_facts(run):
     run.click("#btn-cutting")
     run.page.wait_for_selector("#cutting-dialog[open]")
     guide = run.js(GUIDE)
-    run.page.click("#cutting-dialog .modal-head [data-close]")
-    run.wait_until(CUTTING_CLOSED)
+    close_guide(run)
     return guide
 
 
@@ -448,7 +444,7 @@ def fit_keeps_the_top_clear(run):
 # ------------------------------------------------------------ undo and redo
 
 def undo_and_redo(run, start):
-    run.page.focus("#stage .quilt-canvas")
+    run.page.focus(CANVAS)
     undo(run)
     state, name = run.state(), run.js("() => Q.store.state.name")
     same = run.js(SNAPSHOT) == start["snapshot"]
@@ -498,11 +494,23 @@ def double_click_card(run, sample):
               and after == 0, pieces=pieces, selection=selection, sheet=sheet, notice=notice, after_undo=after)
 
 
+def probe_during_choice(run, probe):
+    """Run the second press in the same browser event, after the real card handler.
+    A round trip through the driver may outlast the 500 ms double-click guard.
+    """
+    open_picker(run)
+    run.js("""() => {
+      document.getElementById('sample-cards').addEventListener('click', () => {
+        window.choiceProbe = (""" + probe + """)();
+      }, { once: true });
+    }""")
+    click_card(run, PATCHWORK)
+    return run.js("() => { const result = window.choiceProbe; delete window.choiceProbe; return result; }")
+
+
 def script_click_after_choice(run):
     """Straight after a mouse chooses a card, a script's click still presses its button; a pointer's is still stopped."""
-    open_picker(run)
-    click_card(run, PATCHWORK)
-    clicks = run.js(CLICKS_IN_STOP)
+    clicks = probe_during_choice(run, CLICKS_IN_STOP)
     run.check("sample: straight after a mouse choice, a click with detail 0 (a shortcut's or a script's) presses its "
               "button, and a pointer's click is still stopped",
               clicks["afterPointer"] == clicks["before"] and clicks["afterScript"] > clicks["before"], clicks=clicks)
@@ -513,16 +521,14 @@ def script_click_after_choice(run):
 def stray_press_on_notice(run):
     """Straight after a mouse chooses a card, a pointer's click on the notice's first button is stopped (the second
     press of a double click must not land on it); once the stop is over the same click presses it."""
-    open_picker(run)
-    click_card(run, PATCHWORK)
-    run.js(POINTER_CLICK_ON_FIRST_ACTION)
+    allowed = probe_during_choice(run, POINTER_CLICK_ON_FIRST_ACTION)
     stopped = {"notice": run.notice(), "fabrics": run.js(FABRICS_IN_VIEW)}
     after_pointer_stop(run)
     run.js(POINTER_CLICK_ON_FIRST_ACTION)
     pressed = {"notice": run.notice(), "fabrics": run.js(FABRICS_IN_VIEW)}
     run.check("sample: straight after a mouse choice a pointer's click on the notice's Fabrics button is stopped, and "
               "after the stop it presses the button",
-              stopped["notice"] == added_notice(PATCHWORK) and not stopped["fabrics"]["tab"]
+              allowed is False and stopped["notice"] == added_notice(PATCHWORK) and not stopped["fabrics"]["tab"]
               and pressed["notice"] == "" and pressed["fabrics"]["tab"], stopped=stopped, pressed=pressed)
     show_shapes(run)
     undo(run)
@@ -592,7 +598,7 @@ def fit_and_0_keep_below_the_notice(run):
     fitted = {}
     for name, refit in (("Fit", lambda: run.click("#btn-fit")), ("0", lambda: run.page.keyboard.press("0"))):
         run.js("() => Q.editor.zoomIn()")
-        run.page.focus("#stage .quilt-canvas")
+        run.page.focus(CANVAS)
         refit()
         edges = run.js(NOTICE_AND_QUILT)
         fitted[name] = {"below": edges["quiltTop"] > edges["noticeBottom"], "centred": run.js(FITTED, NOTICE_GAP),
@@ -627,13 +633,12 @@ def next_step_fabrics(run):
 def next_step_guide(run):
     lay(run, NINE_PATCH)
     press_next_step(run, "Cutting guide")
-    opened = run.wait_until(CUTTING_OPEN)
+    opened = run.wait_until(GUIDE_OPEN)
     notice = run.notice()
     run.check("sample: Cutting guide in the notice opens the cutting guide and closes the notice",
               opened and notice == "", opened=opened, notice=notice)
     if opened:
-        run.page.click("#cutting-dialog .modal-head [data-close]")
-        run.wait_until(CUTTING_CLOSED)
+        close_guide(run)
     undo(run)
 
 
@@ -747,9 +752,7 @@ def kept_name(run):
 # ------------------------------------------------------------ a reload
 
 def reload_app(run):
-    saved = run.js("() => Q.store.saveNow()")
-    run.page.close()
-    run.open_app()
+    saved = run.save_and_reopen()
     state, facts = run.state(), run.js(BUTTON_FACTS)
     run.check("sample: after a reload the pieces are there, the hint is hidden and the button is disabled",
               saved["ok"] and state["pieces"] == CHURN_DASH.pieces and state["quilt"] == CHURN_DASH.quilt

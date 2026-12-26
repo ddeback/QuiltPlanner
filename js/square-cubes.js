@@ -1,4 +1,4 @@
-/* Two straight-set Tumbling Cubes repeats. Shift each 6″ band by half a cube
+/* Tumbling Cubes with half-square triangles. Shift each 6″ band by half a cube
  * so the 12″ block tiles on all four sides without rotating any repeats. */
 (function (Q) {
   'use strict';
@@ -18,29 +18,25 @@
     };
   }
 
-  function repeat(slug, name, size) {
+  function repeat() {
+    const slug = 'tumbling-hst', name = 'Tumbling Cubes · HST', size = 2;
     const tree = Q.layout.emptyTree(12, 12), square = shape('square', size);
-    const triangle = size === 2 ? shape('hst', size) : null;
-    const shapes = triangle ? [square, triangle] : [square];
+    const triangle = shape('hst', size);
+    const shapes = [square, triangle];
     function add(x, y, patch, fabricId, rotation = 0) {
       const id = slug + '-' + (tree.order.length + 1);
       tree.order.push(id);
       tree.layout.centre.pieces.push({ id, x, y, shapeId: patch.id, fabricId, rotation, flipX: 1, flipY: 1, scale: 1, fill: {} });
     }
 
-    const half = triangle ? 2 : 3;
+    const half = size;
     for (let y = size / 2; y < 12; y += size) {
       const tier = Math.floor(y / 6), dy = y % 6 - half;
       for (let x = size / 2; x < 12; x += size) {
         const dx = (x + tier * half) % (2 * half) - half;
         // Above a light top, the two sides belong to the previous tier.
         const side = (dx < 0) === (dy < 0) ? navy : denim;
-        if (!triangle) {
-          // Assign diagonal ties to the face above. Light widths are 0, 2, 4, 6, 4, 2.
-          const distance = Math.abs(dx) + Math.abs(dy);
-          const light = distance < half || (distance === half && dy > 0);
-          add(x, y, square, light ? cream : side);
-        } else if (dy > half) {
+        if (dy > half) {
           add(x, y, square, side);
         } else {
           // The unturned right angle is at the upper left. Cream faces inwards.
@@ -58,10 +54,7 @@
   }
 
   function blocks() {
-    return [
-      repeat('tumbling-hst', 'Tumbling Cubes · HST', 2),
-      repeat('tumbling-squares', 'Tumbling Cubes · all squares', 1),
-    ];
+    return [repeat()];
   }
 
   // A downloadable quilt keeps its nine repeats in one editable grid.
@@ -73,7 +66,7 @@
     if (!change.ok) throw new Error(change.message);
     const { width, height, pieces, shapes } = Q.layout.view(change.tree, state.shapes);
     const quilt = { ...state.quilt, width, height };
-    if (entry.slug === 'tumbling-hst') quilt.sewing = { triangles: 'sew', triangleSquares: 'twoAtATime' };
+    quilt.sewing = { triangles: 'sew', triangleSquares: 'twoAtATime' };
     return { ...state, ...change.tree, quilt, pieces, shapes };
   }
 

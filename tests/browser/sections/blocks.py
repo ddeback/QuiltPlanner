@@ -7,20 +7,17 @@ each check that leaves a sheet open closes it with run.close_sheet()."""
 
 import json
 
-from playwright.sync_api import Error as PlaywrightError
-
 from common import BOOTED
-from sections.canvas import client_at
-from sections.controls import GUIDE_OPEN, close_guide
+from guide import GUIDE_OPEN, close_guide
+from page_state import CANVAS, NOTICE_SAYS, PIECE_COUNT_IS, SELECTION_SIZE_IS, SET_SELECTION, TOAST_IS
+from sections.canvas import (DRAWN, LOG_POINTER, client_at, drawn_elsewhere, move_through, piece_middle, press_at,
+                             press_rotate_handle, release, turn_through)
 from sections.fabric import PIECE_MIDDLE, click_fabric, drop_fabric
-from sections.canvas import (DRAWN, LOG_POINTER, drawn_elsewhere, move_through, piece_middle, press_at,
-                               press_rotate_handle, release, turn_through)
 
 NAME = "blocks"
 
 # How long a click waits for a control before it fails the check, in ms.
 SHORT_WAIT = 3000
-CANVAS = "#stage .quilt-canvas"
 
 # The change that adds `pieces` to the quilt's centre as loose pieces, drawn last, with the change's other `fields`:
 # the tree a change carries (format 2). Pasted into the page scripts below that lay pieces.
@@ -41,9 +38,6 @@ ADD_PLAIN_SQUARE = """() => { ADD_LOOSE
   const plain = { id: 'plain', shapeId: 'sq3', x: 31.5, y: 31.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'navy', fill: {} };
   return Q.quiltEdits.applyChange(addLoose(Q.store.state, [plain], {})).applied; }""".replace("ADD_LOOSE", ADD_LOOSE)
 
-PIECE_COUNT_IS = "(n) => Q.store.state.pieces.length === n"
-SELECTION_SIZE_IS = "(n) => Q.editor.selection.size === n"
-SELECT = "(ids) => Q.editor.setSelection(ids)"
 # The ids of placed block `placed`'s pieces, or of its part `part` alone when given. Placed block b<n> is the copy in
 # the n-th cell of the quilt's one grid, as v0.7's placed ids b1, b2… named the blocks Repeat laid.
 IDS_OF = """([placed, part]) => { const cell = Number(placed.slice(1)) - 1;
@@ -65,20 +59,9 @@ LOCK_NOTE_SHOWN = "() => !!document.querySelector('#inspector .locked-note')"
 DIALOG_OPEN = "() => document.querySelector('#repeat-dialog').open"
 DIALOG_CLOSED = "() => !document.querySelector('#repeat-dialog').open"
 LINE_IS = "(line) => document.querySelector('#repeat-line').textContent === line"
-TOAST_IS = "(text) => document.querySelector('#toast').textContent === text"
-NOTICE_SAYS = "(text) => { const t = document.querySelector('#notice-text'); return !!t && t.textContent.includes(text); }"
 
 REPEAT_LINE = "Repeat these pieces across the quilt as linked blocks: a change to a piece in one block changes it in all."
 TWELVE_LINE = "12 blocks, each 9″ × 9″. The quilt becomes 27″ × 36″."
-
-
-def attempt(run, check):
-    """Runs one check; an error the page raises (a control that is not there, say) fails that check and the next ones
-    still run."""
-    try:
-        check(run)
-    except PlaywrightError as exc:
-        run.check(f"blocks: {check.__name__} raised", False, error=str(exc).splitlines()[0])
 
 
 def block_section(run):
@@ -86,7 +69,7 @@ def block_section(run):
 
 
 def select(run, ids):
-    run.js(SELECT, ids)
+    run.js(SET_SELECTION, ids)
     run.wait_until(SELECTION_SIZE_IS, arg=len(ids))
 
 
@@ -94,9 +77,9 @@ def ids_of(run, placed, part=None):
     return run.js(IDS_OF, [placed, part])
 
 
-def lay_nine_selected(run):
+def lay_nine_selected(run, layout=LAY_NINE):
     """A new quilt of the nine squares, selected with Ctrl+A on the canvas."""
-    run.js(LAY_NINE)
+    run.js(layout)
     run.wait_until(PIECE_COUNT_IS, arg=9)
     run.page.focus(CANVAS)
     run.page.keyboard.press("Control+a")
@@ -403,11 +386,15 @@ ONE_PIECE_LINE = "One piece of Block 1, linked in 12 blocks. A change to it here
 CREAM_INDEX = "() => Q.store.state.fabrics.findIndex((f) => f.id === 'cream')"
 
 
-def twelve_blocks(run):
-    """A new quilt of twelve linked Nine Patch blocks (REPEAT_TWELVE). Returns whether it holds 108 pieces."""
+def lay_nine_for_drag(run):
     run.js(LAY_NINE)
     run.wait_until(PIECE_COUNT_IS, arg=9)
     run.js(LOG_POINTER)
+
+
+def twelve_blocks(run):
+    """A new quilt of twelve linked Nine Patch blocks (REPEAT_TWELVE). Returns whether it holds 108 pieces."""
+    lay_nine_for_drag(run)
     return run.js(REPEAT_TWELVE) == 108
 
 
@@ -571,10 +558,8 @@ def dragging_a_block_is_refused(run):
               toast=run.toast(), unchanged=unchanged, elsewhere=elsewhere, intact=intact)
 
 
-def block_outline_drawn_while_selected(run):
-    """Rewritten in format 2 (design §9.1): a drag on a whole block of a larger grid pans the quilt, so the outline moves
-    on screen with the block, drawn where it lies, not in the move drag's group."""
-    laid = twelve_blocks(run)
+def check_dragged_outline(run, label, laid, moving_count):
+    """A whole grid moves with the drag. A single block in a larger grid pans with the view."""
     piece = piece_of(run, "b1", "p5")
     click_piece(run, piece)
     block = run.js(CLIENT_RECT, [0, 0, 9, 9])
@@ -582,33 +567,27 @@ def block_outline_drawn_while_selected(run):
     drag_piece(run, piece, [(20, 10), (40, 20)])
     moving = run.js(OUTLINES)
     release(run)
-    run.check("blocks: a selected block's dashed outline lies on its rectangle, and stays on it while a drag on the block pans the quilt",
+    run.check(label,
               laid and len(still["outlines"]) == 1 and near(still["outlines"][0], block)
-              and len(moving["outlines"]) == 1 and moving["moving"] == 0 and near(moving["outlines"][0], shifted(block, 40, 20)),
+              and len(moving["outlines"]) == 1 and moving["moving"] == moving_count and near(moving["outlines"][0], shifted(block, 40, 20)),
               block=block, still=still, moving=moving)
 
 
-# REPEAT_TWELVE with the Nine Patch repeated once: a 1 × 1 grid, whose block a drag moves (design §9.1).
+def block_outline_drawn_while_selected(run):
+    check_dragged_outline(run,
+        "blocks: a selected block's dashed outline lies on its rectangle, and stays on it while a drag on the block pans the quilt",
+        twelve_blocks(run), moving_count=0)
+
+
+# REPEAT_TWELVE with the Nine Patch repeated once.
 REPEAT_ONE = REPEAT_TWELVE.replace("across: 3, down: 4", "across: 1, down: 1")
 
 
 def block_outline_moves_with_a_one_by_one_grid(run):
-    """The task 1.7 review, M6: the outline in the move drag's group, as a drag on a 1 × 1 grid's block moves it."""
-    run.js(LAY_NINE)
-    run.wait_until(PIECE_COUNT_IS, arg=9)
-    run.js(LOG_POINTER)
-    laid = run.js(REPEAT_ONE) == 9
-    piece = piece_of(run, "b1", "p5")
-    click_piece(run, piece)
-    block = run.js(CLIENT_RECT, [0, 0, 9, 9])
-    still = run.js(OUTLINES)
-    drag_piece(run, piece, [(20, 10), (40, 20)])
-    moving = run.js(OUTLINES)
-    release(run)
-    run.check("blocks: the dashed outline of a 1 × 1 grid's block moves with it in a drag, in the drag's group",
-              laid and len(still["outlines"]) == 1 and near(still["outlines"][0], block)
-              and len(moving["outlines"]) == 1 and moving["moving"] == 1 and near(moving["outlines"][0], shifted(block, 40, 20)),
-              block=block, still=still, moving=moving)
+    lay_nine_for_drag(run)
+    check_dragged_outline(run,
+        "blocks: the dashed outline of a 1 × 1 grid's block moves with it in a drag, in the drag's group",
+        run.js(REPEAT_ONE) == 9, moving_count=1)
 
 
 def block_outline_stays_while_one_piece_is_dragged(run):
@@ -634,9 +613,7 @@ def block_outline_stays_while_one_piece_is_dragged(run):
 
 def plain_pieces_select_as_before(run):
     """Guard: a plain piece is selected alone, a second click keeps it, and a Shift click adds one piece."""
-    run.js(LAY_NINE)
-    run.wait_until(PIECE_COUNT_IS, arg=9)
-    run.js(LOG_POINTER)
+    lay_nine_for_drag(run)
     run.js("() => { Q.editor.setSelection([]); Q.editor.fit(); }")
     first, second = second_click(run, "n5")
     click_piece(run, "n1", shift=True)
@@ -950,11 +927,7 @@ def on_point_three_by_three(run):
     if run.js(DIALOG_OPEN):
         run.page.keyboard.press("Escape")
         run.wait_until(DIALOG_CLOSED)
-    run.js(LAY_SIX)
-    run.wait_until(PIECE_COUNT_IS, arg=9)
-    run.page.focus(CANVAS)
-    run.page.keyboard.press("Control+a")
-    run.wait_until(SELECTION_SIZE_IS, arg=9)
+    lay_nine_selected(run, LAY_SIX)
     run.wait_until(BLOCK_LINE_IS, arg=REPEAT_LINE)
     run.click("#s-repeat", timeout=SHORT_WAIT)
     opened = run.wait_until(DIALOG_OPEN)
@@ -1033,6 +1006,4 @@ CHECKS = [
 
 
 def run(run):
-    run.open_app()
-    for check in CHECKS:
-        attempt(run, check)
+    run.check_sequence(CHECKS)

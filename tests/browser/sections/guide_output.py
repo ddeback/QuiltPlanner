@@ -1,17 +1,11 @@
 """Section guide_output: cutting guide strip pictures, printable full-size templates, and row ticks."""
 
-from common import pixels
-from sections.controls import GUIDE_OPEN, close_guide
-from sections.guide_buy import GUIDE_SETTLED, settle
+from common import pdf_page_count, pdf_paths, pixels
+from guide import BINDING_LIST, GUIDE_CLOSED, GUIDE_OPEN, TICK_SAVED, close_guide, open_guide
+from page_state import LOCKED_IS, NAME_IS
 from sections.editing import press
-from sections.sample import CHURN_DASH, TUMBLING, lay
-from common import pdf_page_count, pdf_paths
-from sections.controls import close_guide
-from sections.guide_buy import GUIDE_SETTLED
-from sections.sample import TUMBLING, lay
-from sections.controls import GUIDE_OPEN, LOCKED_IS, close_guide
-from sections.guide_buy import BOX, GUIDE_SETTLED, LIST, FABRIC_ID, open_guide, saved, settle, slow_press
-from sections.sample import CHURN_DASH, added_notice, empty_quilt, lay
+from sections.guide_buy import BOX, FABRIC_ID, open_guide as read_guide, saved, settle, slow_press
+from sections.sample import CHURN_DASH, TUMBLING, added_notice, empty_quilt, lay
 
 NAME = "guide_output"
 PHONE = False
@@ -66,13 +60,6 @@ ANGLED = """() => { const rows = Q.cuttingPage.build(Q.store.state).fabrics.flat
     cutPath: !!(lis[i] && lis[i].querySelector('svg.cg-strip path.cg-cut')) })); }"""
 
 
-def open_strips_guide(run):
-    """The guide open and done opening, so a width is read at its full size (it opens at a 0.985 scale)."""
-    if not run.js(GUIDE_OPEN):
-        run.click("#btn-cutting")
-    run.wait_until(GUIDE_SETTLED)
-
-
 def dark_pixels(png, box):
     """The marks in box (x, y, w, h, in the picture's px) of a screenshot, one px in from its edges."""
     width, height, at = pixels(png)
@@ -82,7 +69,7 @@ def dark_pixels(png, box):
 
 
 def rows_show_their_strip(run):
-    open_strips_guide(run)
+    open_guide(run, if_needed=True)
     page = run.js(ROWS)
     rows, items = page["rows"], page["items"]
     want = [0 if r["joined"] else 1 for r in rows]
@@ -96,7 +83,7 @@ def rows_show_their_strip(run):
 
 
 def picture_scale(run):
-    open_strips_guide(run)
+    open_guide(run, if_needed=True)
     sizes = run.js(SIZES, "#cutting-page")
     pictures = sizes["pictures"]
     run.check("guide_strips: no picture is wider than its row and the guide does not scroll sideways",
@@ -110,7 +97,7 @@ def picture_scale(run):
 
 
 def print_area_holds_the_pictures(run):
-    open_strips_guide(run)
+    open_guide(run, if_needed=True)
     on_screen = run.js(COUNT, "#cutting-page " + STRIP)
     try:
         run.js("() => window.dispatchEvent(new Event('beforeprint'))")
@@ -126,7 +113,7 @@ def leftover_marks_print(run):
     over hidden."""
     name = "guide_strips: on paper what is left over is marked with lines that print"
     box, marks, hidden = None, 0, 0
-    open_strips_guide(run)
+    open_guide(run, if_needed=True)
     try:
         run.js("() => window.dispatchEvent(new Event('beforeprint'))")
         run.page.emulate_media(media="print")
@@ -146,7 +133,7 @@ def leftover_marks_print(run):
 
 def taking_row_stays_with_its_giver(run):
     """With print media, a row that takes from the row above does not start a page, and no other row is held to it."""
-    open_strips_guide(run)
+    open_guide(run, if_needed=True)
     try:
         run.js("() => window.dispatchEvent(new Event('beforeprint'))")
         run.page.emulate_media(media="print")
@@ -160,7 +147,7 @@ def taking_row_stays_with_its_giver(run):
 
 def picture_fits_paper_at_120(run):
     """At 120″, the widest fabric width the guide takes, no printed picture is wider than its row."""
-    open_strips_guide(run)
+    open_guide(run, if_needed=True)
     run.page.locator("#cg-width").fill("120")
     press(run, "Tab")
     run.wait_until("() => Q.store.state.quilt.fabricWidth === 120")
@@ -182,7 +169,7 @@ def tumbling_blocks_angled_strips_draw(run):
     """Tumbling Blocks' diamonds are cut from angled strips: the guide draws their cut lines, with no console message."""
     run.open_app(run.new_context())
     lay(run, TUMBLING)
-    open_strips_guide(run)
+    open_guide(run, if_needed=True)
     rows = run.js(ANGLED)
     diamonds = [r for r in rows if r["kind"] == "strip" and r["name"] == "diamond"]
     run.check("guide_strips: Tumbling Blocks' diamond row draws its angled cut lines",
@@ -230,7 +217,6 @@ FIVE_SHAPES_QUILT = {"name": "Five shapes check", "shapes": [
 # the page's (before the page clipped beyond its box, 0.014 pt of its 0.36 pt half line printed there).
 WIDE_QUILT = {"name": "Wide hexagon check", "shapes": [{"id": "wide", "name": "Hexagon", "type": "hexagon", "params": {"side": 3.3363}}],
               "pieces": [["wide", 8, 8, "cream"]]}
-LOADED = "(name) => Q.store.state.name === name"
 
 # window.print counts its calls instead of opening the print dialog.
 STUB_PRINT = "() => { window.printCalls = 0; window.print = () => { window.printCalls += 1; }; }"
@@ -284,12 +270,7 @@ TEMPLATE_WORD = """() => { const dt = [...document.querySelectorAll('#help-dialo
 
 def load(run, quilt):
     run.js(LOAD_QUILT, quilt)
-    run.wait_until(LOADED, arg=quilt["name"])
-
-
-def open_templates_guide(run):
-    run.click("#btn-cutting")
-    run.wait_until(GUIDE_SETTLED)
+    run.wait_until(NAME_IS, arg=quilt["name"])
 
 
 def is_stroke_of(path, size):
@@ -326,11 +307,11 @@ def print_templates(run):
 def print_templates_shows_for_a_template(run):
     """Shown for the hexagon quilt, just before Print at the right of the settings; hidden after a quilt of squares only
     is loaded."""
-    open_templates_guide(run)
+    open_guide(run)
     hexagons = run.js(BUTTONS)
     close_guide(run)
     load(run, SQUARES_QUILT)
-    open_templates_guide(run)
+    open_guide(run)
     squares = run.js(BUTTONS)
     close_guide(run)
     t, p = hexagons["templates"], hexagons["print"]
@@ -414,7 +395,7 @@ def tumbling_blocks_prints_its_quarter_diamond(run):
     run.open_app(run.new_context())
     run.js(STUB_PRINT)
     lay(run, TUMBLING)
-    open_templates_guide(run)
+    open_guide(run)
     run.page.click(BUTTON)
     run.wait_until(PRINTED, arg=1)
     captions = run.js(CAPTIONS)
@@ -434,7 +415,7 @@ def open_quilt(run, quilt):
     run.open_app(run.new_context())
     run.js(STUB_PRINT)
     load(run, quilt)
-    open_templates_guide(run)
+    open_guide(run)
 
 
 def five_shapes_fit_two_pages(run):
@@ -494,7 +475,7 @@ def piecing_advisories_show_selects_pieces(run):
     pieces on the canvas."""
     run.open_app(run.new_context())
     lay(run, TUMBLING)
-    open_templates_guide(run)
+    open_guide(run)
     info = run.js("""() => {
       const sec = document.querySelector('#cutting-page section.cg-checks.cg-advisories');
       const h2 = sec ? sec.querySelector('h2') : null;
@@ -505,7 +486,7 @@ def piecing_advisories_show_selects_pieces(run):
     selected = 0
     if info["count"] > 0:
         run.page.click('#cutting-page button[data-advisory="0"]')
-        clicked = run.wait_until("() => !document.querySelector('#cutting-dialog').open")
+        clicked = run.wait_until(GUIDE_CLOSED)
         selected = run.js("() => Q.editor.selection.size")
     run.check("guide_templates: PIECING & PRESSING NOTES renders advisories and [Show] selects their pieces",
               info["heading"] == "PIECING & PRESSING NOTES" and info["count"] >= 1 and clicked and selected > 0,
@@ -518,7 +499,7 @@ def run_guide_templates(run):
     load(run, HEXAGON_QUILT)
     print_templates_shows_for_a_template(run)
     load(run, HEXAGON_QUILT)
-    open_templates_guide(run)
+    open_guide(run)
     # The fit check emulates print media and puts it back; the PDFs after it show it is back.
     hexagon_fits_its_page(run)
     hexagon_prints_true_size(run)
@@ -547,7 +528,6 @@ TICKS = """async () => { await new Promise((resolve) => requestAnimationFrame(()
     progress: line ? line.querySelector('p').textContent : null, clear: !!document.querySelector('#cutting-page [data-action="clear-ticks"]'),
     focus: { row: el.dataset.row || null, page: el.id === 'cutting-page' },
     cutDone: Q.store.state.quilt.cutDone || {}, have: have ? have.value : null }; }"""
-TICK_SAVED = "([key, count]) => (Q.store.state.quilt.cutDone || {})[key] === count"
 TICK_GONE = "(key) => !Object.prototype.hasOwnProperty.call(Q.store.state.quilt.cutDone || {}, key)"
 NO_TICKS = "() => !Object.prototype.hasOwnProperty.call(Q.store.state.quilt, 'cutDone')"
 CONFIRM_TEXT = "() => document.querySelector('dialog.modal-sm[open] .confirm-text').textContent"
@@ -568,8 +548,7 @@ def fresh_guide(run):
     if run.js(GUIDE_OPEN):
         close_guide(run)
     run.js("() => Q.store.setGuideState({ cutDone: null, onHand: null })")
-    run.click("#btn-cutting")
-    run.wait_until(GUIDE_SETTLED)
+    open_guide(run)
     return ticks(run)
 
 
@@ -631,10 +610,8 @@ def ticks_survive_reload(run):
     fresh_guide(run)
     first, second = tick_by_click(run, 0), tick_by_click(run, 1)
     before = ticks(run)
-    stored = run.js("() => Q.store.saveNow()")
-    run.page.close()
-    run.open_app()
-    open_guide(run)
+    stored = run.save_and_reopen()
+    read_guide(run)
     after = ticks(run)
     run.check("guide_ticks: ticks survive a reload",
               stored["ok"] and [b["checked"] for b in after["boxes"]] == [b["checked"] for b in before["boxes"]]
@@ -727,16 +704,16 @@ def sample_clears_ticks_and_binding(run):
     saved(run, fabric, 3)
     tick_by_click(run, 0)
     navy = run.js(FABRIC_ID, "Navy")
-    run.page.locator(LIST).select_option(navy)
+    run.page.locator(BINDING_LIST).select_option(navy)
     run.wait_until("(id) => Q.store.state.quilt.bindingFabricId === id", arg=navy)
     close_guide(run)
     empty_quilt(run)
     lay(run, CHURN_DASH)
     notice = run.notice()
     quilt = run.js("() => { const q = Q.store.state.quilt; return { cutDone: 'cutDone' in q, binding: 'bindingFabricId' in q, onHand: q.onHand || {} }; }")
-    open_guide(run)
+    read_guide(run)
     after = ticks(run)
-    listed = run.js(f"() => document.querySelector('{LIST}').value")
+    listed = run.js(f"() => document.querySelector('{BINDING_LIST}').value")
     run.check("guide_ticks: a sample laid again after select all and Delete starts with no ticks and no binding fabric, "
               "keeps the amount on hand and shows its next-step notice",
               not quilt["cutDone"] and not quilt["binding"] and quilt["onHand"].get(fabric) == {"amount": 3, "unit": "yard"}
@@ -761,8 +738,4 @@ def run_guide_ticks(run):
 
 
 def run(run):
-    run_guide_strips(run)
-    run.context = run.new_context()
-    run_guide_templates(run)
-    run.context = run.new_context()
-    run_guide_ticks(run)
+    run.isolated_groups(run_guide_strips, run_guide_templates, run_guide_ticks)

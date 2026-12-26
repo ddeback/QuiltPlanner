@@ -110,18 +110,27 @@
 
   // The rows the guide plans, with the triangles made as sewing says: the quilt's own choice unless given one.
   function plannedRows(state, settings, sewing = Q.cutPlan.sewingOf(state.quilt)) {
-    return planFabrics(state, settings, Q.cutPlan.rows(state, settings, sewing).rows);
+    const cut = Q.cutPlan.rows(state, settings, sewing);
+    const measured = state.quilt.bindingFabricId ? measuredBox(Q.edgeFit.checks(state, settings, cut)) : undefined;
+    return planFabrics(state, settings, cut.rows, measured);
+  }
+
+  // The binding row, backing and batting must use the same sewn dimensions
+  // as the assembly guide when rounded cuts change a complete top.
+  function measuredBox(checks) {
+    const sewn = Q.edgeFit.asCut(checks);
+    return sewn ? { w: sewn.width, h: sewn.height } : undefined;
   }
 
   // Each fabric's rows are planned together in the unit it is bought in (no fabric: by the yard). Q.cutPlan.rows keeps
   // a fabric's rows together, so its order stands. The binding then joins the fabric chosen for it (withBinding).
-  function planFabrics(state, settings, rows) {
+  function planFabrics(state, settings, rows, measured) {
     const fabrics = fabricsById(state);
     const groups = [...rowsByFabric(rows)].map(([fabricId, fabricRows]) => {
       const fabric = fabrics.get(fabricId);
       return Q.yardage.planFabric(fabricRows, settings, Q.yardage.unitFor(fabric), { directional: Boolean(fabric && fabric.directional) });
     });
-    return withBinding(groups, state, settings, fabrics).flat();
+    return withBinding(groups, state, settings, fabrics, measured).flat();
   }
 
   // The planned rows, one group per fabric, with the binding as the last row of the fabric chosen for it, planned in the
@@ -129,13 +138,13 @@
   // yard row), else the unit it is bought in. A fabric used for nothing else comes after the quilt's own fabrics and
   // before "No fabric yet", so no other fabric's letter moves. No binding row when the fabric is gone, when Make is over
   // 1 (finishing is left out), when no other row was planned, or in squares too short for a binding strip.
-  function withBinding(groups, state, settings, fabrics) {
+  function withBinding(groups, state, settings, fabrics, measured) {
     const fabricId = state.quilt.bindingFabricId;
     if (!fabrics.has(fabricId) || settings.copies > 1 || !groups.length) return groups;
     const own = groups.findIndex((rows) => rows[0].fabricId === fabricId);
     const unit = own >= 0 ? groups[own][0].unit : Q.yardage.unitFor(fabrics.get(fabricId));
     const grain = Q.cutPlan.bindingGrainOf(state.quilt);
-    const row = Q.yardage.bindingRow(Q.yardage.quiltBox(state), settings, fabricId, unit, grain);
+    const row = Q.yardage.bindingRow(measured || Q.yardage.quiltBox(state), settings, fabricId, unit, grain);
     if (!row) return groups;
     if (own >= 0) return groups.map((rows, i) => (i === own ? [...rows, row] : rows));
     const noFabric = groups.findIndex((rows) => rows[0].fabricId === null);
@@ -230,7 +239,8 @@
     const settings = Q.cutPlan.settings(state.quilt);
     const choice = Q.cutPlan.sewingOf(state.quilt);
     const cut = Q.cutPlan.rows(state, settings, choice);
-    const planned = planFabrics(state, settings, cut.rows);
+    const fits = Q.edgeFit.checks(state, settings, cut), measured = measuredBox(fits);
+    const planned = planFabrics(state, settings, cut.rows, measured);
     // Sewing first, the cut-first plan is built beside it, with its binding and shared strips, for the Triangles list
     // and the amounts sentence; cutting first, the plan is the cut-first plan.
     const cutFirst = cut.sewn ? plannedRows(state, settings, CUT_FIRST) : planned;
@@ -257,7 +267,7 @@
     const allChecks = Q.quiltChecks.run(state, settings, { advisories: true });
     const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
     const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));
-    const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }), Q.edgeFit.checks(state, settings, cut));
+    const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }), fits);
     const warned = new Set(checks.filter((c) => c.level === 'warn').flatMap((c) => c.fabricIds));
     const fabrics = amounts.map((g, i) => {
       const fab = g.fabricId !== null ? quiltFabrics.get(g.fabricId) : null;
@@ -280,7 +290,7 @@
     const bound = fabrics.find((f) => f.rows.some(isBindingRow));
     return {
       settings, fabrics, bindingFabricId: bound ? bound.fabricId : null, packs: packTotals(fabrics),
-      finishing: Q.yardage.finishing(state, settings), finishingNote, checks, advisories, ticks: tickTotals(fabrics),
+      finishing: Q.yardage.finishing(state, settings, measured), finishingNote, checks, advisories, ticks: tickTotals(fabrics),
       sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
     };
   }

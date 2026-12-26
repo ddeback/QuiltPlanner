@@ -12,6 +12,17 @@ Open [the 48″ sampler](Mixed-sampler-48.quilt) in QuiltPlanner for the patch d
 
 Between blocks, add 2″ finished Cream sashing with Mustard squares where the strips meet. Finish with a 4″ Navy border. For the same nine blocks without sashing, see the [44″ version](#44-inch-version-without-sashing).
 
+## Changing the seam or size
+
+At the original 48″ size, a ⅜″ seam gives a 12¾″ unfinished block, a 40¾″
+unfinished centre and a 48¾″ unfinished top. The amount to buy can change.
+Reopen the cutting guide for your settings before you start.
+
+Resizing to 51″ changes each finished block to 12¾″. With a ¼″ seam the block
+should measure 13¼″ unfinished. Some 3¾″ squares need trimming to 3 11/16″.
+Square up the matching triangle units to that same size. Measure the centre at
+43″ unfinished before adding the borders.
+
 ## Build either version in QuiltPlanner
 
 Choose **Block library → Mixed block sampler** to download any of the three sizes. To make your own version, open the [36″ sampler](Mixed-sampler.quilt), clear the selection and go to **Quilt → Whole quilt**.

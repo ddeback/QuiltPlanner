@@ -1,7 +1,8 @@
 """Join the sampler and compare the quilt in the editor with each sampler download."""
+
 from common import BOOTED
+from guide import close_guide
 from sections.block_library import FILE, LAYOUT, open_library, place
-from sections.controls import close_guide
 
 NAME = "mixed_grid"
 

@@ -665,9 +665,9 @@
   }
 
   // Several copies may be finished differently, so the guide leaves finishing out for them.
-  function finishing(state, settings) {
+  function finishing(state, settings, measured) {
     if (settings.copies > 1) return null;
-    const box = quiltBox(state);
+    const box = measured || quiltBox(state);
     const needW = Q.cutPlan.roundUp(box.w + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
     const needH = Q.cutPlan.roundUp(box.h + 2 * settings.backingExtra, Q.cutPlan.eighthInch);
     const standard = backingOptions(needW, needH, settings.width)[0];

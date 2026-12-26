@@ -1,0 +1,536 @@
+// Check each sample at three sizes, four seams and three cutting methods.
+// Geometry, strip capacity and purchases are derived independently from the
+// placed outlines. Write a CSV only when requested with --csv <path>.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DOMAIN_MODULES, CUTTING_PAGE_MODULES } from './domain-modules.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+for (const name of [...DOMAIN_MODULES, ...CUTTING_PAGE_MODULES]) await import('../js/' + name + '.js');
+const { Q } = globalThis;
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 2 || args[0] !== '--csv'))
+  throw new Error('Usage: node tests/sample-production.test.mjs [--csv path]');
+const s = Q.store.state;
+const files = dir => fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith('.quilt')).sort().map(f => dir + '/' + f);
+const samples = files('samples'), examples = files('examples');
+assert.equal(samples.length, Q.sampleQuiltFiles.list.length);
+for (const name of ['Mixed-sampler', 'Mixed-sampler-44', 'Mixed-sampler-48', 'Tumbling-HST'])
+  assert(examples.includes('examples/' + name + '.quilt'), 'Missing example ' + name);
+const totals = { designs: 0, scales: 0, matchedEdges: 0, guides: 0, checkedPatches: 0, cutRows: 0, sharedRows: 0, joinedRows: 0,
+  straight: 0, looseTriangles: 0, sewnTriangles: 0, sewnGroups: 0, angledStrips: 0, templates: 0,
+  fabricPurchases: 0, linkedPlans: 0, assemblyRows: 0, sashSlots: 0, borderLayers: 0,
+  finishing: 0, biasBinding: 0 };
+const modes = ['cut','sew','sewAndTrim'], seams = [0.125,0.25,0.375,0.5], scales = [1,1.25,1.5];
+const perDesign = scales.length * seams.length * modes.length;
+const expected = (samples.length + examples.length) * perDesign;
+const notices = {}, failures = [], output = [];
+const EPS = 0.00011;
+const near = (x, y, what, eps = EPS) => assert(Math.abs(x - y) <= eps, what + ' expected ' + y + ', got ' + x);
+const sum = (list, fn) => list.reduce((n, x, i) => n + fn(x, i), 0);
+const sorted = list => [...list].sort((a, b) => a - b);
+const byId = list => new Map(list.map(v => [v.id, v]));
+const fit = (length, pitch) => Math.floor((length + 1e-8) / pitch);
+const up = (x, denominator=8) => Math.ceil(x * denominator - 1e-6) / denominator;
+const snap = x => Math.abs(x - Math.round(8*x)/8) <= 0.005000001 ? Math.round(8*x)/8 : x;
+const yardage = x => up(x / 36);
+const assertSize = (r, w, h=w) => assert.deepEqual(sorted([r.cutW,r.cutH]), sorted([w,h]), 'cut sizes for ' + r.key);
+const keyCounts = list => {
+  const counts = new Map();
+  for (const k of list) counts.set(k, (counts.get(k) || 0) + 1);
+  return counts;
+};
+
+// Each finished edge must be met exactly once, including T joints and a long
+// border against several short patches. The outer frame closes the perimeter.
+// Do this for loose designs as well as for quilts with a linked sewing order.
+function checkSeams(items, width, height) {
+  const tolerance = 0.0005; // scaled and stored coordinates have four decimals
+  const edges = [];
+  function addOutline(id, points, outside = false) {
+    const winding = sum(points, ([x, y], i) => {
+      const [u, v] = points[(i + 1) % points.length];
+      return x * v - y * u;
+    });
+    const ring = (winding < 0) !== outside ? [...points].reverse() : points;
+    ring.forEach(([x, y], i) => {
+      const [u, v] = ring[(i + 1) % ring.length];
+      const length = Math.hypot(u - x, v - y);
+      assert(length > tolerance, 'zero edge in ' + id);
+      edges.push({ id, x, y, u, v, length, dx: (u - x) / length, dy: (v - y) / length,
+        left: Math.min(x, u), right: Math.max(x, u), matches: [] });
+    });
+  }
+  for (const { piece, points } of items) addOutline(piece.id, points);
+  addOutline('quilt perimeter', [[0, 0], [width, 0], [width, height], [0, height]], true);
+  function match(a, b) {
+    const start = (b.u - a.x) * a.dx + (b.v - a.y) * a.dy;
+    const end = (b.x - a.x) * a.dx + (b.y - a.y) * a.dy;
+    const low = Math.max(0, start), high = Math.min(a.length, end);
+    if (high - low > tolerance) a.matches.push([low, high]);
+  }
+  edges.sort((a, b) => a.left - b.left);
+  for (const [i, a] of edges.entries()) {
+    for (let j = i + 1; j < edges.length && edges[j].left <= a.right + tolerance; j++) {
+      const b = edges[j];
+      if (a.id === b.id || a.dx * b.dx + a.dy * b.dy >= 0) continue;
+      // Project the shorter edge onto the longer. Extending a rounded
+      // diamond edge to the whole quilt height would magnify its tilt.
+      const [short, long] = a.length < b.length ? [a, b] : [b, a];
+      const onLine = (x, y) => Math.abs((x - long.x) * long.dy - (y - long.y) * long.dx) <= tolerance;
+      if (!onLine(short.x, short.y) || !onLine(short.u, short.v)) continue;
+      match(a, b);
+      match(b, a);
+    }
+    let position = 0;
+    for (const [start, end] of a.matches.sort((a, b) => a[0] - b[0])) {
+      near(position, start, 'gap or double seam at ' + a.id, tolerance);
+      position = end;
+    }
+    near(position, a.length, 'unmatched edge of ' + a.id, tolerance);
+  }
+  totals.matchedEdges += edges.length - 4;
+}
+
+// Start with actual placed outlines, not cut sizes, recipe dimensions or printed labels.
+function patches() {
+  const items = Q.quiltChecks.readable(s);
+  const pieces = new Map(items.map(item => {
+    const {points, piece} = item;
+    const edges = sorted(points.map(([x,y], i) => {
+      const [u,v] = points[(i+1)%points.length];
+      return Math.hypot(x-u, y-v);
+    }));
+    const area = Math.abs(sum(points.map(([x,y],i) => {
+      const [u,v] = points[(i+1)%points.length];
+      return x*v-y*u;
+    }), v=>v)) / 2;
+    return [piece.id, {...item, edges, area}];
+  }));
+  assert.equal(pieces.size, s.pieces.length, 'duplicate or missing patches');
+  const {width, height} = s.quilt;
+  near(sum([...pieces.values()], item=>item.area), width * height, 'total area', (width+height)*EPS);
+  checkSeams(items, width, height);
+  const cov = Q.quiltChecks.coverage(s,width,height);
+  assert(!cov.uncertain && !cov.hasOverlap && cov.minimumGap < EPS, 'coverage '+JSON.stringify(cov));
+  return pieces;
+}
+
+function triangleCut(side, quarter, seam, margin) {
+  // The two outside seams and one or two diagonal seam projections per parent square.
+  const raw = snap(side) + 2*seam + Math.SQRT2*seam*(quarter?2:1);
+  return margin ? up(raw+margin,4) : up(raw);
+}
+
+function checkPatch(row, item, seam, mode) {
+  const {shape, edges, area} = item, r = row.recipe;
+  const first = edges[0], last = edges.at(-1);
+  if (['rectangle','square'].includes(shape.type)) {
+    assert.equal(r.kind, 'rect');
+    assert(!row.sewn);
+    assertSize(r, up(snap(first)+2*seam), up(snap(last)+2*seam));
+    totals.straight++;
+  } else if (['hst','qst','isoTriangle'].includes(shape.type)) {
+    const quarter = shape.type !== 'hst', side = quarter ? last : first;
+    near(last, Math.SQRT2*first, 'isosceles right triangle');
+    if (row.sewn) {
+      assert.notEqual(mode, 'cut');
+      const {set, part} = row.sewn, goose = set === 'geese';
+      const parent = goose && part === 'side' ? side*2 : side;
+      assert.equal(quarter, goose ? part === 'goose' : set !== 'triangleSquares');
+      near(r.finished[0], parent, 'finished unit');
+      const targets = [parent+2*seam,(goose?parent/2:parent)+2*seam];
+      targets.forEach((target,i)=>near(r.sewn.trimTo[i],target,'pressed before joining'));
+      if (set !== 'triangleSquares') near(r.sewn.centre, targets[0]/2, 'point at centre');
+      assert.equal(r.sewn.trimmed, mode === 'sewAndTrim');
+      assertSize(r, triangleCut(side,quarter,seam,mode === 'sewAndTrim' ? 1/8 : 0));
+      totals.sewnTriangles++;
+    } else {
+      assert.equal(r.kind, 'square-cut');
+      assert.equal(r.diagonal, quarter ? 'twice' : 'once');
+      const trim = Math.abs(side-Math.round(8*side)/8)>0.005;
+      assert.equal(r.trim, trim);
+      assertSize(r, triangleCut(side,quarter,seam,trim?1/16:0));
+      totals.looseTriangles++;
+    }
+  } else if (shape.type === 'quarterDiamond') {
+    // The quarter diamond is a right triangle. Offsetting all three edges
+    // grows the two short sides by the ratio of the new and old inradii.
+    assert.equal(r.kind, 'template');
+    near(first*first + edges[1]**2, last*last, 'quarter diamond is right-angled');
+    const radius = 2*area / sum(edges,x=>x);
+    const leg = x => up(snap(x*(1+seam/radius)));
+    assertSize(r, leg(first), leg(edges[1]));
+    totals.templates++;
+  } else {
+    assert.equal(r.kind, 'strip');
+    assert(['angleDiamond','equilateral','halfDiamond'].includes(shape.type), shape.type);
+    const diamond = shape.type === 'angleDiamond', half = shape.type === 'halfDiamond';
+    const expectedHeight = diamond ? snap(area/first)+2*seam : half ?
+      2*area/last + (1+2/Math.sqrt(3))*seam : 2*area/last + 3*seam;
+    const height = up(expectedHeight);
+    assert.equal(r.angle, half?30:60);
+    assert.equal(r.cutH, height);
+    assert.equal(r.spacing,height);
+    const lead = height/Math.tan(r.angle*Math.PI/180);
+    near(r.cutW, lead*(diamond?3:2), 'angled slice width');
+    totals.angledStrips++;
+  }
+  totals.checkedPatches++;
+}
+function stripPlan(row, i, rows, settings) {
+  const r = row.recipe, w = settings.width, h = row.stripHeight;
+  assert(!row.tooBig && !row.binding && row.unit === 'yd');
+  const pcs = r.kind === 'square-cut' ? (r.diagonal === 'twice' ? 4 : 2) : 1;
+  assert.equal(row.cuts, Math.ceil(row.count / pcs));
+  if (r.kind !== 'strip') assert.equal(row.spare, row.cuts * pcs - row.count);
+  if (row.join) {
+    const { pieces, fullStrips, endPiece, diagonal } = row.join;
+    const loss = (pieces - 1) * (diagonal ? h : 2 * settings.seam);
+    const small = pieces - fullStrips;
+    assert(fullStrips * w + endPiece * small - loss + EPS >= r.cutW, 'joined strips too short');
+    assert.equal(row.strips, fullStrips * row.cuts + Math.ceil(small * row.cuts / fit(w, endPiece)));
+    totals.joinedRows++;
+  } else {
+    let lead = 0, pitch = h === r.cutH ? r.cutW : r.cutH;
+    if (r.kind === 'strip') {
+      const rad = r.angle * Math.PI / 180;
+      lead = h / Math.tan(rad);
+      pitch = r.name === 'diamond' ? r.spacing / Math.sin(rad) : lead;
+    } else assert(h === r.cutH || h === r.cutW, 'unexpected strip dimension');
+    const perStrip = fit(w - lead, pitch);
+    const own = row.cuts - (row.takes?.cuts || 0);
+    assert.equal(row.perStrip, perStrip, 'strip capacity');
+    assert.equal(row.strips, Math.ceil(own / perStrip), 'strips after reuse');
+    const ends = Array.from({length: row.strips}, (_, j) => lead + Math.min(perStrip, own - j * perStrip) * pitch);
+    for (const g of [row.gives, ...(row.moreGives || [])].filter(Boolean)) {
+      const taker = rows[g.to];
+      assert.deepEqual([taker.takes.from, taker.takes.cuts], [i, g.cuts]);
+      assert.deepEqual(sorted([g.cutW, g.cutH]), sorted([taker.recipe.cutW, taker.recipe.cutH]));
+      const perColumn = fit(h, g.cutH);
+      function place(band, left, n) {
+        const start = w - left;
+        assert(start + EPS >= ends[band], 'overlapping cuts in shared strip');
+        ends[band] = start + Math.ceil(n / perColumn) * g.cutW;
+        assert(ends[band] <= w + EPS, 'strip end cannot supply promised cuts');
+      }
+      if (g.lastEnd) place(ends.length - 1, g.lastEndW, g.lastEnd);
+      let left = g.cuts - g.lastEnd;
+      for (let j = 0; j < g.fullEnds; j++) {
+        const n = Math.min(left, g.perFullEnd);
+        place((g.fullStart || 0) + j, g.endW, n);
+        left -= n;
+      }
+      assert.equal(left, 0);
+    }
+  }
+  if (row.takes) {
+    assert(row.takes.from < i);
+    const donor = rows[row.takes.from];
+    assert([donor.gives, ...(donor.moreGives || [])].some((g) => g?.to === i && g.cuts === row.takes.cuts));
+    totals.sharedRows++;
+  }
+  near(row.lengthUsed, row.strips * h, 'fresh strip length');
+  totals.cutRows++;
+}
+
+// Reconcile how many complete units each batch makes with the number of
+// actual triangles supplied by each fabric's starting squares.
+const kinds = {
+  triangleSquares: {batch:2, square:[1,1]},
+  threeFabricHourglasses: {batch:4, shared:[2,2], other:[1,1]},
+  hourglasses: {batch:2, square:[1,2]},
+  geese: {batch:4, goose:[1,1], side:[4,2]},
+};
+function checkGroups(groups, seam, mode) {
+  const needed = new Map();
+  for (const g of groups) {
+    const rule = kinds[g.set], times = Math.ceil(g.needed/rule.batch);
+    const made = times * rule.batch;
+    assert.deepEqual([g.sewings,g.made,g.spare], [times,made,made-g.needed], 'sewn batch count');
+    assert.equal(g.trimmed,mode === 'sewAndTrim');
+    const large = g.finished[0];
+    const small = g.set === 'geese' ? large/2 : large;
+    assert.deepEqual(g.trimTo,[large+2*seam,small+2*seam]);
+    for (const [which,p] of Object.entries(g.parts)) {
+      const [starts] = rule[which];
+      const side = which === 'side' ? small : large;
+      const quarter = which !== 'side' && g.set !== 'triangleSquares';
+      assert.equal(p.count, starts);
+      assertSize(p,triangleCut(side,quarter,seam,g.trimmed?1/8:0));
+      const fabrics = p.fabricId ? [p.fabricId] : g.fabrics.map(f=>f.fabricId).filter(id=>id!==g.parts.shared?.fabricId);
+      for (const id of fabrics) {
+        const k = [id,g.set,which,large].join('/');
+        needed.set(k,(needed.get(k)||0)+times*starts);
+      }
+    }
+    totals.sewnGroups++;
+  }
+  return needed;
+}
+
+function checkGuide(plan, pieces, seam, mode) {
+  const missing = new Map(pieces), allocations = Q.cutAllocation.build(s,plan);
+  assert.deepEqual(plan.settings, {seam,width:40,waste:10,backingExtra:4,bindingStrip:2.5,copies:1},'sample settings');
+  assert.equal(allocations.count,pieces.size);
+  const starts = checkGroups(plan.sewing.groups,seam,mode);
+  for (const c of plan.checks) {
+    const label = c.kind+'/'+c.level;
+    notices[label] = 1+(notices[label]||0);
+    assert(c.level!=='warn'||['odd','template'].includes(c.kind),label+' '+c.text);
+  }
+  for (const [i,f] of plan.fabrics.entries()) {
+    const assigned = allocations.fabrics[i];
+    assert.equal(assigned.count,s.pieces.filter(p=>p.fabricId===f.fabricId).length);
+    assert.equal(assigned.count,sum(assigned.allocations,a=>a.count));
+    for (const [j,row] of f.rows.entries()) {
+      const r = row.recipe;
+      stripPlan(row,j,f.rows,plan.settings);
+      assert.equal(row.width,40);
+      if (row.join) {
+        assert.equal(row.join.pieces, Math.ceil((r.cutW-2*seam)/(40-2*seam)));
+        assert(!row.join.diagonal && !r.mitredBorder);
+        assert(row.join.endPiece >= 1+2*seam && row.join.endPiece <= 40,'end length');
+      } else if (r.kind==='strip') {
+        assert.equal(row.spare,row.strips*row.perStrip-row.count);
+      } else {
+        const ways = [[r.cutH,r.cutW],[r.cutW,r.cutH]].map(([h,w])=>[h*Math.ceil(row.cuts / fit(40,w)),h]);
+        ways.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+        assert.equal(row.stripHeight,ways[0][1],'initial strip orientation');
+      }
+      if (row.sewn) {
+        const {set,part,partners,made,needed,spare} = row.sewn;
+        const k = [f.fabricId,set,part,r.finished[0]].join('/');
+        assert.equal(starts.get(k),row.count,'starting cuts for '+k);
+        starts.delete(k);
+        assert.equal(sum(partners,p=>p.squares),row.count);
+        assert.equal(made,needed+spare);
+        assert.equal(row.pieceIds.length,needed*kinds[set][part][1],'patches per unit for '+k);
+      } else assert.equal(row.pieceIds.length,row.count);
+      const actualUses = new Map(assigned.rows[j].allocations.map(a=>[a.blockId||a.kind,a.count]));
+      assert.deepEqual(actualUses,keyCounts(row.pieceIds.map(id => {
+        const item = missing.get(id);
+        assert(item && item.piece.fabricId===f.fabricId,'duplicate or misplaced patch '+id);
+        checkPatch(row,item,seam,mode);
+        missing.delete(id);
+        return item.piece.block?.id || item.piece.origin.kind;
+      })), 'allocation destinations');
+    }
+    const inches = sum(f.rows,r=>r.strips*r.stripHeight);
+    const yards = yardage(inches+Math.max(2,0.1*inches));
+    near(f.amount.usedInches,inches,'total strip use');
+    assert.deepEqual([f.amount.value,f.buy.toBuy],[yards,yards],'rounded allowance for '+f.name);
+    totals.fabricPurchases++;
+  }
+  assert.equal(starts.size,0,'unlisted sewing batches');
+  assert.equal(missing.size,0,'uncut patches');
+}
+
+// Enumerate both panel orientations, allowing for the one-inch join overlap.
+// Evaluate bias yield at every eighth inch in order, without a binary search.
+function checkFinishing(plan,pieces,seam) {
+  const {backing,batting,box,binding}=plan.finishing;
+  const points = [[0,0],[s.quilt.width,s.quilt.height],...[...pieces.values()].flatMap(p=>p.points)];
+  const [w,h] = [0,1].map(i=>Math.max(...points.map(p=>p[i]))-Math.min(...points.map(p=>p[i])));
+  near(box.w,w,'finished width'); near(box.h,h,'finished height');
+  const W=up(w+8), H=up(h+8);
+  assert.deepEqual([backing.needW,backing.needH,batting.w,batting.h],[W,H,W,H]);
+  for (const [bolt,actual] of [[40,backing.standard],[106,backing.wide]]) {
+    const ways=[];
+    for (const [span,panelLength] of [[W,H],[H,W]]) {
+      let n=1;
+      while(n*bolt-(n-1)<span) n++;
+      const inches=n*panelLength;
+      ways.push({panels:n,panelLength,inches,yards:up(inches/36,4)});
+    }
+    ways.sort((a,b)=>a.yards-b.yards||a.panels-b.panels||a.inches-b.inches);
+    assert.deepEqual(actual,ways[0],'backing at '+bolt);
+  }
+  const need=2*(w+h)+12;
+  let strips=1;
+  while(strips*40-(strips-1)*2.5<need-1e-7) strips++;
+  const inches=2.5*strips+2;
+  assert.deepEqual(binding,{strips,stripWidth:2.5,inches,yards:yardage(inches)},'straight binding');
+  totals.finishing++;
+  const bias = Q.yardage.finishing({...s,quilt:{...s.quilt,bindingGrain:'bias'}},plan.settings).binding;
+  for (let n=1;n<=4;n++) {
+    for (let k=1;k<=320;k++) {
+      const side=k/8, lanes=Math.floor((side-seam)/(2.5*Math.SQRT2));
+      const made=n*((side-3*seam)*lanes*Math.SQRT2+2*seam*Math.SQRT2-2.5)-(n-1)*2.5;
+      if(made<need-1e-7) continue;
+      const bands=Math.ceil(n/fit(40,side));
+      assert.deepEqual([bias.squares,bias.squareSide,bias.strips,bias.yards],[n,side,bands,yardage(bands*side+2)],'continuous bias');
+      near(bias.yieldInches,made,'bias yield');
+      totals.biasBinding++;
+      return;
+    }
+  }
+  assert.fail('no continuous bias solution');
+}
+
+// Rank physically placed blocks and strips by their top and left edges, including
+// a sampler stored as nine separate grids. Compare runs against assembly rows.
+function checkAssembly(pieces,seam,guide) {
+  const a = Q.assemblyPlan.build(s,guide);
+  if(!s.blocks.length && !s.layout.borders.length) return assert.equal(a,null);
+  assert(a?.grid,a?.note||'missing linked rows');
+  assert.equal(a.seam,seam);
+  const measure = (dim,w,h) => {
+    near(dim.width,w,'finished width');
+    near(dim.height,h,'finished height');
+    near(dim.unfinishedWidth,w+2*seam,'unfinished width');
+    near(dim.unfinishedHeight,h+2*seam,'unfinished height');
+  };
+  const {centre,borders,grid}=a, {width,height}=s.layout.centre;
+  const offset=sum(s.layout.borders,b=>b.width);
+  const fabric=byId(s.fabrics), defs=byId(s.blocks);
+  measure(centre,width,height);
+  const blocks=new Map(), items=[];
+  const names=[];
+  let sash=0, stone=0, upright=0;
+  for (const item of pieces.values()) {
+    const {piece:p,box}=item;
+    if (p.block) {
+      const id=p.block.placed;
+      if(!blocks.has(id)) blocks.set(id,[]);
+      blocks.get(id).push(item);
+    } else if (p.origin.kind!=='border') {
+      const kind=p.origin.kind;
+      items.push({...box, info:{kind,fabricId:p.fabricId,name:fabric.get(p.fabricId).name}});
+      if(kind==='cornerstone')stone++;
+      else if(box.h>box.w) upright++;
+      else sash++;
+      totals.sashSlots++;
+    }
+  }
+  for (const copy of blocks.values()) {
+    const def=defs.get(copy[0].piece.block.id);
+    assert.equal(copy.length,def.parts.length);
+    const minX=Math.min(...copy.map(x=>x.box.minX)), minY=Math.min(...copy.map(x=>x.box.minY));
+    const w=Math.max(...copy.map(x=>x.box.maxX))-minX,h=Math.max(...copy.map(x=>x.box.maxY))-minY;
+    near(w,def.width,'placed block width'); near(h,def.height,'placed block height');
+    measure(grid.block,w,h);
+    items.push({minX,minY,w,h,info:{kind:'block',name:def.name,mirror:'',turn:0}});
+    names.push(def.name);
+  }
+  assert.deepEqual(new Map(grid.counts.map(c=>[c.name,c.count])),keyCounts(names));
+  assert.equal(blocks.size,grid.across*grid.down);
+  const lines = new Map();
+  for (const item of items) {
+    const y=Math.round(item.minY*1000);
+    if(!lines.has(y)) lines.set(y,[]);
+    lines.get(y).push(item);
+  }
+  const rows=sorted(lines.keys()).map(key=>lines.get(key).sort((a,b)=>a.minX-b.minX));
+  assert.equal(grid.rows.length,rows.length);
+  let y=offset, blockRow=0, band=0;
+  for (const [i,line] of rows.entries()) {
+    let x=offset;
+    const hasBlocks=line.some(t=>t.info.kind==='block');
+    const label=hasBlocks?'Row '+(++blockRow):'Sashing '+(++band);
+    assert.deepEqual(grid.rows[i],{label,items:line.map(t=>t.info)},'order of '+label);
+    const height=line[0].h;
+    for(const t of line) {
+      near(t.minX,x,'left edge in '+label);
+      near(t.minY,y,'top edge in '+label);
+      near(t.h,height,'common height in '+label);
+      if(t.info.kind!=='block')near(Math.min(t.w,t.h),grid.sashing.width,'sashing width');
+      x+=t.w;
+    }
+    near(x-offset,width,'row width');
+    if(hasBlocks) assert.equal(line.filter(t=>t.info.kind==='block').length,grid.across);
+    measure(hasBlocks?grid.row:grid.sashing.band,width,height);
+    y+=height;
+    totals.assemblyRows++;
+  }
+  near(y-offset,height,'height of sewn rows');
+  assert.equal(blockRow,grid.down);
+  if(sash+upright+stone) {
+    const b=grid.sashing;
+    assert.deepEqual([b.uprights,b.strips,b.cornerstones],[upright,sash,stone]);
+  } else assert(!grid.sashing);
+  assert.equal(borders.length,s.layout.borders.length);
+  let iw=width, ih=height;
+  for(const [i,b] of borders.entries()) {
+    const source=s.layout.borders[i];
+    assert.deepEqual([b.width,b.mitred,b.diagonalJoin],[source.width,!!source.mitred,!!source.diagonalJoin]);
+    measure(b.inner,iw,ih);
+    const strips=[...pieces.values()].filter(t=>t.piece.origin.node==='border:'+i);
+    assert.equal(strips.length,4);
+    for(const [j,slot] of ['left','right','top','bottom'].entries()) {
+      const {box,piece}=strips.find(t=>t.piece.origin.slot===slot);
+      assert.equal(b.fabricIds[j],piece.fabricId);
+      assert.equal(b.sides[j],fabric.get(piece.fabricId).name);
+      near(box.w,j<2?source.width:iw+2*source.width,'border width '+slot);
+      near(box.h,j<2?ih:source.width,'border height '+slot);
+    }
+    iw+=2*source.width; ih+=2*source.width;
+    measure(b.outer,iw,ih);
+    totals.borderLayers++;
+  }
+  near(iw,s.quilt.width,'quilt width after borders'); near(ih,s.quilt.height,'quilt height after borders');
+  totals.linkedPlans++;
+}
+
+function load(file,scale) {
+  Q.store.importProjectFile(read(file));
+  assert(!Object.values(Q.store.lastRepairs()).some(Boolean),'file needs repairs');
+  const {width,height}=s.quilt;
+  const ids=s.pieces.map(p=>[p.id,p.fabricId,p.block?.id]);
+  if(scale!==1) {
+    const change=Q.resizeDesign.resize(s,width*scale);
+    assert(change.ok,change.message);
+    const result=Q.quiltEdits.applyChange(change);
+    assert(result.applied,result.message);
+    assert.deepEqual(s.pieces.map(p=>[p.id,p.fabricId,p.block?.id]),ids,'resize changed patch identities');
+  }
+  near(s.quilt.width,width*scale,'scaled width'); near(s.quilt.height,height*scale,'scaled height');
+  const items=patches();
+  totals.scales++;
+  return items;
+}
+
+function fail(context,error) {
+  const message=String(error.message).replace(/\s+/g,' ').slice(0,250);
+  const detail=context+' — '+message+' '+(error.stack?.split('\n')[1] || '').trim();
+  failures.push(detail);
+}
+console.log(samples.length + ' samples and ' + examples.length + ' examples. ' + perDesign +
+  ' combinations each, at 40″ usable width with 10% waste.');
+output.push('design,scale,seam_inches,triangle_mode,width,height,patches,cut_rows,top_yd,binding_yd,backing_40_yd,backing_106_yd,notices');
+for (const file of [...samples,...examples]) {
+  const yards=[];
+  for (const scale of scales) {
+    let items;
+    try { items=load(file,scale); }
+    catch(error) { fail(file+' x'+scale,error); continue; }
+    for(const seam of seams) for(const mode of modes) {
+      try {
+        s.quilt.seamAllowance=seam;
+        s.quilt.sewing={triangles:mode};
+        const guide=Q.cuttingPage.build(s);
+        checkGuide(guide,items,seam,mode);
+        checkAssembly(items,seam,guide);
+        checkFinishing(guide,items,seam);
+        const {backing,binding}=guide.finishing;
+        const top=sum(guide.fabrics,f=>f.amount.value);
+        output.push([file,scale,seam,mode,s.quilt.width,s.quilt.height,s.pieces.length,sum(guide.fabrics,f=>f.rows.length),
+          top,binding.yards,backing.standard.yards,backing.wide.yards,guide.checks.map(c=>c.kind).join('+')].join(','));
+        yards.push(top);
+        totals.guides++;
+      } catch(error) {fail([file,scale,seam,mode].join(' '),error);}
+    }
+  }
+  totals.designs++;
+  const summary=[yards.length===perDesign?'PASS':'FAIL', file, yards.length+'/'+perDesign,yards.length ? Math.min(...yards)+'–'+Math.max(...yards)+' yd' : ''].join(' ');
+  console.log(summary);
+}
+console.log('Guide notices', notices);
+console.log('Totals', totals);
+if (args.length) fs.writeFileSync(args[1], output.join('\n') + '\n');
+if (failures.length) throw new Error(failures.join('\n'));
+assert.equal(totals.guides, expected);
+console.log('PASS ' + totals.guides + '/' + expected);

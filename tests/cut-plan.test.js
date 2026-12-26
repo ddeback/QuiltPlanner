@@ -2,14 +2,11 @@
 (function () {
   'use strict';
 
-  const CP = Q.cutPlan, S0 = { seam: 0.25, width: 40, waste: 10, backingExtra: 4, bindingStrip: 2.5, copies: 1 };
+  const CP = Q.cutPlan, S0 = fx.cuttingSettings(), SEAMS = fx.seams;
   const R = (type, params, scale = 1, seam = 0.25) => CP.recipeFor(fx.shape(type, params), scale, seam);
   const C = (points, scale = 1, seam = 0.25) => CP.recipeFor(fx.custom(points), scale, seam);
 
   // ---------------------------------------------------------------- settings
-  test('cut-plan: settings defaults', () => assert.deepEqual(CP.settings({}),
-    { seam: 0.25, width: 40, waste: 10, backingExtra: 4, bindingStrip: 2.5, copies: 1 }));
-
   test('cut-plan: settings from a file are repaired', () => assert.deepEqual(
     CP.settings({ seamAllowance: 0.3, fabricWidth: 0, wastePercent: '80', backingOverage: null, bindingStripWidth: 3, copies: 2.7 }),
     { seam: 0.25, width: 20, waste: 10, backingExtra: 4, bindingStrip: 2.5, copies: 2 }));
@@ -20,7 +17,7 @@
 
   test('cut-plan: settings repairs file values to the ranges it exports', () => {
     const R = CP.settingRanges, at = (v) => CP.settings({ seamAllowance: v, fabricWidth: v, wastePercent: v, backingOverage: v, bindingStripWidth: v, copies: v });
-    assert.deepEqual([R.seamAllowance.choices, R.bindingStripWidth.choices], [[0.125, 0.25, 0.375, 0.5], [2.25, 2.5]]);
+    assert.deepEqual([R.seamAllowance.choices, R.bindingStripWidth.choices], [SEAMS, [2.25, 2.5]]);
     const low = at(-1e9), high = at(1e9), ends = (s) => [s.width, s.waste, s.backingExtra, s.copies];
     assert.deepEqual(ends(low), [R.fabricWidth.min, R.wastePercent.min, R.backingOverage.min, R.copies.min]);
     assert.deepEqual(ends(high), [R.fabricWidth.max, R.wastePercent.max, R.backingOverage.max, R.copies.max]);
@@ -31,7 +28,7 @@
     assert.deepEqual(T.map((f) => f.field), ['seamAllowance', 'fabricWidth', 'wastePercent', 'backingOverage', 'bindingStripWidth', 'copies']);
     assert.deepEqual(T.map((f) => f.key), ['seam', 'width', 'waste', 'backingExtra', 'bindingStrip', 'copies']);
     assert.deepEqual(Q.cutPlan.settingDefaults(), { seamAllowance: 0.25, fabricWidth: 40, wastePercent: 10, backingOverage: 4, bindingStripWidth: 2.5, copies: 1 });
-    assert.deepEqual(Q.cutPlan.settings({}), { seam: 0.25, width: 40, waste: 10, backingExtra: 4, bindingStrip: 2.5, copies: 1 });
+    assert.deepEqual(CP.settings({}), S0);
     for (const f of T) assert.deepEqual(Q.cutPlan.settingRanges[f.field].choices, f.choices);
   });
 
@@ -143,44 +140,50 @@
     const t = performance.now(); const { rows } = CP.rows(st, S0); assert.equal(rows[0].count, 57600); assert.ok(performance.now() - t < 1000); });
 
   // ---------------------------------------------------------------- triangles cut from squares
-  test('cut-plan: half-square triangles, a + ⅞″ at ¼″ seams', () => { const r = R('hst', { size: 3 });
-    assert.equal(r.kind, 'square-cut'); assert.equal(r.cutW, 3.875); assert.equal(r.cutH, 3.875); assert.equal(r.diagonal, 'once'); assert.equal(r.piecesPerCut, 2);
-    assert.deepEqual(r.finished, [3]); assert.equal(r.name, 'triangle'); assert.equal(r.odd, false); });
+  test.each('cut-plan: triangles cut from squares on the ruler', [
+    { label: '3″ HST at ⅛″', type: 'hst', size: 3, seam: 0.125, cut: 3.5 },
+    { label: '3″ HST at ¼″', type: 'hst', size: 3, seam: 0.25, cut: 3.875 },
+    { label: '3″ HST at ⅜″', type: 'hst', size: 3, seam: 0.375, cut: 4.375 },
+    { label: '6″ QST at ¼″', type: 'qst', size: 6, seam: 0.25, cut: 7.25 },
+    { label: '6″ QST at ½″', type: 'qst', size: 6, seam: 0.5, cut: 8.5 },
+  ], ({ type, size, seam, cut }) => {
+    const r = R(type, { size }, 1, seam);
+    assert.deepEqual([r.kind, r.name, r.finished, r.cutW, r.cutH], ['square-cut', 'triangle', [size], cut, cut]);
+    assert.deepEqual([r.diagonal, r.piecesPerCut], type === 'hst' ? ['once', 2] : ['twice', 4]);
+    assert.equal(r.trim, false);
+    assert.equal(r.odd, false);
+  });
   test('cut-plan: a right triangle with equal legs is the same cut', () => {
     assert.equal(R('rightTriangle', { w: 3, h: 3 }).kind, 'square-cut'); assert.equal(R('rightTriangle', { w: 3, h: 3 }).key, R('hst', { size: 3 }).key); });
   test('cut-plan: unequal right triangles are templates', () => assert.equal(R('rightTriangle', { w: 4, h: 3 }).kind, 'template'));
-  test('cut-plan: quarter-square triangles, c + 1¼″', () => { const r = R('qst', { size: 6 });
-    assert.equal(r.cutW, 7.25); assert.equal(r.diagonal, 'twice'); assert.equal(r.piecesPerCut, 4); });
   test('cut-plan: a 2:1 goose is the quarter-square cut; a near miss is a template', () => {
     assert.equal(R('isoTriangle', { w: 6, h: 3 }).kind, 'square-cut'); assert.equal(R('isoTriangle', { w: 6, h: 3 }).key, R('qst', { size: 6 }).key);
     assert.equal(R('isoTriangle', { w: 6, h: 2.99 }).kind, 'template'); });
-  test('cut-plan: triangles at other seam allowances are not odd', () => {
-    assert.equal(R('hst', { size: 3 }, 1, 0.125).cutW, 3.5); assert.equal(R('hst', { size: 3 }, 1, 0.125).odd, false);
-    assert.equal(R('hst', { size: 3 }, 1, 0.375).cutW, 4.375); assert.equal(R('hst', { size: 3 }, 1, 0.375).odd, false);
-    assert.equal(R('qst', { size: 6 }, 1, 0.5).cutW, 8.5); });
-  test('cut-plan: triangles at other seam allowances are not trimmed', () => {
-    assert.equal(R('hst', { size: 3 }, 1, 0.125).trim, false); assert.equal(R('hst', { size: 3 }, 1, 0.375).trim, false); assert.equal(R('qst', { size: 6 }, 1, 0.5).trim, false); });
-  // Replaces "an off-grid triangle is odd" (3.9″ cut 4⅞″, odd): the decided rule is that an off-ruler triangle is cut to the next ¼″ and trimmed, never odd.
-  test('cut-plan: a triangle off the ⅛″ is cut to the next ¼″, trimmed after sewing and never odd', () => {
-    // [shape, finished size, exact square, cut]: the exact square is the size + 1.2071 (qst) or + 0.8536 (hst) at ¼″ seams
-    const cases = [['qst', 14.1421, 15.349, 15.5], ['qst', 5.6569, 6.864, 7], ['hst', 7.0711, 7.925, 8], ['hst', 3.9, 4.754, 5]];
-    for (const [type, size, exact, cut] of cases) { const r = R(type, { size }), note = type + ' ' + size;
-      assert.near(r.exactW, exact, 1e-3); assert.equal(r.cutW, cut, note); assert.equal(r.cutH, cut, note);
-      assert.equal(r.trim, true, note); assert.equal(r.odd, false, note); assert.equal(r.kind, 'square-cut', note); }
-    assert.equal(R('hst', { size: 3.9 }).key, 'sq|once|5|3.9'); });
-  test('cut-plan: a triangle cut large keeps at least 1⁄16″ to trim', () => {
-    // [shape, finished size, exact square, cut]: the exact square is the size + 1.2071 (qst) or + 0.8536 (hst) at ¼″ seams,
-    // and the cut is that + 0.0625 up to the next ¼″; rounding the exact square alone cut 9.75″, 7.25″ and 15″, leaving 0.058″, 0.032″ and 0.004″
-    const cases = [['qst', 8.4853, 9.6924, 10], ['hst', 6.364, 7.2176, 7.5], ['hst', 14.1421, 14.9957, 15.25]];
-    for (const [type, size, exact, cut] of cases) { const r = R(type, { size }), note = type + ' ' + size;
-      assert.near(r.exactW, exact, 1e-3, note); assert.equal(r.cutW, cut, note); assert.equal(r.cutH, cut, note); assert.ok(r.cutW - r.exactW >= 0.0625, note); }
-    // 9.6924 + 0.0625 = 9.7549, up to 10; 7.2176 + 0.0625 = 7.2801, up to 7.5; 14.9957 + 0.0625 = 15.0582, up to 15.25
-    for (let size = 3.01; size < 20; size += 0.037) for (const type of ['hst', 'qst']) { const r = R(type, { size });
-      if (r.trim) assert.ok(r.cutW - r.exactW >= 0.0625 - CP.tolerance, type + ' ' + size); } });
-  test('cut-plan: a 3″ half-square triangle stays on the ruler at 3⅞″ and is not trimmed', () => { const r = R('hst', { size: 3 });
-    assert.equal(r.cutW, 3.875); assert.equal(r.trim, false); assert.equal(r.odd, false); });   // 3 + 0.8536 = 3.8536, up to the next ⅛″
+  // Off-ruler cuts need at least 1/16″ extra, then round up to the next ¼″.
+  // The last three would have too little to trim if rounded without the margin.
+  test.each('cut-plan: off-ruler triangle trim allowance', [
+    { label: '14.1421″ QST', type: 'qst', size: 14.1421, exact: 15.349, cut: 15.5 },
+    { label: '5.6569″ QST', type: 'qst', size: 5.6569, exact: 6.864, cut: 7 },
+    { label: '7.0711″ HST', type: 'hst', size: 7.0711, exact: 7.925, cut: 8 },
+    { label: '3.9″ HST', type: 'hst', size: 3.9, exact: 4.754, cut: 5 },
+    { label: '8.4853″ QST', type: 'qst', size: 8.4853, exact: 9.6924, cut: 10 },
+    { label: '6.364″ HST', type: 'hst', size: 6.364, exact: 7.2176, cut: 7.5 },
+    { label: '14.1421″ HST', type: 'hst', size: 14.1421, exact: 14.9957, cut: 15.25 },
+  ], ({ type, size, exact, cut }) => {
+    const r = R(type, { size });
+    assert.near(r.exactW, exact, 1e-3);
+    assert.deepEqual([r.kind, r.cutW, r.cutH, r.trim, r.odd], ['square-cut', cut, cut, true, false]);
+    assert.ok(r.cutW - r.exactW >= 0.0625);
+  });
+  test('cut-plan: every oversize triangle leaves at least 1⁄16″ to trim', () => {
+    for (let size = 3.01; size < 20; size += 0.037) for (const type of ['hst', 'qst']) {
+      const r = R(type, { size });
+      if (r.trim) assert.ok(r.cutW - r.exactW >= 0.0625 - CP.tolerance, type + ' ' + size);
+    }
+  });
   test('cut-plan: an off-ruler right triangle and goose are trimmed like the half- and quarter-square cuts', () => {
     const tri = R('rightTriangle', { w: 3.9, h: 3.9 }), goose = R('isoTriangle', { w: 5.6569, h: 2.82845 });
+    assert.equal(R('hst', { size: 3.9 }).key, 'sq|once|5|3.9');
     assert.equal(tri.cutW, 5); assert.equal(tri.trim, true); assert.equal(tri.key, R('hst', { size: 3.9 }).key);   // 3.9 + 0.8536 = 4.754
     assert.equal(goose.cutW, 7); assert.equal(goose.trim, true); assert.equal(goose.key, R('qst', { size: 5.6569 }).key); });   // 5.6569 + 1.2071 = 6.864
   test('cut-plan: the ⅛″ test reads the snapped size', () => {
@@ -373,7 +376,7 @@
     // Each shape at its defaults, and again with each value of each parameter that offers a list to choose from.
     // guard: pins that every type and every listed choice has a recipe, and that no template row carries an angle measure.
     const choiceSets = (type) => Q.geo.SHAPE_TYPES[type].params.filter((prm) => prm.choices).flatMap((prm) => prm.choices.map((value) => ({ [prm.key]: value })));
-    for (const type of Object.keys(Q.geo.SHAPE_TYPES)) for (const params of [{}, ...choiceSets(type)]) for (const scale of [0.05, 1, 10]) for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+    for (const type of Object.keys(Q.geo.SHAPE_TYPES)) for (const params of [{}, ...choiceSets(type)]) for (const scale of [0.05, 1, 10]) for (const seam of SEAMS) {
       const shape = fx.shape(type, params), r = CP.recipeFor(shape, scale, seam), note = type + JSON.stringify(params) + ' × ' + scale + ' @ ' + seam, b = Q.geo.bounds(shape.points);
       assert.ok(Number.isFinite(r.cutW) && r.cutW > 0, note); assert.ok(Number.isFinite(r.cutH) && r.cutH > 0, note);
       assert.ok(r.cutW >= r.cutH - 1e-9 || r.kind === 'strip', note); assert.ok(typeof r.key === 'string' && !r.key.includes('NaN'), note);
@@ -612,14 +615,25 @@
     assert.ok(near.triangleSquares.length < 40, String(near.triangleSquares.length));
   });
 
-  test('sewn cuts: two at a time at ⅛″, ¼″, ⅜″ and ½″', () => {
-    const cut = (seam) => CP.sewnCut({ set: 'triangleSquares', way: 'twoAtATime', finished: [4], seam, trim: false });
-    assert.deepEqual([0.125, 0.25, 0.375, 0.5].map(cut), [[4.5, 4.25], [4.875, 4.5], [5.375, 4.75], [5.75, 5]].map(([square, trimmed]) => (
-      { made: 2, parts: { square: { cutW: square, cutH: square, count: 1 } }, trimTo: [trimmed, trimmed], trimmed: false, centre: null })));
+  // Parent squares and unfinished units for a 4″ finished triangle square.
+  // Each column follows the ⅛″, ¼″, ⅜″, ½″ seam order.
+  test.each('sewn cuts: triangle squares at all four seams', [
+    { label: 'one at a time', way: 'oneAtATime', made: 1, cuts: [4.25, 4.5, 4.75, 5] },
+    { label: 'one at a time with trim', way: 'oneAtATime', made: 1, cuts: [4.5, 4.75, 5, 5.25], trim: true },
+    { label: 'two at a time', way: 'twoAtATime', made: 2, cuts: [4.5, 4.875, 5.375, 5.75] },
+    { label: 'eight at a time', way: 'eightAtATime', made: 8, cuts: [8.875, 9.75, 10.625, 11.5] },
+  ], ({ way, made, cuts, trim = false }) => {
+    SEAMS.forEach((seam, i) => {
+      const square = cuts[i], target = [4.25, 4.5, 4.75, 5][i];
+      assert.deepEqual(CP.sewnCut({ set: 'triangleSquares', way, finished: [4], seam, trim }), {
+        made, parts: { square: { cutW: square, cutH: square, count: 1 } },
+        trimTo: [target, target], trimmed: trim, centre: null,
+      }, seam + '″ seam');
+    });
   });
   test('four triangle squares: perimeter seam spans the diagonal of the unfinished unit', () => {
     const way = 'fourAtATime', set = 'triangleSquares';
-    for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+    for (const seam of SEAMS) {
       for (let f = 0.5; f <= 12; f += 0.125) {
         const args = { set, way, seam, finished: [f] }, cut = CP.sewnCut(args);
         const size = cut.parts.square.cutW, target = f + 2 * seam;
@@ -632,7 +646,7 @@
     }
   });
   test('sewn cuts: two at a time cuts the square that cutting first cuts', () => {
-    for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+    for (const seam of SEAMS) {
       for (let f = 1; f <= 12; f += 0.5) {
         const sewnSquare = CP.sewnCut({ set: 'triangleSquares', way: 'twoAtATime', finished: [f], seam, trim: false }).parts.square.cutW;
         assert.equal(sewnSquare, CP.recipeFor(fx.shape('hst', { size: f }), 1, seam).cutW, f + '″ at ' + seam);
@@ -699,10 +713,10 @@
   // Navy and Teal (ids cream, navy, teal); rowOf(rows, fabricId) that fabric's one row.
   const SEW = { triangles: 'sew' };
   const sewnRowsOf = (state, settings = CP.settings(state.quilt)) => CP.rows(state, settings, SEW).rows;
-  const pairsQuilt = (pairs, size = 4) => { const hst = fx.shape('hst', { size });
-    return fx.state({ shapes: [hst], fabrics: [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy'), fx.fabric('Teal', 'teal')],
-      quilt: { width: pairs.length * size, height: size },
-      pieces: pairs.flatMap(([a, b], i) => [fx.at(hst, i * size, 0, { fabricId: a }), fx.at(hst, i * size, 0, { rotation: 180, fabricId: b })]) }); };
+  const pairsQuilt = (pairs, size = 4) => fx.state({
+    ...fx.triangleRow(pairs, fx.shape('hst', { size })), fabrics: fx.sewingFabrics(),
+    quilt: { width: pairs.length * size, height: size },
+  });
   const rowOf = (rows, fabricId) => { const found = rows.filter((r) => r.fabricId === fabricId); assert.equal(found.length, 1, fabricId + ' rows'); return found[0]; };
   const CREAM_NAVY = ['cream', 'navy'], CREAM_TEAL = ['cream', 'teal'];
 
@@ -775,7 +789,6 @@
   // Hourglass squares and geese (D1.4)
   // SEAMS the four seam allowances; sewnOf(rows) the rows sewn first as [fabric, count, kind, name, cutW, cutH, finished,
   // pieces]; geeseQuilt(pairs) fx.geeseRow's geese 6″ × 3″ in Cream and Navy (ids cream, navy).
-  const SEAMS = [0.125, 0.25, 0.375, 0.5];
   const sewnOf = (rows) => rows.filter((r) => r.sewn).map((r) => [r.fabricId, r.count, r.recipe.kind, r.recipe.name, r.recipe.cutW, r.recipe.cutH, r.recipe.finished, r.pieceIds.length]);
   const geeseQuilt = (pairs) => fx.state({ ...fx.geeseRow(pairs), fabrics: [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy')], quilt: { width: pairs.length * 6, height: 3 } });
 
@@ -835,11 +848,6 @@
   // Eight at a time (D1.6)
   // EIGHT the choice to sew first with triangle squares eight at a time.
   const EIGHT = { triangles: 'sew', triangleSquares: 'eightAtATime' };
-  test('sewn cuts: eight at a time at ⅛″, ¼″, ⅜″ and ½″', () => {
-    const cut = (seam) => CP.sewnCut({ set: 'triangleSquares', way: 'eightAtATime', finished: [4], seam, trim: false });
-    assert.deepEqual([0.125, 0.25, 0.375, 0.5].map(cut), [[8.875, 4.25], [9.75, 4.5], [10.625, 4.75], [11.5, 5]].map(([square, trimmed]) => (
-      { made: 8, parts: { square: { cutW: square, cutH: square, count: 1 } }, trimTo: [trimmed, trimmed], trimmed: false, centre: null })));
-  });
   test('sewn cuts: eight at a time rounds its own size, not twice the two-at-a-time cut', () => {
     const cut = (way) => CP.sewnCut({ set: 'triangleSquares', way, finished: [4], seam: 0.125, trim: false }).parts.square.cutW;
     assert.deepEqual([cut('twoAtATime'), cut('eightAtATime')], [4.5, 8.875]);
@@ -1186,18 +1194,7 @@
   });
 
   // One at a time (after D3c)
-  // ONE the choice to sew first with triangle squares one at a time; oneCut(seam, trim) sewnCut's answer for triangle
-  // squares 4″ so; oneCutOf(square, trimTo, trimmed) that answer for a square cut so.
   const ONE = { triangles: 'sew', triangleSquares: 'oneAtATime' };
-  const oneCut = (seam, trim) => CP.sewnCut({ set: 'triangleSquares', way: 'oneAtATime', finished: [4], seam, trim });
-  const oneCutOf = (square, trimTo, trimmed) => ({ made: 1, parts: { square: { cutW: square, cutH: square, count: 1 } }, trimTo: [trimTo, trimTo], trimmed, centre: null });
-
-  test('sewn cuts: one at a time cuts each square to the finished size and two seam allowances, at ⅛″, ¼″, ⅜″ and ½″', () => {
-    assert.deepEqual(SEAMS.map((seam) => oneCut(seam, false)), [4.25, 4.5, 4.75, 5].map((square) => oneCutOf(square, square, false)));
-  });
-  test('sewn cuts: one at a time under trim to size cuts ⅛″ more, up to the ¼″, and trims to the finished size and two seam allowances', () => {
-    assert.deepEqual(SEAMS.map((seam) => oneCut(seam, true)), [[4.5, 4.25], [4.75, 4.5], [5, 4.75], [5.25, 5]].map(([square, trimTo]) => oneCutOf(square, trimTo, true)));
-  });
   test('sewing choice: one at a time is read, and a way no list holds still reads as two at a time', () => {
     assert.deepEqual(CP.sewingOf({ sewing: ONE }), { ...SEWING_DEFAULTS, ...ONE });
     for (const way of ['OneAtATime', 'threeAtATime']) assert.deepEqual(CP.sewingOf({ sewing: { triangles: 'sew', triangleSquares: way } }), { ...SEWING_DEFAULTS, triangles: 'sew' }, way);

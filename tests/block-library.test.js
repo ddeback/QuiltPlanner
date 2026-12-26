@@ -12,8 +12,15 @@
 
   function paste(state, entry, x, y) {
     const change = Q.quiltEdits.paste(state, entry.clipboard, { corner: [x, y] }, Q.store.uid);
-    assert.ok(change.ok, change.message);
-    return { ...fx.applied(state, change), fabrics: state.fabrics.concat(change.fabrics) };
+    return fx.applyBlockEdit(state, change);
+  }
+
+  function checkRepeat(entry) {
+    const state = stateOf(entry);
+    assert.deepEqual(Q.quiltChecks.coverage(state, entry.width, entry.height),
+      { minimumGap: 0, hasOverlap: false, uncertain: false }, entry.slug);
+    assert.ok(Q.blocks.isIntact(state.blocks[0], state.pieces), entry.slug);
+    assert.deepEqual(fromFile(toFile(entry))[0].clipboard, entry.clipboard, entry.slug);
   }
 
   test('block library: all 12 rectangular sample repeats fill their own finished size and round-trip intact', () => {
@@ -25,13 +32,7 @@
       ['churn-dash', 12, 12, 17], ['sawtooth-star', 12, 12, 17], ['hunters-star', 12, 12, 24],
       ['ohio-star', 12, 12, 21], ['card-trick', 12, 12, 24], ['irish-chain-on-point', 10, 10, 25],
     ]);
-    for (const entry of entries) {
-      const state = stateOf(entry);
-      assert.deepEqual(Q.quiltChecks.coverage(state, entry.width, entry.height),
-        { minimumGap: 0, hasOverlap: false, uncertain: false }, entry.slug);
-      assert.ok(Q.blocks.isIntact(state.blocks[0], state.pieces), entry.slug);
-      assert.deepEqual(fromFile(toFile(entry))[0].clipboard, entry.clipboard, entry.slug);
-    }
+    entries.forEach(checkRepeat);
     assert.equal(JSON.stringify(Q.sampleQuiltFiles), source);
   });
 
@@ -48,6 +49,22 @@
       assert.equal(Q.store.exportProjectFile(), before);
       assert.deepEqual(events, []);
     } finally { stop(); }
+  });
+
+  test('block library: a saved linked block keeps its empty left column beside a full block', () => {
+    const list = samples(), nine = stateOf(list.find((e) => e.slug === 'nine-patch'));
+    const card = stateOf(list.find((e) => e.slug === 'card-trick'));
+    const column = nine.pieces.filter((p) => p.x < 4).map((p) => p.id);
+    const source = fx.applied(nine, Q.quiltEdits.removePieces(nine, column));
+    const [entry] = fromFile(toFile(fromSelection(source, source.order)));
+    assert.deepEqual([entry.width, entry.height, entry.clipboard.pieces.length], [12, 12, 6]);
+    const placed = paste(card, entry, ...Q.blockLayouts.nextSpace(card, entry.width, entry.height));
+    const { grids, width, height } = placed.layout.centre;
+    assert.deepEqual([grids[1].left, grids[1].top, width, height], [12, 0, 24, 12]);
+    assert.deepEqual(placed.pieces.slice(-6).map((p) => [p.x, p.y]), source.pieces.map((p) => [12 + p.x, p.y]));
+    assert.ok(Q.mixedGrids.combine(placed));
+    const tooWide = Q.quiltEdits.paste(card, entry.clipboard, { corner: [389, 0] }, Q.store.uid);
+    assert.ok(!tooWide.ok && tooWide.message.includes('401″'), 'the whole frame counts toward the canvas limit');
   });
 
   test('block library: a whole turned and mirrored placement keeps its pose, drawing order and print', () => {
@@ -115,5 +132,60 @@
     assert.deepEqual(entry.clipboard.blocks, state.blocks);
     assert.ok(Q.blocks.isIntact(state.blocks[0], entry.clipboard.pieces));
     assert.deepEqual(fromFile(toFile(entry))[0].clipboard, entry.clipboard);
+  });
+
+  test('Tumbling Cubes: importing the 12″ repeat preserves the open quilt', () => {
+    const before = Q.store.exportProjectFile(), [entry] = Q.squareCubes.blocks();
+    assert.deepEqual([entry.slug, entry.name, entry.width, entry.height, entry.clipboard.pieces.length],
+      ['tumbling-hst', 'Tumbling Cubes · HST', 12, 12, 60]);
+    checkRepeat(entry);
+    assert.equal(Q.store.exportProjectFile(), before);
+  });
+
+  test('Tumbling Cubes: the repeat shows light tops and staggered denim and navy faces', () => {
+    // Sample each inch above its centre so no probe falls on a diagonal seam.
+    const triangles = ['NNDD', 'NCCD', 'CCCC', 'DCCN', 'DDNN', 'DDNN',
+      'DDNN', 'CDNC', 'CCCC', 'CNDC', 'NNDD', 'NNDD'];
+    const [entry] = Q.squareCubes.blocks();
+    const state = stateOf(entry), patches = Q.quiltChecks.readable(state);
+    const letters = new Map(state.fabrics.map((f) => [f.id, f.name[0]]));
+    triangles.forEach((expected, y) => {
+      let row = '';
+      for (let x = 0; x < 12; x++) {
+        const hit = patches.find(({ points }) => Q.geo.pointInPolygon([x + 0.5, y + 0.25], points));
+        row += letters.get(hit?.piece.fabricId);
+      }
+      assert.equal(row, expected.repeat(12 / expected.length), entry.name + ' row ' + (y + 1));
+    });
+  });
+
+  test('Tumbling Cubes: Sew first makes 24 HST units from paired squares alongside 12 solid squares', () => {
+    const block = stateOf(Q.squareCubes.blocks()[0]);
+    block.quilt.sewing = { triangles: 'sew', triangleSquares: 'twoAtATime' };
+    const hst = Q.cuttingPage.build(block);
+    assert.deepEqual(hst.sewing.groups.map((g) => [g.fabrics.map((f) => f.name), g.way, g.needed, g.sewings, g.trimTo]), [
+      [['Cream', 'Denim'], 'twoAtATime', 12, 6, [2.5, 2.5]],
+      [['Cream', 'Navy'], 'twoAtATime', 12, 6, [2.5, 2.5]],
+    ]);
+    const cuts = hst.fabrics.flatMap((f) => f.rows.map((r) => [f.name, r.count, r.recipe.cutW, r.recipe.cutH]));
+    assert.deepEqual(cuts, [
+      ['Cream', 12, 2.875, 2.875],
+      ['Denim', 6, 2.875, 2.875], ['Denim', 6, 2.5, 2.5],
+      ['Navy', 6, 2.875, 2.875], ['Navy', 6, 2.5, 2.5],
+    ]);
+  });
+
+  test('Tumbling Cubes: a 3 × 3 repeat fits edge to edge with yardage for all nine linked blocks', () => {
+    const [entry] = Q.squareCubes.blocks();
+    const quilt = Q.squareCubes.example(entry), guide = Q.cuttingPage.build(quilt);
+    assert.equal(guide.sewing.groups.length, 2);
+    assert.deepEqual(fromFile(Q.store.exportProjectFile(quilt))[0].clipboard, entry.clipboard);
+    assert.deepEqual([quilt.quilt.width, quilt.quilt.height, Q.blocks.placedBlocks(quilt).size], [36, 36, 9]);
+    assert.deepEqual(guide.checks.filter((c) => c.kind === 'edgeFit' || c.level === 'warn'), []);
+    assert.deepEqual(guide.fabrics.map((f) => [f.name, f.rows.flatMap((row) => row.pieceIds).length, f.amount.unit, f.buy.toBuy]), [
+      ['Cream', 216, 'yd', 7 / 8],
+      ['Denim', 162, 'yd', 3 / 4],
+      ['Navy', 162, 'yd', 3 / 4],
+    ]);
   });
 })();

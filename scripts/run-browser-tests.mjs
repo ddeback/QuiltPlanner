@@ -129,6 +129,8 @@ try {
   });
 
   const result = await page.evaluate(() => window.__QUILT_TESTS__);
+  for (const [suite, counts] of Object.entries(result.suites || {}))
+    console.log(`  ${suite}  ${counts.passed} passed, ${counts.failed} failed`);
   console.log(`Browser tests: ${result.passed} passed, ${result.failed} failed`);
 
   for (const asset of missingAssets) console.error(`::error::HTTP error during browser tests: ${asset}`);

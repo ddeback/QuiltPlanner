@@ -58,7 +58,10 @@
   function nextSpace(state, width, height) {
     const { centre, borders } = state.layout;
     const offset = Q.layout.toQuilt(borders, 0);
-    const boxes = Q.quiltChecks.readable(state).map((item) => item.box).sort((a, b) => a.minX - b.minX);
+    const boxes = Q.quiltChecks.readable(state).map((item) => item.box);
+    // Even the empty edges of a linked design belong to its cell.
+    for (const { box } of Q.quiltEdits.blockFrames(state)) boxes.push(box);
+    boxes.sort((a, b) => a.minX - b.minX);
     if (!boxes.length) return [0, 0];
     const eps = 0.0001, right = offset + centre.width, bottom = offset + centre.height;
     for (let top = offset; top + height <= bottom + eps;) {

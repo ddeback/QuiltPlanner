@@ -4,32 +4,24 @@
 
   const { hexToHsl, hslToHex, normaliseHex } = Q.colourPicker;
 
-  test('hexToHsl on primaries, white, black and grey', () => {
-    assert.deepEqual(hexToHsl('#ff0000'), [0, 100, 50]);
-    assert.deepEqual(hexToHsl('#00ff00'), [120, 100, 50]);
-    assert.deepEqual(hexToHsl('#0000ff'), [240, 100, 50]);
-    assert.deepEqual(hexToHsl('#ffffff'), [0, 0, 100]);
-    assert.deepEqual(hexToHsl('#000000'), [0, 0, 0]);
+  test.each('hex and HSL conversion', [
+    { label: 'red', hex: '#ff0000', hsl: [0, 100, 50] },
+    { label: 'green', hex: '#00ff00', hsl: [120, 100, 50] },
+    { label: 'blue', hex: '#0000ff', hsl: [240, 100, 50] },
+    { label: 'yellow', hex: '#ffff00', hsl: [60, 100, 50] },
+    { label: 'cyan', hex: '#00ffff', hsl: [180, 100, 50] },
+    { label: 'uppercase magenta', hex: '#FF00FF', hsl: [300, 100, 50] },
+    { label: 'white', hex: '#ffffff', hsl: [0, 0, 100] },
+    { label: 'black', hex: '#000000', hsl: [0, 0, 0] },
+  ], ({ hex, hsl }) => {
+    const converted = hexToHsl(hex);
+    assert.deepEqual(converted, hsl);
+    assert.equal(hslToHex(...converted), hex.toLowerCase());
+  });
+
+  test('neutrals ignore hue and round lightness to a whole percentage', () => {
     assert.deepEqual(hexToHsl('#808080'), [0, 0, 50]);
-  });
-
-  test('hexToHsl accepts upper-case hex', () => {
-    assert.deepEqual(hexToHsl('#FF00FF'), [300, 100, 50]);
-  });
-
-  test('hslToHex on primaries and neutrals', () => {
-    assert.equal(hslToHex(0, 100, 50), '#ff0000');
-    assert.equal(hslToHex(120, 100, 50), '#00ff00');
-    assert.equal(hslToHex(240, 100, 50), '#0000ff');
-    assert.equal(hslToHex(60, 100, 50), '#ffff00');
-    assert.equal(hslToHex(0, 0, 100), '#ffffff');
     assert.equal(hslToHex(200, 0, 0), '#000000');
-  });
-
-  test('hex → HSL → hex round-trips exactly for pure and neutral colours', () => {
-    for (const hex of ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#ffffff', '#000000']) {
-      assert.equal(hslToHex(...hexToHsl(hex)), hex, hex);
-    }
   });
 
   // HSL is rounded to whole numbers, so an arbitrary colour may come back a few steps off.

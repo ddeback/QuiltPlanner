@@ -9,10 +9,12 @@ FABRIC_PROJECT (sections.fabric) with f0 selected: f0 is in the print, placed at
 "A mouse slide" presses the print scale slider in its middle, moves 20 px and lets go; "one arrow" is ArrowRight on the
 focused print scale slider. A check called a guard pins what the app does today (Review Focus 1).
 """
-from sections.canvas import CAN_PAN, LOG_EVENTS, SELECTION, VIEW, after_seen, press_key
+
+from page_state import (CAN_PAN, CAN_UNDO, CLEAR_TOAST, FOCUSED_ID, NAME_IS, NOTHING_TO_UNDO, PIECE_COUNT_IS,
+                        SET_LOCKED, SNAPSHOT)
+from sections.canvas import (LOG_EVENTS, LOG_POINTER, MIDDLE, PRINT_REDRAWN, PRINT_WIDTH, SELECTION, VIEW,
+                             after_seen, move_through, piece_middle, press_at, press_key, release)
 from sections.fabric import RED, RESET, start_fabric
-from sections.canvas import (LOG_POINTER, MIDDLE, PRINT_REDRAWN, PRINT_WIDTH, move_through, piece_middle, press_at,
-                               release)
 from sections.grids import SASH, lay_grid
 from sections.shapes import TOO_FAR, open_import_with_picture
 
@@ -23,12 +25,8 @@ RESET_BUTTON = "#inspector #s-reset-fill"
 
 # A piece as the quilt has it: its place across and its print placement.
 PIECE = """(id) => { const p = Q.store.state.pieces.find((q) => q.id === id); return { x: p.x, fill: p.fill }; }"""
-SNAPSHOT = "() => Q.store.snapshot()"
 CHANGED_FROM = "(snap) => Q.store.snapshot() !== snap"
-FOCUSED = "() => document.activeElement && document.activeElement.id"
 SLIDER_VALUE = "(selector) => +document.querySelector(selector).value"
-NOTHING_TO_UNDO = "() => !Q.store.canUndo()"
-PIECE_COUNT_IS = "(n) => Q.store.state.pieces.length === n"
 NOTHING_SELECTED = "() => Q.editor.selection.size === 0"
 F0_FILL_IS = """(want) => { const f = Q.store.state.pieces.find((p) => p.id === 'f0').fill || {};
   return Object.keys(want).every((k) => Math.abs(f[k] - want[k]) < 1e-9) && Object.keys(f).length === Object.keys(want).length; }"""
@@ -119,7 +117,7 @@ def panel_two_arrows(run):
     run.page.focus(ZOOM_SLIDER)
     key_changing_quilt(run, "ArrowRight")
     key_changing_quilt(run, "ArrowRight")
-    f0, focused = run.js(PIECE, "f0"), run.js(FOCUSED)
+    f0, focused = run.js(PIECE, "f0"), run.js(FOCUSED_ID)
     run.check("panel: two arrow presses on the print-scale slider change it twice and keep focus",
               focused == "s-zoom" and close(zoom_of(f0), 2.1) and close(f0["x"], F0_START_X),
               focused=focused, zoom=zoom_of(f0), x=f0["x"])
@@ -131,7 +129,7 @@ def panel_arrow_tab_arrow(run):
     key_changing_quilt(run, "ArrowRight")
     press_key(run, "Tab")
     key_changing_quilt(run, "ArrowRight")
-    f0, focused = run.js(PIECE, "f0"), run.js(FOCUSED)
+    f0, focused = run.js(PIECE, "f0"), run.js(FOCUSED_ID)
     rotation = (f0["fill"] or {}).get("rotation")
     run.check("panel: arrow, Tab to the print-angle slider, arrow",
               focused == "s-frot" and close(zoom_of(f0), 2.05) and close(rotation, 31) and close(f0["x"], F0_START_X),
@@ -143,7 +141,7 @@ def panel_slide_then_arrow(run):
     mouse_slide(run)
     slid = zoom_of(run.js(PIECE, "f0"))
     key_changing_quilt(run, "ArrowRight")
-    f0, focused = run.js(PIECE, "f0"), run.js(FOCUSED)
+    f0, focused = run.js(PIECE, "f0"), run.js(FOCUSED_ID)
     run.check("panel: a mouse slide on the print-scale slider, then an arrow, changes the slider",
               not close(zoom_of(f0), slid) and close(f0["x"], F0_START_X),
               zoom_after_slide=slid, zoom_after_arrow=zoom_of(f0), x=f0["x"], focused=focused)
@@ -166,7 +164,7 @@ def panel_undo_after_slider(run):
     for when, act in AFTER_A_SLIDER:
         start_panel(run)
         act(run)
-        focused = run.js(FOCUSED)
+        focused = run.js(FOCUSED_ID)
         press_key(run, "Control+z")
         run.wait_until(NOTHING_TO_UNDO)
         seen[when] = {"focused": focused, "zoom": zoom_of(run.js(PIECE, "f0")),
@@ -181,7 +179,7 @@ def panel_delete_after_slider(run):
     for when, act in AFTER_A_SLIDER:
         start_panel(run)
         act(run)
-        focused = run.js(FOCUSED)
+        focused = run.js(FOCUSED_ID)
         press_key(run, "Delete")
         run.wait_until(PIECE_COUNT_IS, arg=3)
         seen[when] = {"focused": focused, "pieces": run.js("() => Q.store.state.pieces.length")}
@@ -194,7 +192,7 @@ def panel_escape_after_slider(run):
     for when, act in AFTER_A_SLIDER:
         start_panel(run)
         act(run)
-        focused = run.js(FOCUSED)
+        focused = run.js(FOCUSED_ID)
         press_key(run, "Escape")
         run.wait_until(NOTHING_SELECTED)
         seen[when] = {"focused": focused, "selection": run.js(SELECTION)}
@@ -206,7 +204,7 @@ def space_drag_on_f1(run):
     """Space down with the slider still focused, then a drag on f1 and Space up. Where the sheet covers f1 (a phone) it
     is closed after Space goes down: a closed sheet is hidden, and a hidden slider cannot hold the focus.
     Returns the focus as Space went down, whether the sheet was closed, and the view before and after the drag."""
-    focused = run.js(FOCUSED)
+    focused = run.js(FOCUSED_ID)
     after_seen(run, "keydown", lambda: run.page.keyboard.down("Space"))
     try:
         sheet_closed = run.js(COVERED, "f1")
@@ -263,7 +261,7 @@ def panel_space_in_dialog(run):
     run.js(LOG_SPACE_PREVENTED)
     open_import_with_picture(run)
     run.page.focus("#import-detail")
-    focused = run.js(FOCUSED)
+    focused = run.js(FOCUSED_ID)
     after_seen(run, "keydown", lambda: run.page.keyboard.down("Space"))
     can_pan, prevented = run.js(CAN_PAN), run.js(SPACE_PREVENTED)
     run.page.keyboard.up("Space")
@@ -283,7 +281,6 @@ QUILT = """() => { const q = Q.store.state.quilt;
   return { width: q.width, height: q.height, gridSize: q.gridSize, snapStep: q.snapStep, seams: q.seams }; }"""
 QUILT_HAS = "(want) => { const q = Q.store.state.quilt; return Object.keys(want).every((k) => q[k] === want[k]); }"
 QUILT_NAME = "() => Q.store.state.name"
-NAMED = "(name) => Q.store.state.name === name"
 SNAP_STEP_IS_NOT = "(step) => Q.store.state.quilt.snapStep !== step"
 F0_IS = """(want) => { const p = Q.store.state.pieces.find((q) => q.id === 'f0');
   return Object.keys(want).every((k) => p[k] === want[k]); }"""
@@ -324,7 +321,7 @@ def type_into(run, selector, text, tap=False):
 def tab_on(run):
     press_key(run, "Tab")
     run.js(TIMERS_RUN)
-    return run.js(FOCUSED)
+    return run.js(FOCUSED_ID)
 
 
 def panel_tab_number_to_number(run):
@@ -395,7 +392,7 @@ def panel_list_after_number(run):
     type_into(run, "#q-grid", "2")
     click_slowly(run, "#q-snap")
     run.js(TIMERS_RUN)
-    focused = run.js(FOCUSED)
+    focused = run.js(FOCUSED_ID)
     # The open list's popup takes these keys, so the page sees no keydown to wait for.
     run.page.keyboard.press("ArrowDown")
     run.page.keyboard.press("Enter")
@@ -438,7 +435,7 @@ def panel_preset_after_name(run):
     type_into(run, "#project-name", "Sampler")
     click_slowly(run, BABY)
     run.wait_until(QUILT_HAS, arg=BABY_SIZE)
-    run.wait_until(NAMED, arg="Sampler")
+    run.wait_until(NAME_IS, arg="Sampler")
     quilt, name = run.js(QUILT), run.js(QUILT_NAME)
     run.check("panel: a press on a preset right after typing the quilt's name lands",
               name == "Sampler" and quilt["width"] == 36 and quilt["height"] == 52, quilt_name=name, quilt=quilt)
@@ -462,7 +459,7 @@ def panel_half_typed_number_kept(run):
     type_into(run, "#q-w", "4")
     run.js(SET_SEAM_COLOUR, "#123456")
     run.js(TIMERS_RUN)
-    value, focused = run.js(BOX_VALUE, "#q-w"), run.js(FOCUSED)
+    value, focused = run.js(BOX_VALUE, "#q-w"), run.js(FOCUSED_ID)
     run.js(BLUR)  # applies the 4 now, before the next check opens its own quilt
     run.check("panel: a half-typed number survives a change from elsewhere",
               value == "4" and focused == "q-w", value=value, focused=focused)
@@ -538,8 +535,6 @@ def panel_emptied_size_box_mixed(run):
 
 # ------------------------------------------------------------ a refused number says why
 
-CAN_UNDO = "() => Q.store.canUndo()"
-TOAST_CLEARED = "() => { document.querySelector('#toast').textContent = ''; }"
 SIZE_RANGE = "Size: 5% to 100,000%"
 
 
@@ -549,7 +544,7 @@ def panel_refused_number_says_why(run, label, selector, typed, message):
     snapshot = turned_and_placed_f0(run)
     run.reach(selector)
     f0_before, could_undo = run.js(F0_AT), run.js(CAN_UNDO)
-    run.js(TOAST_CLEARED)
+    run.js(CLEAR_TOAST)
     type_into(run, selector, typed)
     tab_on(run)
     f0, shown, toast = run.js(F0_AT), run.js(BOX_VALUE, selector), run.toast()
@@ -565,7 +560,7 @@ def panel_zero_size_makes_no_edit(run):
     snapshot = turned_and_placed_f0(run)
     run.reach("#s-scale")
     f0_before = run.js(F0_AT)
-    run.js(TOAST_CLEARED)
+    run.js(CLEAR_TOAST)
     type_into(run, "#s-scale", "0")
     tab_on(run)
     f0, shown, toast, changed = run.js(F0_AT), run.js(BOX_VALUE, "#s-scale"), run.toast(), run.js(CHANGED_FROM, snapshot)
@@ -581,7 +576,7 @@ UNDO_ONCE = "() => { Q.store.undo(); return Q.store.snapshot(); }"
 def panel_huge_angle(run):
     snapshot = turned_and_placed_f0(run)
     run.reach("#s-angle")
-    run.js(TOAST_CLEARED)
+    run.js(CLEAR_TOAST)
     type_into(run, "#s-angle", "1e308")
     tab_on(run)
     f0, toast = run.js(F0_AT), run.toast()
@@ -607,7 +602,7 @@ def plain_f0(run):
 def typed_and_tabbed(run, selector, typed):
     """`typed` in the box and committed with Tab, the toast cleared first. Returns what the box shows and the toast."""
     run.reach(selector)
-    run.js(TOAST_CLEARED)
+    run.js(CLEAR_TOAST)
     type_into(run, selector, typed)
     tab_on(run)
     return run.js(BOX_VALUE, selector), run.toast()
@@ -706,7 +701,6 @@ WHOLE_QUILT = """() => { const s = document.querySelector('#inspector .whole-qui
 CHANGES_LISTED = "(n) => { const s = document.querySelector('#inspector .whole-quilt-section'); return !!s && s.querySelectorAll('.change-row').length === n; }"
 LOCK_NOTE_IS = "(shown) => !!document.querySelector('#inspector .locked-note') === shown"
 QUILT_HEADING = "() => { const h = document.querySelector('#inspector .insp-head h3'); return [h.textContent, h.getAttribute('tabindex')]; }"
-SET_LOCKED = "(isLocked) => Q.store.setLocked(isLocked)"
 ADDS = ["Add a border", "Add sashing", "Resize the quilt"]
 SASHED_CHANGES = [["Sashing", "Change sashing…"], ["Block 1: 9 linked blocks", "Change blocks…"]]
 

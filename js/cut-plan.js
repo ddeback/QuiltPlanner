@@ -82,6 +82,15 @@
     return 'about ' + eighthsText(Math.max(1, n)) + '″';
   }
 
+  // A trim target or sewing checkpoint must not silently move to the next
+  // eighth. Preserve sixteenths, and show other dimensions at drawing precision.
+  function formatTarget(x) {
+    if (isMultiple(x, EIGHTH_INCH)) return formatInches(x);
+    if (!isMultiple(x, 1 / 16)) return Q.geo.round(x) + '″';
+    const n = Math.round(x * 16), whole = Math.floor(n / 16);
+    return (whole ? whole + ' ' : '') + (n % 16) + '/16″';
+  }
+
   // A number to the nearest eighth, as a ruler reads it: 1.375 -> '1⅜'.
   const formatEighths = (x) => eighthsText(Math.round(x * 8));
   const formatYards = (x) => formatEighths(x) + ' yd';
@@ -1520,7 +1529,7 @@
   }
 
   Q.cutPlan = {
-    settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
+    settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatTarget, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
     mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
     templateWire, templateLines,
     sewnSets, sewnCut, sewnPieces, piecesOfSet,

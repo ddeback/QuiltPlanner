@@ -1,9 +1,9 @@
 """The browser suite: checks the app in headless Chromium, one section per module in sections/.
 
-usage: tests/.venv/bin/python tests/browser/run.py [SECTION ...|all] [--width PX] [--app DIR]
+usage: tests/.venv/bin/python tests/browser/run.py [SECTION_OR_SUITE ...|all] [--width PX] [--app DIR]
 
 Copies the shipped files (index.html, manifest.webmanifest, sw.js, css, js, icons) from --app (default: the checkout
-holding this file) into a fresh temp folder, then runs each section with its own browser context. Prints one PASS/FAIL
+holding this file) into a fresh temp folder. Serves it on loopback HTTP, with a fresh browser context per section. Prints one PASS/FAIL
 line per check, a CONSOLE line per console error, warning or page error, and a WAIT line per timed-out wait; writes
 out/<section>-<time>.json beside this file. Exits 0 only when every check passes, no section raised, no wait timed out,
 no page logged an error or warning the section did not expect, and every console line it expected came.
@@ -24,6 +24,7 @@ import tempfile
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
+import pages_server
 from common import PHONE_MAX_WIDTH, Run, viewport_for
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -31,11 +32,33 @@ REPO = HERE.parents[1]
 OUT = HERE / "out"
 SHIPPED = ["index.html", "manifest.webmanifest", "sw.js", "css", "js", "icons"]
 
+# Suites are shortcuts for explicit sections. Discovery still includes new
+# sections in "all" even before a suite has been chosen for them.
+SUITES = {
+    "design": ("block_library", "blocks", "change_layout", "grids", "mixed_grid", "sample"),
+    "editor": ("builder", "canvas", "editing", "fabric", "panel", "shapes"),
+    "cutting": ("guide_buy", "guide_output", "guide_sew"),
+    "interface": ("controls", "notice", "value_view"),
+    "storage": ("files_and_storage", "offline"),
+}
+
 
 def find_sections():
     """Every module in sections/, by its NAME, in name order."""
     modules = [importlib.import_module(f"sections.{m.name}") for m in pkgutil.iter_modules([str(HERE / "sections")])]
     return dict(sorted((m.NAME, m) for m in modules))
+
+
+def select_sections(sections, requested, width):
+    """Expand named suites once in request order. Only 'all' skips desktop-only sections on phones."""
+    unknown = [s for s in requested if s not in sections and s not in SUITES and s != "all"]
+    if unknown:
+        raise ValueError(f"unknown section {', '.join(unknown)}. Choose from {', '.join(sections)}, {', '.join(SUITES)} or all")
+    if requested and "all" not in requested:
+        names = [name for item in requested for name in SUITES.get(item, (item,))]
+        return list(dict.fromkeys(names)), []
+    skipped = [n for n, module in sections.items() if width <= PHONE_MAX_WIDTH and not getattr(module, "PHONE", True)]
+    return [name for name in sections if name not in skipped], skipped
 
 
 def copy_app(source, into):
@@ -45,10 +68,10 @@ def copy_app(source, into):
     return into
 
 
-def run_section(browser, section, app_dir, viewport):
-    record = {"section": section.NAME, "app": app_dir.as_uri(), "viewport": viewport, "console": [], "checks": {},
+def run_section(browser, section, app_dir, viewport, app_url):
+    record = {"section": section.NAME, "app": app_url, "viewport": viewport, "console": [], "checks": {},
               "timed_out_waits": []}
-    run = Run(browser, app_dir, viewport, record)
+    run = Run(browser, app_dir, viewport, record, app_url)
     try:
         section.run(run)
     except Exception as exc:  # the record must carry what failed; the other sections still run
@@ -69,13 +92,12 @@ def is_failed(record):
 
 def launch_chromium(p):
     """Launches local Playwright Chromium first, honoring CHROME_PATH and falling back to installed Chrome."""
-    launch_args = ["--allow-file-access-from-files"]
     if os.environ.get("CHROME_PATH"):
-        return p.chromium.launch(executable_path=os.environ["CHROME_PATH"], args=launch_args)
+        return p.chromium.launch(executable_path=os.environ["CHROME_PATH"])
     try:
-        return p.chromium.launch(args=launch_args)
+        return p.chromium.launch()
     except PlaywrightError:
-        return p.chromium.launch(channel="chrome", args=launch_args)
+        return p.chromium.launch(channel="chrome")
 
 
 def clean_out_dir():
@@ -86,7 +108,7 @@ def clean_out_dir():
             old.unlink(missing_ok=True)
 
 
-def run_section_worker(section_name, app_dir_str, viewport):
+def run_section_worker(section_name, app_dir_str, viewport, app_url):
     """Run one section in a worker process, returning its record and captured stdout."""
     sections = find_sections()
     section = sections[section_name]
@@ -94,7 +116,7 @@ def run_section_worker(section_name, app_dir_str, viewport):
     with contextlib.redirect_stdout(buf), sync_playwright() as p:
         browser = launch_chromium(p)
         try:
-            record = run_section(browser, section, pathlib.Path(app_dir_str), viewport)
+            record = run_section(browser, section, pathlib.Path(app_dir_str), viewport, app_url)
         finally:
             browser.close()
     return record, buf.getvalue()
@@ -102,41 +124,44 @@ def run_section_worker(section_name, app_dir_str, viewport):
 
 def main():
     sections = find_sections()
-    parser = argparse.ArgumentParser(description="Runs the browser suite against a copy of the app.")
-    parser.add_argument("sections", nargs="*", metavar="SECTION",
-                        help=f"one or more of: {', '.join(sections)}; or all (the default)")
+    suite_help = "\n".join(f"  {name:<11} {' '.join(members)}" for name, members in SUITES.items())
+    parser = argparse.ArgumentParser(description="Runs the browser suite against a copy of the app.",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog="Suites and their sections\n" + suite_help)
+    parser.add_argument("sections", nargs="*", metavar="SECTION_OR_SUITE",
+                        help="combine suites and sections in any order. The default 'all' skips desktop-only sections on phones.")
     parser.add_argument("--width", type=int, default=1280, help="viewport width in px (default 1280; 390 for a phone)")
     parser.add_argument("--app", type=pathlib.Path, default=REPO, help="folder to copy the shipped files from")
     parser.add_argument("--jobs", type=int, default=1,
                         help="parallel worker processes (default: 1 for reliable timing; pass e.g. 2-4 to parallelize)")
     args = parser.parse_args()
-    unknown = [s for s in args.sections if s not in sections and s != "all"]
-    if unknown:
-        parser.error(f"unknown section {', '.join(unknown)}; choose from {', '.join(sections)} or all")
-    explicit = bool(args.sections) and "all" not in args.sections
-    names = list(dict.fromkeys(args.sections)) if explicit else list(sections)
-    skipped_phone = []
-    if not explicit and args.width <= PHONE_MAX_WIDTH:
-        skipped_phone = [n for n in names if not getattr(sections[n], "PHONE", True)]
-        names = [n for n in names if getattr(sections[n], "PHONE", True)]
+    try:
+        names, skipped_phone = select_sections(sections, args.sections, args.width)
+    except ValueError as exc:
+        parser.error(str(exc))
     viewport = viewport_for(args.width)
     jobs = max(1, args.jobs)
 
     clean_out_dir()
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    with tempfile.TemporaryDirectory() as tmp:
-        app_dir = copy_app(args.app.resolve(), pathlib.Path(tmp))
+    # Serve a subdirectory like GitHub Pages. The storage upgrade test can
+    # open the old release on this origin without sharing a browser profile.
+    with tempfile.TemporaryDirectory() as tmp, pages_server.serve({"current": tmp}) as server:
+        app_dir = pathlib.Path(tmp) / "app"
+        app_dir.mkdir()
+        copy_app(args.app.resolve(), app_dir)
+        app_url = server.url + "app/index.html"
         if jobs <= 1 or len(names) <= 1:
             with sync_playwright() as p:
                 browser = launch_chromium(p)
                 try:
-                    records = [run_section(browser, sections[n], app_dir, viewport) for n in names]
+                    records = [run_section(browser, sections[n], app_dir, viewport, app_url) for n in names]
                 finally:
                     browser.close()
         else:
             records_by_name = {}
             with concurrent.futures.ProcessPoolExecutor(max_workers=jobs) as pool:
-                futures = {pool.submit(run_section_worker, n, str(app_dir), viewport): n for n in names}
+                futures = {pool.submit(run_section_worker, n, str(app_dir), viewport, app_url): n for n in names}
                 for fut in concurrent.futures.as_completed(futures):
                     n = futures[fut]
                     record, output = fut.result()

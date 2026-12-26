@@ -12,6 +12,18 @@ is included in the cutting rows, printed instructions and shopping list. When ch
 methods, recheck **BUY** even if **NEEDED** stays the same. Whole strips have to fit on
 one full-width length on hand or the new length.
 
+## Checking the sewn size
+
+For a row of equal squares, multiply the cut size by the number of squares, then
+subtract two seam allowances for each join. This gives the unfinished length.
+Subtract the two outside allowances once more to get the finished length.
+
+For example, 60 squares cut at 1⅝″ with ¼″ seams have 59 joins. The row measures
+97½″ − 29½″ = 68″ unfinished, or 67½″ finished. All the rows can match and still
+exceed a planned 64½″ top. Check the size warning before buying fabric.
+For mixed blocks, follow the separate trim targets. Test the seams on a sample,
+then measure across the actual sewn centre before trimming borders.
+
 ## Reading the fabric requirements
 
 Choose the quilt size and triangle method first. Check the seam allowance and usable width after removing the selvages. The swatch, letter and name identify one fabric throughout the guide. Its roles explain where it goes. A single purchase can supply blocks, sashing, borders and binding.

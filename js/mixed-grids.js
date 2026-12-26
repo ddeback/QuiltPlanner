@@ -6,7 +6,9 @@
 
   const mixed = (grid) => grid.cells.some((cell) => cell.block);
   const near = (a, b) => Math.abs(a - b) <= 0.00011;
-  const sameSize = (a, b) => a && b && a.width === b.width && a.height === b.height;
+  // Resize keeps unrounded definition sizes. Allow floating-point noise there
+  // without relaxing the exact position check for a saved member.
+  const sameSize = (a, b) => a && b && Math.abs(a.width - b.width) <= 1e-9 && Math.abs(a.height - b.height) <= 1e-9;
   const storedCount = (grids) => grids.reduce((n, g) => n + 1 + g.cells.filter((c) => c.block).length, 0);
   const withGrids = (layout, grids) => ({ ...layout, centre: { ...layout.centre, grids } });
 
@@ -143,5 +145,5 @@
     return { ...tree, layout: withGrids(tree.layout, restored) };
   }
 
-  Q.mixedGrids = { combine, mixed, storedCount, stored, restore };
+  Q.mixedGrids = { combine, mixed, sameSize, storedCount, stored, restore };
 })((globalThis.Q = globalThis.Q || {}));

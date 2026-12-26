@@ -3,49 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { DOMAIN_MODULES, CUTTING_PAGE_MODULES } from './domain-modules.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 
-const DOMAIN_MODULES = [
-  'markup',
-  'shape-labels',
-  'geometry',
-  'samples',
-  'sample-quilt-files',
-  'cut-plan',
-  'edge-fit',
-  'yardage',
-  'quilt-checks',
-  'record-checks',
-  'block-math',
-  'laying',
-  'layout',
-  'mixed-grids',
-  'layout-checks',
-  'store',
-  'edit-core',
-  'patch-library',
-  'blocks',
-  'borders',
-  'resize-design',
-  'quilt-edits',
-  'sample-quilts',
-  'block-library',
-  'block-layouts',
-  'square-cubes',
-  'saved-blocks',
-];
-
-const CUTTING_PAGE_MODULES = [
-  'cutting-svg',
-  'cutting-templates',
-  'assembly-plan',
-  'cut-allocation',
-  'cutting-views',
-  'cutting-page',
-  'cutting-charts',
-];
+// A new test file should never silently sit outside the runnable suite.
+const testPage = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const listed = [...testPage.matchAll(/<script src="([^"]+\.test\.js)" data-suite="[a-z-]+"><\/script>/g)].map((m) => m[1]);
+assert.deepEqual(listed.sort(), fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort(),
+  'Register every test file in exactly one suite in tests/index.html');
 
 const EDITOR_MODULES = [
   'paste-preview',
@@ -194,9 +161,7 @@ const sampler = blockLayouts.sampler(blockLibrary.samples()).state;
 checkExample('Mixed-sampler.quilt', sampler);
 checkExample('Mixed-sampler-44.quilt', blockLayouts.framedSampler(sampler, false));
 checkExample('Mixed-sampler-48.quilt', blockLayouts.framedSampler(sampler, true));
-for (const entry of squareCubes.blocks()) {
-  checkExample(entry.slug === 'tumbling-hst' ? 'Tumbling-HST.quilt' : 'Tumbling-squares.quilt', squareCubes.example(entry));
-}
+checkExample('Tumbling-HST.quilt', squareCubes.example(squareCubes.blocks()[0]));
 
 // 4. Q.cuttingPage 21 exports, Q.editor static source / exports, and Q.geo vector helpers
 for (const name of CUTTING_PAGE_MODULES) {

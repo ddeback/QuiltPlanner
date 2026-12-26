@@ -209,7 +209,7 @@
     const next = captureEntry();
     if (!lastEntry) {
       lastEntry = next;
-      scheduleSave();
+      scheduleSave(reason);
       emit(reason);
       return;
     }
@@ -220,7 +220,7 @@
     history.future = [];
     if (piecesOrLibrariesChanged) pieceOrLibraryEdits += 1;
     lastEntry = next;
-    scheduleSave();
+    scheduleSave(reason);
     emit(reason);
   }
 
@@ -431,7 +431,10 @@
   }
 
   let saveTimer = null;
-  function scheduleSave() {
+  function scheduleSave(reason) {
+    // A completed fabric dialog or upload can be followed by a reload.
+    // Start its atomic save now. Staged fabrics save with their quilt edit.
+    if (reason === 'fabrics') return saveProject();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveProject, 400);
   }

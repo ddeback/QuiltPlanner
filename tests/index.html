@@ -14,7 +14,8 @@
 </head>
 <body>
   <h1>Quilt Designer tests</h1>
-  <p>Dev tooling only. Open this file in a browser, or run <code>tests/run.sh</code> for headless Chrome.</p>
+  <p>Run through <code>scripts/run-browser-tests.mjs</code> for the schema and saved-quilt fixtures.</p>
+  <pre id="suites"></pre>
   <ul id="results"></ul>
   <pre id="summary">RESULT: running</pre>
 
@@ -72,38 +73,42 @@
 
   <script src="harness.js"></script>
   <script src="cutting-fixtures.js"></script>
-  <script src="markup.test.js"></script>
-  <script src="geometry.test.js"></script>
-  <script src="blocks.test.js"></script>
-  <script src="layout.test.js"></script>
-  <script src="laying.test.js"></script>
-  <script src="layout-checks.test.js"></script>
-  <!-- schema.test.js reads window.QUILT_SCHEMA, which tests/run-page.py sets before the page's scripts run. This page
-       opened by hand, without the runner, shows that one test failing by design. -->
-  <script src="schema.test.js"></script>
-  <script src="pattern-import.test.js"></script>
-  <script src="colour.test.js"></script>
-  <script src="export.test.js"></script>
-  <script src="store.test.js"></script>
-  <script src="record-checks.test.js"></script>
-  <script src="storage-status.test.js"></script>
-  <script src="cut-plan.test.js"></script>
-  <script src="yardage.test.js"></script>
-  <script src="quilt-checks.test.js"></script>
-  <script src="cutting-guide.test.js"></script>
-  <script src="cutting-charts.test.js"></script>
-  <script src="borders.test.js"></script>
-  <script src="resize-design.test.js"></script>
-  <script src="quilt-edits.test.js"></script>
-  <script src="quilt-tools.test.js"></script>
-  <script src="sample-quilt-files.test.js"></script>
-  <script src="sample-quilts.test.js"></script>
-  <script src="block-library.test.js"></script>
-  <script src="block-layouts.test.js"></script>
-  <script src="saved-blocks.test.js"></script>
-  <script src="cut-allocation.test.js"></script>
-  <script src="assembly-plan.test.js"></script>
-  <script src="mixed-grids.test.js"></script>
-  <script src="square-cubes.test.js"></script>
+  <script src="block-fixtures.js"></script>
+  <script src="storage-fixtures.js"></script>
+
+  <script src="geometry.test.js" data-suite="geometry"></script>
+  <script src="layout.test.js" data-suite="geometry"></script>
+  <script src="laying.test.js" data-suite="geometry"></script>
+  <script src="layout-checks.test.js" data-suite="geometry"></script>
+  <script src="quilt-checks.test.js" data-suite="geometry"></script>
+
+  <script src="blocks.test.js" data-suite="design"></script>
+  <script src="block-library.test.js" data-suite="design"></script>
+  <script src="block-layouts.test.js" data-suite="design"></script>
+  <script src="mixed-grids.test.js" data-suite="design"></script>
+  <script src="borders.test.js" data-suite="design"></script>
+  <script src="resize-design.test.js" data-suite="design"></script>
+  <script src="sample-quilt-files.test.js" data-suite="design"></script>
+  <script src="sample-quilts.test.js" data-suite="design"></script>
+
+  <script src="cut-plan.test.js" data-suite="cutting"></script>
+  <script src="yardage.test.js" data-suite="cutting"></script>
+  <script src="cut-allocation.test.js" data-suite="cutting"></script>
+  <script src="cutting-guide.test.js" data-suite="cutting"></script>
+  <script src="cutting-charts.test.js" data-suite="cutting"></script>
+  <script src="assembly-plan.test.js" data-suite="cutting"></script>
+
+  <script src="quilt-edits.test.js" data-suite="editor"></script>
+  <script src="quilt-tools.test.js" data-suite="editor"></script>
+  <script src="markup.test.js" data-suite="editor"></script>
+  <script src="colour.test.js" data-suite="editor"></script>
+  <script src="pattern-import.test.js" data-suite="editor"></script>
+  <script src="export.test.js" data-suite="editor"></script>
+
+  <script src="record-checks.test.js" data-suite="storage"></script>
+  <script src="schema.test.js" data-suite="storage"></script>
+  <script src="store.test.js" data-suite="storage"></script>
+  <script src="storage-status.test.js" data-suite="storage"></script>
+  <script src="saved-blocks.test.js" data-suite="storage"></script>
 </body>
 </html>
