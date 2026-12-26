@@ -13,8 +13,26 @@
     return Math.floor(Math.min(bySide, byArea));
   }
 
-  async function renderCanvas({ dpi = 100, seams = true, transparent = false } = {}) {
-    const st = Q.store.state;
+  // Capture the name, size and drawing together before image decoding. Open
+  // reuses the store object and can replace the quilt while an export waits.
+  function snapshot() {
+    const { name, quilt, pieces, shapes, fabrics } = Q.store.state;
+    return { name, quilt: { ...quilt }, pieces, shapes, fabrics: fabrics.map((f) => ({ ...f })) };
+  }
+
+  function fabricAssets(st) {
+    const used = new Set(st.pieces.map((p) => p.fabricId));
+    return st.fabrics.filter((f) => used.has(f.id) && f.kind === 'image')
+      .map((f) => [f.id, Q.store.fabricAsset(f)]);
+  }
+
+  async function renderCanvas(options = {}, st = snapshot()) {
+    const assets = fabricAssets(st);
+    const images = new Map(await Promise.all(assets.map(async ([id, asset]) => [id, await asset?.ready])));
+    return drawCanvas(st, images, options);
+  }
+
+  function drawCanvas(st, images, { dpi = 100, seams = true, transparent = false }) {
     const q = st.quilt;
     dpi = Math.max(10, Math.min(dpi, maxDpi(q)));
     const canvas = document.createElement('canvas');
@@ -26,17 +44,6 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     const base = Q.M.scale(dpi);
-
-    // Make sure every fabric image is decoded before drawing.
-    const used = new Set(st.pieces.map((p) => p.fabricId).filter(Boolean));
-    const images = new Map();
-    await Promise.all(
-      [...used].map(async (id) => {
-        const f = Q.store.fabricById(id);
-        const a = f && Q.store.fabricAsset(f);
-        if (a) images.set(id, await a.ready);
-      })
-    );
 
     const trace = (pts) => {
       ctx.beginPath();
@@ -63,12 +70,10 @@
       const fabric = p.fabricId && fabricsById.get(p.fabricId);
       const img = fabric && images.get(fabric.id);
       if (fabric && fabric.kind === 'image' && img) {
-        const zoom = (p.fill && p.fill.zoom) || 1;
-        const tw = (fabric.widthIn || 6) * zoom;
-        const th = tw * (fabric.imgH / fabric.imgW);
+        const { w, h } = Q.geo.fabricTile(p, fabric);
         const pattern = patternFor(fabric, img);
         if (pattern) {
-          const pm = Q.M.multiply(Q.geo.fabricMatrix(p, shape), Q.M.scale(tw / img.naturalWidth, th / img.naturalHeight));
+          const pm = Q.M.multiply(Q.geo.fabricMatrix(p, shape), Q.M.scale(w / img.naturalWidth, h / img.naturalHeight));
           pattern.setTransform(new DOMMatrix(pm));
           ctx.fillStyle = pattern;
         } else {
@@ -130,11 +135,11 @@
   }
 
   async function exportImage({ format, dpi, seams }) {
-    const transparent = false;
-    const canvas = await renderCanvas({ dpi, seams, transparent });
+    const st = snapshot();
+    const canvas = await renderCanvas({ dpi, seams }, st);
     const type = format === 'jpeg' ? 'image/jpeg' : 'image/png';
     const blob = await toBlob(canvas, type, 0.92);
-    download(blob, `${safeFilename(Q.store.state.name)}.${format === 'jpeg' ? 'jpg' : 'png'}`);
+    download(blob, `${safeFilename(st.name)}.${format === 'jpeg' ? 'jpg' : 'png'}`);
   }
 
   // ------------------------------------------------------------ minimal PDF writer
@@ -199,10 +204,9 @@
     return cut(lo);
   }
 
-  async function buildPdf({ dpi, seams, pageSize = 'letter', caption = true }) {
-    const st = Q.store.state;
+  async function buildPdf({ dpi, seams, pageSize = 'letter', caption = true }, st = snapshot()) {
     const q = st.quilt;
-    const canvas = await renderCanvas({ dpi, seams });
+    const canvas = await renderCanvas({ dpi, seams }, st);
     const jpeg = new Uint8Array(await (await toBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer());
 
     let [pw, ph] = PAGE_SIZES[pageSize] || PAGE_SIZES.letter;
@@ -265,40 +269,56 @@
   }
 
   async function exportPdf(opts) {
-    const blob = await buildPdf(opts);
-    download(blob, `${safeFilename(Q.store.state.name)}.pdf`);
+    const st = snapshot();
+    const blob = await buildPdf(opts, st);
+    download(blob, `${safeFilename(st.name)}.pdf`);
   }
 
   // ------------------------------------------------------------ print
-  async function print({ dpi = 150, seams = true, caption = true } = {}) {
-    const st = Q.store.state;
-    const canvas = await renderCanvas({ dpi, seams });
-    const url = URL.createObjectURL(await toBlob(canvas, 'image/png'));
-    const area = document.getElementById('print-area');
-    const q = st.quilt;
-    area.innerHTML = '';
+  function showPicture(st, picture, caption, cleanup) {
+    const content = document.createDocumentFragment(), q = st.quilt;
     if (caption) {
       const h = document.createElement('h1');
       h.textContent = st.name;
       const p = document.createElement('p');
       p.textContent = `${+q.width.toFixed(2)}″ × ${+q.height.toFixed(2)}″ · ${st.pieces.length} pieces`;
-      area.append(h, p);
+      content.append(h, p);
     }
+    content.append(picture);
+    Q.printArea.show('picture-print', content, { landscape: q.width > q.height, cleanup });
+  }
+
+  // The browser menu cannot wait for a decode. Reuse the editor's loaded
+  // images and the normal renderer. Never silently omit a pending print.
+  function preparePicture() {
+    const st = Q.store.state, images = new Map();
+    for (const [id, asset] of fabricAssets(st)) {
+      if (!asset?.img.naturalWidth || !asset.img.complete) {
+        const note = document.createElement('p');
+        note.textContent = 'A fabric image is unavailable. Check the fabric and use the quilt’s Print button to try again.';
+        return showPicture(st, note, true);
+      }
+      images.set(id, asset.img);
+    }
+    const dpi = Math.min(150, 2400 / Math.max(st.quilt.width, st.quilt.height));
+    showPicture(st, drawCanvas(st, images, { dpi, seams: st.quilt.seams }), true);
+  }
+
+  async function print({ dpi = 150, seams = true, caption = true } = {}) {
+    const st = snapshot();
+    const canvas = await renderCanvas({ dpi, seams }, st);
+    const url = URL.createObjectURL(await toBlob(canvas, 'image/png'));
     const img = new Image();
     img.src = url;
-    area.appendChild(img);
-    await img.decode().catch(() => {});
-
-    const style = document.getElementById('print-page-style');
-    style.textContent = `@page { size: ${q.width > q.height ? 'landscape' : 'portrait'}; margin: 12mm; }`;
-    const cleanup = () => {
-      area.innerHTML = '';
+    try {
+      await img.decode();
+    } catch (err) {
       URL.revokeObjectURL(url);
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
+      throw err;
+    }
+    showPicture(st, img, caption, () => URL.revokeObjectURL(url));
     window.print();
   }
 
-  Q.exporter = { renderCanvas, exportImage, buildPdf, exportPdf, print, maxDpi, download, safeFilename, PAGE_SIZES };
+  Q.exporter = { renderCanvas, exportImage, buildPdf, exportPdf, print, preparePicture, maxDpi, download, safeFilename, PAGE_SIZES };
 })((globalThis.Q = globalThis.Q || {}));

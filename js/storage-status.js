@@ -22,6 +22,9 @@
       return "This browser isn't letting the quilt save itself (private browsing can do this).";
     }
     if (status.reason === 'quota') return "This browser's storage is full, so your latest changes aren't saved.";
+    if (status.reason === 'conflict') {
+      return 'Another tab saved a different version. Autosave is paused here. Save a quilt file before reloading to see the saved version.';
+    }
     if (status.reason === 'unread') {
       return "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again.";
     }
@@ -34,7 +37,7 @@
     if (!text) return;
     el.textContent = '';
     const msg = document.createElement('span');
-    msg.textContent = `${text} Save a quilt file to keep a copy.`;
+    msg.textContent = status.reason === 'conflict' ? text : `${text} Save a quilt file to keep a copy.`;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn primary';

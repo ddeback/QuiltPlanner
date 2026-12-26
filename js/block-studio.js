@@ -32,7 +32,7 @@
     const unit = () => ({ type: $('type').value, primary: one.value, secondary: two.value, rotation: Number($('turn').value) });
     const size = () => Q.quiltTools.parseInches($('size').value);
     const action = () => $('action').value === 'replace';
-    const entry = () => Q.blockDraft.entry({ name: $('name').value.trim(), size: size(), across, cells, fabrics });
+    const draft = () => ({ name: $('name').value.trim(), size: size(), across, cells, fabrics });
     function message(line, error = false) {
       status.textContent = line;
       status.classList.toggle('plan-error', error);
@@ -49,7 +49,7 @@
       }
       $('scale').textContent = F(side / across) + ' units · ' + F(side / across + 2 * seam) + ' before joining with ' + F(seam) + ' seams.';
       try {
-        const preview = entry();
+        const preview = Q.blockDraft.entry(draft());
         const buttons = cells.map((u, i) => {
           const desc = 'Row ' + (Math.floor(i / across) + 1) + ', column ' + (i % across + 1) + ' · ' + types[u.type] + ' · ' +
             fabrics.find((f) => f.id === u.primary)?.name + (u.type === 'square' ? '' : ' and ' +
@@ -58,11 +58,11 @@
             tabindex="${focus === i ? 0 : -1}" style="left:${100 * (i % across) / across}%;top:${100 * Math.floor(i / across) / across}%;width:${100 / across}%;height:${100 / across}%"></button>`;
         });
         board.innerHTML = html`<div class="plan-image" style="--ratio:1">${Q.blockPicker.picture(preview, 'draft-picture')}${buttons}</div>`;
+        if (action() && !source.copies.ok) return message(source.copies.message, true);
         if (action() && !Q.mixedGrids.sameSize(source.d, preview))
           return message('Keep the original size to update linked copies, or save a variation.', true);
         save.disabled = false;
-        const copies = action() && new Set(state.pieces.filter((p) => p.block?.id === source.d.id).map((p) => p.block.placed)).size;
-        message(action() ? 'This changes ' + Q.editCore.countText(copies, 'linked block') + ' in this quilt.' :
+        message(action() ? 'This changes ' + Q.editCore.countText(source.copies.targets.length, 'linked block') + ' in this quilt.' :
           F(side) + ' finished · ' + F(side + 2 * seam) + ' unfinished · ' + Q.editCore.countText(preview.clipboard.pieces.length, 'piece'));
       } catch (err) { message(err.message, true); }
     }
@@ -75,6 +75,7 @@
     }
     function begin() {
       source = sources[$('source').value];
+      if (source) source.copies = Q.gridEdits.linkedCopies(state, source.d.id);
       $('name').value = source?.d.name || 'My block';
       $('size').value = source?.draft.size || 12;
       $('action').value = 'save';
@@ -117,9 +118,8 @@
     save.onclick = async () => {
       save.disabled = true;
       try {
-        const next = entry();
         if (action()) {
-          const change = Q.gridEdits.replaceLinked(state, source.d.id, next, Q.store.uid);
+          const change = Q.blockDraft.updateLinked(state, source.d.id, draft(), Q.store.uid);
           if (change.unchanged) throw new Error('Paint a different arrangement before updating.');
           const result = Q.quiltEdits.applyChange(change);
           if (!result.applied) throw new Error(result.message || 'Unlock the layout first.');
@@ -128,6 +128,7 @@
           Q.editor.clearSelection();
           Q.ui.toast('Linked blocks updated');
         } else {
+          const next = Q.blockDraft.entry(draft());
           const id = await Q.savedBlocks.add(next.name, Q.blockLibrary.toFile(next));
           if (!dialog.open) return;
           dialog.close();

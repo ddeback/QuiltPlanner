@@ -98,6 +98,53 @@
     assert.equal(decoded(samples.get('log-cabin')), null);
   });
 
+  test('draft: opening an unchanged linked block preserves omitted optional fills', () => {
+    const state = fx.sampler(), block = state.blocks.find((b) => b.name === 'Ohio Star');
+    for (const part of block.parts) delete part.fill;
+    const spec = { name: block.name, ...read(block, state.shapes) };
+    const change = Q.blockDraft.updateLinked(state, block.id, spec, Q.store.uid);
+    assert.ok(change.unchanged);
+    assert.equal(change.tree.blocks, state.blocks);
+  });
+
+  test('draft: editing a fabric uses the existing Ohio Star parts in both copies of the 48″ sampler', () => {
+    const state = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const ohio = state.blocks.find((d) => d.name === 'Ohio Star');
+    const original = Q.store.exportProjectFile(state);
+    const spec = { name: ohio.name, ...read(ohio, state.shapes) };
+    const update = (cells) => Q.blockDraft.updateLinked(state, ohio.id, { ...spec, cells }, () => {
+      throw new Error('A fabric edit must not allocate ids');
+    });
+    const same = update(spec.cells);
+    assert.ok(same.unchanged);
+    assert.equal(same.tree.blocks, state.blocks);
+    const cells = paint(spec.cells, 3, 0, { ...spec.cells[0], primary: fx.cloth(state, 'Mustard') });
+    const change = update(cells), next = Q.editCore.preview(state, change);
+    assert.equal(change.count, 2);
+    assert.equal(next.order, state.order);
+    assert.equal(next.layout, state.layout);
+    const changed = next.pieces.filter((p, i) => p.fabricId !== state.pieces[i].fabricId);
+    assert.equal(changed.length, 2);
+    assert.ok(changed.every((p) => p.block.id === ohio.id && p.fabricId === cells[0].primary));
+    assert.deepEqual(next.pieces.map((p) => p.block), state.pieces.map((p) => p.block));
+    assert.equal(Q.store.exportProjectFile(state), original);
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(next)));
+    assert.deepEqual(reopened.pieces, next.pieces);
+    assert.deepEqual(read(reopened.blocks.find((b) => b.id === ohio.id), reopened.shapes).cells, cells);
+  });
+
+  test('draft: updating an hourglass moves its four parts without reordering any layer', () => {
+    const state = stateOf(entry(draft({ cells: Array(4).fill(quarter), size: 8.25, across: 2 })));
+    const b = state.blocks[0], spec = read(b, state.shapes);
+    const cells = paint(spec.cells, 2, 3, { ...quarter, rotation: 270 });
+    const update = Q.blockDraft.updateLinked(state, b.id, { ...spec, cells, name: 'Turned' }, Q.store.uid);
+    const next = Q.editCore.preview(state, update);
+    assert.equal(next.order, state.order);
+    assert.deepEqual(read(next.blocks[0], next.shapes).cells, cells);
+    assert.equal(next.blocks[0].name, 'Turned');
+    assert.deepEqual(fx.viewFile(JSON.parse(Q.store.exportProjectFile(next))).pieces, next.pieces);
+  });
+
   test('draft: reject gaps, wrong triangle pairs, conflicting quarter fabrics and off-grid edits', () => {
     const { clipboard } = entry(draft({ size: 4, across: 1, cells: [quarter] }));
     const { parts } = clipboard.blocks[0];

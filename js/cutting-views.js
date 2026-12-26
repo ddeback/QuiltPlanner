@@ -56,20 +56,17 @@
 
   // A square's cut is one size; a rectangle's both.
   const rectCutText = (r) => (r.name === 'square' ? F(r.cutW) : F(r.cutW) + ' × ' + F(r.cutH));
+  const targetSizes = (lengths) => lengths.map(Q.cutPlan.formatTarget).join(' × ');
+  const trimInstruction = (r) => 'trim to ' + targetSizes(r.trimTo) + ' before sewing';
 
-  function cutText(row, settings, sizing) {
+  const asCutFinish = (r, seam) => sizes([r.cutW, r.cutH].slice(0, r.finished.length).map((v) => v - 2 * seam));
+
+  function cutText(row, settings) {
     const r = row.recipe;
     if (r.kind === 'rect') {
       const cut = plural(row.count, r.name) + ', cut ' + rectCutText(r);
-      if (sizing?.asCut) {
-        const finished = [r.cutW, r.cutH].slice(0, r.finished.length).map((v) => v - 2 * settings.seam);
-        return cut + ' (finish ' + sizes(finished) + ')';
-      }
-      if (sizing && !r.mitredBorder && (r.cutW > r.exactW + EPS || r.cutH > r.exactH + EPS)) {
-        const target = r.finished.map((v) => Q.cutPlan.formatTarget(v + 2 * settings.seam));
-        return cut + ', trim to ' + target.join(' × ') + ' before sewing (finish ' +
-          r.finished.map(Q.cutPlan.formatTarget).join(' × ') + ')';
-      }
+      if (row.asCut) return cut + ' (finish ' + asCutFinish(r, settings.seam) + ')';
+      if (r.trimTo) return cut + ', ' + trimInstruction(r) + ' (finish ' + targetSizes(r.finished) + ')';
       return cut + ' (finish ' + finishedText(r) + ')';
     }
     if (r.kind === 'square-cut') {
@@ -157,7 +154,7 @@
 
   // Angled strips name the measure that is off the ruler; lead + advance is never printed.
   function oddText(r) {
-    if (!r.odd) return '';
+    if (!r.odd || r.trimTo) return '';
     if (r.kind === 'strip') {
       const second = SECOND_MEASURE[r.name], strip = offRuler(r.cutH, r.exactH), other = second && offRuler(r.spacing, r.exactSpacing);
       if (strip && other) return ' — odd size: the exact strip, ' + F(r.exactH) + ', and ' + second + ', ' + F(r.exactSpacing) + ', are not ruler sizes';
@@ -204,13 +201,12 @@
     return row.perStrip === 1 && Math.abs(row.stripHeight - precut.length) <= EPS && Math.abs(Q.yardage.alongStrip(row) - precut.width) <= EPS;
   }
 
-  // A charm or layer cake square is used as it is when the cut is the square (a triangle's square is then cut on the
-  // diagonal, which detailText adds); otherwise strips are cut from it.
+  // A whole precut can still need trimming or a diagonal cut.
   function precutSquareText(row) {
     const words = UNIT_WORDS[row.unit], precut = Q.yardage.units[row.unit];
     if (isWholePrecut(row, precut)) {
       const used = 'use ' + plural(row.strips, words.one, words.many);
-      if (row.recipe.kind !== 'rect') return used;
+      if (row.recipe.kind !== 'rect' || (row.recipe.trimTo && !row.asCut)) return used;
       return used + (row.strips === 1 ? ' as it is' : ' as they are');
     }
     const source = precutSourceText(row, precut, words);
@@ -362,10 +358,10 @@
     return directions;
   }
 
-  function rowText(row, settings, sizing) {
+  function rowText(row, settings) {
     if (isBindingRow(row)) return bindingText(row, settings);
     const r = row.recipe;
-    return { main: (r.sewn ? sewnText(row) : cutText(row, settings, sizing)) + handText(row) + (sizing && r.kind === 'rect' ? '' : oddText(r)) + cutLargeText(r) + trimText(r), detail: detailText(row, settings) };
+    return { main: (r.sewn ? sewnText(row) : cutText(row, settings)) + handText(row) + oddText(r) + cutLargeText(r) + trimText(r), detail: detailText(row, settings) };
   }
 
   const BINDING_GRAIN = 'cut straight across the fabric, not on the bias';
@@ -661,7 +657,7 @@
     const fabricIndex = guide.fabrics.indexOf(fabric), widest = widestBand(guide);
     const showRefs = hasLayout(state) || fabric.rows.some((row) => row.gives);
     return fabric.rows.map((row, rowIndex) => {
-      const t = rowText(row, guide.settings, Q.edgeFit.sizing(guide.checks)), changed = changedCountText(row.tick);
+      const t = rowText(row, guide.settings), changed = changedCountText(row.tick);
       const detailId = changed ? medium.detailId(fabricIndex, rowIndex) : '';
       const label = Q.cutAllocation.borderLabel(row, state);
       const main = label ? t.main + '. ' + label : t.main;
@@ -861,6 +857,7 @@
   // What the piece finishes, the rest of the line. An odd size, a strip cut a little large and a triangle cut large to be
   // trimmed each say something else, since their cut is not the finished size plus its seams.
   function finishInstruction(r, seam) {
+    if (r.trimTo) return 'To match the design, ' + trimInstruction(r) + '.';
     const finished = finishedText(r), seams = F(seam) + ' seams';
     if (r.odd) return 'Odd size: it is drawn ' + finished + ' and finishes a little larger than drawn.';
     if (r.cutLarge) return 'Cut a little large: it finishes ' + finished + '; match the wide corners.';
@@ -950,7 +947,15 @@
       return answers.every((answer) => answer === answers[0]) ? sewnCutLine(answers[0], state, settings.seam) : '';
     }
     const cut = selectionCut(state, pieces, settings.seam);
-    return cut ? cutLineText(cut.recipe, settings.seam) : '';
+    if (!cut) return '';
+    const r = cut.recipe;
+    if (r.trimTo && state.pieces.length) {
+      const plan = Q.cutPlan.rows(state, settings, sewing);
+      if (Q.edgeFit.asCut(Q.edgeFit.checks(state, settings, plan))) {
+        return cutInstruction(r) + ' Use as cut. It finishes ' + asCutFinish(r, settings.seam) + '.';
+      }
+    }
+    return cutLineText(r, settings.seam);
   }
 
 

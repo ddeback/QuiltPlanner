@@ -45,6 +45,25 @@
     }
   });
 
+  test('mixed grids: joining drops only unused defaults and the result remains a library source', () => {
+    const samples = Q.blockLibrary.samples();
+    const first = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
+    const ohio = samples.find((e) => e.slug === 'ohio-star');
+    const resize = (s, across) => applied(s, Q.blocks.changeBlocks(s, grid(s).id, { across, down: 1 }, uid));
+    const two = resize(first, 2);
+    const one = resize(applied(two, Q.gridEdits.place(two, grid(two).id, 0, ohio, uid)), 1);
+    const library = (s) => Q.blockLibrary.fromFile(Q.store.exportProjectFile(s)).map((b) => b.name);
+    assert.deepEqual(library(one), ['Nine Patch', 'Ohio Star'], 'the original grid still names its default');
+    const pair = applied(one, paste(one, clipboardOf(one, one.order), { corner: [12, 0] }, uid));
+    const joined = combine(pair);
+    assert.deepEqual(drawing(joined), drawing(pair));
+    for (const next of [joined, applied(pair, Q.borders.addSashing(pair, { width: 2, fabricId: null }, uid))]) {
+      assert.deepEqual(library(next), ['Ohio Star']);
+      assert.deepEqual(fx.viewFile(file(next)).pieces, next.pieces);
+      assert.deepEqual(names(next), ['Ohio Star', 'Ohio Star']);
+    }
+  });
+
   test('mixed grids: resize back to 12″, join with another 12″ design and keep the links through sashing and reopening', () => {
     const samples = Q.blockLibrary.samples(), nine = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
     const card = samples.find((e) => e.slug === 'card-trick');

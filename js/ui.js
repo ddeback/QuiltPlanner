@@ -12,6 +12,16 @@
   function toast(msg) {
     const t = $('#toast');
     if (!t) return;
+    // A modal dialog is above the entire document. Keep the live region
+    // inside it while open so both the message and its announcement reach it.
+    const dialog = document.activeElement?.closest('dialog[open]') || $('dialog[open]');
+    const parent = dialog || document.body;
+    if (t.parentElement !== parent) {
+      parent.append(t);
+      dialog?.addEventListener('close', () => {
+        if (t.parentElement === dialog) document.body.append(t);
+      }, { once: true });
+    }
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);

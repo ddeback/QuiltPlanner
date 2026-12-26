@@ -65,26 +65,6 @@
     return { ok: true, shapes, fabrics, blocks, designs };
   }
 
-  // As when joining grids, use the most common design as the default to
-  // minimise the number of member grids in the file. Keep the old one on ties.
-  function withCells(grid, cells) {
-    const counts = new Map([[grid.block, 0]]);
-    for (const cell of cells) {
-      const id = designOf(grid, cell);
-      if (id) counts.set(id, (counts.get(id) || 0) + 1);
-    }
-    let block = grid.block;
-    for (const [id, count] of counts) if (count > counts.get(block)) block = id;
-    if (block !== grid.block) cells = cells.map((cell) => {
-      if (!cell.copy) return cell;
-      if (!cell.block) return { ...cell, block: grid.block };
-      return cell.block === block ? { copy: cell.copy, ids: cell.ids } : cell;
-    });
-    const mixed = cells.some((c) => c.block), hasPlain = cells.some((c) => c.plain);
-    const arrangement = grid.arrangement === 'alternate' && (mixed || !hasPlain) ? 'straight' : grid.arrangement;
-    return { ...grid, block, cells, arrangement, plainFabric: hasPlain ? grid.plainFabric : null };
-  }
-
   // Check the complete request before making any piece ids. A large fill
   // could otherwise expand thousands of copies of a many-part definition.
   function replace(state, targets, entries, uid, keepPoses = false) {
@@ -139,7 +119,7 @@
       }
       order = gridOrderAfter(order, grid, ids);
       added.push(...ids.added);
-      return withCells(grid, cells);
+      return Q.mixedGrids.withCells(grid, cells);
     });
     if (Q.mixedGrids.storedCount(grids) > Q.layout.MAX_GRIDS)
       return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
@@ -172,9 +152,9 @@
     return replace(state, targets, [a, b], uid);
   }
 
-  // Updating a design from a draft preserves every placement's own pose,
-  // including copies on point. Cells previously unlinked stay independent.
-  function replaceLinked(state, blockId, entry, uid) {
+  // The studio and the edit must agree about which copies can change.
+  // Unlinked cells are independent. Section layouts can only be saved as variations.
+  function linkedCopies(state, blockId) {
     const targets = [];
     for (const grid of state.layout.centre.grids) {
       grid.cells.forEach((cell, index) => {
@@ -183,8 +163,14 @@
     }
     if (targets.some(({ grid }) => grid.span)) return refused('A feature block fixes the sections of this grid. Save a variation instead.');
     if (!targets.length) return refused('This design has no linked copies in the quilt.');
-    return replace(state, targets, [entry], uid, true);
+    return { ok: true, targets };
   }
 
-  Q.gridEdits = { editable, resolve, swap, place, fillEmpty, checkerboard, replaceLinked };
+  // A different patch structure needs new placements at the old poses.
+  function replaceLinked(state, blockId, entry, uid) {
+    const copies = linkedCopies(state, blockId);
+    return copies.ok ? replace(state, copies.targets, [entry], uid, true) : copies;
+  }
+
+  Q.gridEdits = { editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked };
 })((globalThis.Q = globalThis.Q || {}));

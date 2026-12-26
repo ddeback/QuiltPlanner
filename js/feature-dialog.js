@@ -25,7 +25,7 @@
       ${Q.layoutDialog.fabricField(state, 'feature-fabric', 'Frame fabric', grid.sashing?.fabric)}
       <p class="hint">The new block fills the selected spaces and the sashing between them. A frame fills any extra width or length.</p>
       <p id="feature-details" class="hint"></p>`;
-    const { set, view, dialog } = Q.layoutDialog.open('Add a feature block', controls, 'Replace blocks', () => Q.editor.fit());
+    const { set, view, dialog } = Q.layoutDialog.open('Add a feature block', controls, 'Replace blocks');
     const compare = Q.layoutDialog.compare(state), pick = $('design');
     pick.value = String(designs.findIndex((b) => b.slug === 'pinwheel'));
     const number = (name) => Number($(name).value);

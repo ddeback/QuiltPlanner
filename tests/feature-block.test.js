@@ -22,6 +22,19 @@
     return v;
   }
 
+  test('feature block: alternating plains can be displaced, then linked updates explain the span restriction', () => {
+    const nine = Q.blockLibrary.stateOf(sample('nine-patch'));
+    const state = preview(nine, Q.blocks.changeBlocks(nine, grid(nine).id, {
+      across: 3, down: 3, layout: 'alternate', plainFabricId: nine.fabrics[0].id,
+    }, uid));
+    const edit = replace(state, sample('pinwheel'));
+    const next = check(state, edit);
+    assert.deepEqual(edit.displaced, ['Nine Patch', 'Plain block', 'Plain block', 'Nine Patch']);
+    const copies = Q.gridEdits.linkedCopies(next, grid(next).block);
+    assert.ok(!copies.ok && copies.message.includes('variation'));
+    assert.deepEqual(Q.blockDraft.updateLinked(next, grid(next).block, {}, uid), copies);
+  });
+
   test('feature block: rotating one corner patch stays centred at both first and offset anchors', () => {
     for (const index of [0, 4]) {
       const s = sampler(), e = replace(s, sample('ohio-star'), { index });

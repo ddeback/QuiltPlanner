@@ -13,6 +13,39 @@
   const storedCount = (grids) => grids.reduce((n, g) => n + 1 + g.cells.filter((c) => c.block).length, 0);
   const withGrids = (layout, grids) => ({ ...layout, centre: { ...layout.centre, grids } });
 
+  // A grid always names its default, even when only other designs are
+  // visible. This rule applies both to live mixed grids and to their separate
+  // one-design grids on disk. Keep the library order and unchanged references.
+  function definitionsInUse(blocks, grids) {
+    const named = new Set(grids.map((grid) => grid.block));
+    for (const grid of grids) for (const cell of grid.cells) if (cell.block) named.add(cell.block);
+    const kept = blocks.filter((block) => named.has(block.id));
+    return kept.length === blocks.length ? blocks : kept;
+  }
+
+  // Cell edits and joins both store the most frequent design as the default.
+  // Keep the old default on ties. Each other design costs a member grid on disk.
+  function withCells(grid, cells) {
+    const counts = new Map([[grid.block, 0]]);
+    for (const cell of cells) {
+      if (!cell.copy) continue;
+      const id = cell.block || grid.block;
+      counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    let block = grid.block;
+    for (const [id, count] of counts) if (count > counts.get(block)) block = id;
+    const normalized = cells.map((cell) => {
+      if (!cell.copy) return cell;
+      const id = cell.block || grid.block;
+      if (id === block) return cell.block ? { copy: cell.copy, ids: cell.ids } : cell;
+      return cell.block ? cell : { ...cell, block: id };
+    });
+    const hasPlain = cells.some((c) => c.plain);
+    const arrangement = grid.arrangement === 'alternate' && (!hasPlain || normalized.some((c) => c.block))
+      ? 'straight' : grid.arrangement;
+    return { ...grid, block, cells: normalized, arrangement, plainFabric: hasPlain ? grid.plainFabric : null };
+  }
+
   // The parent always names the original cell size, even if every remaining
   // copy is a member. A stale span must never hide another block or strip.
   function validSpan(grid, blocks) {
@@ -42,7 +75,7 @@
     if (!size || grids.some((g) => g.span || g.sashing || !['straight', 'turned'].includes(g.arrangement) ||
       !sameSize(size, byId.get(g.block)) || g.cells.some((c) => !c.copy))) return null;
     const left = Math.min(...grids.map((g) => g.left)), top = Math.min(...grids.map((g) => g.top));
-    const slots = new Map(), counts = new Map();
+    const slots = new Map();
     let across = 0, down = 0;
     for (const g of grids) {
       for (const p of Q.layout.placesOf(g, size)) {
@@ -51,23 +84,18 @@
         if (!near(left + x * size.width, p.left) || !near(top + y * size.height, p.top) || slots.has(key)) return null;
         const { block = g.block, copy, ids } = g.cells[p.index];
         slots.set(key, { block, copy, ids });
-        counts.set(block, (counts.get(block) || 0) + 1);
         across = Math.max(across, x + 1);
         down = Math.max(down, y + 1);
       }
     }
     if (slots.size !== across * down || Math.max(across, down) > Q.blockMath.MAX_BLOCKS) return null;
-    const [block, count] = [...counts].sort((a, b) => b[1] - a[1])[0];
-    if (slots.size - count + 1 > Q.layout.MAX_GRIDS) return null;
-    const cells = Array.from({ length: slots.size }, (_, i) => {
-      const cell = slots.get(Math.floor(i / across) + ':' + i % across);
-      return cell.block === block ? { copy: cell.copy, ids: cell.ids } : cell;
-    });
-    const grid = { id: grids[0].id, left, top, block, across, down, arrangement: 'straight', cells,
-      plainFabric: null, triangles: null, sashing: null };
-    const layout = withGrids(state.layout, [grid]);
-    const view = Q.layout.view({ ...state, layout }, Q.layout.libraryOf(state.shapes));
-    return { ...state, layout, pieces: view.pieces, shapes: view.shapes };
+    const cells = Array.from({ length: slots.size }, (_, i) => slots.get(Math.floor(i / across) + ':' + i % across));
+    const grid = withCells({ id: grids[0].id, left, top, block: grids[0].block, across, down, arrangement: 'straight',
+      plainFabric: null, triangles: null, sashing: null }, cells);
+    if (storedCount([grid]) > Q.layout.MAX_GRIDS) return null;
+    const layout = withGrids(state.layout, [grid]), blocks = definitionsInUse(state.blocks, [grid]);
+    const view = Q.layout.view({ ...state, blocks, layout }, Q.layout.libraryOf(state.shapes));
+    return { ...state, blocks, layout, pieces: view.pieces, shapes: view.shapes };
   }
 
   // Older readers drop the members field on save, but preserve grid ids.
@@ -181,5 +209,5 @@
     return { ...tree, layout: withGrids(tree.layout, restored) };
   }
 
-  Q.mixedGrids = { combine, mixed, sameSize, storedCount, stored, restore, validSpan };
+  Q.mixedGrids = { combine, definitionsInUse, withCells, mixed, sameSize, storedCount, stored, restore, validSpan };
 })((globalThis.Q = globalThis.Q || {}));

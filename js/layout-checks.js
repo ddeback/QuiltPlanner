@@ -575,12 +575,6 @@
     return order;
   }
 
-  // Row 13: a definition no grid names is dropped, uncounted.
-  function definitionsInUse(definitions, grids) {
-    const named = new Set(grids.filter((grid) => hasOwn(grid, 'block')).map((grid) => grid.block));
-    return definitions.filter((definition) => named.has(definition.id));
-  }
-
   // ---------------------------------------------------------------- reading a tree
   // The rows in order: { tree, shapes, fabrics }, or null when v1 cannot read an id.
   function readRows(raw, libraryShapes, repairs) {
@@ -601,7 +595,8 @@
       .filter(Boolean);
     // Restore spans before repairing missing slot ids. There are no strips
     // inside a confirmed span, so the reader must not invent ids for them.
-    const blocks = definitionsInUse(definitions, grids);
+    // Row 13: drop definitions no grid names before restoring member cells.
+    const blocks = Q.mixedGrids.definitionsInUse(definitions, grids);
     const joined = Q.mixedGrids.restore({ blocks, layout: { centre: { ...fitted.centre, grids }, borders: fitted.borders } });
     if (grids.some((g) => g.span) && Q.layout.unbackedCount(joined) > Q.layout.MAX_LAID_PIECES)
       return { error: new Error(TOO_MANY) };

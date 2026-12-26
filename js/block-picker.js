@@ -27,7 +27,7 @@
       if (!shape?.points?.length) return '';
       let fill = f ? f.color : '#ded8cc';
       if (f?.kind === 'image') {
-        const w = f.widthIn * (p.fill?.zoom || 1), h = w * f.imgH / f.imgW;
+        const { w, h } = Q.geo.fabricTile(p, f);
         const key = prefix + '-p' + i;
         defs.push(html`<pattern id="${key}" patternUnits="userSpaceOnUse" width="${w}" height="${h}"
           patternTransform="${Q.M.toSvg(Q.geo.fabricMatrix(p, shape))}"><use href="#${f.key}" transform="scale(${w} ${h})"/></pattern>`);
@@ -69,7 +69,7 @@
       return html`<li>${swatch}<span>${f?.name || 'No fabric yet'}</span><b>${Q.cuttingViews.needed(amount)}</b></li>`;
     });
     const cuts = fabrics.map(({ name, rows }) => html`<h4>${name}</h4>
-      <ul>${rows.map((r) => html`<li>${Q.cuttingPage.rowText(r, settings, sizing[0]).main}</li>`)}</ul>`);
+      <ul>${rows.map((r) => html`<li>${Q.cuttingPage.rowText(r, settings).main}</li>`)}</ul>`);
     return html`<p>${dimensions(entry)} ${sizing.length ? 'design' : 'finished'} · ${pieces(entry)}</p>
       ${sizing.map((check) => html`<p class="bl-note">${check.text}</p>`)}
       <div class="bl-note">${note(entry, preview, guide)}</div>

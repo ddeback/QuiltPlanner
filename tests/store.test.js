@@ -175,6 +175,97 @@
     assert.equal(db().connections.length, 2, 'the save opened a second connection');
   });
 
+  storeTest('store: clearing site data lets the next save rebuild both stores from memory', async () => {
+    await fresh();
+    browserCloses(db().connections[0]);
+    const empty = memoryIndexedDB();
+    await withIndexedDB(empty, async () => {
+      S().name = 'After clearing';
+      assert.ok((await store().saveNow()).ok);
+      const { project, fabrics } = await stored(empty);
+      assert.equal(project.name, 'After clearing');
+      assert.deepEqual(fabrics, S().fabrics);
+    });
+  });
+
+  // Load the real store in a separate window with an independent connection,
+  // history and autosave state, sharing only this test's in-memory database.
+  async function withOtherTab(run) {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    document.body.append(frame);
+    const tab = frame.contentWindow;
+    tab.Q = { ...Q };
+    tab.QUILT_STORE_OPTIONS = options;
+    try {
+      await new Promise((resolve, reject) => {
+        const script = tab.document.createElement('script');
+        script.src = '../js/store.js';
+        script.onload = resolve;
+        script.onerror = reject;
+        tab.document.head.append(script);
+      });
+      await tab.Q.store.load();
+      await run(tab.Q.store);
+    } finally {
+      frame.remove();
+    }
+  }
+
+  storeTest('store: a stale project-only save cannot pair the old quilt with a new palette', async () => {
+    await fresh();
+    addPiece(S().fabrics[0].id);
+    await store().saveNow();
+    await withOtherTab(async (other) => {
+      const file = { ...JSON.parse(projectFile()), fabrics: [colourFabric()] };
+      other.importProjectFile(JSON.stringify(file));
+      assert.ok((await other.saveNow()).ok);
+      const saved = await stored();
+      store().setLocked(true);
+      assert.equal((await store().saveNow()).reason, 'conflict');
+      const local = JSON.parse(store().exportProjectFile());
+      assert.equal(local.locked, true, 'local edits remain available for download');
+      assert.deepEqual(local.order, S().order);
+      assert.ok(local.fabrics.some((f) => f.id === S().pieces[0].fabricId));
+      assert.deepEqual(await stored(), saved, 'the other quilt and palette are intact');
+      store().newProject(false);
+      store().importProjectFile(JSON.stringify(local));
+      assert.equal((await store().saveNow()).reason, 'conflict', 'a replacement does not silently resume saving');
+      assert.deepEqual(await stored(), saved);
+      await store().load();
+      assert.deepEqual([S().name, S().fabrics, store().saveStatus()], ['File', file.fabrics, { ok: true }]);
+      store().setLocked(true);
+      assert.ok((await store().saveNow()).ok);
+      assert.equal((await stored()).project.locked, true, 'edits after reloading save normally');
+    });
+  });
+
+  storeTest('store: overlapping writes to the same fabric id check the revision inside the write transaction', async () => {
+    await fresh();
+    const { id } = S().fabrics.find((f) => f.kind === 'color');
+    await withOtherTab(async (other) => {
+      // Both tabs start on the same revision. Queue both saves before either commits.
+      store().updateFabric(id, { name: 'First' });
+      other.updateFabric(id, { name: 'Second' });
+      const [first, second] = await Promise.all([store().saveNow(), other.saveNow()]);
+      assert.equal(first.ok, true, 'our next queued save sees our own commit');
+      assert.equal(second.reason, 'conflict');
+      assert.equal(other.fabricById(id).name, 'Second');
+      assert.equal((await stored()).fabrics.find((f) => f.id === id).name, 'First');
+    });
+  });
+
+  storeTest('store: opening a file while load is pending keeps the displayed and saved palettes together', async () => {
+    await fresh();
+    const opening = store().load();
+    store().importProjectFile(projectFile());
+    await opening;
+    store().setLocked(true);
+    assert.ok((await store().saveNow()).ok);
+    const { project, fabrics } = await stored();
+    assert.deepEqual([S().name, S().fabrics, project.name, project.fabricOrder, fabrics], ['File', [], 'File', [], []]);
+  });
+
   storeTest('missing IndexedDB means saving is unavailable, and the store keeps working in memory', async () => {
     await fresh();
     let status, added;

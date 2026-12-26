@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from common import BOOTED
-from page_state import CLEAR_TOAST, NOTICE_AND_QUILT, TWO_FRAMES
+from page_state import CLEAR_TOAST, FINISH_READ, HOLD_READ, NOTICE_AND_QUILT, TWO_FRAMES
 from sections.canvas import LOG_EVENTS, LOG_POINTER, MIDDLE, POINTER_MOVED_TO, open_touch_app, release
 from sections.shapes import IMPORT_LINE, open_import_with_picture
 
@@ -130,6 +130,35 @@ def open_file(run, text, said):
                                                     "buffer": text.encode()}])
     run.wait_until(SAYS, arg=said)
     return {"toast": run.toast(), "notice": run.notice()}
+
+
+def superseded_file_reads(run):
+    """Hold a read until a later Open or New has taken effect. No clock or large file needed."""
+    def hold_read():
+        run.js(HOLD_READ, "text")
+        run.page.set_input_files("#open-input", {"name": "first.quilt", "mimeType": "application/json",
+                                                  "buffer": quilt_file("First").encode()})
+
+    hold_read()
+    open_file(run, quilt_file("Second"), "Opened")
+    run.page.fill("#project-name", "Edited second quilt")
+    run.page.keyboard.press("Enter")
+    before = run.js("() => Q.store.exportProjectFile()")
+    run.js(FINISH_READ, False)
+    run.js(TWO_FRAMES)
+    run.check("files: finishing an older Open preserves the newer quilt, its edits and undo",
+              run.js("() => Q.store.exportProjectFile()") == before and run.js("() => Q.store.canUndo()")
+              and run.toast() == "Opened “Second”")
+    run.js("() => Q.store.undo()")
+    run.check("files: the newer project survives undo and reopening", run.save_and_reopen()["ok"]
+              and run.js("() => Q.store.state.name") == "Second")
+
+    hold_read()
+    run.js("() => Q.store.newProject(true)")
+    run.js(CLEAR_TOAST)
+    run.js(FINISH_READ, True)
+    run.js(TWO_FRAMES)
+    run.check("files: a superseded error stays out of the new quilt", not run.toast() and not run.state()["pieces"])
 
 
 REPAIRED = "Opened with repairs"
@@ -452,6 +481,7 @@ def run_quilt_file_safety(run):
     unreadable_id(run)
     far_piece_put_back(run)
     v2_repairs_said(run)
+    superseded_file_reads(run)
     repaired_library(run)
     format_1_file_refused(run)
     repaired_at_start_up(run)
@@ -595,6 +625,13 @@ def press_elsewhere(run, width):
 
 def run_import_frame(run):
     fingers = open_touch_app(run)
+    run.click("#btn-import")
+    run.page.set_input_files("#import-input", {"name": "broken.png", "mimeType": "image/png", "buffer": b"broken"})
+    run.page.wait_for_selector("#import-dialog #toast.show")
+    run.check("import frame: an unreadable photo reports its error inside the open dialog",
+              "Couldn't read that image" in run.toast() and run.page.is_disabled("#import-go"))
+    run.page.keyboard.press("Escape")
+    run.page.wait_for_selector("body > #toast", state="attached")
     line = open_import_with_picture(run)
     run.js(LOG_POINTER)
     run.js(LOG_EVENTS)
@@ -704,13 +741,13 @@ def old_tab_left_open(run):
     shown = old.evaluate(QUILT)
     after = new.evaluate(READ_RECORD)
     # Cancelling New quilt while unread keeps writesHeld and leaves the v0.7.1 record intact; confirming lifts writesHeld.
-    new.click("#btn-new")
+    run.click("#btn-new")
     new.wait_for_selector("dialog[open] [value=no]")
     new.click("dialog[open] [value=no]")
     new.wait_for_selector("dialog .confirm-text", state="detached")
     after_cancel_status = new.evaluate("() => Q.store.saveStatus()")
     after_cancel_record = new.evaluate(READ_RECORD)
-    new.click("#btn-new")
+    run.click("#btn-new")
     new.wait_for_selector("dialog[open] [value=yes]")
     new.click("dialog[open] [value=yes]")
     new.wait_for_selector("dialog .confirm-text", state="detached")
@@ -735,8 +772,51 @@ def old_tab_left_open(run):
               after_confirm_status=after_confirm_status, after_confirm_record=after_confirm_record)
 
 
+# Hold the first connection to an existing version-2 database until the test
+# has tried to name the quilt. The original IDB request still reads real data.
+HOLD_STARTUP = """{
+  window.QUILT_STORE_OPTIONS = { indexedDB: { open(...args) {
+    const request = {};
+    window.resumeStartup = () => {
+      const actual = indexedDB.open(...args);
+      actual.onsuccess = () => { request.result = actual.result; request.onsuccess(); };
+      actual.onerror = () => { request.error = actual.error; request.onerror(); };
+    };
+    return request;
+  } } };
+}"""
+
+
+def delayed_startup(run):
+    sampler = (REPO / "examples" / "Mixed-sampler-48.quilt").read_text()
+    run.js("async (text) => { Q.store.importProjectFile(text); await Q.store.saveNow(); }", sampler)
+    # Before revision tracking, a stored quilt and a brand new DB had the same missing token.
+    run.js("async () => {" + OPEN_DATABASE + """
+      const db = await openDatabase(), t = db.transaction('kv', 'readwrite');
+      t.objectStore('kv').delete('revision');
+      await finished(t);
+      db.close();
+    }""")
+    with run.page.add_init_script(HOLD_STARTUP):
+        run.page.reload()
+        run.page.wait_for_function("() => !!window.resumeStartup")
+        run.js("() => document.querySelector('#project-name').focus()")
+        run.page.keyboard.type("Early name edit")
+        run.page.keyboard.press("Enter")
+        run.js("() => window.resumeStartup()")
+        run.page.wait_for_function(BOOTED)
+    loaded = run.js("() => [Q.store.state.pieces.length, Q.store.state.fabrics.length]")
+    run.page.fill("#project-name", "Ready to edit")
+    run.page.keyboard.press("Enter")
+    saved = run.save_and_reopen()
+    run.check("storage_reconnect: a cold start protects the saved sampler until it can be edited",
+              loaded == [179, 4] and saved["ok"] and run.js("() => Q.store.state.name") == "Ready to edit"
+              and run.js("() => Q.store.state.pieces.length") == 179, loaded=loaded, saved=saved["ok"])
+
+
 def run_storage_reconnect(run):
     run.open_app()
+    delayed_startup(run)
     cleared_site_data(run)
     old_tab_left_open(run)
     upgrade_from_another_tab(run)

@@ -12,6 +12,19 @@ GRID_COUNT_IS = "(n) => Q.store.state.layout.centre.grids.length === n"
 SELECTION_SIZE_IS = "(n) => Q.editor.selection.size === n"
 SET_SELECTION = "(ids) => Q.editor.setSelection(ids)"
 
+# Hold exactly one Open or photo read until the test changes the project or selection.
+HOLD_READ = """(method) => {
+  const target = method === 'text' ? File.prototype : HTMLImageElement.prototype;
+  const read = target[method];
+  target[method] = function () {
+    target[method] = read;
+    return new Promise((resolve, reject) => {
+      window.finishRead = async (fail) => fail ? reject(new Error('Old read failed')) : resolve(await read.call(this));
+    });
+  };
+}"""
+FINISH_READ = "(fail) => window.finishRead(fail)"
+
 # Canvas and focus
 CANVAS = "#stage .quilt-canvas"
 CANVAS_FOCUSED = f"() => document.activeElement === document.querySelector('{CANVAS}')"

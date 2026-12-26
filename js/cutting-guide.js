@@ -40,29 +40,6 @@
     });
   }
 
-  // ---------------------------------------------------------------- printing
-  // The print area's class says what the guide has put in it; the picture print (Q.exporter.print) uses it with neither.
-  const GUIDE_PRINT = 'cutting-guide';
-  const TEMPLATES_PRINT = 'templates';
-  const PRINT_KINDS = [GUIDE_PRINT, TEMPLATES_PRINT];
-  const PAGE_RULE = '@page { size: portrait; margin: 12mm; }';
-
-  // kind: GUIDE_PRINT or TEMPLATES_PRINT. The other kind's class goes, so a stale one cannot linger.
-  function fillPrintArea(area, styleEl, html, kind = GUIDE_PRINT) {
-    area.innerHTML = html;
-    area.classList.remove(...PRINT_KINDS);
-    area.classList.add(kind);
-    styleEl.textContent = PAGE_RULE;
-  }
-
-  function clearPrintArea(area) {
-    area.innerHTML = '';
-    area.classList.remove(...PRINT_KINDS);
-  }
-
-  // Whether the print area holds either of the guide's kinds of print: the guide or its templates.
-  const holdsPrintKind = (area) => PRINT_KINDS.some((kind) => area.classList.contains(kind));
-
   // ---------------------------------------------------------------- dialog
   let ui = null;
 
@@ -508,9 +485,9 @@
   async function print() {
     saveFocusedBoxes();
     const picture = await ui.picturePending;
-    fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(picture));
+    const area = Q.printArea.show('cutting-guide', printPageHtml(picture));
     // decode() rejects (EncodingError) when the image failed to load or is corrupt; print the guide without it rather than not at all.
-    await Promise.all([...ui.printArea.querySelectorAll('img, .as-diagram image')].map((img) => img.decode?.().catch(() => {})));
+    await Promise.all([...area.querySelectorAll('img, .as-diagram image')].map((img) => img.decode?.().catch(() => {})));
     window.print();
   }
 
@@ -521,29 +498,23 @@
     const state = Q.store.state;
     const html = Q.cuttingPage.templatesHtml(Q.cuttingPage.build(state), state);
     if (!html) return;
-    fillPrintArea(ui.printArea, ui.pageStyle, html, TEMPLATES_PRINT);
+    Q.printArea.show('templates', html);
     window.print();
   }
 
-  // Ctrl+P follows the top dialog. Preserve anything prepared by an explicit print button.
-  function onBeforePrint() {
-    if (holdsPrintKind(ui.printArea)) return;
+  // A chart can also open from Tips with no guide behind it.
+  function preparePrint() {
+    if (!ui.chartDialog?.open && !ui.dialog.open) return false;
     try {
-      // A chart can also open from Tips, with no guide behind it.
-      if (ui.chartDialog?.open) {
-        fillPrintArea(ui.printArea, ui.pageStyle, ui.chartPage.innerHTML);
-        return;
+      if (ui.chartDialog?.open) Q.printArea.show('cutting-guide', ui.chartPage.innerHTML);
+      else {
+        saveFocusedBoxes();
+        Q.printArea.show('cutting-guide', printPageHtml(ui.picture));
       }
-      if (!ui.dialog.open) return;
-      saveFocusedBoxes();
-      fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(ui.picture));
     } catch (err) {
       reportError(err);
     }
-  }
-
-  function onAfterPrint() {
-    if (holdsPrintKind(ui.printArea)) clearPrintArea(ui.printArea);
+    return true;
   }
 
   // The message sits beside the box's label, not inside it, so it is not read as part of the box's name.
@@ -685,7 +656,7 @@
     unit.addEventListener('change', chooseUnit);
     for (const input of [method, seam, oversize]) input.addEventListener('change', draw);
     $('chart-print').addEventListener('click', () => {
-      onBeforePrint();
+      preparePrint();
       window.print();
     });
   }
@@ -705,7 +676,6 @@
     ui = {
       select, swatchStyle,
       dialog: $('cutting-dialog'), page: $('cutting-page'), printBtn: $('cutting-print'), templatesBtn: $('cutting-templates'),
-      printArea: $('print-area'), pageStyle: $('print-page-style'),
       settingInputs: [...document.querySelectorAll('#cutting-settings [data-setting]')],
       bindingList: $('cg-binding-fabric'),
       bindingGrainList: $('cg-binding-grain'),
@@ -751,8 +721,6 @@
     window.addEventListener('pointercancel', endPress, true);
     window.addEventListener('blur', endPress);
     ui.dialog.addEventListener('contextmenu', endPress);
-    window.addEventListener('beforeprint', onBeforePrint);
-    window.addEventListener('afterprint', onAfterPrint);
     Q.store.subscribe((reason) => {
       if (!ui.dialog.open || !shouldRerender(reason)) return;
       showSettings(Q.cutPlan.settings(Q.store.state.quilt));
@@ -760,5 +728,5 @@
     });
   }
 
-  Q.cuttingGuide = { checkSettingBox, pictureDpi, pictureUrl, releasePicture, drawPicture, shouldRerender, fillPrintArea, clearPrintArea, print, printTemplates, init };
+  Q.cuttingGuide = { checkSettingBox, pictureDpi, pictureUrl, releasePicture, drawPicture, shouldRerender, preparePrint, print, printTemplates, init };
 })((globalThis.Q = globalThis.Q || {}));

@@ -116,7 +116,8 @@
     lib.addEventListener('keydown', (e) => {
       if (!(e.target instanceof Element)) return;
       const item = e.target.closest('.fabric-item');
-      if (item && e.target === item && e.key === 'Enter') {
+      if (item && e.target === item && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
         const f = fabricOfItem(item);
         if (f) editor.applyFabric(f.id) || Q.ui.toast('Select one or more pieces first');
       }
@@ -153,43 +154,51 @@
     Q.ui.refocusLibrary(lib, focus, $('#btn-add-solid'));
   }
 
-  function loadImageFile(file) {
-    return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file);
+  // The store reuses its state object, and two quilts can share piece IDs.
+  // Cancel a photo only when the quilt changes. A rejected Open request
+  // supersedes previous Open requests but leaves the current quilt in place.
+  let projectGeneration = 0;
+
+  async function loadImageFile(file) {
+    const url = URL.createObjectURL(file);
+    try {
       const img = new Image();
-      img.onload = () => {
-        const max = 1600;
-        const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(img.naturalWidth * s));
-        c.height = Math.max(1, Math.round(img.naturalHeight * s));
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, c.width, c.height);
-        ctx.drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        resolve({ dataUrl: c.toDataURL('image/jpeg', 0.88), imgW: c.width, imgH: c.height });
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        reject(new Error(`Couldn't read ${file.name}`));
-      };
       img.src = url;
-    });
+      await img.decode();
+      const s = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * s));
+      c.height = Math.max(1, Math.round(img.naturalHeight * s));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      return { dataUrl: c.toDataURL('image/jpeg', 0.88), imgW: c.width, imgH: c.height };
+    } catch {
+      throw new Error(`Couldn't read ${file.name}`);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 
   async function addFabricFiles(files) {
     const images = [...files].filter((f) => f.type.startsWith('image/'));
     if (!images.length) return;
+    const request = projectGeneration;
+    const selected = images.length === 1 ? [...editor.selection] : [];
     let added = 0;
     for (const file of images) {
       try {
         const data = await loadImageFile(file);
+        if (request !== projectGeneration) return;
         const name = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Fabric';
         const f = store.addFabric({ name, kind: 'image', widthIn: 8, ...data });
         added++;
-        if (editor.selection.size && images.length === 1) editor.applyFabric(f.id);
+        if (selected.length && selected.length === editor.selection.size && selected.every((id) => editor.selection.has(id))) {
+          editor.applyFabric(f.id, selected);
+        }
       } catch (err) {
+        if (request !== projectGeneration) return;
         Q.ui.toast(err.message);
       }
     }
@@ -339,29 +348,65 @@
     };
     for (const b of $$('[data-sel]')) b.addEventListener('click', () => actions[b.dataset.sel]());
 
-    // Overflow menu (narrow screens)
+    initMoreMenu();
+    narrow.addEventListener('change', () => {
+      if (!narrow.matches) openSheet('');
+      editor.fit();
+    });
+  }
+
+  function initMoreMenu() {
     const menu = $('#more-menu');
     const moreBtn = $('#btn-more');
-    const setMoreOpen = (open) => {
-      menu.hidden = !open;
-      moreBtn.setAttribute('aria-expanded', String(open));
+    const items = $$('[data-proxy]', menu);
+    const open = (index = 0) => {
+      menu.hidden = false;
+      moreBtn.setAttribute('aria-expanded', 'true');
+      items[index].focus();
     };
-    moreBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setMoreOpen(menu.hidden);
+    const close = (restoreFocus = false) => {
+      menu.hidden = true;
+      moreBtn.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) moreBtn.focus();
+    };
+    moreBtn.addEventListener('click', () => menu.hidden ? open() : close(true));
+    moreBtn.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      open(e.key === 'ArrowUp' ? items.length - 1 : 0);
     });
-    for (const b of $$('[data-proxy]', menu)) {
+    // The menu owns its keystrokes. In particular arrows, Delete and Escape
+    // must never reach the quilt shortcuts while choosing a command.
+    menu.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Tab') return close(true);
+      const i = items.indexOf(e.target);
+      const last = items.length - 1;
+      let next;
+      if (e.key === 'Escape') close(true);
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = last;
+      else if (e.key === 'ArrowDown') next = i === last ? 0 : i + 1;
+      else if (e.key === 'ArrowUp') next = i === 0 ? last : i - 1;
+      else return;
+      e.preventDefault();
+      if (next !== undefined) items[next].focus();
+    });
+    for (const b of items) {
+      b.tabIndex = -1;
       b.addEventListener('click', () => {
-        setMoreOpen(false);
+        close(true);
         $('#' + b.dataset.proxy).click();
       });
     }
     document.addEventListener('pointerdown', (e) => {
-      if (!menu.hidden && !e.target.closest('#more-menu, #btn-more')) setMoreOpen(false);
+      if (!menu.hidden && !e.target.closest('#more-menu, #btn-more')) close();
     });
     narrow.addEventListener('change', () => {
-      if (!narrow.matches) openSheet('');
-      editor.fit();
+      if (!menu.hidden) {
+        close();
+        $('#stage .quilt-canvas').focus({ preventScroll: true });
+      }
     });
   }
 
@@ -430,6 +475,13 @@
 
   // ---------------------------------------------------------------- toolbar & files
   function initToolbar() {
+    let fileGeneration = 0;
+    store.subscribe((reason) => {
+      if (reason === 'load') {
+        projectGeneration++;
+        fileGeneration++;
+      }
+    });
     $('#btn-undo').addEventListener('click', undoStep);
     $('#btn-redo').addEventListener('click', redoStep);
     $('#btn-new').addEventListener('click', async () => {
@@ -451,20 +503,24 @@
       const file = e.target.files[0];
       e.target.value = '';
       if (!file) return;
+      const request = ++fileGeneration;
       // Opening a file lifts the store's hold on writes, so it saves over a saved quilt that could not be read.
       if (store.saveStatus().reason === 'unread') {
         const ok = await Q.ui.confirm(
           "Your saved quilt couldn't be read. Opening a file saves over it, with its shapes and fabrics. To try reading it again, reload the page instead.",
           'Open file'
         );
-        if (!ok) return;
+        if (!ok || request !== fileGeneration) return;
       }
       try {
-        store.importProjectFile(await file.text());
+        const text = await file.text();
+        if (request !== fileGeneration) return;
+        store.importProjectFile(text);
         const repaired = Q.ui.repairNotice(store.lastRepairs());
         if (repaired) noticeAfterOpen(repaired);
         else Q.ui.toast(`Opened “${S().name}”`);
       } catch (err) {
+        if (request !== fileGeneration) return;
         Q.ui.toast(err.message || 'Could not open that file');
       }
     });
@@ -675,7 +731,8 @@
   function afterQuiltChange(change, opener) {
     openSheet('');
     editor.fit();
-    Q.inspector.refocusNoteSection(opener);
+    if (narrow.matches) $('#stage .quilt-canvas').focus({ preventScroll: true });
+    else Q.inspector.refocusNoteSection(opener);
   }
 
   // The gap kept between the stage's notes (save banner, pills, notice) and the quilt fitted under them.
@@ -709,6 +766,9 @@
 
 
   async function boot() {
+    // Until IndexedDB returns, the empty startup state has no known revision.
+    // Keep the editor subscribed for its first fit, but defer user input.
+    document.body.inert = true;
     Q.ui.initTooltips();
     initShapeLibrary();
     initFabricLibrary();
@@ -718,18 +778,23 @@
     initFabricDialog();
     initExport();
     Q.cuttingGuide.init({ select: selectFromGuide, swatchStyle: Q.ui.swatchStyle });
+    Q.printArea.init(() => {
+      if (!Q.cuttingGuide.preparePrint()) Q.exporter.preparePicture();
+    });
     Q.quiltTools.init({ select: selectFromGuide, afterChange: afterQuiltChange });
+    Q.layoutDialog.init({ afterChange: afterQuiltChange });
     Q.samplePicker.init({ afterLaid: afterSampleLaid, nextSteps: sampleNextSteps });
     Q.blockPicker.init({ arrange: Q.arrangeBlocks.open, afterPlace: () => openSheet('') });
     Q.blockStudio.init();
-    initToolbar();
-    initKeyboard();
     initMobile();
     store.subscribe(refresh);
     Q.inspector.init({ release, toggleLock, setSideTab, renderFabricLibrary });
     Q.ui.initNotice();
     Q.swStatus.init();
     await store.load();
+    initToolbar();
+    initKeyboard();
+    document.body.inert = false;
     Q.storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-notes') });
     const started = [Q.ui.repairNotice(store.lastRepairs()), Q.ui.shapesAddedNotice(store.lastShapesAdded())].filter(Boolean).join('. ');
     if (started) noticeAfterOpen(started);

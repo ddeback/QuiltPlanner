@@ -88,7 +88,7 @@
       <button class="btn primary" id="btn-export" aria-label="Export"><svg><use href="#i-download"/></svg><span class="label">Export</span></button>
       <button class="icon-btn" id="btn-more" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu"><svg><use href="#i-more"/></svg></button>
     </div>
-    <div class="menu" id="more-menu" role="menu" hidden>
+    <div class="menu" id="more-menu" role="menu" aria-labelledby="btn-more" hidden>
       <button data-proxy="btn-import" role="menuitem"><svg><use href="#i-image"/></svg>Import pattern</button>
       <button data-proxy="btn-new" role="menuitem"><svg><use href="#i-file"/></svg>New quilt</button>
       <button data-proxy="btn-open" role="menuitem"><svg><use href="#i-open"/></svg>Open quilt file</button>
@@ -948,6 +948,7 @@
   <script src="js/layout-checks.js?v=dev"></script>
   <script src="js/store.js?v=dev"></script>
   <script src="js/storage-status.js?v=dev"></script>
+  <script src="js/print-area.js?v=dev"></script>
   <script src="js/export.js?v=dev"></script>
   <script src="js/edit-core.js?v=dev"></script>
   <script src="js/patch-library.js?v=dev"></script>

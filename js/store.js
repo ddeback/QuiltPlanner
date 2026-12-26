@@ -288,6 +288,7 @@
   const DB_NAME = storeOptions.dbName || 'quilt-designer';
   const DB_VERSION = 2;
   class StorageUnavailable extends Error {}
+  class SaveConflict extends Error {}
   const errorText = (err) => (err && err.message) || String(err);
 
   let dbPromise = null;
@@ -299,8 +300,19 @@
         const req = factory.open(DB_NAME, DB_VERSION);
         req.onupgradeneeded = () => {
           const d = req.result;
-          if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+          if (!d.objectStoreNames.contains('kv')) {
+            // A browser clearing site data drops the connection and its
+            // entire database. The new store has no revision to match.
+            d.createObjectStore('kv');
+            savedRevision = undefined;
+          }
           if (!d.objectStoreNames.contains('fabrics')) d.createObjectStore('fabrics', { keyPath: 'id' });
+        };
+        req.onblocked = () => {
+          // Let startup report unavailable storage even if an older tab
+          // keeps the upgrade blocked. Release a late connection.
+          req.onsuccess = () => req.result.close();
+          reject(new Error('Close other Quilt Designer tabs and reload to finish updating browser storage.'));
         };
         req.onsuccess = () => {
           const d = req.result;
@@ -325,25 +337,45 @@
     return dbPromise;
   }
 
-  function closeDatabase() {
+  async function closeDatabase() {
+    // IDBDatabase.close() lets pending transactions finish. Drain them before
+    // switching connections so an old completion cannot set the new revision.
+    await Promise.all(writesInFlight);
     const pending = dbPromise;
     dbPromise = null;
-    return pending ? pending.then((d) => d.close(), () => {}) : Promise.resolve();
+    if (pending) await pending.then((d) => d.close(), () => {});
   }
 
-  async function tx(storeNames, mode, fn) {
-    const names = [].concat(storeNames);
+  // The revision covers both the quilt and its palette. Keep it in a small
+  // separate row so even a lock change can check it without reading the tree
+  // or any photos. Existing databases start with no revision.
+  let savedRevision;
+  async function tx(names, mode, fn) {
     const d = await db();
     return new Promise((resolve, reject) => {
       const t = d.transaction(names, mode);
+      const kv = t.objectStore('kv');
+      const revision = kv.get('revision');
+      const writing = mode === 'readwrite';
+      const next = writing && uid('revision');
       t.onabort = () => reject(t.error || new Error('The browser cancelled the save.'));
-      try {
-        fn(t.objectStore(names[0]), t);
-      } catch (err) {
-        t.abort();
-        throw err;
-      }
-      t.oncomplete = () => resolve();
+      t.oncomplete = () => {
+        // IndexedDB serializes transactions that write kv. A queued save
+        // must see our previous commit, but never the token of an abort.
+        if (writing) savedRevision = next;
+        resolve(revision.result);
+      };
+      if (!writing) return fn(kv, t);
+      revision.onsuccess = () => {
+        try {
+          if (revision.result !== savedRevision) throw new SaveConflict('Another tab saved a different version.');
+          fn(kv, t);
+          kv.put(next, 'revision');
+        } catch (error) {
+          t.abort();
+          reject(error);
+        }
+      };
     });
   }
 
@@ -378,6 +410,11 @@
   }
 
   function saveFailed(err) {
+    if (err instanceof SaveConflict) {
+      writesHeld = true;
+      setSaveStatus({ ok: false, reason: 'conflict', message: err.message });
+      return;
+    }
     let reason = 'error';
     if (err instanceof StorageUnavailable) reason = 'unavailable';
     else if (err && err.name === 'QuotaExceededError') reason = 'quota';
@@ -391,7 +428,9 @@
   }
 
   function resumeWrites() {
-    writesHeld = false;
+    // New/Open can replace an unreadable quilt. Only reloading can accept
+    // another tab's newer version as the starting point for edits.
+    if (status.reason !== 'conflict') writesHeld = false;
   }
 
   function write(storeNames, fn) {
@@ -421,18 +460,20 @@
     try {
       // A second tab can save while this one opens. Read one consistent version.
       let project, fabrics;
-      await tx(['kv', 'fabrics'], 'readonly', (kv, t) => {
+      const revision = await tx(['kv', 'fabrics'], 'readonly', (kv, t) => {
         project = kv.get('project');
         fabrics = t.objectStore('fabrics').getAll();
       });
-      return { ok: true, project: project.result, fabrics: fabrics.result };
+      return { ok: true, revision, project: project.result, fabrics: fabrics.result };
     } catch (error) {
       return { ok: false, error };
     }
   }
 
   let saveTimer = null;
+  let pendingLoad = null;
   function scheduleSave(reason) {
+    pendingLoad = null;
     // A completed fabric dialog or upload can be followed by a reload.
     // Start its atomic save now. Staged fabrics save with their quilt edit.
     if (reason === 'fabrics') return saveProject();
@@ -441,6 +482,7 @@
   }
 
   function saveProject(options = {}) {
+    pendingLoad = null;
     clearTimeout(saveTimer);
     saveTimer = null;
     const project = {
@@ -556,8 +598,20 @@
   }
 
   async function load() {
-    const stored = await readStored();
+    clearTimeout(saveTimer);
+    const read = readStored();
+    pendingLoad = read;
+    const stored = await read;
+    // A newer load, New, Open or edit supersedes this request.
+    if (pendingLoad !== read) return;
+    pendingLoad = null;
+    if (stored.ok) {
+      savedRevision = stored.revision;
+      dirtyFabrics.clear();
+      rewriteLibrary = false;
+    }
     if (stored.ok && stored.project === undefined) {
+      writesHeld = false;
       newProject(true);
     } else {
       const opened = stored.ok ? openStoredQuilt(stored.project, stored.fabrics) : stored;
@@ -565,7 +619,7 @@
         holdWrites(opened.error);
         openBlankQuilt(true);
       } else if (writesHeld) {
-        resumeWrites();
+        writesHeld = false;
         setSaveStatus({ ok: true });
       }
       if (opened.ok && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {

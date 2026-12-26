@@ -28,7 +28,7 @@ const groups = [
     'layout-checks',
     'store',
   ]],
-  ['browser', ['storage-status', 'export']],
+  ['browser', ['storage-status', 'print-area', 'export']],
   ['domain', [
     'edit-core',
     'patch-library',

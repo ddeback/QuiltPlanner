@@ -660,6 +660,15 @@
     return shape.points.map((p) => M.apply(m, p));
   }
 
+  // Size of one image repeat in inches, independent of the patch's scale.
+  // Legacy files can declare a zero pixel side. Use the uploader's one-pixel
+  // minimum without discarding a readable image or changing the stored file.
+  function fabricTile(piece, fabric) {
+    const w = (fabric.widthIn || 6) * (piece.fill?.zoom || 1);
+    const aspect = (fabric.imgH || 1) / (fabric.imgW || 1);
+    return { w, h: w * aspect };
+  }
+
   // Fabric pattern transform in the piece's local space. The fabric follows the piece's
   // rotation (like real cut fabric) but is not mirrored or resized when the piece is.
   function fabricMatrix(piece, shape) {
@@ -1049,6 +1058,7 @@
     pieceMatrix,
     pieceWorldPoints,
     shapeBounds,
+    fabricTile,
     fabricMatrix,
   };
 })((globalThis.Q = globalThis.Q || {}));

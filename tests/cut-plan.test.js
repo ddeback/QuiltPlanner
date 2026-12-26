@@ -214,6 +214,17 @@
     assert.equal(r.cutH, 2); assert.equal(r.odd, true); assert.equal(r.angle, 45); });
   test('cut-plan: angles no ruler carries are templates', () => {
     assert.equal(R('diamond', { w: 3, h: 5 }).kind, 'template'); assert.equal(R('parallelogram', { w: 4, h: 2, slant: 1 }).kind, 'template'); });
+  test('cut-plan: a near ruler angle must fit the actual length of the typed edge', () => {
+    const sloped = (slant, scale = 1) => R('parallelogram', { w: 3, h: 16, slant }, scale);
+    // Both edges are within ½° of 45°, but a 45° cut misses either endpoint by ¼″ horizontally.
+    const left = sloped(15.75), right = sloped(16.25);
+    assert.deepEqual([left.kind, right.kind, sloped(16).kind], ['template', 'template', 'strip']);
+    assert.ok(left.key !== right.key);
+    assert.equal(sloped(16.25, 1 / 16).kind, 'strip');
+    const dia = { w: 10, h: 17.25 };
+    assert.equal(R('diamond', dia).kind, 'template');
+    assert.equal(R('diamond', dia, 0.25).kind, 'strip');
+  });
 
   // ---------------------------------------------------------------- the diamond by side and angle, and the other new types
   const same = ({ shapeType, ...rest }) => rest;

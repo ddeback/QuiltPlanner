@@ -338,6 +338,23 @@ def panel_tab_number_to_number(run):
               focused_after_first_tab=first, focused_after_second_tab=second, quilt=quilt)
 
 
+def repeat_keyboard_edits(run):
+    start_quilt(run, "#q-snap")
+    run.page.focus("#q-snap")
+    for key in ["Home", "ArrowDown", "ArrowDown"]:
+        run.page.keyboard.press(key)
+    run.check("panel: successive snap changes keep the list focused",
+              run.js(FOCUSED_ID) == "q-snap" and run.js(QUILT)["snapStep"] == 0.25)
+    start_panel(run)
+    turn = "() => Q.store.state.pieces.find(p => p.id === 'f0').rotation"
+    before = run.js(turn)
+    run.page.focus("#s-cw90")
+    for _ in range(2):
+        run.page.keyboard.press("Enter")
+    run.check("panel: pressing Enter twice on Rotate turns the same piece twice",
+              run.js(FOCUSED_ID) == "s-cw90" and run.js(turn) == (before + 180) % 360)
+
+
 def panel_tab_number_to_list(run):
     start = start_quilt(run, "#q-grid")
     type_into(run, "#q-grid", "2")
@@ -747,6 +764,7 @@ def run(run):
     panel_space_after_slider(run)
     panel_tab_number_to_number(run)
     panel_tab_number_to_list(run)
+    repeat_keyboard_edits(run)
     panel_preset_after_number(run)
     panel_checkbox_after_number(run)
     panel_duplicate_after_place(run)

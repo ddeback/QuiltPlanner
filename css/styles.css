@@ -533,8 +533,8 @@ button, .shape-item, .fabric-item { -webkit-tap-highlight-color: transparent; to
   body { height: 100dvh; }
   input, select { font-size: 16px !important; } /* stops iOS zooming into fields */
 
-  /* top bar */
-  .topbar { height: calc(var(--top-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0 10px; gap: 4px; }
+  /* Keep More above open sheets (5) and the bottom navigation (6) in landscape. */
+  .topbar { z-index: 7; height: calc(var(--top-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0 10px; gap: 4px; }
   .brand { gap: 6px; }
   .logo svg { width: 26px; height: 26px; }
   .title-input { width: 100%; font-size: 16px; padding: 5px 6px; }
@@ -544,13 +544,15 @@ button, .shape-item, .fabric-item { -webkit-tap-highlight-color: transparent; to
   #btn-more { display: inline-grid; }
   .icon-btn { width: 40px; height: 40px; }
   .menu:not([hidden]) {
-    display: flex; flex-direction: column; position: fixed; z-index: 40;
+    display: flex; flex-direction: column; position: fixed;
     top: calc(var(--top-h) + env(safe-area-inset-top) - 4px); right: 8px; min-width: 220px; padding: 6px;
+    max-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 4px);
+    overflow-y: auto; overscroll-behavior: contain;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg);
     animation: pop .14s ease-out;
   }
   .menu button {
-    display: flex; align-items: center; gap: 12px; padding: 12px; border: 0; background: none;
+    display: flex; flex: none; align-items: center; gap: 12px; padding: 12px; border: 0; background: none;
     border-radius: 9px; font-size: 15px; text-align: left; cursor: pointer;
   }
   .menu button:active { background: #efece7; }
@@ -1098,6 +1100,13 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area h1 { font: 600 18pt var(--font); margin: 0 0 2pt; }
   #print-area p { font: 10pt var(--font); color: #555; margin: 0 0 10pt; }
   #print-area img { max-width: 100%; max-height: 92vh; object-fit: contain; }
+
+  /* Share the printable height with the caption, including wrapped titles. */
+  #print-area.picture-print { display: flex !important; flex-direction: column; height: 99vh; }
+  #print-area.picture-print h1 { overflow-wrap: anywhere; }
+  #print-area.picture-print :is(img, canvas) {
+    flex: 1; width: 100%; min-height: 0; max-height: none; object-fit: contain;
+  }
 
   /* Cutting guide on paper: overrides picture-print rules with flat descendant selectors (no CSS nesting). */
   #print-area.cutting-guide {

@@ -78,6 +78,43 @@
     assert.ok(!html(wider).includes('Join pieces end to end'));
   });
 
+  test('assembly: only the sashing rows actually pieced from shorter cuts get joining instructions', () => {
+    const file = JSON.parse(Q.store.exportProjectFile(sash(sampler(), false)));
+    file.fabrics.push({ id: 'birds', name: 'Birds', kind: 'image', directional: true, widthIn: 6,
+      imgW: 1, imgH: 1, dataUrl: 'data:image/png;base64,AAAA' });
+    const { own } = file.layout.centre.grids[0].sashing;
+    for (const key of ['a:r0', 'a:r1']) Object.assign(own[key], { fabricId: 'birds', fill: { rotation: 90 } });
+    const along = fx.viewFile(file);
+    const guide = Q.cuttingPage.build(along);
+    const [strip] = guide.fabrics.find((f) => f.fabricId === 'birds').rows;
+    assert.deepEqual([strip.recipe.cutW, strip.recipe.cutH, strip.join], [2.5, 40.5, null]);
+    assert.ok(!html(along, guide).includes('Join pieces end to end'));
+    assert.ok(!html(along).includes('Join pieces end to end'));
+
+    file.quilt.fabricWidth = 42;
+    file.fabrics.push({ ...fx.fabric('Print', 'fq'), boughtAs: 'fatQuarter' });
+    own['a:r1'].fabricId = 'fq';
+    const mixed = fx.viewFile(file), cuts = Q.cuttingPage.build(mixed);
+    const quarter = cuts.fabrics.find((f) => f.fabricId === 'fq');
+    assert.equal(quarter.rows[0].join.pieces, 3);
+    assert.deepEqual(build(mixed, cuts).grid.sashing.joins.map((j) => [j.labels, j.ref]), [[['Sashing 2'], quarter.letter + '1']]);
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(cuts, mixed, () => '', { print });
+      assert.ok(page.includes('Sashing 2 · ' + quarter.letter + '1') && page.includes('40½″ length exceeds the 20″ fabric width'));
+      assert.ok(page.includes('Join pieces end to end'));
+    }
+    assert.ok(html(mixed).includes('40½″ length exceeds the 20″ fabric width'));
+  });
+
+  test('assembly: a single block column has full-width sashing even with cornerstones enabled', () => {
+    const block = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((b) => b.slug === 'sawtooth-star'));
+    const column = fx.applyBlockEdit(block, Q.blocks.changeBlocks(block, block.layout.centre.grids[0].id,
+      { across: 1, down: 3 }, Q.store.uid));
+    const state = add(column, Q.borders.addSashing, { width: 2, cornerstones: true, fabricId: cloth(column, 'Cream') });
+    assert.equal(build(state).grid.sashing.cornerstones, 0);
+    assert.ok(html(state).includes('Use one continuous strip'));
+  });
+
   test('assembly: all 175 centre patches sit beside their row text and omit the four sampler borders', () => {
     const state = border(sash(sampler(), true)), guide = Q.cuttingPage.build(state);
     for (const print of [false, true]) {
@@ -202,6 +239,20 @@
     assert.ok(!mitres.includes('left and right strips first'));
   });
 
+  test('assembly: a temporary join keeps the cutting list block numbers when an unused default drops out', () => {
+    const state = sampler(), [first, second] = state.blocks;
+    first.name = second.name = 'Star';
+    const unused = { ...first, id: 'unused', name: 'Default' };
+    state.blocks.unshift(unused);
+    const grid = state.layout.centre.grids.find((g) => g.block === first.id);
+    grid.block = unused.id;
+    grid.cells[0].block = first.id;
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(state)));
+    const guide = Q.cuttingPage.build(reopened);
+    const text = html(reopened, guide);
+    assert.ok(text.includes('Star (#2)') && text.includes('Star (#3)') && !text.includes('Star (#1)'));
+  });
+
   test('assembly: disambiguate duplicate names in definition order and escape block and fabric names', () => {
     const state = sampler();
     state.blocks[1].name = state.blocks[4].name = 'A <b>&';
@@ -287,6 +338,7 @@
       for (const word of ['67½″ × 67½″ from listed cuts', '14″ × 14″ unfinished', '68″ × 14″ unfinished', '68″ × 68″ unfinished'])
         assert.ok(page.includes(word), word);
       assert.ok(!page.includes('Block rows should measure 65″'));
+      assert.ok(!page.includes('trim to 1.575″ before sewing'), 'verified untrimmed cuts set the block size');
     }
     const fabricId = guide.fabrics[0].fabricId;
     const bound = { ...state, quilt: { ...state.quilt, fabricWidth: 41, bindingFabricId: fabricId } };

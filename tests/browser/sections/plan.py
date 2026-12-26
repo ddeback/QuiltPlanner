@@ -17,6 +17,26 @@ def run(run):
                   const entry = {width: 48, height: 48, state: {...s, pieces: [...s.pieces, {shapeId: null}]}};
                   return String(Q.blockPicker.picture(entry, 'incomplete')).split('<path ').length === 180;
               }"""))
+    open_library(run)
+    run.click("#bl-draft")
+    page.select_option("#draft-source", label="Ohio Star · 12″")
+    page.select_option("#draft-action", "replace")
+    run.click("#draft-apply")
+    run.check("plan: an untouched Ohio Star keeps the original definition and placement IDs",
+              "Paint a different arrangement" in page.inner_text("#draft-status") and run.js(FILE) == original)
+    page.select_option("#draft-first", label="Mustard")
+    run.click("#draft-board [data-cell='0']")
+    run.click("#draft-apply")
+    run.check("plan: one fabric edit affects both linked stars without replacing their patch IDs",
+              run.js(LAYOUT) == [179, 7, 9, True] and run.js("""raw => {
+                const s = Q.store.state, before = JSON.parse(raw);
+                const id = before.blocks.find(b => b.name === 'Ohio Star').id;
+                const fabric = s.fabrics.find(f => f.name === 'Mustard').id;
+                return s.pieces.filter(p => p.block?.id === id && p.fabricId === fabric).length === 2 &&
+                  JSON.stringify(s.order) === JSON.stringify(before.order);
+              }""", original))
+    run.click("#btn-undo")
+    run.check("plan: one undo restores the exact linked sampler", run.js(FILE) == original)
     run.click("#q-arrange")
     first = page.locator("#plan-view [data-cell='0']")
     first.press("Enter")
@@ -25,6 +45,8 @@ def run(run):
     run.check("plan: arrow keys and Enter exchange two cells in preview only",
               "Sawtooth Star" in first.get_attribute("aria-label") and run.js(FILE) == original)
     run.click("#plan-apply")
+    run.check("plan: apply reveals the quilt and returns focus to the tool or canvas",
+              run.js("() => !document.body.dataset.sheet && document.activeElement.matches('.quilt-canvas, #q-arrange')"))
     run.close_sheet()
     run.check("plan: apply preserves the sampler and all nine links",
               run.js(LAYOUT) == [179, 7, 9, True] and run.js(FILE) != original)

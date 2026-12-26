@@ -25,7 +25,7 @@
       ${Q.layoutDialog.fabricField(state, 'target-sash', 'New sashing')}
       ${Q.layoutDialog.fabricField(state, 'target-border', 'New border')}
       <p class="hint" id="target-summary"></p>`;
-    const { set, view } = Q.layoutDialog.open('Find a finished size', controls, 'Apply size', () => Q.editor.fit());
+    const { set, view } = Q.layoutDialog.open('Find a finished size', controls, 'Apply size');
     const fit = $('fit'), sash = $('sash'), border = $('border');
     const compare = Q.layoutDialog.compare(state);
     let choices;

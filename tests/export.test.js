@@ -33,6 +33,19 @@
   const hexBytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (h) => parseInt(h, 16));
   const hexOf = (ascii) => [...ascii].map((c) => c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('');
 
+  test('pdf: the caption stays with the quilt that started the export', async () => {
+    const original = Q.store.state.name;
+    try {
+      Q.store.state.name = 'Ohio Star';
+      const pending = buildPdf({ dpi: 15 });
+      Q.store.state.name = 'A later quilt';
+      const bytes = new Uint8Array(await (await pending).arrayBuffer());
+      assert.equal(titleHex(byteString(bytes)), hexOf('Ohio Star'));
+    } finally {
+      Q.store.state.name = original;
+    }
+  });
+
   test('pdf: the file starts with the binary comment bytes', async () => {
     const bytes = await pdfBytesNamed('Baby quilt');
     assert.deepEqual(

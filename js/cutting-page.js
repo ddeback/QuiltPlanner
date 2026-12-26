@@ -48,21 +48,10 @@
     kind, level, pieceIds: rows.flatMap((r) => r.pieceIds), fabricIds: [...new Set(rows.map((r) => r.fabricId))], text,
   });
 
-  // Rows by fabric id, in the order their fabrics first come.
-  function rowsByFabric(rows) {
-    const groups = new Map();
-    for (const row of rows) {
-      if (groups.has(row.fabricId)) groups.get(row.fabricId).push(row);
-      else groups.set(row.fabricId, [row]);
-    }
-    return groups;
-  }
-
-
   // One warning per fabric with a piece too big for the unit it is bought in. The name and unit come from the fabric,
   // since a fallen-back row is planned by the yard and no longer says which unit it missed.
   function unitMissChecks(missed, fabrics) {
-    return [...rowsByFabric(missed)].map(([fabricId, rows]) => {
+    return [...Q.yardage.rowsByFabric(missed)].map(([fabricId, rows]) => {
       const fabric = fabrics.get(fabricId), n = rowPieces(rows), words = UNIT_WORDS[Q.yardage.unitFor(fabric)];
       return rowCheck('unitMiss', 'warn', rows, plural(n, 'piece') + ' of ' + fabric.name + (n === 1 ? ' is' : ' are') +
         ' too big for ' + words.withArticle + ', so ' + fabric.name + ' is counted by the yard');
@@ -123,10 +112,7 @@
   // a fabric's rows together, so its order stands. The binding then joins the fabric chosen for it (withBinding).
   function planFabrics(state, settings, rows, measured) {
     const fabrics = fabricsById(state);
-    const groups = [...rowsByFabric(rows)].map(([fabricId, fabricRows]) => {
-      const fabric = fabrics.get(fabricId);
-      return Q.yardage.planFabric(fabricRows, settings, Q.yardage.unitFor(fabric), { directional: Boolean(fabric && fabric.directional) });
-    });
+    const groups = Q.yardage.planGroups(rows, settings, fabrics);
     return withBinding(groups, state, settings, fabrics, measured).flat();
   }
 
@@ -231,6 +217,9 @@
     // moves a tick (Call C-4).
     const keyFor = rowKeyGiver(settings);
     const withTick = (row) => {
+      // The guide, the block preview and saved progress must all agree on
+      // whether a rounded rectangle is used whole or trimmed to the design.
+      if (measured && row.recipe?.kind === 'rect') row.asCut = true;
       const key = keyFor(row);
       return { ...row, key, tick: tickOf(state.quilt, key, tickCount(row)) };
     };
@@ -345,13 +334,14 @@
 
   // The key a row's tick is saved under, before build tells apart rows that share one: opaque text under 200 characters
   // naming the fabric, the cut, the hand its pieces are cut in and the seam allowance; for the binding row its fabric,
-  // its strip width (or bias square size + strip width) and the seam allowance.
+  // both dimensions of the strip (or the bias square size and strip width) and the seam allowance.
+  // The usable strip length can come from a precut instead of the quilt's width setting.
   function rowKey(row, settings) {
     const fabric = row.fabricId === null ? '' : row.fabricId;
-    const bindingParts = row.bindingGrain === 'bias'
-      ? ['binding', 'bias', keySize(row.squareSide || row.stripHeight), keySize(row.bindingStrip || settings.bindingStrip)]
-      : ['binding', keySize(row.stripHeight)];
-    const cut = isBindingRow(row) ? bindingParts : [...recipeKeyParts(row.recipe), row.hand ? 'mirrored' : 'plain'];
+    const cut = !isBindingRow(row) ? [...recipeKeyParts(row.recipe), row.hand ? 'mirrored' : 'plain']
+      : row.bindingGrain === 'bias' ? ['binding', 'bias', keySize(row.squareSide), keySize(row.bindingStrip)]
+      : ['binding', keySize(row.stripHeight), keySize(row.width)];
+    if (row.recipe?.trimTo && !row.asCut) cut.push('trim', row.recipe.trimTo.map(keySize).join('x'));
     return [fabric, ...cut, keySize(settings.seam)].join(KEY_SEPARATOR);
   }
 

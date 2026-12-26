@@ -71,10 +71,6 @@
     assert.ok(html.includes('&lt;b&gt;Cream&lt;/b&gt;')); assert.ok(!html.includes('<b>Cream</b>')); assert.ok(html.includes('&lt;i&gt;Q&lt;/i&gt;'));
     for (const s of ['¼ yd', '7″', 'NEEDED', 'HAVE', 'For top fabrics by the yard, NEEDED adds 10% or 2″, whichever is greater, and rounds up in ⅛ yd steps.', '22 squares, cut 3½″ (finish 3″)',
       'Cut sizes include a ¼″ seam allowance. Amounts assume 40″ of usable fabric width.', 'mini-swatch empty']) assert.ok(html.includes(s), s); });   // Navy: 7 + 2 = 9; ÷ 36 = ¼ yd
-  test('guide: print fills and clears the print area', () => { const area = document.createElement('div'), style = document.createElement('style');
-    CG.fillPrintArea(area, style, '<h1>Guide</h1>');
-    assert.ok(area.classList.contains('cutting-guide')); assert.equal(area.innerHTML, '<h1>Guide</h1>'); assert.equal(style.textContent, '@page { size: portrait; margin: 12mm; }');
-    CG.clearPrintArea(area); assert.equal(area.innerHTML, ''); assert.ok(!area.classList.contains('cutting-guide')); });
   test('guide: the picture is small enough for a queen-size quilt', () => {
     assert.equal(CG.pictureDpi(36, 36), 33); assert.equal(CG.pictureDpi(120, 120), 10); assert.equal(CG.pictureDpi(6, 6), 100); assert.equal(CG.pictureDpi(400, 20), 10); });
   test('guide: save notices and selection changes do not re-render the page', () => {
@@ -174,7 +170,59 @@
     assert.deepEqual(one(fx.shape('rectangle', { w: 78.5, h: 1.5 }), 1, {}, { seamAllowance: 0.5 }), { main: '1 rectangle, cut 79½″ × 2½″ (finish 78½″ × 1½″), joined',
       detail: '3 strips 2½″ × width of fabric; for each piece, cut 3 pieces 27¼″ and sew them end to end with straight seams, then trim to 79½″' });
     assert.equal(one(fx.shape('hst', { size: 42 }), 2).detail, 'Too big for the fabric width: work this one out by hand. The amount allows 85¾″ of length.');
-    assert.equal(one(fx.shape('square', { size: 3.9 }), 1).main, '1 square, cut 4½″ (finish about 3⅞″) — odd size: the exact cut, about 4⅜″, is not a ruler size'); });
+    assert.equal(one(fx.shape('square', { size: 3.9 }), 1).main, '1 square, cut 4½″, trim to 4.4″ before sewing (finish 3.9″)'); });
+
+  test('guide: a full precut that needs trimming is never described as ready to sew', () => {
+    for (const [boughtAs, size, target, stock] of [
+      ['charm', 4.41, '4.91″', '1 charm square'], ['layerCake', 9.46, '9.96″', '1 layer cake square'],
+    ]) {
+      const shape = fx.shape('square', { size });
+      const state = fx.state({ fabrics: [{ ...fx.fabric('Blue', 'A'), boughtAs }],
+        shapes: [shape], pieces: [fx.at(shape, 0, 0, { fabricId: 'A' })] });
+      const guide = CP.build(state);
+      assert.equal(CP.rowText(guide.fabrics[0].rows[0], guide.settings).detail, 'use ' + stock);
+      for (const print of [false, true]) {
+        const page = CP.guideHtml(guide, state, realSwatch, { print });
+        assert.ok(page.includes('trim to ' + target + ' before sewing'));
+        assert.ok(page.includes('use ' + stock) && !page.includes('use ' + stock + ' as it is'));
+      }
+    }
+  });
+
+  test('guide: changing a trimmed patch into a verified full repeat retires its tick and updates the inspector', () => {
+    const size = 4.41, shape = fx.shape('square', { size });
+    const first = fx.at(shape, 0, 0, { fabricId: 'A' });
+    const state = fx.state({ quilt: { width: 2 * size, height: 2 * size }, shapes: [shape], pieces: [first],
+      fabrics: [{ ...fx.fabric('Blue', 'A'), boughtAs: 'charm' }, fx.fabric('White', 'B')] });
+    const trimmed = CP.build(state).fabrics[0].rows[0];
+    assert.ok(CP.cutLine(state, [first]).includes('trim to 4.91″'));
+    state.quilt.cutDone = { [trimmed.key]: 1 };
+    assert.ok(CP.build(state).fabrics[0].rows[0].tick.ticked);
+    for (const [x, y] of [[size, 0], [0, size], [size, size]]) state.pieces.push(fx.at(shape, x, y, { fabricId: 'B' }));
+    const guide = CP.build(state), whole = guide.fabrics.find((f) => f.fabricId === 'A').rows[0];
+    assert.ok(!whole.tick.ticked && whole.key !== trimmed.key);
+    assert.equal(CP.rowKey(whole, guide.settings), whole.key);
+    assert.deepEqual(CP.rowText(whole, guide.settings),
+      { main: '1 square, cut 5″ (finish 4½″)', detail: 'use 1 charm square as it is' });
+    assert.equal(CP.cutLine(state, [first]), 'Cut 5″ square. Use as cut. It finishes 4½″.');
+  });
+
+  test('guide: loose and linked Sawtooth Stars give the same square trim targets after resizing', () => {
+    const loose = fx.viewFile(Q.sampleQuiltFiles.files['sawtooth-star']);
+    const block = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((b) => b.slug === 'sawtooth-star'));
+    const linked = fx.applyBlockEdit(block, Q.blocks.changeBlocks(block, block.layout.centre.grids[0].id,
+      { across: 3, down: 3 }, Q.store.uid));
+    for (const base of [loose, linked]) {
+      const state = Q.editCore.preview(base, Q.resizeDesign.resize(base, 36.5));
+      const guide = CP.build(state);
+      for (const print of [false, true]) {
+        const page = CP.guideHtml(guide, state, realSwatch, { print });
+        // Three blocks span the quilt. Each has ¼, ½ and ¼ of a block across.
+        assert.ok(page.includes('36 squares, cut 3⅝″, trim to 3.5417″ before sewing'));
+        assert.ok(page.includes('9 squares, cut 6⅝″, trim to 6.5833″ before sewing'));
+      }
+    }
+  });
   test('guide: only the second hand of a template is reversed', () => { const a = fx.shape('rightTriangle', { w: 4, h: 3 });
     const st = fx.state({ shapes: [a], fabrics: [fx.fabric('Navy', 'A')], pieces: [fx.piece(a, { fabricId: 'A' }), fx.piece(a, { fabricId: 'A', flipX: -1 })] });
     const g = CP.build(st), mains = g.fabrics[0].rows.map((r) => CP.rowText(r, g.settings).main);
@@ -297,10 +345,10 @@
   test('panel cut line: a rectangle keeps the cut\'s order', () => {
     assert.equal(lineOf(fx.shape('rectangle', { w: 6, h: 3 })), 'Cut 6½″ × 3½″. It finishes 6″ × 3″ once the ¼″ seams are sewn.');
     assert.equal(lineOf(fx.shape('rectangle', { w: 3, h: 6 })), 'Cut 6½″ × 3½″. It finishes 6″ × 3″ once the ¼″ seams are sewn.'); });
-  test('panel cut line: an odd square makes no finished claim', () => {
-    assert.equal(lineOf(fx.shape('square', { size: 3.03 })), 'Cut 3⅝″ square. Odd size: it is drawn about 3″ and finishes a little larger than drawn.'); });
-  test('panel cut line: an odd rectangle', () => {
-    assert.equal(lineOf(fx.shape('rectangle', { w: 6.01, h: 3 })), 'Cut 6⅝″ × 3½″. Odd size: it is drawn about 6″ × 3″ and finishes a little larger than drawn.'); });
+  test('panel cut line: a rounded rectangle or square gives the design trim target', () => {
+    assert.equal(lineOf(fx.shape('square', { size: 3.03 })), 'Cut 3⅝″ square. To match the design, trim to 3.53″ before sewing.');
+    assert.equal(lineOf(fx.shape('rectangle', { w: 6.01, h: 3 })), 'Cut 6⅝″ × 3½″. To match the design, trim to 6.51″ × 3½″ before sewing.');
+  });
   test('panel cut line: a half-square triangle', () => {
     assert.equal(lineOf(fx.shape('hst', { size: 3 })),
       'Cut 3⅞″ square, once on the diagonal: 2 triangles. Each finishes 3″ on the short sides once the ¼″ seams are sewn.'); });
@@ -614,7 +662,10 @@
         + '<button id="cutting-templates" hidden></button><button id="cutting-print"></button><div id="cutting-page"></div></dialog><div id="print-area"></div><style id="print-page-style"></style>';
     }
     document.body.append(dialogPage);
-    if (firstUse) CG.init({ select: () => {}, swatchStyle: () => '' });
+    if (firstUse) {
+      CG.init({ select: () => {}, swatchStyle: () => '' });
+      Q.printArea.init(CG.preparePrint);
+    }
     return dialogPage;
   }
   // Opens the dialog on a 40″ width, types into the focused box and fires beforeprint as Ctrl+P does (no change event);
@@ -1146,6 +1197,30 @@
     assert.deepEqual([once.querySelector('input').checked, textOf(once.querySelector('.cg-detail')).endsWith('(count changed: was 1)')], [false, true]);
     assert.ok(CP.build(st({ bindingStripWidth: 2.25 })).fabrics[0].rows[1].key !== binding.key, 'the strip width');
     assert.ok(CP.build(st({ seamAllowance: 0.5 })).fabrics[0].rows[1].key !== binding.key, 'the seam');
+  });
+  test('ticks: five straight binding strips of a different length need a new mark', () => {
+    const state = fx.sampleFile('pinwheel');
+    state.quilt.bindingFabricId = state.fabrics[0].id;
+    const guide = CP.build(state), [first] = bindingRows(guide);
+    assert.deepEqual([first.strips, first.width], [5, 40]);
+    state.quilt.cutDone = CP.cutDoneAfter(state, guide, { key: first.key, count: 5 }).cutDone;
+    const wider = Q.editCore.preview(state, Q.resizeDesign.resize(state, 55));
+    wider.quilt.fabricWidth = 50;
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(wider)));
+    const [next] = bindingRows(CP.build(reopened));
+    assert.deepEqual([next.strips, next.width, next.tick.ticked], [5, 50, false]);
+    const restored = Q.editCore.preview(reopened, Q.resizeDesign.resize(reopened, 40));
+    restored.quilt.fabricWidth = 40;
+    assert.ok(bindingRows(CP.build(restored))[0].tick.ticked, 'the original length is still marked');
+  });
+  test('ticks: a fat-quarter binding keeps the same usable length when yardage width changes', () => {
+    const state = fx.sampleFile('pinwheel');
+    state.quilt.bindingFabricId = state.fabrics[0].id;
+    state.fabrics[0].boughtAs = 'fatQuarter';
+    const [first] = bindingRows(CP.build(state));
+    state.quilt.fabricWidth = 50;
+    const [next] = bindingRows(CP.build(state));
+    assert.deepEqual([first.width, next.width, next.key], [20, 20, first.key]);
   });
   test('ticks: the progress line counts ticked rows', () => {
     assert.deepEqual(progressOf(pageOf(navyQuilt())), ['0 of 1 row cut', []]);
@@ -2992,14 +3067,28 @@
     window.dispatchEvent(new Event('afterprint'));
     assert.equal(area.innerHTML, ''); assert.deepEqual(printKinds(area), []);
   }));
-  test('guide: fillPrintArea leaves only the kind of print it is given', () => {
-    const area = document.createElement('div'), style = document.createElement('style');
-    CG.fillPrintArea(area, style, '<p>guide</p>');
-    assert.deepEqual(printKinds(area), ['cutting-guide']);
-    CG.fillPrintArea(area, style, '<p>templates</p>', 'templates');
-    assert.deepEqual(printKinds(area), ['templates']);
-    CG.clearPrintArea(area);
-    assert.deepEqual([area.innerHTML, printKinds(area)], ['', []]);
+  test('print area: changing print kind releases any old picture and resets page orientation', () => {
+    const page = attachDialogPage(), area = page.querySelector('#print-area'), style = page.querySelector('#print-page-style');
+    let released = 0;
+    try {
+      Q.printArea.show('picture-print', document.createElement('canvas'), { landscape: true, cleanup: () => released++ });
+      window.dispatchEvent(new Event('beforeprint'));
+      assert.ok(area.querySelector('canvas') && style.textContent.includes('landscape'));
+      Q.printArea.show('templates', '<p>templates</p>');
+      assert.equal(released, 1);
+      assert.equal(area.classList.contains('picture-print'), false);
+      assert.deepEqual(printKinds(area), ['templates']);
+      assert.ok(style.textContent.includes('portrait'));
+      Q.printArea.show('cutting-guide', '<h1>Guide</h1>');
+      assert.equal(area.innerHTML, '<h1>Guide</h1>');
+      assert.equal(style.textContent, '@page { size: portrait; margin: 12mm; }');
+      assert.deepEqual(printKinds(area), ['cutting-guide']);
+      window.dispatchEvent(new Event('afterprint'));
+      assert.deepEqual([area.innerHTML, printKinds(area), style.textContent, released], ['', [], '', 1]);
+    } finally {
+      Q.printArea.clear();
+      page.remove();
+    }
   });
   // The quilt changes between openings; each opening draws the page, which shows or hides the button. Hexagons first, so the
   // button the markup starts hidden has been shown before it is asked to hide.

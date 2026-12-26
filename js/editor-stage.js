@@ -175,16 +175,14 @@
     if (!fabric) return { fill: shownColour(EMPTY_FILL), pattern: null };
     if (fabric.kind === 'color') return { fill: shownColour(fabric.color), pattern: null };
     const asset = Q.store.fabricAsset(fabric);
-    const zoom = (piece.fill && piece.fill.zoom) || 1;
-    const tw = fmt4((fabric.widthIn || 6) * zoom);
-    const th = fmt4(((fabric.widthIn || 6) * zoom) * (fabric.imgH / fabric.imgW));
+    const { w, h } = Q.geo.fabricTile(piece, fabric);
     const pid = 'pf-' + piece.id;
     return {
       fill: `url(#${pid})`,
       pattern: {
         pid,
-        w: String(tw),
-        h: String(th),
+        w: String(fmt4(w) || w),
+        h: String(fmt4(h) || h),
         transform: Q.M.toSvg(Q.geo.fabricMatrix(piece, shape)),
         href: fabric.dataUrl && asset ? asset.url : '',
         grey: valueView,

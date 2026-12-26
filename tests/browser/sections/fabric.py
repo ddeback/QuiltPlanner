@@ -8,8 +8,8 @@ import base64
 
 from common import SHEET_SETTLED
 from guide import GUIDE_CLOSED
-from page_state import (CAN_UNDO, CLEAR_TOAST, LOCKED_IS, NOTHING_FOCUSED, SELECTION_SIZE_IS, SET_SELECTION,
-                        TOAST_IS)
+from page_state import (CAN_UNDO, CLEAR_TOAST, FINISH_READ, HOLD_READ, LOCKED_IS, NOTHING_FOCUSED,
+                        SELECTION_SIZE_IS, SET_SELECTION, TOAST_IS, TWO_FRAMES)
 from sections.editing import PIECES, check_one_undo, press
 from sections.shapes import CLOSE_HANDLED, IS_SHOWN, NOTE_CLOSE
 
@@ -179,6 +179,10 @@ def fabric_click(run):
     enter_on_fabric(run, RED)
     check_looks(run, "fabric: Enter on a fabric gives the selected piece that fabric and keeps its print placement", start, looks,
                 {"f0": ["red", {"zoom": 2, "rotation": 30, "offsetX": 1, "offsetY": -1}]})
+    start, looks = start_fabric(run, ["f2"])
+    fabric_item(run, RED).focus()
+    press(run, "Space")
+    check_looks(run, "fabric: Space applies a focused fabric without panning the canvas", start, looks, {"f2": ["red", {}]})
     start, _ = start_fabric(run, [])
     click_fabric(run, RED)
     check_refused(run, "fabric: clicking a fabric with nothing selected shows today's toast and changes nothing", start, SELECT_TOAST)
@@ -223,6 +227,42 @@ def fabric_added_to_selection(run):
     photo = base64.b64decode(run.js(PHOTO))
     run.page.set_input_files("#fabric-input", files=[{"name": "Blue_print.png", "mimeType": "image/png", "buffer": photo}])
     check_two_undo_steps(run, "fabric: one photo added with pieces selected goes on them", start, looks, "Blue print")
+
+
+def delayed_photos(run):
+    """Release the upload's decode after the selection or the whole project has changed."""
+    def hold_photo():
+        run.js(HOLD_READ, "decode")
+        run.page.set_input_files("#fabric-input", {"name": "Late.png", "mimeType": "image/png",
+                                                    "buffer": base64.b64decode(run.js(PHOTO))})
+
+    _, original = start_fabric(run, ["f2"])
+    hold_photo()
+    run.js(SET_SELECTION, ["f3"])
+    run.js(FINISH_READ, False)
+    run.js(TWO_FRAMES)
+    run.check("fabric: a late photo stays in the library without recolouring a changed selection",
+              run.js(LOOKS) == original and run.js("() => Q.store.state.fabrics.at(-1).name") == "Late"
+              and run.js("() => [...Q.editor.selection]") == ["f3"])
+    hold_photo()
+    count = run.js("() => Q.store.state.fabrics.length")
+    run.js(CLEAR_TOAST)
+    run.page.set_input_files("#open-input", {"name": "bad.quilt", "mimeType": "application/json", "buffer": b"{"})
+    run.page.wait_for_selector("#toast.show")
+    run.js(FINISH_READ, False)
+    run.js(TWO_FRAMES)
+    run.check("fabric: a rejected quilt file leaves the upload in the current project",
+              run.js("() => Q.store.state.fabrics.length") == count + 1)
+    for fail in (False, True):
+        hold_photo()
+        # Reopen a project with exactly the same piece IDs and selection.
+        start_fabric(run, ["f3"])
+        before = run.js("() => Q.store.exportProjectFile()")
+        run.js(FINISH_READ, fail)
+        run.js(TWO_FRAMES)
+        outcome = "decode error" if fail else "photo"
+        run.check(f"fabric: a late {outcome} cannot affect a different quilt with the same IDs",
+                  run.js("() => Q.store.exportProjectFile()") == before and not run.js(CAN_UNDO) and not run.toast())
 
 
 # Moves a print slider in the panel and lets go, as a quilter does: one input event, then one change event.
@@ -551,6 +591,7 @@ def run(run):
     fabric_panel(run)
     fabric_drop(run)
     fabric_added_to_selection(run)
+    delayed_photos(run)
     fabric_no_change(run)
     fabric_locked(run)
     fabric_locked_undo(run)

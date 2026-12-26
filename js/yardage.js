@@ -171,6 +171,24 @@
     return planned.length && SHARING_UNITS.includes(planned[0].unit) ? shareStrips(planned) : planned;
   }
 
+  // Keep every fabric together in first-use order. A single cut that cannot
+  // fit a precut changes the unit for every other row of that fabric.
+  function rowsByFabric(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      if (!groups.has(row.fabricId)) groups.set(row.fabricId, []);
+      groups.get(row.fabricId).push(row);
+    }
+    return groups;
+  }
+
+  function planGroups(rows, settings, fabrics) {
+    return [...rowsByFabric(rows)].map(([id, cuts]) => {
+      const fabric = fabrics.get(id);
+      return planFabric(cuts, settings, unitFor(fabric), { directional: Boolean(fabric?.directional) });
+    });
+  }
+
   // ---------------------------------------------------------------- strip sharing
   // Only squares and rectangles, and squares cut into triangles, give or take; a joined row, a row too big and the
   // binding never do.
@@ -484,17 +502,10 @@
     return ownSquares > amount.value;
   }
 
-  // Rows arrive grouped by fabric (Q.cutPlan.rows sorts them), so consecutive rows of one fabric make one entry.
   function fabricAmounts(plannedRows, settings) {
-    const groups = [];
-    for (const r of plannedRows) {
-      const last = groups[groups.length - 1];
-      if (last && last.fabricId === r.fabricId) last.rows.push(r);
-      else groups.push({ fabricId: r.fabricId, rows: [r] });
-    }
-    return groups.map((g) => {
-      const amount = amountFor(g.rows, settings);
-      return { ...g, amount, sharesPrecuts: sharesPrecuts(g.rows, amount) };
+    return [...rowsByFabric(plannedRows)].map(([fabricId, rows]) => {
+      const amount = amountFor(rows, settings);
+      return { fabricId, rows, amount, sharesPrecuts: sharesPrecuts(rows, amount) };
     });
   }
 
@@ -686,5 +697,5 @@
     };
   }
 
-  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, yardPurchase, quiltBox, backingOptions, biasSquareYield, biasBinding, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
+  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, rowsByFabric, planGroups, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, yardPurchase, quiltBox, backingOptions, biasSquareYield, biasBinding, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
 })((globalThis.Q = globalThis.Q || {}));

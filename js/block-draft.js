@@ -4,6 +4,8 @@
   'use strict';
 
   const MAX_ACROSS = 12;
+  // Half a unit in the fourth decimal place, allowing for float error.
+  const POSITION_TOLERANCE = 0.000051;
   const turns = [0, 90, 180, 270];
   const types = ['square', 'hst', 'qst'];
   const { min, max } = Q.editCore.CANVAS_SIDE;
@@ -61,7 +63,7 @@
     return flipY === -1 ? 270 : 0;
   }
 
-  function entry({ name, size, across, cells, fabrics }) {
+  function build({ name, size, across, cells, fabrics }) {
     if (typeof name !== 'string' || !Q.blockMath.isBlockName(name.trim()))
       throw new Error('Give the block a name of 1 to ' + Q.blockMath.LIMITS.nameLength + ' characters.');
     if (!Number.isFinite(size) || size < min || size > max)
@@ -95,15 +97,20 @@
         });
       }
     }
-    const library = [...shapes.values()], view = Q.layout.view(tree, library);
-    const state = { ...tree, shapes: library, pieces: view.pieces, fabrics, quilt: { width: size, height: size } };
-    return Q.blockLibrary.fromSelection(state, tree.order, name.trim());
+    return { ...tree, shapes: [...shapes.values()], name: name.trim(), fabrics, quilt: { width: size, height: size } };
   }
+
+  function asEntry(draft) {
+    const { pieces } = Q.layout.view(draft, draft.shapes);
+    return Q.blockLibrary.fromSelection({ ...draft, pieces }, draft.order, draft.name);
+  }
+
+  const entry = (input) => asEntry(build(input));
 
   // Read the visible geometry, independent of part ids, drawing order between
   // units or library shape names. A complete unit uses every expected pose
   // once. For an hourglass the two pairs must each use opposite edges.
-  function readUnit(group, side) {
+  function readUnit(group, side, ordered) {
     const [first] = group;
     if (!first) return null;
     const { type, rotation } = first, primary = first.part.fabricId;
@@ -118,8 +125,9 @@
       // A quarter of an odd number of eighths lies exactly halfway between
       // the two four-place positions the linked definition can store.
       if (!found || found.part.fabricId !== patch.fabricId ||
-          Math.abs(found.x - patch.x) * side > 0.000051 || Math.abs(found.y - patch.y) * side > 0.000051) return null;
+          Math.abs(found.x - patch.x) * side > POSITION_TOLERANCE || Math.abs(found.y - patch.y) * side > POSITION_TOLERANCE) return null;
       const { flipX = 1, flipY = 1, fill = {} } = found.part;
+      ordered.push(found.part);
       placements.push({ flipX, flipY, fill });
     }
     if (placements.some((p) => p.flipX !== 1 || p.flipY !== 1 || Object.keys(p.fill).length))
@@ -127,7 +135,7 @@
     return unit;
   }
 
-  function read(definition, shapes) {
+  function decode(definition, shapes) {
     if (!definition?.parts?.length || definition.parts.length > 4 * MAX_ACROSS ** 2 || !Array.isArray(shapes) ||
         !Number.isFinite(definition.width) || !Number.isFinite(definition.height) ||
         Math.abs(definition.width - definition.height) > 1e-9)
@@ -154,9 +162,46 @@
       const col = Math.floor(x), row = Math.floor(y);
       groups[row * across + col].push({ type, rotation, x: x - col, y: y - row, part });
     }
-    const cells = groups.map((group) => readUnit(group, side));
-    return cells.every(Boolean) ? { size, across, cells } : null;
+    const ordered = [], cells = groups.map((group) => readUnit(group, side, ordered));
+    return cells.every(Boolean) ? { draft: { size, across, cells }, ordered } : null;
   }
 
-  Q.blockDraft = { divisions, paint, patches, entry, read };
+  const read = (definition, shapes) => decode(definition, shapes)?.draft || null;
+
+  // A local draft has the same fabrics and known source parts. When the unit
+  // types still match, edit those parts in place in the definition's original
+  // drawing order. The order in a file can differ from the row order in build.
+  function updateLinked(state, blockId, input, uid) {
+    const copies = Q.gridEdits.linkedCopies(state, blockId);
+    if (!copies.ok) return copies;
+    const source = state.blocks.find((b) => b.id === blockId);
+    const decoded = decode(source, state.shapes);
+    if (!decoded) return { ok: false, message: 'Choose an editable linked block.' };
+    const { draft: before, ordered } = decoded;
+    const draft = build({ ...input, fabrics: state.fabrics });
+    if (input.size !== before.size) return { ok: false, message: 'Keep the original size to update linked copies, or save a variation.' };
+    if (input.across !== before.across || input.cells.some((unit, i) => unit.type !== before.cells[i].type))
+      return Q.gridEdits.replaceLinked(state, blockId, asEntry(draft), uid);
+
+    const edits = new Map();
+    draft.layout.centre.pieces.forEach(({ x, y, rotation, flipX, flipY, fabricId, fill }, i) => {
+      const old = ordered[i];
+      const next = { ...old, rotation, flipX, flipY, fabricId };
+      if (old.fill || Object.keys(fill).length) next.fill = fill;
+      // Only turning an hourglass can move a patch within its unit. Keep
+      // stored coordinates when they just differ by file rounding.
+      if (Math.abs(old.x - x) > POSITION_TOLERANCE || Math.abs(old.y - y) > POSITION_TOLERANCE) {
+        next.x = Q.geo.round(x);
+        next.y = Q.geo.round(y);
+      }
+      if (!Q.store.sameValue(old, next)) edits.set(old, next);
+    });
+    if (!edits.size && source.name === draft.name)
+      return Q.editCore.changeWith(state, { unchanged: true, count: 0, blockId });
+    const revised = { ...source, name: draft.name, parts: source.parts.map((p) => edits.get(p) || p) };
+    const blocks = state.blocks.map((b) => b === source ? revised : b);
+    return Q.editCore.changeWith(state, { tree: { ...Q.editCore.treeOf(state), blocks }, blockId, count: copies.targets.length });
+  }
+
+  Q.blockDraft = { divisions, paint, patches, entry, read, updateLinked };
 })((globalThis.Q = globalThis.Q || {}));

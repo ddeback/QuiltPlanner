@@ -24,7 +24,7 @@
     return { mirror: x ? 'left to right' : y ? 'top to bottom' : '', turn };
   }
 
-  function blockRows(state, fabric, seam) {
+  function blockRows(state, fabric, seam, names) {
     const { centre } = state.layout, [grid] = centre.grids;
     if (!grid) return { note: 'The centre has no linked rows. Check the layout and piece the centre before adding borders.' };
     if (centre.grids.length !== 1 || centre.pieces.length || grid.arrangement === 'pieced')
@@ -34,7 +34,6 @@
 
     const { across, down, sashing } = grid;
     const definitions = new Map(state.blocks.map((d) => [d.id, d]));
-    const names = Q.blockMath.blockNames(state.blocks);
     const base = definitions.get(grid.block);
     const incomplete = { note: 'Check for missing, unlinked or overlapping pieces. A row plan needs complete rectangular blocks throughout the centre.' };
     if (!base || grid.cells.length !== across * down || !Q.mixedGrids.validSpan(grid, state.blocks)) return incomplete;
@@ -95,20 +94,34 @@
     const lines = Q.sectionAssembly.rowsOf({ left: 0, top: 0, width: centre.width, height: centre.height },
       items, (w, h) => size(w, h, seam));
     if (!lines) return incomplete;
-    const rows = [], diagrams = [];
+    const rows = [], diagrams = [], continuous = new Map();
     let blockRow = 0, band = 0;
     for (const line of lines) {
       const frames = line.items.filter((item) => item.kind === 'block' || item.kind === 'plain')
         .map(({ left, w }) => ({ left, w }));
       const label = frames.length ? 'Row ' + (++blockRow) : 'Sashing ' + (++band);
+      if (!frames.length && line.items.length === 1) continuous.set(line.items[0].ids[0], label);
       rows.push({ label, items: line.items.map(({ ids, left, top, w, h, ...item }) => item) });
       diagrams.push({ top: line.top, height: line.size.height, units: line.items.map((item) => item.ids), frames });
     }
-    return { grid: {
+    return { continuous, grid: {
       across, down, block, row: size(centre.width, height, seam),
       counts: [...counts.values()], rows, drawing: { width, gap, diagrams },
       sashing: sashing && { width: gap, band: size(centre.width, gap, seam), ...bands },
     } };
+  }
+
+  // Keep one instruction per distinct joined cut, naming the affected rows
+  // when different prints or precuts are used between block rows.
+  function sashingJoins(continuous, fabrics) {
+    const cuts = Q.cutAllocation.cutsForPieces(fabrics, continuous), joins = new Map();
+    for (const [id, label] of continuous) {
+      const cut = cuts.get(id);
+      if (!cut?.joinWidth) continue;
+      if (!joins.has(cut)) joins.set(cut, { ...cut, labels: [] });
+      joins.get(cut).labels.push(label);
+    }
+    return [...joins.values()];
   }
 
   // Duplicate names need the letters from this guide. A stand-alone plan
@@ -128,12 +141,20 @@
   function build(state, guide) {
     const layout = state.layout;
     if (!layout || (!layout.centre.grids.length && !layout.borders.length)) return null;
-    const settings = Q.cutPlan.settings(state.quilt), { seam, width: fabricWidth } = settings;
+    const settings = guide?.settings || Q.cutPlan.settings(state.quilt), { seam } = settings;
     const fabric = fabricLabels(state.fabrics, guide);
     const combined = layout.centre.grids.length > 1 && Q.mixedGrids.combine(state);
-    const { grid = null, sections, note = '' } = blockRows(combined || state, fabric, seam);
-    const checks = guide?.checks ?? Q.edgeFit.checks(state, settings,
-      Q.cutPlan.rows(state, settings, Q.cutPlan.sewingOf(state.quilt)));
+    // A temporary join can prune unused defaults. Keep the original design
+    // numbers so duplicate names still agree with the cutting list.
+    const names = Q.blockMath.blockNames(state.blocks);
+    const { grid = null, sections, continuous, note = '' } = blockRows(combined || state, fabric, seam, names);
+    const cut = guide ? null : Q.cutPlan.rows(state, settings, Q.cutPlan.sewingOf(state.quilt));
+    const checks = guide ? guide.checks : Q.edgeFit.checks(state, settings, cut);
+    if (continuous?.size) {
+      const fabrics = guide ? guide.fabrics : Q.yardage.planGroups(cut.rows, settings, Q.cuttingSvg.fabricsById(state))
+        .map((rows) => ({ rows }));
+      grid.sashing.joins = sashingJoins(continuous, fabrics);
+    }
     const sizing = Q.edgeFit.sizing(checks);
     const sewn = Q.edgeFit.asCut(checks);
     const centre = sewn ? size(sewn.width, sewn.height, seam) : size(layout.centre.width, layout.centre.height, seam);
@@ -169,7 +190,7 @@
       inner = outer;
       return layer;
     });
-    return { seam, fabricWidth, centre, grid, borders, note, ...(sections && { sections }), ...(sizing ? { sizing } : {}) };
+    return { seam, centre, grid, borders, note, ...(sections && { sections }), ...(sizing ? { sizing } : {}) };
   }
 
   const dimensions = (w, h) => F(w) + ' × ' + F(h);
@@ -242,10 +263,9 @@
     return { rows, detail, ratio: span / Math.max(diagrams[0].height, gap) };
   }
 
-  function rowsHtml({ grid, fabricWidth, seam }, diagrams) {
+  function rowsHtml({ grid }, diagrams) {
     const { block, row, across, down, counts, rows, sashing: s } = grid;
     const list = counts.map((c) => c.count + ' × ' + c.name + (c.mirrored ? ' (' + c.mirrored + ' mirrored)' : ''));
-    const span = Q.cutPlan.cutSize(row.width, seam);
     return html`<h3>Prepare the blocks · ${across} across × ${down} down</h3>
       <p>${list.join(' · ')}</p>
       <p class="as-check">Check each block at ${checkpoint(block)}.</p>
@@ -257,7 +277,9 @@
       ${s?.cornerstones > 0 && html`<p>For the sashing rows, alternate ${s.strips} strips and ${s.cornerstones} ${s.cornerstones === 1 ? 'cornerstone' : 'cornerstones'} in total. Start and end each row with a strip.
         Press seams toward the sashing strips in both kinds of row so the seams nest. Pin each cornerstone intersection.</p>`}
       ${s?.strips > 0 && !s.cornerstones && html`<p>Use one continuous strip across the quilt between each pair of block rows.
-        ${span > fabricWidth && html`The ${F(span)} length exceeds the ${F(fabricWidth)} fabric width. Join pieces end to end as shown in the cutting list.`}
+        ${s.joins.map(({ labels, ref, width, joinWidth }) => html`
+          ${labels.length < s.strips && html`<strong>${labels.join(', ')}${ref && ' · ' + ref}</strong> · `}
+          The ${F(width)} length exceeds the ${F(joinWidth)} fabric width. Join pieces end to end as shown in the cutting list.`)}
         ${across > 1 && 'Mark the upright strip positions on both long edges and pin the rows to those marks.'}</p>`}
       <ul class="as-rows" style="--row-ratio:${diagrams.ratio}">${rows.map(({ label, items }, i) => html`<li>
         <span><strong>${label}</strong> · ${rowText(items)}</span>${diagrams.rows[i]}</li>`)}</ul>

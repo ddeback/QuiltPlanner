@@ -47,7 +47,7 @@
   // Enough of IndexedDB for the store: named databases at a version, with object stores, put/get/getAll/delete/clear,
   // and transactions that commit in a microtask. Record read-write transactions in the order they start,
   // across all connections. Each connection refuses transactions once closed.
-  // A transaction copies the rows when it is created, so a read made before an earlier write's commit sees the old rows.
+  // Run requests in transaction order, including those added in a get's success handler.
   // An open at a higher version than the database's (a new database is at 0) runs onupgradeneeded first, where
   // objectStoreNames lists the stores and createObjectStore refuses one that exists with a ConstraintError, which fails
   // the open and leaves the version; an open at a lower version fails with a VersionError; one with no version opens
@@ -68,42 +68,48 @@
           if (connection.closed) throw new DOMException('The database connection is closing.', 'InvalidStateError');
           const list = [].concat(names);
           if (mode === 'readwrite') transactions.push(list);
-          const staged = new Map(list.map((n) => [n, new Map(stores.get(n).rows)]));
-          const t = { error: null, abort() {} };
+          const staged = new Map();
+          const requests = [];
+          let aborted = false;
+          const t = { error: null, abort() { aborted = true; } };
           t.objectStore = (name) => {
             const { keyPath } = stores.get(name);
-            const rows = staged.get(name);
-            const request = (result) => ({ result });
-            const writable = () => {
+            const request = (run) => {
+              const req = {};
+              requests.push(() => {
+                req.result = run(staged.get(name));
+                req.onsuccess?.();
+              });
+              return req;
+            };
+            const write = (run) => {
               if (mode !== 'readwrite') throw new DOMException('The transaction is read-only.', 'ReadOnlyError');
+              return request(run);
             };
             return {
               put(value, key) {
-                writable();
-                rows.set(keyPath ? value[keyPath] : key, structuredClone(value));
-                return request(undefined);
+                const copy = structuredClone(value);
+                return write((rows) => rows.set(keyPath ? copy[keyPath] : key, copy));
               },
-              delete(key) {
-                writable();
-                rows.delete(key);
-                return request(undefined);
-              },
-              clear() {
-                writable();
-                rows.clear();
-                return request(undefined);
-              },
-              get: (key) => request(rows.has(key) ? structuredClone(rows.get(key)) : undefined),
-              getAll: () => request([...rows.values()].map((v) => structuredClone(v))),
+              delete: (key) => write((rows) => rows.delete(key)),
+              clear: () => write((rows) => rows.clear()),
+              get: (key) => request((rows) => structuredClone(rows.get(key))),
+              getAll: () => request((rows) => structuredClone([...rows.values()])),
             };
           };
           queueMicrotask(() => {
+            for (const name of list) staged.set(name, new Map(stores.get(name).rows));
+            for (const run of requests) {
+              if (aborted) break;
+              run();
+            }
+            if (aborted) return t.onabort();
             if (mode === 'readwrite' && failWriteOn && failWriteOn(list)) {
               t.error = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
               t.onabort();
               return;
             }
-            for (const [name, rows] of staged) stores.get(name).rows = rows;
+            if (mode === 'readwrite') for (const [name, rows] of staged) stores.get(name).rows = rows;
             t.oncomplete();
           });
           return t;

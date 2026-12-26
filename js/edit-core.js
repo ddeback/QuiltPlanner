@@ -129,11 +129,8 @@
     const kept = grids.map(survivingGrid).filter((grid) => hasBlock(grid) && !laysNothing(grid));
     const keptIds = new Set(kept.map((grid) => grid.id));
     const gone = grids.filter((grid) => !keptIds.has(grid.id)).flatMap(Q.layout.gridIds);
-    const named = new Set(kept.map((grid) => grid.block));
-    for (const grid of kept) for (const cell of grid.cells) if (cell.block) named.add(cell.block);
-    const keptBlocks = blocks.filter((definition) => named.has(definition.id));
     return {
-      blocks: keptBlocks.length === blocks.length ? blocks : keptBlocks,
+      blocks: Q.mixedGrids.definitionsInUse(blocks, kept),
       grids: kept.length === grids.length && kept.every((g, i) => g === grids[i]) ? grids : kept,
       gone,
     };

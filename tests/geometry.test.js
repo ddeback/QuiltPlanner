@@ -474,6 +474,14 @@
     assert.deepEqual(geo.shapeBounds(shape), { minX: 0, minY: 0, maxX: 4, maxY: 2, w: 4, h: 2 });
   });
 
+  test('fabric tiles: zoom follows the print, and legacy zero pixel sides still give finite dimensions', () => {
+    const piece = { scale: 3, fill: { zoom: 1.5 } };
+    const tile = (imgW, imgH) => geo.fabricTile(piece, { widthIn: 8, imgW, imgH });
+    assert.deepEqual(tile(120, 90), { w: 12, h: 9 });
+    assert.deepEqual(tile(0, 1), tile(1, 1));
+    assert.deepEqual(tile(6, 0), { w: 12, h: 2 });
+  });
+
   test('fabricMatrix centres the fabric and undoes the piece scale', () => {
     // No fill, no flip, no scale: the fabric is centred on the shape.
     assert.pointsNear(geo.fabricMatrix({ x: 0, y: 0 }, rect()), [1, 0, 0, 1, 2, 1]);

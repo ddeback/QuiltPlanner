@@ -1,6 +1,56 @@
 # QuiltPlanner multi-axis review
 
-**All findings and recommendations in this review are closed on `development`.** The status below covers the code through [`525b7fc`](https://github.com/ddeback/QuiltPlanner/commit/525b7fcce3ef0a75017a74bfa9788bdee81c0a89). Deployment to GitHub Pages is a separate step.
+## Architecture review
+
+The baseline was [`c2b6ca0`](https://github.com/ddeback/QuiltPlanner/commit/c2b6ca0443764fc4e31ed65a0b6e756b77451fbd) on `development`. **Implemented** means the change is in this source tree with local regression coverage. Deployment to GitHub Pages is separate.
+
+### Implemented changes
+
+| Priority and area | Reproduced problem | New behavior and evidence |
+| --- | --- | --- |
+| High · cutting dimensions | In a 36½″ Sawtooth Star, loose squares lacked the trim targets shown for linked copies. Sewing all three repeats at the rounded sizes would add ⅝″ across the quilt. | [Rectangle recipes](js/cut-recipes.js) carry unfinished targets. [Screen and print](js/cutting-views.js) both say to trim the 36 small squares to 3.5417″ and the nine large ones to 6.5833″ at a ¼″ seam. An independently verified uniform layout can still report its size as cut. [Tests](tests/cutting-guide.test.js) |
+| High · angled cuts | Two 16″-high parallelograms with slants of 15¾″ and 16¼″ were grouped under a single 45° rotary cut. | [Rotary recipes](js/cut-recipes.js) use the [physical drift limit](js/cut-measures.js) for typed diamonds and parallelograms. Both off-angle cuts need distinct templates. The exact 45° cut still uses a strip. [Tests](tests/cut-plan.test.js) |
+| High · sashing and yardage | A 40½″ sash cut lengthwise was incorrectly marked for joining. A fat quarter could need joins that assembly omitted. | [Yardage](js/yardage.js) plans each fabric once per calculation. [Cut allocation](js/cut-allocation.js) links the planned row to each physical patch. [Assembly](js/assembly-plan.js) uses those joins and identifies individual affected rows. [Tests](tests/assembly-plan.test.js) |
+| High · binding progress | Five 40″ strips could stay checked when the resized quilt needed five 50″ strips. | [Progress keys](js/cutting-page.js) include both strip dimensions. Older straight-binding marks lack the length and remain stored but unchecked. Recheck those strips before marking them complete. [Tests](tests/cutting-guide.test.js) |
+| High · autosave | A stale tab could save the 179-piece sampler over Pinwheel while leaving Pinwheel’s palette. | [The store](js/store.js) checks a revision for the project and fabrics inside one IndexedDB write transaction. A stale tab pauses autosave and offers a file download. Both tabs need the updated code. The database and project formats are unchanged. [Interleaving tests](tests/store.test.js) |
+| High · opening files | An earlier file read could finish last and replace the new quilt. A delayed photo could recolor a later selection. | [File handlers](js/app.js) invalidate earlier reads when the project changes. A photo only applies to the original selection. [Quilt tests](tests/browser/sections/files_and_storage.py) and [fabric tests](tests/browser/sections/fabric.py) |
+| High · block reuse | Updating an untouched Ohio Star changed all 42 patch IDs in its two copies. Joining grids could leave an unused definition and make the library reject the app’s own file. | [Local draft edits](js/block-draft.js) map units to original parts. With unchanged unit types, edits preserve drawing order, design ID and patch IDs. Changing the unit structure still constructs new placements. [Mixed grids](js/mixed-grids.js) share one default and reference rule across joins, edits and reading. [Draft](tests/block-draft.test.js), [join](tests/mixed-grids.test.js) and [undo tests](tests/browser/sections/plan.py) |
+| Medium · feature blocks | Alternating layouts hid a supported feature action, while a section layout accepted an update only to refuse it at submission. | [The inspector](js/inspector.js) accepts complete grids with plain cells. [Draft preview and commit](js/grid-edits.js) share the same linked-copy check. A feature layout can still save a variation. [Tests](tests/feature-block.test.js) |
+| Medium · print and export | Browser Print could be blank, a caption could take a separate sheet, and zero-width photo metadata produced invalid SVG sizes. | [One print surface](js/print-area.js) owns orientation and cleanup for pictures, guides, charts and templates. [Export](js/export.js) captures the quilt before decoding and shares [fabric dimensions](js/geometry.js) with both SVG views. [Print tests](tests/browser/sections/controls.py), [export tests](tests/export.test.js) |
+| Medium · interaction | Menu arrows moved patches, the inspector lost focus after one key, and Apply left the phone sheet covering the quilt. | [More and fabric choices](js/app.js) handle their own keys. [Repeatable controls](js/inspector.js) retain focus. [Messages](js/ui.js) follow the active dialog. [Layout tools](js/layout-dialog.js) share the completion callback for focus and fit. [Controls](tests/browser/sections/controls.py) and [plan tests](tests/browser/sections/plan.py) |
+
+### Follow-up review before commit
+
+The follow-up review found six issues. All six have regression coverage in this change.
+
+| Area | Finding and resolution |
+| --- | --- |
+| Saved quilts | **Fixed.** An early name edit could replace a saved quilt that predated revision tracking with an empty project. [Startup](js/app.js) holds input until the first read completes. A [delayed database test](tests/browser/sections/files_and_storage.py) loads the 48″ sampler with no revision, attempts an edit, then saves and reopens all 179 pieces. |
+| Cutting and assembly | **Fixed.** A whole charm or layer cake square could carry conflicting instructions. The inspector also suggested trimming a full repeat that the assembly plan used as cut. [The guide and inspector](js/cutting-views.js) now use the same sizing decision. [Screen, print and selection tests](tests/cutting-guide.test.js) |
+| Cutting progress | **Fixed.** A patch trimmed to 4.91″ stayed checked when the layout changed to use the full 5″ square. [Row keys](js/cutting-page.js) now distinguish those cuts. Check any older marks that lack the required trim dimensions. |
+| Mixed blocks | **Fixed.** A temporary grid join could renumber two blocks called Star in the assembly instructions. [Assembly](js/assembly-plan.js) keeps the design numbers from the original cutting list. [Sampler test](tests/assembly-plan.test.js) |
+| Linked edits | **Fixed.** Updating an untouched draft could add empty fill objects. [The updater](js/block-draft.js) preserves omitted fills. [Ohio Star test](tests/block-draft.test.js) |
+| Photo imports | **Fixed.** An unsuccessful Open could silently cancel an upload. [File handlers](js/app.js) now cancel pending photos only after the project changes. [Browser tests](tests/browser/sections/fabric.py) |
+
+### Verification and limits
+
+- The [production matrix](tests/sample-production.test.mjs) passed all 900 cases. It covered 25 designs at three sizes, four seam allowances and three triangle methods. It checked 198,288 patches, 14,928 cut rows, 2,772 fabric purchases, 1,692 assembly rows and 108 save/reopen cases. The [reference quilt table](#checks-on-the-two-reference-quilts) below gives the cut-first amounts.
+- The [36½″ Sawtooth Star test](tests/cutting-guide.test.js) checks trim targets on screen and on paper. A separate local comparison matched the loose and linked stars after saving and reopening at 36½″, 42¼″ and 48⅛″ across all 12 seam and triangle-method combinations per size. Cut counts, dimensions, written rows and fabric amounts agreed. All three linked block rows remained in the assembly plan.
+- A local 48″ sampler check opened the three editable block designs unchanged, then tried all 34 individual cell recolors. Each edit preserved IDs and drawing order. All 179 patches and seven library designs survived reopening.
+- Chromium kept the picture and caption on one page for both orientations, Letter and A4, using both browser Print and the app button.
+- A three-page Chromium test reproduced the autosave conflict and reopened Pinwheel with its own palette. The stale sampler remained downloadable. Clearing site data and reopening an older database were checked separately.
+- The final focused browser runs passed 235 checks at 1280 px and 102 at 390 px. Both widths covered the [sampler layout](tests/browser/sections/plan.py), [production packet](tests/browser/sections/guide_packet.py), and [keyboard controls](tests/browser/sections/controls.py). Desktop runs also covered [file handling and recovery](tests/browser/sections/files_and_storage.py), the inspector, the fabric library and [offline updates](tests/browser/sections/offline.py).
+- All 1,909 browser module checks passed. The [module manifest](scripts/module-manifest.mjs) now covers 71 scripts with zero cycles or forward references. All 78 offline assets are listed. These are local checks. Physical sewing, paper scale and other browsers still require independent verification.
+
+### Remaining simplification opportunities
+
+1. **Separate progress updates from design updates.** A cutting tick reaches [the main refresh function](js/app.js) and rebuilds the inspector and fabric list. Give progress its own notification and test that the inspector keeps the same controls and focus. Changes to seam allowance, copies or stock must still refresh affected amounts.
+2. **Move sample synchronization into one tracked command.** The [Pages workflow](.github/workflows/pages.yml) embeds sample validation and the [deployment tests](tests/sample-quilts-deploy.test.sh) extract workflow text. Follow the [module synchronization](scripts/sync-modules.mjs) pattern. Check missing, reordered and changed samples locally and call the same command from deployment.
+3. **Keep the format converter independently runnable.** It shares some validation logic with [record checks](js/record-checks.js). Extend [runtime parity cases](tests/upgrade-v1-quilt.test.mjs) when a common rule changes. Format-specific repairs can remain independent.
+
+## Previous integration review
+
+**All findings and recommendations from the previous review were closed through [`525b7fc`](https://github.com/ddeback/QuiltPlanner/commit/525b7fcce3ef0a75017a74bfa9788bdee81c0a89).**
 
 | Review area | Status | Included in |
 | --- | --- | --- |

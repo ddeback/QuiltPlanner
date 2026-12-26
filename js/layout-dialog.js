@@ -31,7 +31,14 @@
       ${state.fabrics.map((f) => html`<option value="${f.id}" ${selected === f.id && html`selected`}>${f.name}</option>`)}</select></label>`;
   }
 
-  function open(title, controls, action, done) {
+  let afterChange;
+  function init(options) {
+    afterChange = options.afterChange;
+  }
+
+  // Inspector tools return to the quilt. The block library supplies its own
+  // completion to close the parent dialog as well.
+  function open(title, controls, action, done = afterChange) {
     const dialog = $('layout-dialog'), opener = document.activeElement;
     $('plan-title').textContent = title;
     $('plan-controls').innerHTML = controls;
@@ -78,5 +85,5 @@
       }
     };
   }
-  Q.layoutDialog = { open, picture, arrows, compare, fabricField };
+  Q.layoutDialog = { init, open, picture, arrows, compare, fabricField };
 })((globalThis.Q = globalThis.Q || {}));

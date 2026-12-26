@@ -39,6 +39,7 @@ const CORE = [
   'js/layout-checks.js',
   'js/store.js',
   'js/storage-status.js',
+  'js/print-area.js',
   'js/export.js',
   'js/edit-core.js',
   'js/patch-library.js',

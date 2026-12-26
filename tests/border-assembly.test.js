@@ -25,7 +25,7 @@
     const keys = guide.fabrics.flatMap(f => f.rows).filter(r => r.count === 128);
     assert.equal(keys.length, 2);
     for (const row of keys) {
-      const text = Q.cuttingViews.rowText(row, guide.settings, sizing).main;
+      const text = Q.cuttingViews.rowText(row, guide.settings).main;
       assert.ok(text.includes('trim to 1⅝″ × 1 1/16″ before sewing'), text);
     }
   });
@@ -48,7 +48,7 @@
       const r = row.recipe;
       assert.near(Math.min(r.exactW, r.exactH), rawKey);
       assert.equal(Math.min(r.cutW, r.cutH), 2.125 + 2 * seam);
-      const text = Q.cuttingViews.rowText(row, guide.settings, sizing).main;
+      const text = Q.cuttingViews.rowText(row, guide.settings).main;
       assert.ok(text.includes(Q.cutPlan.formatTarget(rawKey)), text);
       for (const id of row.pieceIds) ids.delete(id);
     }

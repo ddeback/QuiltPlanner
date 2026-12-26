@@ -22,11 +22,15 @@
     // them a second time when rounding raw fabric up to the ruler.
     const cutW = roundUp(exactW, EIGHTH_INCH), cutH = roundUp(exactH, EIGHTH_INCH);
     const finished = square ? [Math.max(w, h)] : [w, h];
+    // A patch can need trimming even when triangles interrupt every measurable edge.
+    // Keep the unfinished target with the recipe, in the order the patch is cut.
+    const needsTrim = cutW > exactW + EPS || cutH > exactH + EPS;
     const diag = shape.diagonalJoin === true;
     return {
       kind: 'rect', key: rectangleKey('rect', directional, diag, cutW, cutH, finished),
       shapeType: shape.type, name: square ? 'square' : 'rectangle', finished, measures: [],
       cutW, cutH, exactW, exactH, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
+      ...(needsTrim ? { trimTo: square ? [Math.max(exactW, exactH)] : [exactW, exactH] } : {}),
       ...(directional ? { directional: true } : {}),
       ...(diag ? { diagonalJoin: true } : {}),
     };
@@ -53,12 +57,12 @@
 
   // ---------------------------------------------------------------- angled strips
   // A strip is cut cutH high; each slice starts lead along the strip and the next one advance further on.
-  // Only the angles a ruler carries are cut this way: within 0.5° of 30°, 45° or 60°, and then exactly that angle.
+  // Snapping to a ruler angle must keep the far end of the scaled edge within tolerance.
   // On a strip recipe angle is the ruler line of the cut, spacing the second ruler measure (a slice width, or the half
   // hexagon's long side), finished the sizes the row prints.
   const RULER_ANGLES = [30, 45, 60];
   const DEG = Math.PI / 180;
-  const rulerAngle = (deg) => RULER_ANGLES.find((a) => Math.abs(deg - a) <= ANGLE_SLACK);
+  const rulerAngle = (deg, span) => RULER_ANGLES.find((a) => withinAngleAndDrift(deg, a, span));
 
   // extraOnLongEdge: the strip's extra height lies on the long edge only, so the sewn piece stays exact and the cut is
   // never an odd size; cutLarge says the strip is cut more than 1⁄16″ over, which the guide tells the quilter.
@@ -103,16 +107,18 @@
       const L = snapEighth(Math.hypot(scaledW, scaledH) / 2);
       return rectRecipe(shape, L, L, seam);
     }
-    const angle = rulerAngle((2 * Math.atan(Math.min(scaledW, scaledH) / Math.max(scaledW, scaledH))) / DEG);
-    return angle ? sideDiamondRecipe(shape, Q.geo.round(Math.hypot(w, h) / 2) * scale, angle, seam) : null;
+    const side = Math.hypot(w, h) / 2;
+    const angle = rulerAngle(2 * Math.atan(Math.min(w, h) / Math.max(w, h)) / DEG, side * scale);
+    return angle ? sideDiamondRecipe(shape, Q.geo.round(side) * scale, angle, seam) : null;
   }
 
   // w, h and slant: scaled, not yet snapped. The angle and the rhombus test use them as they are,
   // since snapping first would turn a true rhombus such as 2.1213 / 1.5 / 1.5 into a lopsided one.
   function parallelogramRecipe(shape, rawW, rawH, rawSlant, seam) {
-    const raw = Math.atan2(rawH, rawSlant), angle = rulerAngle(raw / DEG);
+    const slopedSide = Math.hypot(rawH, rawSlant);
+    const angle = rulerAngle(Math.atan2(rawH, rawSlant) / DEG, slopedSide);
     if (!angle) return null;
-    const rhombus = Math.abs(rawW - rawH / Math.sin(raw)) <= SAME_SIDE;
+    const rhombus = Math.abs(rawW - slopedSide) <= SAME_SIDE;
     const w = snapEighth(rawW), h = snapEighth(rawH), sin = Math.sin(angle * DEG);
     const exactH = h + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
     const exactSpacing = snapEighth(w * sin) + 2 * seam, spacing = roundUp(exactSpacing, EIGHTH_INCH);

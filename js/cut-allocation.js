@@ -129,16 +129,15 @@
     return labels.join(' ');
   }
 
-  // Guide order can change with the sewing method, the palette or strip
-  // sharing. Keep the displayed reference and both cut dimensions together.
-  function borderCuts(layout, guide) {
+  // Match by physical patch id. A lengthwise cut may be longer than the
+  // fabric is wide, and a precut can require joins on a much shorter run.
+  function cutsForPieces(fabrics, ids) {
     const cuts = new Map();
-    if (!guide || !layout.borders.length) return cuts;
-    const ids = new Set(Q.layout.borderSlots(layout).map((slot) => slot.id));
-    for (const fabric of guide.fabrics) {
+    for (const fabric of fabrics) {
       fabric.rows.forEach((row, index) => {
         if (!row.pieceIds.length) return;
-        const cut = { ref: reference(fabric, index), width: row.recipe.cutW, height: row.recipe.cutH,
+        const cut = { ref: fabric.letter && reference(fabric, index), width: row.recipe.cutW, height: row.recipe.cutH,
+          ...(row.join && { joinWidth: row.width }),
           ...(row.sewn && { sewn: row.sewn.set }) };
         for (const id of row.pieceIds) {
           if (ids.has(id)) cuts.set(id, cut);
@@ -146,6 +145,11 @@
       });
     }
     return cuts;
+  }
+
+  function borderCuts(layout, guide) {
+    if (!guide || !layout.borders.length) return new Map();
+    return cutsForPieces(guide.fabrics, new Set(Q.layout.borderSlots(layout).map((slot) => slot.id)));
   }
 
   function build(state, guide) {
@@ -251,5 +255,5 @@
     </div>`);
   }
 
-  Q.cutAllocation = { build, html, requirements, reference, borderLabel, borderCuts, patternUses };
+  Q.cutAllocation = { build, html, requirements, reference, borderLabel, borderCuts, cutsForPieces, patternUses };
 })((globalThis.Q = globalThis.Q || {}));

@@ -69,16 +69,17 @@
       return;
     }
     inspectorStale = false;
-    // A slider's arrow key applies at once and rebuilds the panel; the slider must keep the keyboard for the next one.
+    // Repeated keyboard edits should stay on the same control after a redraw.
+    // Limit this to repeatable actions. Contextual buttons have their own
+    // fallback when the edit removes the section (refocusNoteSection).
     const focused = document.activeElement;
-    const sliderId = box.contains(focused) && focused.matches('input[type=range]') ? focused.id : '';
+    const repeatId = box.contains(focused) && focused.matches('input[type=range], select, [data-rot]') ? focused.id : '';
     const sel = editor.selectedPieces();
     box.innerHTML = sel.length ? selectionHtml(sel) : quiltHtml();
     for (const b of $$('[data-unlock]', box)) b.addEventListener('click', () => onToggleLock && onToggleLock());
     bindChangeButtons(box);
     (sel.length ? bindSelection : bindQuilt)(sel);
-    const slider = sliderId && document.getElementById(sliderId);
-    if (slider) slider.focus({ preventScroll: true });
+    if (repeatId) document.getElementById(repeatId)?.focus({ preventScroll: true });
     refocusNoteSection(focused);
   }
 
@@ -159,7 +160,7 @@
         <button class="btn block" id="q-border" data-tool="border">Add a border</button>
         ${S().fabrics.length >= 2 && html`<button class="btn block" id="q-pieced">Piece a border</button>`}
         <button class="btn block" id="q-sashing" data-tool="sashing">Add sashing</button>
-        ${grid && grid.cells.length > 1 && grid.cells.every((c) => c.copy) && html`<button class="btn block" id="q-feature">Add a feature block</button>`}
+        ${grid && grid.cells.length > 1 && html`<button class="btn block" id="q-feature">Add a feature block</button>`}
         ${grid && html`<button class="btn block" id="q-target">Find a finished size</button>`}
         <button class="btn block" id="q-resize" data-tool="resize">Resize the quilt</button>`;
     return html`<section class="insp-section whole-quilt-section">
@@ -321,10 +322,10 @@
       ${S().locked ? lockedNote() : html`<section class="insp-section">
         <h4>Rotate</h4>
         <div class="btn-row">
-          <button class="btn sm" data-rot="-90" data-tip="Rotate 90° anticlockwise (Shift+R)" aria-label="Rotate 90° anticlockwise (Shift+R)">${icon('rot-ccw')}90°</button>
-          <button class="btn sm" data-rot="-45" aria-label="Rotate 45° anticlockwise">${icon('rot-ccw')}45°</button>
-          <button class="btn sm" data-rot="45" aria-label="Rotate 45° clockwise">${icon('rot-cw')}45°</button>
-          <button class="btn sm" data-rot="90" data-tip="Rotate 90° clockwise (R)" aria-label="Rotate 90° clockwise (R)">${icon('rot-cw')}90°</button>
+          <button class="btn sm" id="s-ccw90" data-rot="-90" data-tip="Rotate 90° anticlockwise (Shift+R)" aria-label="Rotate 90° anticlockwise (Shift+R)">${icon('rot-ccw')}90°</button>
+          <button class="btn sm" id="s-ccw45" data-rot="-45" aria-label="Rotate 45° anticlockwise">${icon('rot-ccw')}45°</button>
+          <button class="btn sm" id="s-cw45" data-rot="45" aria-label="Rotate 45° clockwise">${icon('rot-cw')}45°</button>
+          <button class="btn sm" id="s-cw90" data-rot="90" data-tip="Rotate 90° clockwise (R)" aria-label="Rotate 90° clockwise (R)">${icon('rot-cw')}90°</button>
         </div>
         ${single ? field('Angle', html`<div class="input-unit"><input type="number" id="s-angle" value="${shown.angle}" step="1"><em>°</em></div>`, 'inline') : ''}
       </section>

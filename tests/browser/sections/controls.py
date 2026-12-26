@@ -4,7 +4,7 @@ Names are read the way a screen reader gets them: from Chromium's accessibility 
 """
 
 from guide import GUIDE_CLOSED, GUIDE_OPEN, close_guide
-from page_state import CAN_UNDO, FOCUSED_ID, HELP_CLOSED, HELP_OPEN, LOCKED_IS, TOAST_IS
+from page_state import CAN_UNDO, CANVAS_FOCUSED, FOCUSED_ID, HELP_CLOSED, HELP_OPEN, LOCKED_IS, TOAST_IS
 from sections.shapes import open_shapes_project, tile_scrolling
 
 NAME = "controls"
@@ -356,6 +356,33 @@ def help_opens_at_the_top(run):
     run.wait_until(HELP_CLOSED)
 
 
+def picture_print(run):
+    result = run.js("""async () => {
+        const area = document.getElementById('print-area'), print = window.print;
+        const style = document.getElementById('print-page-style');
+        const prepare = () => window.dispatchEvent(new Event('beforeprint'));
+        const finish = () => window.dispatchEvent(new Event('afterprint'));
+        const checks = [];
+        try {
+          prepare();
+          checks.push(!!area.querySelector('canvas') && area.querySelector('h1')?.textContent === Q.store.state.name);
+          finish();
+          checks.push(!area.childElementCount && !style.textContent);
+          window.print = prepare;
+          await Q.exporter.print({ dpi: 15 });
+          checks.push(!!area.querySelector('img')?.naturalWidth && !area.querySelector('canvas'));
+          finish();
+          checks.push(!area.childElementCount && !style.textContent);
+          return checks;
+        } finally {
+          window.print = print;
+          finish();
+        }
+    }""")
+    run.check("controls: browser Print draws the quilt, the toolbar keeps its prepared picture and both clean up",
+              result == [True] * 4, checks=result)
+
+
 def print_says_when_the_picture_fails(run):
     """Review section 2: a Print whose picture cannot be made says so in a toast (it used to do nothing)."""
     run.js(PICTURES_FAIL)
@@ -452,6 +479,58 @@ def tablist_aria_and_keys(run):
         if not run.phone_layout:
             run.click("[data-side-tab=shapes]")
         run.close_sheet()
+
+
+def more_menu_keys(run):
+    """A short landscape screen needs scrolling. Menu navigation must not edit the quilt."""
+    page = run.page
+    press = page.keyboard.press
+    current = "() => document.activeElement.dataset.proxy"
+    closed = """() => document.querySelector('#more-menu').hidden
+      && document.querySelector('#btn-more').getAttribute('aria-expanded') === 'false'"""
+    quilt = "() => [Q.store.snapshot(), [...Q.editor.selection], Q.store.canUndo(), Q.store.canRedo()]"
+    try:
+        page.set_viewport_size({"width": 640, "height": 320})
+        run.js("() => Q.editor.setSelection(['sq0'])")
+        before = run.js(quilt)
+        page.focus("#btn-more")
+        press("Enter")
+        first = run.js(current)
+        press("ArrowDown")
+        second = run.js(current)
+        press("Delete")
+        press("End")
+        last = run.js(current)
+        visible = run.js("""() => {
+          const r = document.activeElement.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= innerHeight && document.activeElement.contains(
+            document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }""")
+        press("ArrowDown")
+        wrapped = run.js(current)
+        press("Escape")
+        run.check("controls: More owns navigation, Delete and Escape, with Tips reachable in landscape",
+                  [first, second, last, wrapped] == ["btn-import", "btn-new", "btn-help", "btn-import"]
+                  and visible and run.js(closed) and run.js(FOCUSED_ID) == "btn-more" and run.js(quilt) == before,
+                  first=first, second=second, last=last, wrapped=wrapped, visible=visible)
+        press("ArrowUp")
+        press("Space")
+        run.wait_until(HELP_OPEN)
+        press("Escape")
+        run.wait_until(HELP_CLOSED)
+        run.check("controls: choosing Tips by keyboard returns to More after closing the dialog",
+                  run.js(closed) and run.js(FOCUSED_ID) == "btn-more")
+        press("Enter")
+        press("Shift+Tab")
+        run.check("controls: Shift+Tab leaves More for the previous toolbar control",
+                  run.js(closed) and run.js(FOCUSED_ID) == "btn-export")
+        page.click("#btn-more")
+        page.set_viewport_size({"width": 960, "height": 800})
+        run.check("controls: switching to desktop dismisses More and returns focus to the canvas",
+                  run.wait_until(closed) and run.js(CANVAS_FOCUSED) and run.js(quilt) == before)
+    finally:
+        page.set_viewport_size(run.viewport)
+        run.js("() => Q.editor.clearSelection()")
 
 
 def dialog_ax_name(run, cdp, selector):
@@ -583,9 +662,11 @@ def run(run):
     help_lists_quilting_words(run)
     guide_link_opens_words(run)
     help_opens_at_the_top(run)
+    picture_print(run)
     print_says_when_the_picture_fails(run)
     border_dialog_names_its_corners(run)
     tablist_aria_and_keys(run)
+    more_menu_keys(run)
     dialogs_accessible_names(run, cdp)
     keyboard_focus_visible(run)
     if run.phone_layout:

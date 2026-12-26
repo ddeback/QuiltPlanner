@@ -38,7 +38,7 @@
         ${fabricField(state, 'pieced-accent', 'Contrast', accent)}</div>
       ${fabricField(state, 'pieced-corner', 'Corner squares', corner)}
       <p id="pieced-counts" class="hint"></p>`;
-    const { set, view } = Q.layoutDialog.open('Piece a border', controls, 'Apply border', () => Q.editor.fit());
+    const { set, view } = Q.layoutDialog.open('Piece a border', controls, 'Apply border');
     const compare = Q.layoutDialog.compare(state);
     if (outer?.pattern) {
       $('style').value = outer.pattern.style;

@@ -288,6 +288,9 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 
 - **Autosave**: work is saved in the browser (IndexedDB) as you go. The Quilt panel shows how much
   is stored and whether the browser has promised to keep it.
+- **Working in two tabs** — If another tab saves first, autosave pauses in this tab to protect
+  the newer quilt and its fabrics. Use *Save* to download your local changes before reloading.
+  Reload older tabs after updating the app so every tab can detect a conflict.
 - **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
   computer. Earlier Format 2 files open here. Older Format 2 apps can show the linked designs
   in a mixed grid as separate grids. Keep your original file when using an older app, since saving
@@ -317,16 +320,16 @@ sizes, seam allowances and cutting methods.
 
 ### Keeping it browser-only
 
-The app must keep working when `index.html` is opened from disk.
+GitHub Pages serves the static files directly. The service worker caches the same scripts
+for offline use. Local testing over HTTP exercises the same browser behavior.
 
-- Scripts are classic `<script>` tags that share one `window.Q` namespace. ES modules do not load
-  from `file://` in Chrome.
-- The page and the service worker request only the app's own files. Fonts, scripts and styles ship
-  in the repository.
-- Heavy work runs on the device. Web Workers are built from an inline Blob, because Chrome blocks
-  `new Worker('file.js')` on `file://`.
-- A new file under `js/`, `css/` or `icons/` is listed in `index.html`, in `CORE` in `sw.js`, and in
-  the layout below.
+- Keep fonts, scripts and styles in the repository. The shared `Q` namespace also lets the
+  production verifier load the design and cutting modules in Node.
+- Add scripts to [the module manifest](scripts/module-manifest.mjs), then run
+  `node scripts/sync-modules.mjs`. It updates the application, the offline cache and the browser
+  test page together. Check load order with `node scripts/check-module-dag.mjs`.
+- Run `bash tests/check.sh static production modules` before editing a release. The
+  [review](REVIEW.md#architecture-review) lists the sample quilts and edge cases these checks cover.
 
 <details>
 <summary><strong>Project layout</strong></summary>
@@ -338,7 +341,7 @@ sw.js                     Service worker: offline cache of the app's own files
 css/styles.css            All styling
 icons/                    App icons
 samples/                  The sample quilts as .quilt files, and index.json: their order and card lines
-examples/                 Three library projects with cutting lists, layouts and sewing instructions
+examples/                 Four library projects with cutting lists, layouts and sewing instructions
 js/markup.js              Escapes values written into HTML and SVG markup
 js/shape-labels.js        Human-readable names and dimension labels for built-in and custom shapes
 js/geometry.js            Matrices, shape generators, piece transforms, and 2D vector helpers
@@ -351,7 +354,8 @@ js/editor-stage.js        SVG canvas stage: viewport pan/zoom, value-view filter
 js/editor.js              Quilt canvas controller: selection, pointer/touch gestures, snapping, clipboard, and transforms
 js/paste-preview.js       Cross-quilt placement dialog, proposed quilt outline and overlap warnings
 js/builder.js             New/edit shape dialog (basic shapes + point-to-point drawing)
-js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
+js/print-area.js          Shared print preparation, orientation and cleanup
+js/export.js              Canvas renderer, PNG/JPEG/PDF export and quilt picture printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/cut-measures.js        Ruler rounding, lengths, angles and tolerances
@@ -365,7 +369,10 @@ js/edit-core.js           Shared layout, block, border, resize, and piece-edit d
 js/patch-library.js       Copied shapes, fabrics and block definitions, plus shared solid-colour lookup
 js/block-library.js       Detached blocks from a selection, sample or .quilt file
 js/block-layouts.js       Mixed sampler and suggested placement inside the quilt borders
-js/mixed-grids.js         Join aligned blocks and preserve each linked design in Format 2 files
+js/mixed-grids.js         Grid defaults, joins, referenced definitions and Format 2 member grids
+js/grid-edits.js          Place, swap, fill and replace linked cells
+js/block-draft.js         Decode units, preserve local patch IDs and prepare library entries
+js/block-studio.js        Draft controls, preview, undo and save actions
 js/square-cubes.js        Whole-square and half-square triangle repeats and example quilts
 js/saved-blocks.js        Browser storage for My blocks, independent of quilt autosave
 js/block-picker.js        Block library previews, cutting lists, downloads and placement
