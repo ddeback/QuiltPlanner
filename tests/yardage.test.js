@@ -52,6 +52,66 @@
     assert.equal(yards(60, 10), 1.875);                                   // 60 + 6 (more than 2) = 66; ÷ 36 = 1.833; both added would be 68, 2 yd
   });
 
+  // ---------------------------------------------------------------- yardage on hand
+  const purchase = (fabric, have, s = settings) => Q.cuttingPage.buyText(fabric.amount, have, fabric.rows, s);
+  test('yardage: two short lengths cannot supply one 24½″ strip', () => {
+    const need = fabricOf([rowOf(1, 24)], settings, 'yd');
+    assert.equal(need.amount.value, 0.75);
+    assert.deepEqual([0, 0.5, 0.75, 1].map((have) => purchase(need, have).toBuy), [0.75, 0.75, 0, 0]);
+    assert.deepEqual(purchase(need, 0.5).split, [{ height: 24.5, onHand: 0, purchase: 1 }]);
+  });
+  test('yardage: fitting two short strips instead of the tallest saves an eighth yard', () => {
+    const need = fabricOf([rowOf(1, 6), rowOf(10, 4)], settings, 'yd');
+    assert.equal(need.amount.usedInches, 15.5);
+    // 9″ on hand fits two 4½″ strips. Buy 9″ for 6½″ plus squaring.
+    const buy = purchase(JSON.parse(JSON.stringify(need)), 0.25);
+    assert.equal(buy.toBuy, 0.25);
+    assert.deepEqual(buy.split, [{ height: 6.5, onHand: 0, purchase: 1 }, { height: 4.5, onHand: 2, purchase: 0 }]);
+  });
+  test('yardage: allow for squaring the new cut and keep the overall waste allowance', () => {
+    const two = fabricOf([rowOf(10, 7)], noWaste, 'yd'); // two strips at 7½″
+    assert.equal(purchase(two, 0.25, noWaste).toBuy, 0.375, 'a 9″ new cut leaves only 1½″ for squaring');
+    const waste = S({ waste: 50 }), extra = fabricOf([rowOf(8, 8.5)], waste, 'yd'); // two strips at 9″ plus 9″ waste
+    assert.equal(purchase(extra, 0.25, waste).toBuy, 0.5);
+    assert.equal(purchase(extra, 0.5, waste).toBuy, 0.25);
+  });
+  test('yardage: large strip counts and the maximum HAVE', () => {
+    const many = Y.fabricAmounts(plan([row({ cutW: 4.5, cutH: 4.5 }, 800000)]), noWaste)[0];
+    assert.equal(many.amount.usedInches, 450000);
+    const buy = purchase(many, 1000, noWaste);
+    assert.equal(buy.toBuy, 11500.125);
+    assert.deepEqual(buy.split, [{ height: 4.5, onHand: 8000, purchase: 92000 }]);
+  });
+  test('yardage: Card Trick needs whole strips on both lengths, on screen and in print', () => {
+    const st = fx.sampleFile('card-trick'), id = st.fabrics.find((f) => f.name === 'Terracotta').id;
+    const onHand = { [id]: { unit: 'yard', amount: 0.25 } };
+    for (const [fabricWidth, needed, buy, text] of [[40, 0.625, 0.5, '½ yd'], [42, 0.5, 0.375, '⅜ yd']]) {
+      const state = { ...st, quilt: { ...st.quilt, fabricWidth, onHand } };
+      const guide = Q.cuttingPage.build(state), fabric = guide.fabrics.find((f) => f.fabricId === id);
+      assert.deepEqual([fabric.amount.value, fabric.have, fabric.buy.toBuy], [needed, 0.25, buy]);
+      for (const print of [false, true]) {
+        const html = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+        const line = html.split('<tr>').find((r) => r.includes(' Terracotta</td>')).split('</tr>')[0];
+        assert.ok(line.includes('<td>' + text + '</td>'));
+        if (fabricWidth === 42) assert.ok(html.includes('From the fabric on hand, cut 1 strip at 5¼″. From the new fabric, cut 2 strips at 4⅞″.'));
+        assert.ok(html.includes('<li>' + fabric.letter + ' Terracotta: ' + text + '</li>'));
+      }
+    }
+  });
+  test('yardage: Irish Chain saves room on the original length for both 10½″ strips', () => {
+    const st = fx.sampleFile('irish-chain-on-point'), id = st.fabrics.find((f) => f.name === 'Cream').id;
+    const onHand = { [id]: { unit: 'yard', amount: 1.5 } };
+    const state = { ...st, quilt: { ...st.quilt, fabricWidth: 40, onHand } };
+    const guide = Q.cuttingPage.build(state), fabric = guide.fabrics.find((f) => f.fabricId === id);
+    assert.equal(fabric.buy.toBuy, 0.25);
+    // Cutting all eight narrow strips from stock leaves only 18½″ for two 10½″ strips.
+    assert.deepEqual(fabric.buy.split, [
+      { height: 15.5, onHand: 1, purchase: 0 },
+      { height: 10.5, onHand: 2, purchase: 0 },
+      { height: 2.5, onHand: 7, purchase: 1 },
+    ]);
+  });
+
   // ---------------------------------------------------------------- joins and cuts too big
   test('yardage: five 55½″ pieces take 8 strips, not 7', () => { const p = Y.planRow(row({ cutW: 55.5, cutH: 3.5 }, 5), S());
     assert.deepEqual(p.join, { fullStrips: 1, endPiece: 16, pieces: 2 }); assert.equal(p.strips, 8); assert.equal(p.stripHeight, 3.5); assert.equal(p.lengthUsed, 28);

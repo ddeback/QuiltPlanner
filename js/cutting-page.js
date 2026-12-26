@@ -261,7 +261,7 @@
         rows: rowsOf[i],
         amount: g.amount,
         have,
-        buy: buyText(g.amount, have),
+        buy: buyText(g.amount, have, g.rows, settings),
         sharesPrecuts: g.sharesPrecuts,
         warn: warned.has(g.fabricId),
       };
@@ -466,13 +466,16 @@
 
 
   // What is left to buy of a fabric whose amount needed is amount, with onHand of it (null: nothing typed), in amount's
-  // unit. text is what BUY shows: '' while nothing is on hand; the shortfall, by the yard rounded up to the ⅛ yd from the
-  // amount on hand rounded down to it; or that there is enough. toBuy is the figure to buy: 0 when there is enough, the
-  // whole amount needed when nothing is on hand.
-  function buyText(amount, onHand) {
+  // unit. For yardage each strip has to fit either the cloth on hand or the new cut. Use the same
+  // purchase for BUY and the shopping list, on screen and on paper. A blank HAVE counts the full amount.
+  function buyText(amount, onHand, rows, settings) {
     if (onHand === null) return { text: '', toBuy: amount.value };
     const byYard = amount.unit === 'yd', have = byYard ? yardsDown(onHand) : onHand;
     const short = byYard ? Q.cutPlan.roundUp(amount.value - have, EIGHTH_YARD) : amount.value - have;
+    if (byYard && have > 0 && short > 0 && rows) {
+      const purchase = Q.yardage.yardPurchase(rows, settings, have, short);
+      return { ...purchase, text: figure(purchase.toBuy, amount) };
+    }
     if (short > 0) return { text: figure(short, amount), toBuy: short };
     return { text: enoughText(amount, have - amount.value), toBuy: 0 };
   }

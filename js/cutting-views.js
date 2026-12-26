@@ -679,8 +679,17 @@
 
   // A fabric whose rows share their squares (the sharesPrecuts flag of Q.yardage.fabricAmounts) is cut in the order
   // Q.yardage fitted its strips in.
-  const cutOrderHtml = (fabric) => (fabric.sharesPrecuts ? `
-        <p>Cut the widest strips first, and cut each strip from what is left of ${UNIT_WORDS[fabric.amount.unit].withArticle} before you start a new one.</p>` : '');
+  function cutOrderHtml(fabric) {
+    if (fabric.sharesPrecuts) return `
+        <p>Cut the widest strips first, and cut each strip from what is left of ${UNIT_WORDS[fabric.amount.unit].withArticle} before you start a new one.</p>`;
+    const { split } = fabric.buy;
+    if (!split || fabric.amount.atLeast) return '';
+    const list = (key) => split.filter((s) => s[key]).map((s) => plural(s[key], 'strip') + ' at ' + F(s.height));
+    const stock = list('onHand'), fresh = list('purchase');
+    if (!stock.length) return '<p>Use the new fabric for all strips. The length on hand is too short for a whole strip.</p>';
+    if (!fresh.length) return '<p>All strips fit on the fabric on hand. The purchase covers the extra allowance.</p>';
+    return `<p>From the fabric on hand, cut ${andList(stock)}. From the new fabric, cut ${andList(fresh)}.</p>`;
+  }
 
   // On screen a fabric's rows are one list, so a screen reader announces them together.
   function sectionHtml(fabric, guide, state, swatchStyle, outlineOf) {

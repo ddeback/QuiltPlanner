@@ -350,6 +350,49 @@
     return [...strips].sort((a, b) => b[0] - a[0]);
   }
 
+  // A strip must come from one continuous length. Find the greatest total that fits on the
+  // cloth on hand. Work in eighths of an inch, bounded by HAVE (at most 1,000 yards).
+  function splitStrips(rows, inches) {
+    const step = Q.cutPlan.eighthInch, limit = Math.floor(inches / step);
+    const strips = stripsByHeight(rows).filter(([, count]) => count > 0);
+    // Each reachable total records the last strip added and the run of that height. Process
+    // each height only once. An earlier way to reach a total uses none of the current height.
+    const last = new Uint32Array(limit + 1), run = new Uint32Array(limit + 1);
+    for (const [height, count] of strips) {
+      const ticks = height / step;
+      if (!Number.isInteger(ticks) || ticks <= 0) continue;
+      for (let total = ticks; total <= limit; total++) {
+        const before = total - ticks;
+        if (last[total] || (before && !last[before])) continue;
+        const used = last[before] === ticks ? run[before] : 0;
+        if (used >= count) continue;
+        last[total] = ticks;
+        run[total] = used + 1;
+      }
+      if (last[limit]) break;
+    }
+    let total = limit;
+    while (total && !last[total]) total--;
+    const stock = new Map();
+    while (total) {
+      const ticks = last[total];
+      stock.set(ticks * step, run[total]);
+      total -= ticks * run[total];
+    }
+    return strips.map(([height, count]) => {
+      const onHand = stock.get(height) || 0;
+      return { height, onHand, purchase: count - onHand };
+    });
+  }
+
+  // Keep the total waste allowance and leave enough to square the new length. The allowance
+  // on the new length counts toward the total. HAVE is usable full-width fabric.
+  function yardPurchase(rows, settings, have, shortfall) {
+    const split = splitStrips(rows, have * INCHES_PER_YARD);
+    const remaining = split.reduce((sum, strip) => sum + strip.height * strip.purchase, 0);
+    return { split, toBuy: Math.max(shortfall, remaining ? yardsFor(remaining, settings) : 0) };
+  }
+
   // Puts up to `strips` strips `height` tall into a run of precuts with equal room left, in order: each precut
   // takes all it holds before the next is used. Returns the runs of equal room they become and the strips left
   // over. A strip taller than the room (a too-big row) takes a precut to itself.
@@ -643,5 +686,5 @@
     };
   }
 
-  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, quiltBox, backingOptions, biasSquareYield, biasBinding, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
+  Q.yardage = { units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, yardPurchase, quiltBox, backingOptions, biasSquareYield, biasBinding, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
 })((globalThis.Q = globalThis.Q || {}));
