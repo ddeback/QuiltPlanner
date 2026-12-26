@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { APP_MODULES, DOMAIN_MODULES, CUTTING_PAGE_MODULES, EDITOR_MODULES } from '../scripts/module-manifest.mjs';
 
@@ -48,6 +49,27 @@ for (const script of testPage.matchAll(/<script\b[^>]*>/gi)) {
 }
 assert.deepEqual(listed.sort(), fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort(),
   'Register every test file in exactly one suite in tests/index.html');
+
+// Only results determine pass/fail, including when the clock is frozen or recording is off.
+const harness = fs.readFileSync(path.join(__dirname, 'harness.js'), 'utf8');
+for (const [search, step] of [['', 60000], ['', 0], ['?timing=skip', 60000]]) {
+  let run, clock = 0;
+  const window = { location: { search }, addEventListener(type, fn) { if (type === 'load') run = fn; } };
+  const document = {
+    currentScript: { dataset: { suite: 'probe' } },
+    createElement: () => ({}), getElementById: () => ({ append() {} }),
+  };
+  runInNewContext(harness, { window, document, URLSearchParams, performance: { now: () => (clock += step) } });
+  window.test.timed('correct', () => window.assert.equal(window.test.measure('sum', () => 2 + 2), 4));
+  window.test.timed('wrong', () => window.assert.equal(2 + 2, 5));
+  await run();
+  const { passed, failed, measurements, failures } = window.__QUILT_TESTS__;
+  assert.equal(passed, 1);
+  assert.equal(failed, 1);
+  assert.match(failures[0], /FAIL wrong/);
+  if (search) assert.equal(measurements.length, 0);
+  else assert.equal(measurements.find(m => m.label === 'sum').ms, step || null);
+}
 
 const EXPECTED_CUTTING_PAGE_EXPORTS = [
   'acceptOnHand',
@@ -184,8 +206,9 @@ function checkExample(filename, state) {
 }
 const sampler = blockLayouts.sampler(blockLibrary.samples(sampleQuiltFiles), sampleQuiltFiles).state;
 checkExample('Mixed-sampler.quilt', sampler);
-checkExample('Mixed-sampler-44.quilt', blockLayouts.framedSampler(sampler, false, sampleQuiltFiles));
-checkExample('Mixed-sampler-48.quilt', blockLayouts.framedSampler(sampler, true, sampleQuiltFiles));
+assert.deepEqual(blockLayouts.samplerFrames.map(frame => frame.side), [44, 48]);
+for (const frame of blockLayouts.samplerFrames)
+  checkExample('Mixed-sampler-' + frame.side + '.quilt', blockLayouts.framedSampler(sampler, frame, sampleQuiltFiles));
 checkExample('Tumbling-HST.quilt', squareCubes.example(squareCubes.blocks()[0]));
 
 // The public guide entry points must still share the calculation module.

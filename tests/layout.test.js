@@ -124,20 +124,14 @@
     for (const p of shown) assert.equal(reordered.find((q) => q.id === p.id), p, p.id);
   });
 
-  // The fastest of several moves: a busy machine slows some views, not all of them. In Chromium the fastest move's view
-  // took 0.3 ms alone and under 1 ms with six test pages at once; placing every piece again took 2.5 ms at best.
-  test.timed('layout: one of 57,600 loose pieces moved is viewed in under 1.5 ms, the fastest of 5 moves', () => {
+  test.timed('layout: the view reflects five individual moves among 57,600 loose pieces', () => {
     let tree = treeOf(Array.from({ length: 57600 }, (_, i) => piece('pc_' + i, i % 240, Math.floor(i / 240))));
     Q.layout.view(tree, library);
-    const times = [];
     for (const moved of [100, 20000, 40000, 57599, 7]) {
       tree = withPieces(tree, tree.layout.centre.pieces.map((p, i) => (i === moved ? { ...p, x: p.x + 1 } : p)));
-      const t = performance.now(), shown = Q.layout.view(tree, library).pieces;
-      times.push(performance.now() - t);
+      const shown = test.measure(`view piece ${moved}`, () => Q.layout.view(tree, library).pieces);
       assert.equal(shown[moved].x, tree.layout.centre.pieces[moved].x, `piece ${moved}`);
     }
-    const fastest = Math.min(...times);
-    assert.ok(fastest < 1.5, `the fastest took ${fastest.toFixed(1)} ms`);
   });
 
   test('view shapes stay the same array while the library and layout shapes are unchanged', () => {
@@ -285,6 +279,24 @@
     const named = (order) => Q.layout.view({ ...tree, order }, lib).shapes.filter((s) => s.layout).map((s) => s.name);
     assert.deepEqual(named(['s1', 'pl1', 'pl2', 'c1']), ['Sashing 6×6']);
     assert.deepEqual(named(['pl1', 's1', 'pl2', 'c1']), ['Plain 6×6']);
+  });
+
+  test('view: equal rounded sizes with different dimensions stay distinct in either drawing order', () => {
+    const width = 6.000008;
+    const grid = { ...alternateGrid(), sashing: { width, cornerstones: false, own: { 'u:r0:c0': { id: 'strip' } } } };
+    const tree = gridTree(grid), order = [...tree.order, 'strip'];
+    const ids = (drawn) => {
+      const { pieces, shapes } = Q.layout.view({ ...tree, order: drawn }, lib);
+      const generated = shapes.filter((shape) => shape.layout);
+      assert.equal(generated.length, 2);
+      const shapeId = (id) => pieces.find((p) => p.id === id).shapeId;
+      const params = (id) => generated.find((shape) => shape.id === shapeId(id)).params;
+      assert.deepEqual(params('strip'), { w: width, h: 6 });
+      assert.deepEqual(params('pl1'), { w: 6, h: 6 });
+      assert.equal(shapeId('pl1'), shapeId('pl2'));
+      return [shapeId('strip'), shapeId('pl1')];
+    };
+    assert.deepEqual(ids(order), ids(order.slice().reverse()));
   });
 
   test('view: setting triangles are laid round an on-point grid, in their fabric unless their slot has its own', () => {

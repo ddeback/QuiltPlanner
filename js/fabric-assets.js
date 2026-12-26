@@ -15,9 +15,7 @@ async function checkPictures(record) {
       await image.decode();
     } catch (error) {
       if (error.name !== 'EncodingError') throw error;
-      opened.fabrics[i] = recordChecks.repairFabric({
-        ...fabric, kind: 'color', color: recordChecks.FALLBACK_FABRIC_COLOUR,
-      });
+      opened.fabrics[i] = recordChecks.fallbackFabric(fabric);
       repairs.picturesLost++;
     }
   }

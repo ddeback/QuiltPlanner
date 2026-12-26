@@ -6,9 +6,25 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 | --- | --- |
 | `static` | JavaScript syntax, native module linking and dependency checks, the test inventory, saved examples, project conversion, offline cache and release stamp |
 | `production` | Every sample and example quilt, seven sampler edits, linked Sawtooth Star and linked Pinwheel at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
-| `modules` | Functional tests in Chromium over local HTTP. Install `playwright-core` and set `CHROME_PATH` if necessary. |
-| `ui` | Full application workflows at desktop and phone widths. Install Python Playwright and its Chromium browser. Set `PYTHON` to the interpreter in your environment. |
+| `modules` | Measurement type checks and functional tests in Chromium over local HTTP. Run `npm ci` and set `CHROME_PATH` if necessary. |
+| `ui` | Full application workflows at desktop and phone widths. Install Python Playwright and its Chromium browser. Set `PYTHON` to the interpreter in your environment. `BROWSER_JOBS` sets workers per viewport and defaults to one. |
 | `all` | All four groups |
+
+The [test workflow](../.github/workflows/test.yml) calls this same entry point for both jobs. The first runs `bash tests/check.sh static production modules`, including the production matrix. The other runs `bash tests/check.sh ui`. Both commands run locally without hosted CI.
+
+## What can block a merge
+
+Prioritize correct cutting, assembly, yardage, saved work, block reuse and architecture boundaries. A measured duration alone cannot fail a test or block a merge. If a quilter cannot complete an action, reproduce that behavior and describe its effect. A runner watchdog that expires without observing the outcome leaves that check unverified. Rerun it in isolation and investigate the missing outcome.
+
+The offline checks hold the network response until the editor is usable. They verify service worker delivery and matching versions of the page, application and cutting recipes. The service worker’s own fallback delay is application behavior. No test needs to infer a cache hit from how many seconds elapsed.
+
+## Timing history
+
+Both browser runners append measurements to the ignored file `tests/scratch/timings.jsonl`. Each line identifies the run, browser version and available Git revision. The UI records viewport width and job count as well. CI also prints the measurements to the job log. If the history cannot be written, the test results still stand.
+
+Use `test.timed(name, fn)` for a measured synchronous case and `test.measure(label, fn)` to record an operation inside it. Assert the returned result. A clock that cannot resolve a duration records `null`. The optional `timing=skip` query disables measurement and keeps all assertions.
+
+For drift, compare repeated observations of the same operation, browser, machine, workload and concurrency. Investigate a consistent change separately. Before proposing an enforceable limit, document the task, representative quilts and devices, measured user impact and evidence for the proposed threshold.
 
 ## Add an application module
 
@@ -22,7 +38,7 @@ real module URLs without injecting the test namespace. It tests a rejected updat
 a stale script, recovery and offline startup. Running that suite requires Node on the path.
 
 Run `npm ci` then `npm run check:types` for the typed JavaScript measurements.
-Run `node scripts/check-module-dag.mjs` to catch missing imports, cycles and accidental
+The draft reader, assembly renderer and detached block library must load without the active store. Run `node scripts/check-module-dag.mjs` to catch missing imports, cycles and accidental
 dependencies on browser state or rendering in the production calculation.
 
 Run `node scripts/sync-modules.mjs --check` to detect missing files or stale generated lists without writing anything. The static suite also checks module linking, offline coverage, test registration and release stamping independently.
@@ -60,4 +76,4 @@ The module suites are `geometry`, `design`, `cutting`, `editor`, and `storage`. 
 
 The Python UI runner serves the app from a subdirectory on loopback HTTP, as on GitHub Pages. It accepts `design`, `editor`, `cutting`, `interface`, `storage` and individual sections. Overlapping selections run once. Use `all` for automatic phone exclusions. The storage tests need Git history for `3d425a1` (database version 1) and `70b398f` (version 2). Both upgrades must preserve saved work while preventing a stale tab from overwriting it.
 
-The existing unfiltered `node scripts/run-browser-tests.mjs tests/index.html` includes timing benchmarks. The legacy Python page driver in `tests/run.sh` is also available. For historical project comparisons see [the fixture guide](gate/README.md). The optional local release helper test still requires the maintainer’s release script.
+The legacy Python page driver in `tests/run.sh` is also available. For historical project comparisons see [the fixture guide](gate/README.md). The optional local release helper test still requires the maintainer’s release script.

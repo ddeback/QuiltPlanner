@@ -13,21 +13,9 @@
   const sq = () => fx.shape('square', { size: 3 }, 'sq');
   const zigzag = (count) => Array.from({ length: count }, (_, i) => [i, i % 2]);
 
-  // A stalled save should fail only its own test.
-  async function withTimeout(fn) {
-    let timer;
-    const limit = new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('timed out after 1 s')), 1000);
-    });
-    try {
-      return await Promise.race([fn(), limit]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  const storeTest = (name, fn) => test(name, () => withTimeout(fn));
-  storeTest.each = (name, rows, fn) => test.each(name, rows, (row) => withTimeout(() => fn(row)));
+  // The page driver guards a stalled run. Racing a save against a per-case timer
+  // could start the next test while the previous one was still changing its database.
+  const storeTest = test;
 
   let memory;
   const db = () => memory;

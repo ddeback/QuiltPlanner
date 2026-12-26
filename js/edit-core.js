@@ -5,12 +5,13 @@ import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 import { layout as layoutApi } from './layout.js';
+import { measurements } from './measurements.js';
 import { mixedGrids } from './mixed-grids.js';
 import { quiltChecks } from './quilt-checks.js';
 import { recordChecks } from './record-checks.js';
-import { store } from './store.js';
+import { revisionOf, sameValue } from './record-values.js';
 
-const CANVAS_SIDE = { min: 1, max: 400 };
+const { CANVAS_SIDE } = measurements;
 const MIN_CENTRE_SIDE = 1;
 const MAX_NEW_PIECES = 5000;
 const NO_CHANGE = 'No change yet';
@@ -27,7 +28,7 @@ const bordersTakeText = (bordersTake, side, word, verb = 'take') =>
   `The borders ${verb} ${bordersTake}: the quilt must be at least ${side} ${word}`;
 
 const treeOf = (state) => ({ blocks: state.blocks, layout: state.layout, order: state.order });
-const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], tree: treeOf(state), added: [], ...fields, baseRevision: store.revisionOf(state) });
+const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], tree: treeOf(state), added: [], ...fields, baseRevision: revisionOf(state) });
 const unchangedChange = (state) => changeWith(state, { layout: false, unchanged: true, line: NO_CHANGE, pieceIds: [] });
 const withCentre = (state, centre, order = state.order) => ({ blocks: state.blocks, layout: { ...state.layout, centre }, order });
 
@@ -85,7 +86,7 @@ function shapeMaker(shapes, uid) {
     // An almost identical outline can have a different trim target or a
     // different cutting method. A repeat needs the original typed dimensions.
     let shape = known.find((s) => exact
-      ? s.type === exact.type && store.sameValue(s.params, exact.params)
+      ? s.type === exact.type && sameValue(s.params, exact.params)
       : Array.isArray(s.points) && geo.sameOutline(s.points, points));
     if (!shape) {
       shape = { id: freshRecordId('shp', known, uid), ...makeShape(points) };
@@ -303,18 +304,56 @@ function libraryAfter(shapes, { shapes: added = [], removedShapeIds = [], replac
   return shapes.filter((s) => !removed.has(s.id)).map((s) => replacement.get(s.id) || s).concat(added);
 }
 
-// Prepare a complete candidate from the supplied project. Lock checks,
-// history, fabric URL lifetimes and notifications belong to the writer.
 const refused = (message) => ({ ok: false, message });
-function prepare(state, change) {
-  if (!change.ok) return refused(change.message);
-  const tree = change.tree || treeOf(state);
+
+// A grid can extend past the canvas. Check its dimensions for every proposed change
+// before the reader can drop a grid or remove its sashing on the next open.
+function gridSizeRefusal(blocks, grids) {
+  const { isStoredCellSide, isStoredSashingWidth } = recordChecks;
+  for (const { width, height } of blocks) {
+    if (isStoredCellSide(width) && isStoredCellSide(height)) continue;
+    if (Math.max(width, height) > blockMath.LIMITS.side)
+      return refused('That would make a linked block ' + cutPlan.formatInches(width) + ' × ' + cutPlan.formatInches(height) + ': the limit is ' +
+        blockMath.LIMITS.side + '″ each way');
+    return refused('That would make a linked block too small to save. Choose a larger width.');
+  }
+  for (const { block, cellWidth, cellHeight, sashing } of grids) {
+    if (!block && (!isStoredCellSide(cellWidth) || !isStoredCellSide(cellHeight)))
+      return refused(Math.max(cellWidth, cellHeight) > blockMath.LIMITS.side
+        ? `That would make a grid cell larger than ${blockMath.LIMITS.side}″. Choose a smaller width.`
+        : 'That would make a grid cell too small to save. Choose a larger width.');
+    if (sashing && !isStoredSashingWidth(sashing.width))
+      return refused(sashing.width > recordChecks.MAX_STORED_SIDE
+        ? `That would make the sashing wider than ${recordChecks.MAX_STORED_SIDE}″. Choose a smaller width.`
+        : 'That would make the sashing too narrow to save. Choose a larger width.');
+  }
+  return null;
+}
+
+// Run before laying any pieces. The outer plain-border preview also
+// uses this check, since it can count its strips without drawing a view.
+function treeRefusal(tree) {
+  const dimensions = gridSizeRefusal(tree.blocks, tree.layout.centre.grids);
+  if (dimensions) return dimensions;
+  if (tree.layout.borders.some(({ width, endWidth = width }) =>
+    !recordChecks.isCuttable(width) || !recordChecks.isCuttable(endWidth)))
+    return refused('That would make a border too narrow to save. Choose a larger width.');
   if (tree.layout.borders.some((b) => b.pattern) && !layoutApi.validBorders(tree.layout))
     return refused('The pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
   if (tree.layout.centre.grids.some((g) => g.span && !mixedGrids.validSpan(g, tree.blocks)))
     return refused('That change would break a feature block. Unlink the grid first.');
   if (mixedGrids.storedCount(tree.layout.centre.grids) > layoutApi.MAX_GRIDS)
     return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
+  return null;
+}
+
+// Prepare a complete candidate from the supplied project. Lock checks,
+// history, fabric URL lifetimes and notifications belong to the writer.
+function prepare(state, change) {
+  if (!change.ok) return refused(change.message);
+  const tree = change.tree || treeOf(state);
+  const invalid = treeRefusal(tree);
+  if (invalid) return invalid;
   // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
   const stateLibrary = layoutApi.libraryOf(state.shapes);
   const shapeError = shapeChangeRefusal(stateLibrary, change);
@@ -326,7 +365,7 @@ function prepare(state, change) {
 
   let fabrics;
   try {
-    fabrics = store.fabricsAfter(change, state.fabrics);
+    fabrics = recordChecks.fabricsAfter(change, state.fabrics);
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     return refused(error.message);
@@ -354,6 +393,7 @@ function preview(state, change) {
 }
 
 export const editCore = {
+  treeRefusal,
   prepare,
   preview,
   CANVAS_SIDE,

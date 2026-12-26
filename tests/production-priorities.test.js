@@ -150,7 +150,7 @@
       const sized = scale === 1 ? s : apply(s, Q.resizeDesign.resize(s, s.quilt.width * scale));
       return { ...sized, quilt: { ...sized.quilt, seamAllowance: seam } };
     };
-    const plain = fx.sampler(), source = prepared(Q.blockLayouts.framedSampler(plain, true, Q.sampleQuiltFiles));
+    const plain = fx.sampler(), source = prepared(fx.framedSampler(true, plain));
     const choices = Q.targetSize.options(source, { width, height, keepBlocks: true });
     const spec = choices.find((o) => o.across === 3 && o.down === 3 && o.gap === gap);
     assert.ok(spec, 'exact option for this sashing width');

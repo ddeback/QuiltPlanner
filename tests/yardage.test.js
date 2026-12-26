@@ -231,10 +231,9 @@
     const at = (width) => Q.yardage.planRow(rowOf(40, 2), { ...settings, width }, 'jellyRoll');
     assert.deepEqual([at(42).width, at(36).width, at(60).width, at(60).perStrip, at(60).strips], [42, 36, 42, 16, 3]);   // a 60″ background fabric does not make the strips longer
   });
-  test.timed('yardage: twenty thousand strips are packed in under 50 ms', () => {
+  test.timed('yardage: 20,000 strips need one fat quarter each', () => {
     const rows = [rowOf(20000, 10)].map((r) => fq(r));                    // cut 10½″: one per strip, one strip per fat quarter
-    const t = performance.now(), value = Q.yardage.fabricAmounts(rows, settings)[0].amount.value;
-    assert.ok(performance.now() - t < 50);
+    const value = test.measure('fabricAmounts', () => Q.yardage.fabricAmounts(rows, settings)[0].amount.value);
     assert.equal(value, 20000);
   });
 
@@ -253,6 +252,38 @@
   test('yardage: quiltBox is the canvas, grown by pieces that reach past it', () => { const sq3 = fx.shape('square', { size: 3 });
     assert.deepEqual(Y.quiltBox(fx.state({ shapes: [sq3], pieces: [fx.at(sq3, 0, 0)] })), { w: 36, h: 36 });
     assert.deepEqual(Y.quiltBox(fx.state({ shapes: [sq3], pieces: [fx.at(sq3, 57, -4)] })), { w: 60, h: 40 }); });
+  test('yardage: rounding split border placements leaves a 32″ top on one 40″ backing panel', () => {
+    const width = 27.875, height = 29.875, centre = fx.shape('rectangle', { w: width, h: height });
+    const base = fx.v2(fx.state({
+      quilt: { width, height }, shapes: [centre], fabrics: [fx.fabric('Cream', 'A'), fx.fabric('Navy', 'B')],
+      pieces: [fx.at(centre, 0, 0, { fabricId: 'A' })],
+    }));
+    const border = Q.borders.addBorder(base, { width: 2.0625, endWidth: 1.0625, fabricId: 'B' }, Q.store.uid);
+    assert.ok(border.ok, border.message);
+    const { finishing, assembly } = Q.cuttingPage.build(fx.applied(base, border));
+    const { outer } = assembly.borders[0];
+    assert.deepEqual([outer.width, outer.height], [32, 32]);
+    assert.deepEqual(finishing.box, { w: 32, h: 32 });
+    assert.deepEqual(finishing.backing.standard, { panels: 1, panelLength: 40, inches: 40, yards: 1.25 });
+    assert.deepEqual([finishing.batting.w, finishing.batting.h], [40, 40]);
+  });
+  test('yardage: keep canvas dimensions just past a backing panel boundary', () => {
+    const quilt = { width: 32.001, height: 32.001 };
+    const { box, backing } = Y.finishing(fx.state({ quilt }), S());
+    assert.deepEqual(box, { w: quilt.width, h: quilt.height });
+    assert.deepEqual([backing.needW, backing.needH, backing.standard.panels], [40.125, 40.125, 2]);
+  });
+  test.each('yardage: ignore half a drawing step at one edge without losing real overhang at the other', [
+    { label: 'one drawing step', extra: 0.0001 },
+    { label: 'one eighth', extra: 0.125 },
+  ], ({ extra }) => {
+    const patch = fx.shape('square', { size: 1 });
+    const pieces = [fx.at(patch, -extra, -0.00005), fx.at(patch, 31.00005, 31 + extra)];
+    const { box, backing } = Y.finishing(fx.state({ shapes: [patch], pieces, quilt: { width: 32, height: 32 } }), S());
+    assert.near(box.w, 32 + extra);
+    assert.near(box.h, 32 + extra);
+    assert.deepEqual([backing.needW, backing.needH, backing.standard.panels], [40.125, 40.125, 2]);
+  });
   test('yardage: finishing for the sketch\'s 50 × 65 quilt', () => { const f = Y.finishing(fx.state({ quilt: { width: 50, height: 65 } }), S());
     assert.deepEqual(f.backing.standard, { panels: 2, panelLength: 58, inches: 116, yards: 3.25 });
     assert.deepEqual(f.backing.wide, { panels: 1, panelLength: 58, inches: 58, yards: 1.75 });

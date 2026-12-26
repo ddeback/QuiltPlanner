@@ -26,6 +26,8 @@ const F = cutPlan.formatInches;
 const dimensions = (entry) => F(entry.width) + ' × ' + F(entry.height);
 const pieces = (entry) => countText(entry.clipboard.pieces.length, 'piece');
 const stateOf = (entry) => entry.state || blockLibrary.stateOf(entry);
+// Only browser imports need to decode the detached project's pictures.
+const readBlocks = (text) => blockLibrary.fromBrowserFile(text, store.readBrowserFile);
 const narrow = () => window.matchMedia('(max-width: 760px)').matches;
 let dialog, source, items, selected, afterPlace, generation = 0;
 
@@ -174,7 +176,7 @@ async function savedEntries() {
   const entries = [], failed = [];
   for (const row of rows.reverse()) {
     try {
-      const [entry] = await blockLibrary.fromBrowserFile(row.text);
+      const [entry] = await readBlocks(row.text);
       entries.push({ ...entry, id: row.id, savedRow: row });
     } catch { failed.push(row.name); }
   }
@@ -201,7 +203,7 @@ async function importFile() {
   try {
     const text = await file.text();
     if (request !== generation) return;
-    entries = await blockLibrary.fromBrowserFile(text);
+    entries = await readBlocks(text);
   } catch (error) {
     if (request !== generation) return;
     throw error;
@@ -291,10 +293,18 @@ function init(options) {
     exporter.download(new Blob([text], { type: 'application/json' }), exporter.safeFilename(name) + '.quilt');
   }
   action('bl-download', () => download(snapshot()));
-  for (const size of [44, 48]) action('bl-' + size, () => {
-    const state = blockLayouts.framedSampler(selected.state, size === 48, sampleQuiltFiles);
-    download({ name: state.name, text: store.exportProjectFile(state) });
-  });
+  for (const frame of blockLayouts.samplerFrames) {
+    const button = document.createElement('button');
+    button.id = 'bl-' + frame.side;
+    button.className = 'link-btn';
+    const spacing = frame.sashing ? F(frame.sashing) + ' sashing and cornerstones' : 'no sashing';
+    button.textContent = 'Download ' + F(frame.side) + ' · ' + F(frame.border) + ' border · ' + spacing;
+    $('bl-framed').append(button);
+    action(button.id, () => {
+      const state = blockLayouts.framedSampler(selected.state, frame, sampleQuiltFiles);
+      download({ name: state.name, text: store.exportProjectFile(state) });
+    });
+  }
   action('bl-example', () => {
     if (!selected?.example) return;
     const state = blockLibrary.repeatExample(selected);

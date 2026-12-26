@@ -9,6 +9,7 @@ import { projectFiles } from './project-files.js';
 import { projectHistory } from './project-history.js';
 import { projectPersistence } from './project-persistence.js';
 import { recordChecks } from './record-checks.js';
+import { DESIGN_REVISION, revisionOf, sameValue } from './record-values.js';
 import { samples } from './samples.js';
 
 const { isPlainObject } = geo;
@@ -26,15 +27,12 @@ const {
   unquoted,
   UNTITLED,
   nameOrUntitled,
-  UNNAMED_FABRIC,
-  nameOr,
+  newFabric,
   colourOr,
   FALLBACK_FABRIC_COLOUR,
   DEFAULT_PICTURE_WIDTH,
-  isOwnId,
   isSize,
   positiveOr,
-  knownFieldsOf,
   RASTER_IMAGE_MIMES,
   normalizedDataUrl,
   recordFields,
@@ -49,9 +47,6 @@ function blankTree() {
   return layoutApi.emptyTree(width, height);
 }
 
-// Temporary layouts such as a joined sampler spread the project before proposing an
-// edit. Carry its original revision through those copies, outside the saved JSON.
-const DESIGN_REVISION = Symbol('designRevision');
 const state = {
   [DESIGN_REVISION]: 0,
   name: UNTITLED,
@@ -70,7 +65,6 @@ const { readProjectFile, storedState, FORMAT_1_FILE } = projectFiles;
 const exportProjectFile = (project = state) => projectFiles.exportProjectFile(project);
 const { fabricAsset, releaseFabricAsset, clear: clearAssets } = fabricAssets.create();
 const history = projectHistory.create(state);
-const { sameValue } = projectHistory;
 const persistence = projectPersistence.create(storeOptions,
   () => ({ project: projectFiles.storageRecord(state), fabrics: state.fabrics }),
   () => emit('save-status'));
@@ -122,8 +116,6 @@ const shapeById = (id) => state.shapes.find((s) => s.id === id);
 const fabricById = (id) => state.fabrics.find((f) => f.id === id);
 
 // A project replacement invalidates proposals even for identical files.
-const revisionOf = (project) => project[DESIGN_REVISION] ?? null;
-
 function resetHistory() {
   state[DESIGN_REVISION]++;
   history.reset();
@@ -323,51 +315,10 @@ function setGuideState(changes) {
   emit(fields.length === 1 && fields[0] === 'cutDone' ? 'cut-progress' : 'cutting');
 }
 
-const FABRIC_MUTABLE_LIST = Object.freeze({
-  color: Object.freeze(recordFields.colorFabric.filter((k) => k !== 'id')),
-  image: Object.freeze(recordFields.imageFabric.filter((k) => k !== 'id')),
-});
 const MUTABLE_FABRIC_FIELDS = Object.freeze({
-  color: new Set(FABRIC_MUTABLE_LIST.color),
-  image: new Set(FABRIC_MUTABLE_LIST.image),
+  color: new Set(recordFields.colorFabric.filter((k) => k !== 'id')),
+  image: new Set(recordFields.imageFabric.filter((k) => k !== 'id')),
 });
-
-function newFabric(fabric, id) {
-  if (!isPlainObject(fabric)) throw new TypeError('Fabric must be an object.');
-  const kind = fabric.kind;
-  if (!hasOwn(FABRIC_MUTABLE_LIST, kind)) throw new TypeError('Unsupported fabric kind.');
-  if (!isOwnId(id)) throw new TypeError('Invalid fabric identifier.');
-  const rest = knownFieldsOf(fabric, FABRIC_MUTABLE_LIST[kind]);
-  const f = {
-    id,
-    ...rest,
-    name: nameOr(rest.name, UNNAMED_FABRIC),
-    kind,
-    ...(kind === 'color'
-      ? { color: colourOr(rest.color, FALLBACK_FABRIC_COLOUR) }
-      : { dataUrl: normalizedDataUrl(rest.dataUrl), widthIn: positiveOr(rest.widthIn, DEFAULT_PICTURE_WIDTH) }),
-  };
-  if (typeof f.boughtAs !== 'string') delete f.boughtAs;
-  if (f.directional !== true) delete f.directional;
-  return f;
-}
-
-// Prepare a compound edit without writes, notifications or object URL changes.
-// Additions need explicit ids because the proposed layout already refers to them.
-function fabricsAfter({ fabrics = [], removedFabricIds = [] }, current) {
-  if (!fabrics.length && !removedFabricIds.length) return current;
-  const taken = new Set(current.map((f) => f.id));
-  const removed = new Set(removedFabricIds);
-  const kept = current.filter((f) => !removed.has(f.id));
-  for (const fabric of fabrics) {
-    const f = newFabric(fabric, fabric?.id);
-    if (taken.has(f.id)) throw new TypeError('Fabric id must be unique.');
-    if (f.kind === 'image' && (!isSize(f.imgW) || !isSize(f.imgH))) throw new TypeError('Missing fabric image dimensions.');
-    taken.add(f.id);
-    kept.push(f);
-  }
-  return kept;
-}
 
 function addFabric(fabric, options = {}) {
   const f = newFabric(fabric, fabric?.id === undefined ? uid('fab') : fabric.id);
@@ -453,8 +404,6 @@ export const store = {
   applyDesign,
   rename,
   setViewSettings,
-  fabricsAfter,
-  sameValue,
   commit,
   undo: () => restore(history.undo()),
   redo: () => restore(history.redo()),

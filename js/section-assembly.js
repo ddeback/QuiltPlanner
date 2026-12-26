@@ -5,8 +5,9 @@
 import { blockMath } from './block-math.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
+import { measurements } from './measurements.js';
 
-const near = (a, b) => Math.abs(a - b) <= 0.0005;
+const near = (a, b) => Math.abs(a - b) <= measurements.JOIN_TOLERANCE;
 
 // Confirm both edges of a frame against the actual outlines. A part name
 // alone is no guarantee that a user-edited block still has a frame.

@@ -2,10 +2,11 @@
 
 import { cutMeasures } from './cut-measures.js';
 import { geo, M } from './geometry.js';
+import { measurements } from './measurements.js';
 
 const { dist } = geo;
 const {
-  EIGHTH_INCH, SAME_SIDE, ANGLE_SLACK, roundUp, snapEighth, turnDegrees, flipSign, isFlipped, fillRotationFor,
+  SAME_SIDE, ANGLE_SLACK, snapEighth, turnDegrees, flipSign, isFlipped, fillRotationFor,
 } = cutMeasures;
 
 // A template's exact arcs, in the same frame as its polygon. Passing a directional
@@ -31,12 +32,11 @@ function templateLines(outline, seam, sewWire) {
 }
 
 function patchSize(pts, seam, wire) {
-  const { cutting, cutBulge, box } = templateLines(pts, seam, wire);
+  const { cutting, box } = templateLines(pts, seam, wire);
   // Where the seam overlaps itself, allow for the furthest a mitred point can reach.
   const grown = cutting ? 0 : 2 * geo.OFFSET_MITRE_LIMIT * seam;
-  // A true arc can extend just past a ruler mark. Never snap that overhang away.
-  const measure = (side) => cutBulge ? side : snapEighth(side + grown);
-  return { w: measure(box.w), h: measure(box.h) };
+  // The full-size cutting line must fit the stock. Round up only when choosing the blank.
+  return { w: box.w + grown, h: box.h + grown };
 }
 
 // Each vertex as [length of the edge leaving it, turn there in degrees], walked anticlockwise.
@@ -117,7 +117,7 @@ function templateRecipe(shape, pts, params, scale, seam, print = null) {
     kind: 'template', key, shapeType: shape.type, name: shape.name,
     finished: sides(box).map(snapEighth),
     measures: templateMeasures(shape.type, params, scale),
-    cutW: roundUp(exactW, EIGHTH_INCH), cutH: roundUp(exactH, EIGHTH_INCH), exactW, exactH, piecesPerCut: 1, odd: false,
+    ...measurements.stockSize(exactW, exactH), piecesPerCut: 1, odd: false,
     chiral, ownReversed, ...(print ? { directional: true } : {}),
   };
 }

@@ -105,8 +105,9 @@ function validateLibrary(data) {
       throw new Error(entry.slug + ' cannot fill its declared ' + side + ' inch repeat.');
   }
   const base = blockLayouts.sampler(entries, data).state;
-  for (const side of [44, 48]) {
-    const state = blockLayouts.framedSampler(base, side === 48, data);
+  for (const frame of blockLayouts.samplerFrames) {
+    const { side } = frame;
+    const state = blockLayouts.framedSampler(base, frame, data);
     const { repairs } = store.readProjectFile(JSON.parse(store.exportProjectFile(state)));
     if (state.quilt.width !== side || state.quilt.height !== side || recordChecks.wasRepaired(repairs))
       throw new Error('Cannot build and reopen the ' + side + ' inch sampler.');

@@ -158,22 +158,26 @@ def missing_file(run):
               "html" not in (result.get("type") or "") and consumed_here, result=result, consumed_here=consumed_here)
 
 
-def slow_network(run, context, server):
+def cached_boot(run, context, server, *, fresh_tab):
+    """The worker must boot the cached release while network responses are still pending."""
     context.set_offline(False)
-    # Every answer 6 s late by design, so a load under 5 s can only come from a cache. On this reload the page comes
-    # from the worker's cache after its 4 s timeout; its scripts, same URLs as before, come from the tab's memory cache.
-    server.delay_ms = 6000
-    try:
+    mode = "fresh tab" if fresh_tab else "reload"
+    with server.hold_responses():
         started = time.monotonic()
-        run.page.reload(wait_until="commit", timeout=60000)
-        page_seconds = round(time.monotonic() - started, 2)
-        # Uncached assets arrive in waves, so wait for the editor to be usable.
-        run.page.wait_for_function(BOOTED, timeout=60000)
-        seconds = round(time.monotonic() - started, 2)
-    finally:
-        server.delay_ms = 0
-    run.check("offline: a reload with a 6 s network loads the cached copy in under 5 s", seconds < 5, seconds=seconds,
-              page_seconds=page_seconds)
+        if fresh_tab:
+            run.page = context.new_page()
+            response = run.page.goto(server.url, wait_until="commit")
+        else:
+            response = run.page.reload(wait_until="commit")
+        page_seconds = round(time.monotonic() - started, 3)
+        run.page.wait_for_function(BOOTED)
+        seconds = round(time.monotonic() - started, 3)
+        seen = releases_seen(run)
+        recipes = run.js(WHICH)["recipes"]
+    run.check(f"offline: {mode} boots the cached release while the network is pending",
+              response.from_service_worker and seen == {"page": "B", "script": "B"} and recipes == [RELEASES["B"][0]],
+              seen=seen, recipes=recipes, from_worker=response.from_service_worker,
+              seconds=seconds, page_seconds=page_seconds)
 
 
 def install_worker(run, server):
@@ -232,13 +236,16 @@ def open_with_delays(run, context, server, path_delays):
 
 
 def slow_paths_under_old_worker(run, server):
-    for path, release, label in [
-        ("/js/app.js", "B", "offline: under the old worker, a new page whose script is slow runs its own release's script"),
-        ("/", "A", "offline: under the old worker, a slow page gives the cached page with its own release's script"),
-    ]:
-        context = context_under_a(run, server)
-        seen, seconds = open_with_delays(run, context, server, {path: 6000})
-        run.check(label, seen == {"page": release, "script": release}, seen=seen, seconds=seconds)
+    context = context_under_a(run, server)
+    seen, seconds = open_with_delays(run, context, server, {"/js/app.js": 6000})
+    run.check("offline: under the old worker, a new page whose script is slow runs its own release's script",
+              seen == {"page": "B", "script": "B"}, seen=seen, seconds=seconds)
+
+    context = context_under_a(run, server)
+    with server.hold_responses("/"):
+        seen, seconds = open_with_delays(run, context, server, {})
+    run.check("offline: under the old worker, a pending page gives the cached page with its own release's script",
+              seen == {"page": "A", "script": "A"}, seen=seen, seconds=seconds)
 
 
 def online_visit_then_offline(run, server):
@@ -254,13 +261,7 @@ def online_visit_then_offline(run, server):
 def fresh_tab_slow_network(run, server):
     server.release, server.worker_release = "B", None
     context = install_worker(run, server)
-    server.delay_ms = 6000  # every answer 6 s late by design: a load under 5 s can only come from the worker's cache
-    try:
-        seen, seconds = open_with_delays(run, context, server, {})
-    finally:
-        server.delay_ms = 0
-    run.check("offline: a fresh tab with a 6 s network loads the cached release in under 5 s",
-              seconds < 5 and seen == {"page": "B", "script": "B"}, seen=seen, seconds=seconds)
+    cached_boot(run, context, server, fresh_tab=True)
 
 
 def unstamped_copy_stays_current(run, server, dev_dir):
@@ -386,7 +387,7 @@ def run(run):
             context = run.new_context(service_workers="allow")
             no_mixed_releases(run, context, server)
             missing_file(run)
-            slow_network(run, context, server)
+            cached_boot(run, context, server, fresh_tab=False)
             fresh_install_offline(run, server)
             slow_paths_under_old_worker(run, server)
             online_visit_then_offline(run, server)

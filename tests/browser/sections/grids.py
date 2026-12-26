@@ -9,7 +9,7 @@ window.toastsSeen, so a toast shown twice is seen twice.
 
 from page_state import CANVAS, GRID_COUNT_IS, PIECE_COUNT_IS, SELECTION_SIZE_IS, TOAST_IS
 from sections.blocks import (ADD_PLAIN_SQUARE, BLOCKS_STAY, DIALOG_CLOSED, DIALOG_OPEN, LAY_NINE, LINE_IS,
-                             SHORT_WAIT, drag_piece, lay_nine_for_drag, select, type_counts)
+                             drag_piece, lay_nine_for_drag, select, type_counts)
 from sections.canvas import MOVED_BY, release
 
 NAME = "grids"
@@ -110,7 +110,7 @@ def select_middle_block(run):
 
 def unlink_middle_block(run):
     laid, block = select_middle_block(run)
-    run.click("#s-unlink", timeout=SHORT_WAIT)
+    run.click("#s-unlink")
     return laid, block, run.wait_until(ALL_IN_CELLS, arg=block)
 
 
@@ -144,9 +144,9 @@ def laid_pieces_keep_their_controls_and_refuse(run):
     select(run, plain[:1])
     controls = run.js(CONTROLS)
     before = run.js(NOW)
-    run.click('#inspector [data-rot="90"]', timeout=SHORT_WAIT)
+    run.click('#inspector [data-rot="90"]')
     turned = run.wait_until(TOASTS_ARE, arg=1)
-    run.click("#s-del", timeout=SHORT_WAIT)
+    run.click("#s-del")
     deleted = run.wait_until(TOASTS_ARE, arg=2)
     after = run.js(NOW)
     run.check("grids: a plain block keeps Rotate, Mirror, Size, Position and Delete, and Rotate and Delete answer with the refusal",
@@ -161,7 +161,7 @@ def select_the_whole_grid_then_unlink(run):
     select(run, plain[:1])
     offered = run.wait_until(SECTION_LINE_IS, arg=["grid", LAID_LINE])
     partial = run.js(SECTION, "grid")
-    run.click("#s-select-grid", timeout=SHORT_WAIT)
+    run.click("#s-select-grid")
     everything = run.wait_until(SELECTION_SIZE_IS, arg=49)
     whole_line = "The whole grid is selected. A drag moves it, with all it lays."
     said = run.wait_until(SECTION_LINE_IS, arg=["grid", whole_line])
@@ -172,7 +172,7 @@ def select_the_whole_grid_then_unlink(run):
                                                "change": ["Block 1: 5 linked blocks", "Change blocks…"]} and everything and said
               and focused and block is not None and block["buttons"] == ["Unlink"],
               partial=partial, block=block, focused=focused)
-    run.click("#s-unlink", timeout=SHORT_WAIT)
+    run.click("#s-unlink")
     freed = run.wait_until(GRID_COUNT_IS, arg=0)
     after = run.js(NOW)
     moved = run.js("(id) => Q.quiltEdits.moveBy(Q.store.state, [id], 1, 0).ok", plain[0])
@@ -203,10 +203,10 @@ def mixed_selection_line_and_freed_pieces_refused(run):
     select(run, second + ["plain"])
     said = run.wait_until(SECTION_LINE_IS, arg=["block", MIXED_LINE])
     mixed = run.js(SECTION, "block")
-    run.click("#s-unlink", timeout=SHORT_WAIT)
+    run.click("#s-unlink")
     run.wait_until(ALL_IN_CELLS, arg=second)
     select(run, second + ["plain"])
-    run.click("#s-repeat", timeout=SHORT_WAIT)
+    run.click("#s-repeat")
     run.wait_until(DIALOG_OPEN)
     type_counts(run, "2", "1")
     refused = run.wait_until(LINE_IS, arg=FREED_PIECES_STAY)
@@ -251,7 +251,7 @@ def whole_grid_with_a_freed_block_says_unlink_takes_it_all(run):
     select(run, run.js(ALL_IDS))
     said = run.wait_until(SECTION_LINE_IS, arg=["block", WHOLE_GRID_LINE])
     section = run.js(SECTION, "block")
-    run.click("#s-unlink", timeout=SHORT_WAIT)
+    run.click("#s-unlink")
     unlinked = run.wait_until(GRID_COUNT_IS, arg=0)
     after = run.js(NOW)
     run.check("grids: a 3 × 3 grid with one block freed, all selected, reads that Unlink makes all it lays plain pieces, and "
@@ -282,7 +282,7 @@ def a_part_reads_that_a_drag_moves_it_in_every_block(run):
     # With Arrange blocks hidden while locked, the heading receives focus
     # when selecting the whole grid removes the last selection action.
     locked = run.js(SECTION, "grid")
-    run.click("#s-select-grid", timeout=SHORT_WAIT)
+    run.click("#s-select-grid")
     whole = run.wait_until(SELECTION_SIZE_IS, arg=81)
     focused = run.js(GRID_HEADING_FOCUSED)
     run.js("() => Q.store.setLocked(false)")
@@ -353,7 +353,7 @@ def change_row_of(run, ids, want, line=LAID_LINE):
 
 def opens_titled(run, name):
     """Clicks the side panel's Change button; returns the title of the dialog it opens, then closes it."""
-    run.click("#inspector .change-row button", timeout=SHORT_WAIT)
+    run.click("#inspector .change-row button")
     run.wait_until(DIALOG_TITLE, arg=name)
     title = run.js(DIALOG_TITLE, name)
     run.page.keyboard.press("Escape")

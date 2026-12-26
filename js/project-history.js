@@ -3,22 +3,10 @@
 
 import { layout } from './layout.js';
 import { recordChecks } from './record-checks.js';
+import { sameValue } from './record-values.js';
 
 const { guideFieldsOf, withoutGuideFields, quiltFieldsOf } = recordChecks;
 const LIMIT = 150;
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-
-function sameValue(a, b) {
-  if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
-  }
-  if (Array.isArray(b)) return false;
-  const ka = Object.keys(a).filter((k) => a[k] !== undefined);
-  const kb = Object.keys(b).filter((k) => b[k] !== undefined);
-  return ka.length === kb.length && ka.every((k) => hasOwn(b, k) && sameValue(a[k], b[k]));
-}
 
 const samePiecesAndLibraries = (a, b) =>
   sameValue(a.shapes, b.shapes) &&
@@ -33,22 +21,28 @@ const cloneShape = (shape) => ({
   ...(shape.points ? { points: shape.points.map(([x, y]) => [x, y]) } : {}),
 });
 
-// The lock allows changing fabrics and unused shapes. Include only the
-// outlines referenced by the tree, and compute the key on first locked use.
+// The lock protects positions, drawing order and referenced outlines. Fabric
+// changes can rebuild a record with its fields in a different insertion order.
 const FABRIC_FIELDS = new Set(['fabricId', 'fill', 'fabric', 'plainFabric', 'cornerFabric']);
 
-function layoutKeyOf(entry) {
-  if (entry.layoutKey === null) {
-    const usedIds = new Set();
-    const tree = JSON.stringify({ blocks: entry.blocks, layout: entry.layout, order: entry.order }, (key, value) => {
-      if (FABRIC_FIELDS.has(key)) return undefined;
-      if (key === 'shapeId') usedIds.add(value);
-      return value;
-    });
-    const library = new Map(entry.shapes.map((s) => [s.id, s]));
-    entry.layoutKey = JSON.stringify({ tree, shapes: [...usedIds].map((id) => [id, library.get(id) ?? null]) });
+function lockedLayout(entry) {
+  if (entry.lockedLayout) return entry.lockedLayout;
+  const used = new Set();
+  function geometry(value) {
+    if (Array.isArray(value)) return value.map(geometry);
+    if (!value || typeof value !== 'object') return value;
+    const record = Object.create(null);
+    for (const [key, field] of Object.entries(value)) {
+      if (FABRIC_FIELDS.has(key)) continue;
+      if (key === 'shapeId') used.add(field);
+      record[key] = geometry(field);
+    }
+    return record;
   }
-  return entry.layoutKey;
+  const blocks = geometry(entry.blocks), layout = geometry(entry.layout);
+  const shapes = Object.fromEntries(entry.shapes.filter(s => used.has(s.id)).map(s => [s.id, s]));
+  entry.lockedLayout = { blocks, layout, order: entry.order, shapes };
+  return entry.lockedLayout;
 }
 
 function create(state) {
@@ -73,7 +67,6 @@ function create(state) {
     // Shallow copies share immutable image strings. An older entry must
     // still refer to its own photo when an id gets reused after deletion.
     entry.fabrics = entry.fabrics.map((fabric) => ({ ...fabric }));
-    entry.layoutKey = null;
     return entry;
   }
 
@@ -105,7 +98,7 @@ function create(state) {
   function stepTo(from, to) {
     if (!from.length) return { applied: false, reason: 'empty' };
     const next = from[from.length - 1];
-    if (state.locked && layoutKeyOf(next) !== layoutKeyOf(lastEntry)) return { applied: false, reason: 'locked' };
+    if (state.locked && !sameValue(lockedLayout(next), lockedLayout(lastEntry))) return { applied: false, reason: 'locked' };
     const entry = {
       name: next.name,
       quilt: { ...structuredClone(next.quilt), ...guideFieldsOf(state.quilt) },
@@ -133,4 +126,4 @@ function create(state) {
   };
 }
 
-export const projectHistory = { create, sameValue };
+export const projectHistory = { create };

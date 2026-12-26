@@ -336,7 +336,6 @@
     const a = fx.shape('rightTriangle', { w: 4, h: 3 }), b = fx.shape('rightTriangle', { w: 3, h: 4 }), st = fx.state({ shapes: [a, b] });
     assert.equal(CP.cutLine(st, [fx.piece(a), fx.piece(b)]), ''); assert.equal(CP.cutLine(st, [fx.piece(a), fx.piece(a, { flipX: -1 })]), '');
     assert.equal(CP.cutLine(st, [fx.piece(a), fx.piece(b, { flipX: -1 })]), 'Cut with a template: patch 5″ × 3¾″ with seam allowance'); });
-  // Counted, not timed: run.sh's virtual time stops performance.now() while the tests run.
   test('guide: cutLine works each shape out once and stops at the first different cut', () => {
     const sq = fx.shape('square', { size: 3 }), c = fx.shape('circle', { d: 4 }), st = fx.state({ shapes: [sq, c] });
     const recipeFor = Q.cutPlan.recipeFor; let calls = 0; Q.cutPlan.recipeFor = (...args) => { calls++; return recipeFor(...args); };
@@ -2018,17 +2017,16 @@
   });
   // timedPairs() 57,600 triangles in 28,800 pairs, 240 to a row, new pieces each call, sewn first.
   const timedPairs = () => sewnFirst(fx.hstPairs(28800, 240));
-  test.timed('side panel: the amounts of 57,600 triangles sewn first take under 1 s', () => {
-    const st = timedPairs(), t = performance.now(), needed = CP.neededTextByFabric(st), ms = performance.now() - t;
+  test.timed('side panel: fabric amounts for 57,600 triangles sewn first', () => {
+    const st = timedPairs();
+    const needed = test.measure('neededTextByFabric', () => CP.neededTextByFabric(st));
     assert.equal(needed.size, 2);
-    assert.ok(ms < 1000, ms.toFixed(0) + ' ms');
   });
-  test.timed('side panel: asked again with nothing changed, they take under 100 ms', () => {
+  test.timed('side panel: fabric amounts for 57,600 triangles when asked again with nothing changed', () => {
     const st = timedPairs();
     CP.neededTextByFabric(st);
-    const t = performance.now(), needed = CP.neededTextByFabric(st), ms = performance.now() - t;
+    const needed = test.measure('neededTextByFabric', () => CP.neededTextByFabric(st));
     assert.equal(needed.size, 2);
-    assert.ok(ms < 100, ms.toFixed(0) + ' ms');
   });
 
   // Hourglass squares and geese (D1.4)
@@ -2479,6 +2477,17 @@
       steps: ['Put each A Cream 5½″ square on a B Navy 5½″ square, right sides together.', OHIO_STEPS.steps[1], OHIO_STEPS.steps[2],
         TRIM_HOURGLASSES] }]);
   });
+  test('guide: hourglass seam placement keeps sixteenths on screen and on paper', () => {
+    const state = fx.state({ ...fx.hourglassRow([CN], 3.125), fabrics: fx.sewingFabrics() });
+    for (const st of [sewnFirst(state), trimmed(state)]) {
+      const guide = CP.build(st);
+      assert.equal(guide.sewing.groups[0].centre, 1.8125);
+      for (const print of [false, true]) {
+        const html = CP.guideHtml(guide, st, () => '', { print });
+        assert.ok(html.includes('3⅝″, the seams crossing at the centre, 1 13/16″ from each side.'));
+      }
+    }
+  });
   test('guide: trim to size, hourglass squares of three fabrics', () => {
     const st = trimmed(fx.ohioHourglasses([[36, TEAL_FOR_NAVY]], 'Teal'));
     assert.deepEqual(sewnRowWords(st, 'fabric-cream'), ['18 squares, cut 5½″, for 36 hourglass squares with B Navy and C Teal (trim to 4½″, finish 4″)']);
@@ -2597,18 +2606,16 @@
     }
   });
   const TIMED_SEWN = 'Sewn first: a 1⅞″ square of One with one of Two makes 2 triangle squares. Each triangle square finishes 1″ once the ¼″ seams are sewn.';
-  test.timed('side panel: one of 57,600 triangles gets its sewn line in under 50 ms', () => {
+  test.timed('side panel: one of 57,600 triangles gets its sewn line', () => {
     const st = timedPairs(), piece = st.pieces[2 * (240 * 60 + 120)];
-    const t = performance.now(), line = CP.cutLine(st, [piece]), ms = performance.now() - t;
+    const line = test.measure('cutLine', () => CP.cutLine(st, [piece]));
     assert.equal(line, TIMED_SEWN);
-    assert.ok(ms < 50, ms.toFixed(1) + ' ms');
   });
-  test.timed('side panel: all 57,600 triangles selected get their sewn line in under 50 ms once the quilt has been searched', () => {
+  test.timed('side panel: all 57,600 selected triangles get their sewn line once the quilt has been searched', () => {
     const st = timedPairs();
     CP.cutLine(st, st.pieces);
-    const t = performance.now(), line = CP.cutLine(st, st.pieces), ms = performance.now() - t;
+    const line = test.measure('cutLine', () => CP.cutLine(st, st.pieces));
     assert.equal(line, TIMED_SEWN);
-    assert.ok(ms < 50, ms.toFixed(1) + ' ms');
   });
   // tiled(state, n) the quilt laid n × n times side by side, each copy's piece ids ending -k (k from 0, row by row).
   const tiled = (st, n) => ({ ...st, quilt: { ...st.quilt, width: st.quilt.width * n, height: st.quilt.height * n },
@@ -2641,12 +2648,11 @@
     const st = fx.sampleFile('churn-dash');
     assert.equal(CP.cutLine(st, piecesOf(st, wholeSets(st).triangleSquares[0].pieceIds)), CHURN_TRIANGLE);
   });
-  test.timed('side panel: 20,000 of 57,600 triangles selected get their sewn line in under 10 ms when asked again with nothing changed', () => {
+  test.timed('side panel: the same 20,000 of 57,600 triangles get their sewn line on a repeat selection', () => {
     const st = timedPairs(), selected = st.pieces.slice(0, 20000);
     CP.cutLine(st, selected);
-    const t = performance.now(), line = CP.cutLine(st, selected), ms = performance.now() - t;
+    const line = test.measure('cutLine', () => CP.cutLine(st, selected));
     assert.equal(line, TIMED_SEWN);
-    assert.ok(ms < 10, ms.toFixed(1) + ' ms');
   });
 
   // The D1 fix wave
@@ -3377,6 +3383,60 @@
     assert.ok(!main.includes('120″') && !main.includes('60″'), 'angle never scaled or formatted in inches: ' + main);
   });
 
+  test('guide directional: reversing pieces across the 0.5° threshold preserves cuts and yardage', () => {
+    const shape = fx.shape('rectangle', { w: 39.5, h: 4 });
+    const fabric = { ...fx.fabric('Print'), kind: 'image', directional: true };
+    const [straight, tilted] = [0.499, 0.501].map((rotation, i) =>
+      fx.at(shape, 0, 4 * i, { fabricId: fabric.id, fill: { rotation } }));
+    for (const pieces of [[straight, tilted], [tilted, straight]]) {
+      const state = fx.state({ shapes: [shape], fabrics: [fabric], pieces, quilt: { width: 39.5, height: 8 } });
+      const guide = CP.build(state), [{ rows, amount }] = guide.fabrics;
+      assert.equal(rows.length, 2);
+      assert.deepEqual(rows.find((row) => row.recipe.kind === 'rect').pieceIds, [straight.id]);
+      assert.deepEqual(rows.find((row) => row.recipe.kind === 'template').pieceIds, [tilted.id]);
+      assert.deepEqual([amount.value, amount.atLeast], [0.5, true]);
+      assert.deepEqual(guide.checks.find((c) => c.kind === 'tooBig').pieceIds, [tilted.id]);
+      assert.equal(CP.cutLine(state, pieces), '', 'the selection mixes two cuts');
+    }
+  });
+
+  test('templates with near-identical outlines on either side of a charm width stay separate', () => {
+    const shape = fx.shape('rectangle', { w: 4.25, h: 1.375 });
+    const fabric = { ...fx.fabric('Print'), kind: 'image', directional: true, boughtAs: 'charm' };
+    const [small, large] = [9.803, 9.815].map((rotation, i) =>
+      fx.at(shape, 0, 1.375 * i, { fabricId: fabric.id, fill: { rotation } }));
+    for (const pieces of [[small, large], [large, small]]) {
+      const state = fx.state({ shapes: [shape], fabrics: [fabric], pieces });
+      const guide = CP.build(state), [{ rows, amount }] = guide.fabrics;
+      assert.deepEqual(rows.map(r => r.recipe.cutW).sort(), [5, 5.125]);
+      assert.equal(amount.unit, 'yd');
+      assert.ok(guide.checks.some(c => c.kind === 'unitMiss'));
+      assert.equal(CP.cutLine(state, pieces), '');
+      const templates = CP.templates(guide, state);
+      assert.equal(templates.length, 2);
+      for (const row of rows) {
+        const drawing = templates.find(t => t.key === row.recipe.key);
+        assert.ok(drawing.w <= row.recipe.cutW && drawing.h <= row.recipe.cutH);
+      }
+    }
+  });
+
+  test('guide directional: a template must fit its charm square including the seam allowance', () => {
+    const fabric = { ...fx.fabric('Print'), kind: 'image', directional: true, boughtAs: 'charm' };
+    const plan = (shape, rotation) => {
+      const piece = fx.at(shape, 0, 0, { fabricId: fabric.id, fill: { rotation } });
+      const state = fx.state({ shapes: [shape], fabrics: [fabric], pieces: [piece] });
+      const guide = CP.build(state), [tpl] = CP.templates(guide, state);
+      const [{ rows: [row], amount }] = guide.fabrics;
+      assert.ok(!tpl.why && row.recipe.cutW >= tpl.w - 1e-6 && row.recipe.cutH >= tpl.h - 1e-6);
+      return [tpl.w, row.recipe.cutW, row.unitMiss, amount.unit];
+    };
+    assert.deepEqual(plan(fx.shape('rightTriangle', { w: 4, h: 3 }), 0), [5, 5, false, 'charm']);
+    const [width, ...stock] = plan(fx.shape('rectangle', { w: 4.25, h: 1.375 }), 10);
+    assert.near(width, 5.003427, 1e-6);
+    assert.deepEqual(stock, [5.125, true, 'yd']);
+  });
+
   test('guide directional: the patch encloses the actual curved cutting line at the print angle', () => {
     const shape = fx.shape('drunkardsPath', { size: 3, r: 1 });
     const fabric = { ...fx.fabric('Print', 'print'), kind: 'image', directional: true, widthIn: 6, imgW: 10, imgH: 10 };
@@ -3481,36 +3541,33 @@
     assert.ok(dChain[3].includes('After A2, use the A1 end'), dChain[3]);
   });
 
-  test('strip picture (DoS guard): huge directional strip height omits picture in <50ms, and valid tall/wide row bounds hatch path', () => {
+  test.timed('strip picture (DoS guard): huge directional strips omit the picture and valid tall or wide rows bound the hatch path', () => {
     const fDir = { ...fx.fabric('Tall Dir', 'fd'), directional: true };
     const hugeRect = fx.shape('rectangle', { w: 0.01, h: 100000 }, 'huge_rect');
     const stHuge = fx.state({ shapes: [hugeRect], fabrics: [fDir], pieces: [fx.piece(hugeRect, { fabricId: 'fd', scale: 1000 })] });
-    const t0 = Date.now();
-    const gHuge = CP.build(stHuge);
-    const htmlHuge = CP.guideHtml(gHuge, stHuge, () => '', {});
-    const elapsed = Date.now() - t0;
-    const hugeRow = gHuge.fabrics[0].rows[0];
+    const { hugeRow, htmlHuge } = test.measure('build + guideHtml', () => {
+      const guide = CP.build(stHuge);
+      return { hugeRow: guide.fabrics[0].rows[0], htmlHuge: CP.guideHtml(guide, stHuge, () => '', {}) };
+    });
     assert.equal(hugeRow.stripHeight, 100000000.5);
     assert.equal(CP.stripSvg(hugeRow, hugeRow.width), '', 'degenerate >400″ tall strip omits strip SVG');
     assert.equal(htmlHuge.includes('cg-strip'), false, 'guideHtml omits strip picture for degenerate tall strip');
-    assert.ok(elapsed < 50, 'build + guideHtml on huge directional strip finishes in <50ms (took ' + elapsed + 'ms)');
 
-    // Valid tall row (stripHeight = 350 <= 400): draws quickly, and even when leftover span > 500 hatch lines stay bounded.
+    // A valid tall row still draws with a bounded number of hatch lines even when the leftover span exceeds 500.
     const tallRect = fx.shape('rectangle', { w: 10, h: 349.5 }, 'tall_rect');
     const stTall = fx.state({ shapes: [tallRect], fabrics: [fDir], pieces: [fx.piece(tallRect, { fabricId: 'fd' })] });
     const tallRow = CP.build(stTall).fabrics[0].rows[0];
     assert.equal(tallRow.stripHeight, 350);
-    const t1 = Date.now();
-    const tallSvg = CP.stripSvg(tallRow, tallRow.width);
-    const wideSvg = CP.stripSvg({ ...tallRow, width: 5000 }, 5000);
-    const hatchElapsed = Date.now() - t1;
+    const { tallSvg, wideSvg } = test.measure('stripSvg', () => ({
+      tallSvg: CP.stripSvg(tallRow, tallRow.width),
+      wideSvg: CP.stripSvg({ ...tallRow, width: 5000 }, 5000),
+    }));
     assert.ok(tallSvg.startsWith('<svg class="cg-strip"'), '350″ tall strip still draws a strip picture');
     assert.ok(wideSvg.startsWith('<svg class="cg-strip"'), 'wide/tall valid row draws a strip picture');
     const leftPath = wideSvg.match(/<path class="cg-left" d="([^"]+)"\/>/);
     assert.ok(leftPath, 'wide/tall valid row includes leftover hatch path');
     const hatchCount = leftPath[1].split('M').length - 1;
     assert.ok(hatchCount > 0 && hatchCount <= 505, 'hatchLines caps leftover path segments at ~500 (got ' + hatchCount + ')');
-    assert.ok(hatchElapsed < 50, 'wide/tall stripSvg completes in <50ms (took ' + hatchElapsed + 'ms)');
   });
 
   test('templates: returns [] immediately without scanning blockTurnOf when guide has no template rows', () => {

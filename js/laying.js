@@ -269,17 +269,24 @@ function borderPlaces({ centre, borders }) {
 const borderStrips = (layout) => borderPlaces(layout).map(({ border, key, shape, pose }) => ({ border, key, shape, pose }));
 
 // ---------------------------------------------------------------- layout shapes
-// A layout shape (§7.6): a typed built-in that laid pieces are cut from, never in the library. Its id is its type and
-// sizes, rounded as built outlines are, so pieces of one outline share it. Its name is today's: the word for what it
-// lays (its type's own name when none is given) and its sizes, a square's as both sides, as a strip's are.
+// Use the same parameter order and construction flags for exact geometry and the traditional rounded layout id.
+function shapeId(type, sizes, { mitredBorder, diagonalJoin }) {
+  const prefix = blockMath.LAYOUT_PREFIX + (mitredBorder === true ? 'mitred:' : '') + (diagonalJoin === true ? 'diag:' : '');
+  return prefix + type + ':' + sizes.join('x');
+}
+
+const dimensions = (type, params) => geo.SHAPE_TYPES[type].params.map((param) => params[param.key]);
+const exactShapeId = (shape) => shapeId(shape.type, dimensions(shape.type, shape.params), shape);
+
+// A layout shape (§7.6): a typed built-in that laid pieces are cut from, never in the library. Its id is rounded
+// as built outlines are. The view distinguishes exact dimensions when two different sizes would share this id.
 function layoutShape(type, params, word = geo.SHAPE_TYPES[type].label, options = {}) {
-  const sizes = geo.SHAPE_TYPES[type].params.map((param) => params[param.key]);
+  const sizes = dimensions(type, params);
   const nameSizes = type === 'square' ? [params.size, params.size] : sizes;
   const mitredBorder = options.mitredBorder === true;
   const diagonalJoin = options.diagonalJoin === true;
-  const prefix = blockMath.LAYOUT_PREFIX + (mitredBorder ? 'mitred:' : '') + (diagonalJoin ? 'diag:' : '');
   return {
-    id: prefix + type + ':' + sizes.map(geo.round).join('x'),
+    id: shapeId(type, sizes.map(geo.round), options),
     name: word + ' ' + nameSizes.map((size) => +size.toFixed(3)).join('×'),
     type,
     params,
@@ -291,4 +298,4 @@ function layoutShape(type, params, word = geo.SHAPE_TYPES[type].label, options =
 }
 
 export const laying = { cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlock, plainBlocks,
-  triangleKeys, triangles, sashingPlaces, sashing, borderWidth, inBorders, borderSizes, borderPlaces, borderStrips, layoutShape };
+  triangleKeys, triangles, sashingPlaces, sashing, borderWidth, inBorders, borderSizes, borderPlaces, borderStrips, layoutShape, exactShapeId };

@@ -22,6 +22,23 @@
     return v;
   }
 
+  test('feature block: the same sampler can be framed before or after placing the feature', () => {
+    const border = state => preview(state, Q.piecedBorders.change(state, {
+      style: 'sawtooth', width: 4, replace: true, fabricId: fx.cloth(state, 'Navy'),
+      accentId: fx.cloth(state, 'Cream'), cornerId: fx.cloth(state, 'Mustard'),
+    }, uid));
+    const top = sampler(), entry = sample('pinwheel'), framed = border(top);
+    assert.equal(Q.targetSize.grid(framed), null);
+    assert.equal(Q.featureBlock.grid(framed), grid(framed));
+    const first = check(framed, replace(framed, entry));
+    const second = border(check(top, replace(top, entry)));
+    const cuts = state => Q.production.build(state).fabrics.map(f => ({
+      amount: f.amount, rows: f.rows.map(r => [r.recipe.key, r.count]).sort(),
+    }));
+    assert.deepEqual(cuts(first), cuts(second));
+    assert.equal(Q.featureBlock.grid(first), null);
+  });
+
   test('feature block: alternating plains can be displaced, then linked updates explain the span restriction', () => {
     const nine = Q.blockLibrary.stateOf(sample('nine-patch'));
     const state = preview(nine, Q.blocks.changeBlocks(nine, grid(nine).id, {

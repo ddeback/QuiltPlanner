@@ -104,6 +104,8 @@ function borderLine(state, raw, options = {}) {
   const diagonalJoin = options && options.diagonalJoin === true;
   const change = borders.addBorder(state, { width, endWidth: options?.endWidth, fabricId: null, mitred, diagonalJoin }, lineUid);
   if (!change.ok) return refusalLine(change.message, change.pieceIds);
+  const invalid = editCore.treeRefusal(change.tree);
+  if (invalid) return refusalLine(invalid.message);
   const tooMany = editCore.pieceCountRefusal(state.pieces.length + change.added.length, state);
   if (tooMany) return refusalLine(tooMany);
   const what = mitred ? 'mitred strips' : 'strips';
@@ -149,8 +151,8 @@ function sashingLine(state, form) {
   const change = borders.addSashing(state, answers, lineUid);
   const blocks = () => blocksText(borders.sashingCells(state, answers));
   if (!change.ok) return refusalLine(change.kind === borders.CROSSING ? `${blocks()}: ${change.message}` : change.message, change.pieceIds);
-  const tooMany = quiltEdits.countRefusal(layoutApi.view(change.tree, state.shapes), state);
-  if (tooMany) return refusalLine(tooMany);
+  const prepared = editCore.prepare(state, change);
+  if (!prepared.ok) return refusalLine(prepared.message);
   const join = state.layout.centre.grids.length > 1 ? 'Join these blocks in one grid and keep their links. ' : '';
   return plainLine(join + `${blocks()}. ${cutText(state, 'sashing', answers.width, change.tree.layout)}`);
 }
@@ -219,14 +221,13 @@ function quiltSizeText(state, layout, isOnPoint) {
 function repeatLine(state, pieceIds, form) {
   const change = blocksApi.repeat(state, pieceIds, repeatAnswers(form), lineUid);
   if (!change.ok) return refusalLine(change.message);
-  const view = layoutApi.view(change.tree, state.shapes);
-  const tooMany = quiltEdits.countRefusal(view, state);
-  if (tooMany) return refusalLine(tooMany);
+  const prepared = editCore.prepare(state, change);
+  if (!prepared.ok) return refusalLine(prepared.message);
   const { blocks, layout } = change.tree, { grids } = layout.centre;
   const definition = blocks[blocks.length - 1], grid = grids[grids.length - 1];
   const block = sizeText(definition.width, definition.height), isOnPoint = isSetOnPoint(change);
   const laid = laidText({ ...change, isOnPoint }, block) + quiltSizeText(state, layout, isOnPoint);
-  const neighbors = blocksApi.gridOverlap(view, grid.id);
+  const neighbors = blocksApi.gridOverlap(prepared.project, grid.id);
   const notes = editCore.sentences(neighbors.notes);
   return plainLine(laid + blockCoverageText(state, definition) + (notes ? ' ' + notes : ''), neighbors.pieceIds);
 }
@@ -251,6 +252,8 @@ function changeLine(state, change, describe, lockedText = LOCKED_LINE) {
   if (!change.ok) return refusalLine(change.message, change.pieceIds);
   if (change.unchanged) return quietLine(state.locked ? lockedText : change.line);
   if (state.locked && change.layout !== false) return refusalLine(lockedText);
+  const prepared = editCore.prepare(state, change);
+  if (!prepared.ok) return refusalLine(prepared.message, change.pieceIds);
   return plainLine([change.line, describe()].filter(Boolean).join(' '), change.pieceIds);
 }
 

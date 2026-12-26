@@ -1,9 +1,9 @@
 /* Show the units inside each readable linked block once. Fabric letters and
  * sewing methods come from this cutting guide, including its loose triangles. */
 
-import { blockDraft } from './block-draft.js';
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
+import { draftUnits } from './draft-units.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { markup } from './markup.js';
@@ -22,7 +22,7 @@ const shapes = Object.fromEntries(['square', 'hst', 'qst'].map((type) =>
 function diagram(cells, palette) {
   const labels = [];
   const units = cells.map((cell, i) => {
-    const patches = blockDraft.patches(cell);
+    const patches = draftUnits.patches(cell);
     const words = patches.slice(0, 2).map((p) => {
       const corner = ['upper left', 'upper right', 'lower right', 'lower left'][p.rotation / 90];
       const position = p.type === 'hst' ? ' at ' + corner : p.type === 'qst'
@@ -104,7 +104,7 @@ function plans(state, guide, seam) {
   for (const definition of state.blocks) {
     const block = blocks.get(definition.id);
     if (!block) continue;
-    const draft = blockDraft.read(definition, state.shapes);
+    const draft = draftUnits.read(definition, state.shapes);
     if (!draft || draft.across < 2) blocks.delete(definition.id);
     else block.draft = draft;
   }

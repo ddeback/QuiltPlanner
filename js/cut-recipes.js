@@ -9,7 +9,7 @@ import { measurements } from './measurements.js';
 const { dist } = geo;
 const {
   EPS, EIGHTH_INCH, SAME_LENGTH, SAME_SIDE, ANGLE_SLACK,
-  roundUp, snapEighth, cutSize, overCut, cleanOutline, turnDegrees, withinAngleAndDrift,
+  roundUp, snapEighth, overCut, cleanOutline, turnDegrees, withinAngleAndDrift,
   flipSign, fillRotationFor,
 } = cutMeasures;
 const { templateRecipe } = cutTemplates;
@@ -205,9 +205,9 @@ function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
   const directional = printTurn !== null, vertical = directional && printTurn % 2 === 1;
   const inner = snapEighth(params.top * scale), outer = snapEighth(params.bottom * scale), width = snapEighth(params.h * scale);
   const length = outer + mitredBorderAllowance(seam), height = measurements.unfinished(width, seam);
-  const cutLength = roundUp(length, EIGHTH_INCH), cutHeight = cutSize(width, seam);
-  const [exactW, exactH] = vertical ? [height, length] : [length, height];
-  const [cutW, cutH] = vertical ? [cutHeight, cutLength] : [cutLength, cutHeight];
+  const { cutW, cutH, exactW, exactH } = vertical
+    ? measurements.stockSize(height, length)
+    : measurements.stockSize(length, height);
   const finished = vertical ? [width, outer] : [outer, width];
   const diag = shape.diagonalJoin === true;
   return {

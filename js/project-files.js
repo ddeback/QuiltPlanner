@@ -30,8 +30,13 @@ function storedState(project, fabrics) {
   const level = starterLevelOf(project);
   const opened = openedV2(project, fabrics, level, repairs);
   const byId = new Map(opened.fabrics.map((f) => [f.id, f]));
-  const ordered = (Array.isArray(project.fabricOrder) ? project.fabricOrder : []).map((id) => byId.get(id)).filter(Boolean);
-  for (const f of opened.fabrics) if (!ordered.includes(f)) ordered.push(f);
+  const ordered = [];
+  for (const id of Array.isArray(project.fabricOrder) ? project.fabricOrder : []) {
+    if (!byId.has(id)) continue;
+    ordered.push(byId.get(id));
+    byId.delete(id);
+  }
+  for (const fabric of byId.values()) ordered.push(fabric);
   return {
     opened: { ...opened, name: nameOrUntitled(project.name), fabrics: ordered, locked: !!project.locked },
     repairs,

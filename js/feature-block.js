@@ -10,7 +10,6 @@ import { laying } from './laying.js';
 import { layout } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
 import { quiltChecks } from './quilt-checks.js';
-import { targetSize } from './target-size.js';
 
 const refused = (message) => ({ ok: false, message });
 const { changeWith, gridOrderAfter, freshRecordId, shapeMaker, withoutEmptyNodes } = editCore;
@@ -82,14 +81,19 @@ function sashFor(grid, base, fresh) {
   return { ...sashing, own };
 }
 
+// A feature occupies existing spaces and never resizes a surrounding border.
+function source(state) {
+  const current = gridEdits.completeGrid(state);
+  return current && current.grid.cells.length > 1 ? current : null;
+}
+
 function change(original, { index, across, down, entry, frameFabricId, inset = 0 }, uid) {
-  const state = mixedGrids.combine(original) || original;
-  const grid = targetSize.grid(state);
-  if (!grid) return refused('Choose a complete linked grid without another feature block.');
+  const current = source(original);
+  if (!current) return refused('Choose a complete linked grid with at least two cells and no other feature block.');
+  const { state, grid, block: base } = current;
   const span = { index, across, down };
   if (!laying.spanFits({ ...grid, span })) return refused('Choose two or more spaces that fit inside the grid.');
   if (!Number.isFinite(inset) || inset < 0) return refused('Enter a frame width of zero or more.');
-  const base = state.blocks.find((b) => b.id === grid.block);
   const expanded = { ...grid, span, arrangement: grid.arrangement === 'alternate' ? 'straight' : grid.arrangement };
   const { w: width, h: height } = laying.spanSize(expanded, base.width, base.height);
   const library = gridEdits.resolve(state, [entry], uid);
@@ -133,4 +137,4 @@ function change(original, { index, across, down, entry, frameFabricId, inset = 0
   });
 }
 
-export const featureBlock = { change };
+export const featureBlock = { grid: (state) => source(state)?.grid || null, change };

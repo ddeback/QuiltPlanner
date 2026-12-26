@@ -22,7 +22,6 @@ const CORNER_TRIANGLE = { type: 'hst', word: 'Corner setting triangle' };
 
 const flipOf = (value) => value || 1;
 const angleOf = (piece) => piece.rotation || 0;
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const isLoose = (piece) => piece.origin.kind === LOOSE_KIND;
 const isSquare = (box) => Math.abs(box.w - box.h) <= NEAR;
 const isSquareBlock = (definition) => isSquare({ w: definition.width, h: definition.height });

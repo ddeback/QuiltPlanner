@@ -5,7 +5,7 @@
 import { blockMath } from './block-math.js';
 import { editCore } from './edit-core.js';
 import { layout } from './layout.js';
-import { store } from './store.js';
+import { sameValue } from './record-values.js';
 
 // The caller supplies its own colour test (exact sample hex or a Lab distance).
 function solids(fabrics, uid) {
@@ -24,7 +24,7 @@ function solids(fabrics, uid) {
   return { findOrMake, made };
 }
 
-const sameRecord = (a, b) => store.sameValue(a, { ...b, id: a.id });
+const sameRecord = (a, b) => sameValue(a, { ...b, id: a.id });
 
 // A record's local id isn't its identity across projects. Prefer the original
 // id on a tie so duplicate, deliberately separate swatches stay separate.
@@ -33,7 +33,7 @@ function resolveRecords(source, destination, prefix, uid) {
   // Reserve exact id matches first. Two identical prints can represent two
   // independent stocks, and two identical definitions can be edited separately.
   for (const record of source) {
-    if (store.sameValue(known.get(record.id), record)) {
+    if (sameValue(known.get(record.id), record)) {
       ids.set(record.id, record.id);
       known.delete(record.id);
     }

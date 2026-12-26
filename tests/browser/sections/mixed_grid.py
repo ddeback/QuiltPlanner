@@ -25,6 +25,11 @@ def run(run):
     blank = run.js(FILE)
     open_library(run)
     run.click("[data-block=mixed-sampler]")
+    run.check("mixed_grid: sampler downloads list the border and sashing for each finished size",
+              page.locator("#bl-framed button").all_text_contents() == [
+                  "Download 44″ · 4″ border · no sashing",
+                  "Download 48″ · 4″ border · 2″ sashing and cornerstones",
+              ])
     samples = {}
     for side, button in [(36, "#bl-download"), (44, "#bl-44"), (48, "#bl-48")]:
         with page.expect_download() as download:

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { recordTimings } from '../tests/timings.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEST_PAGE = process.argv[2] || 'tests/index.html';
@@ -129,6 +130,7 @@ try {
   });
 
   const result = await page.evaluate(() => window.__QUILT_TESTS__);
+  recordTimings(ROOT, { runner: 'modules', browser: browser.version(), measurements: result.measurements });
   for (const [suite, counts] of Object.entries(result.suites || {}))
     console.log(`  ${suite}  ${counts.passed} passed, ${counts.failed} failed`);
   console.log(`Browser tests: ${result.passed} passed, ${result.failed} failed`);

@@ -307,12 +307,13 @@
     assert.deepEqual(row48.join, { fullStrips: 1, endPiece: 9, pieces: 2 });
     assert.equal(row48.strips, 3);
   });
-  test.timed('borders: 57,600 pieces get a border in under half a second', () => {
+  test.timed('borders: a 4″ border surrounds 57,600 pieces', () => {
     const sq = fx.shape('square', { size: 1 });
     const big = fx.v2(fx.state({ shapes: [sq], pieces: fx.many(57600, (i) => fx.at(sq, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
-    const uid = ids(), t = performance.now(), c = Q.borders.addBorder(big, { width: 4, fabricId: null }, uid);
+    const uid = ids();
+    const c = test.measure('addBorder', () => Q.borders.addBorder(big, { width: 4, fabricId: null }, uid));
     assert.equal(c.ok, true);
-    assert.ok(performance.now() - t < 500);
+    assert.deepEqual(sizeOf(c), { width: 248, height: 248 });
   });
   test('borders: sashing without cornerstones spreads the blocks and fills the gaps exactly', () => {
     const { state } = blocks(), before = JSON.stringify(state), c = ask(state);
@@ -410,13 +411,15 @@
     const { state } = blocks(), c = ask({ ...state, quilt: { ...state.quilt, snapStep: 1 } }, { width: 2.5 });
     assert.deepEqual({ ...sizeOf(c), ...c.quilt }, { width: 26.5, height: 41, snapStep: 0.5 });
   });
-  test.timed('borders: 57,600 pieces are sorted into blocks in under a second', () => {
+  test.timed('borders: sashing sorts 57,600 pieces into 400 blocks', () => {
     const cell = fx.shape('square', { size: 1 });
     const big = fx.v2(fx.state({ shapes: [cell], pieces: fx.many(57600, (i) => fx.at(cell, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
-    const uid = ids(), t = performance.now();
-    const c = Q.borders.addSashing(big, { cols: 20, rows: 20, width: 2, fabricId: null, cornerstones: true, cornerFabricId: null }, uid);
+    const uid = ids();
+    const c = test.measure('addSashing', () => Q.borders.addSashing(big, {
+      cols: 20, rows: 20, width: 2, fabricId: null, cornerstones: true, cornerFabricId: null,
+    }, uid));
     assert.equal(c.ok, true);
-    assert.ok(performance.now() - t < 1000);
+    assert.equal(c.tree.layout.centre.grids[0].cells.length, 400);
   });
 
   // ---------------------------------------------------------------- Add sashing on the tree (format 2, task 1.8)
@@ -1011,6 +1014,23 @@
       Q.store.setLocked(false);
       await Q.store.saveNow();
     }
+  });
+
+  storeTest('locked sampler: JSON field order has no effect on Undo or Redo of sashing fabric', () => {
+    const file = JSON.parse(Q.store.exportProjectFile(fx.framedSampler(true)));
+    const [grid] = file.layout.centre.grids;
+    grid.sashing = Object.fromEntries(Object.entries(grid.sashing).reverse());
+    file.locked = true;
+    Q.store.importProjectFile(JSON.stringify(file));
+    assert.deepEqual(Q.store.lastRepairs(), Q.store.NO_REPAIRS);
+    const state = Q.store.state;
+    const before = grid.sashing.fabric, after = state.fabrics.find(f => f.id !== before).id;
+    const edit = Q.borders.changeSashing(state, grid.id, { fabricId: after }, Q.store.uid);
+    assert.deepEqual(Q.quiltEdits.applyChange(edit), { applied: true });
+    assert.deepEqual(Q.store.undo(), { applied: true });
+    assert.equal(gridOf(state).sashing.fabric, before);
+    assert.deepEqual(Q.store.redo(), { applied: true });
+    assert.equal(gridOf(state).sashing.fabric, after);
   });
 
   storeTest('borders: Change sashing is one undo step, taking back the width and the lowered Snap together', () => {

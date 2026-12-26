@@ -1,6 +1,7 @@
 /* Pure record validators, repairs, starter libraries, and storage field projections.
  * Extracted from js/store.js (R17) so layoutChecks and persistence share pure logic without IndexedDB state. */
 
+import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 
@@ -252,6 +253,11 @@ const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
 const MAX_STORED_SIDE = 1000;
 const MIN_STORED_STEP = 1 / 64;
 
+// A resize must leave the dimensions that the reader uses to keep a grid.
+// Linked blocks and pieced cells share the same side limit.
+const isStoredCellSide = (side) => isCuttable(side) && side <= blockMath.LIMITS.side;
+const isStoredSashingWidth = (width) => isCuttable(width) && width <= MAX_STORED_SIDE;
+
 function cleanedMap(map, max, isKept, entryOf) {
   const cleaned = {};
   let kept = 0;
@@ -333,16 +339,57 @@ const FABRIC_RECORD_FIELDS = Object.freeze({
   image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs', 'directional']),
 });
 
-function repairFabric(fabric) {
-  if (!fabric || !hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
-  const fields = { ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]), name: nameOr(fabric.name, UNNAMED_FABRIC) };
+function normalizedFabric(fields) {
+  fields.name = nameOr(fields.name, UNNAMED_FABRIC);
   if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
   if (fields.directional !== true) delete fields.directional;
-  if (fabric.kind === 'color') return { ...fields, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
-  if (!isReadableDataUrl(fabric.dataUrl)) {
-    return { id: fields.id, name: fields.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
+  if (fields.kind === 'color') return { ...fields, color: colourOr(fields.color, FALLBACK_FABRIC_COLOUR) };
+  return { ...fields, dataUrl: normalizedDataUrl(fields.dataUrl), widthIn: positiveOr(fields.widthIn, DEFAULT_PICTURE_WIDTH) };
+}
+
+// Losing a picture doesn't change how the fabric is bought or cut.
+function fallbackFabric(fabric) {
+  return normalizedFabric({
+    ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS.color),
+    kind: 'color', color: FALLBACK_FABRIC_COLOUR,
+  });
+}
+
+// A damaged saved photo can open as grey. A new photo with invalid data
+// must reject the edit before any changes reach the active project.
+function repairFabric(fabric) {
+  if (!fabric || !hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
+  const fields = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]);
+  if (fabric.kind === 'image' && !isReadableDataUrl(fields.dataUrl)) {
+    return fallbackFabric(fields);
   }
-  return { ...fields, dataUrl: normalizedDataUrl(fabric.dataUrl), widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
+  return normalizedFabric(fields);
+}
+
+function newFabric(fabric, id) {
+  if (!isPlainObject(fabric)) throw new TypeError('Fabric must be an object.');
+  const kind = fabric.kind;
+  if (!hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
+  if (!isOwnId(id)) throw new TypeError('Invalid fabric identifier.');
+  const { id: originalId, ...fields } = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[kind]);
+  return normalizedFabric({ id, ...fields, kind });
+}
+
+// A compound edit supplies the ids already used by its proposed layout.
+// Validate all additions against the original library before publishing any.
+function fabricsAfter({ fabrics = [], removedFabricIds = [] }, current) {
+  if (!fabrics.length && !removedFabricIds.length) return current;
+  const taken = new Set(current.map((f) => f.id));
+  const removed = new Set(removedFabricIds);
+  const kept = current.filter((f) => !removed.has(f.id));
+  for (const fabric of fabrics) {
+    const f = newFabric(fabric, fabric?.id);
+    if (taken.has(f.id)) throw new TypeError('Fabric id must be unique.');
+    if (f.kind === 'image' && (!isSize(f.imgW) || !isSize(f.imgH))) throw new TypeError('Missing fabric image dimensions.');
+    taken.add(f.id);
+    kept.push(f);
+  }
+  return kept;
 }
 
 const isIdOrNone = (id) => id === null || id === undefined || isOwnId(id);
@@ -412,7 +459,7 @@ function repairShape(shape, repairs) {
 function repairFabricKind(fabric, repairs) {
   if (isShowable(fabric)) return fabric;
   repairs.picturesLost += 1;
-  return { id: fabric.id, name: fabric.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
+  return fallbackFabric(fabric);
 }
 
 function firstOfEachId(entries) {
@@ -504,6 +551,8 @@ export const recordChecks = {
   finiteOr,
   positiveOr,
   isCuttable,
+  isStoredCellSide,
+  isStoredSashingWidth,
   cuttableOr,
   knownFieldsOf,
   recordFields,
@@ -517,6 +566,9 @@ export const recordChecks = {
   repairPieces,
   repairFill,
   repairShape,
+  newFabric,
+  fabricsAfter,
+  fallbackFabric,
   repairFabric,
   repairLibrary,
   repairQuilt,

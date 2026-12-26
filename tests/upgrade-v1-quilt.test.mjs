@@ -501,6 +501,35 @@ runCase('base64 padding parity rejects AA= and malformed data URLs', () => {
 // 8. Runtime parity with js/geometry.js and js/record-checks.js
 // Compare two independent paths from the same untrusted values. Reopening
 // only the converted file would miss fields the converter silently dropped.
+const damagedPrint = {
+  id: 'fab_a', name: 'Print', kind: 'image', dataUrl: 'data:image/png;base64,AA=', imgW: 1, imgH: 1, widthIn: 8,
+  boughtAs: 'fatQuarter', directional: true, color: '#112233', pack: 'charm',
+};
+const greyPrint = { id: 'fab_a', name: 'Print', kind: 'color', color: '#bdbdbd' };
+const greyDirectionalPrint = { ...greyPrint, boughtAs: 'fatQuarter', directional: true };
+runCase('runtime parity: damaged pictures keep valid purchase and cutting settings', () => {
+  assert.deepEqual(recordChecks.repairFabric(damagedPrint), greyDirectionalPrint);
+  for (const [label, changes, expected] of [
+    ['bad padding', {}, greyDirectionalPrint],
+    ['invalid dimensions', { dataUrl: VALID_PNG_DATA_URL, imgW: -1 }, greyDirectionalPrint],
+    ['unknown fabric kind', { kind: 'plaid' }, greyDirectionalPrint],
+    ['future purchase unit', { dataUrl: 'data:,', boughtAs: 'futurePack', directional: false }, { ...greyPrint, boughtAs: 'futurePack' }],
+    ['invalid settings', { boughtAs: 42, directional: 'true' }, greyPrint],
+  ]) {
+    const raw = { ...damagedPrint, ...changes };
+    const { file, repairs } = upgradeV1Object(makeMinimalV1({ fabrics: [{ ...raw }] }));
+    assert.deepEqual(repairs, { ...NO_V1_REPAIRS, picturesLost: 1 }, label);
+    assert.deepEqual(file.fabrics, [expected], label);
+    assertMatchesV2SchemaBasics(file, label);
+    const current = store.readProjectFile({ ...file, fabrics: [raw] });
+    assert.deepEqual(current.repairs, { ...store.NO_REPAIRS, picturesLost: 1 }, label);
+    assert.deepEqual(current.opened.fabrics, [expected], label);
+    const reopened = store.readProjectFile(file);
+    assert.deepEqual(reopened.repairs, store.NO_REPAIRS, label);
+    assert.deepEqual(reopened.opened.fabrics, [expected], label);
+  }
+});
+
 function compareQuiltFields(changes, label) {
   const input = makeMinimalV1();
   Object.assign(input.quilt, changes);
@@ -603,12 +632,14 @@ try {
   runCase('the converter works from a standalone copy with no application modules', () => {
     const standalone = path.join(tmpDir, 'upgrade.mjs');
     fs.copyFileSync(scriptPath, standalone);
-    const input = makeMinimalV1();
+    const input = makeMinimalV1({ fabrics: [damagedPrint] });
     input.quilt.bindingGrain = 'bias';
     const text = execFileSync(process.execPath, [standalone, '--stdin'], {
-      cwd: tmpDir, input: JSON.stringify(input), encoding: 'utf8',
+      cwd: tmpDir, input: JSON.stringify(input), encoding: 'utf8', stdio: 'pipe',
     });
-    assert.deepEqual(JSON.parse(text), upgradeV1Object(input).file);
+    const converted = JSON.parse(text);
+    assert.deepEqual(converted, upgradeV1Object(input).file);
+    assert.deepEqual(converted.fabrics, [greyDirectionalPrint]);
   });
   const sampleIn = path.join(v1SamplesDir, 'churn-dash.quilt');
   const outPath = path.join(tmpDir, 'out.quilt');

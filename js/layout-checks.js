@@ -169,7 +169,7 @@ function readParts(definition, shapeIds, repairs) {
 // null. A thinner side lays its parts on a block of no size.
 function sideOf(value) {
   const side = Number(value);
-  return recordChecks.isCuttable(side) && side <= blockMath.LIMITS.side ? side : null;
+  return recordChecks.isStoredCellSide(side) ? side : null;
 }
 
 // Row 4: v1's rules for a definition, its sides read through Number(): its own id, a block name, both sides and 1 to
@@ -295,7 +295,7 @@ function arrangementOf(grid, definition) {
 function sashingOf(sashing) {
   if (!isPlainObject(sashing)) return null;
   const width = Number(sashing.width);
-  if (!recordChecks.isCuttable(width) || width > recordChecks.MAX_STORED_SIDE) return null;
+  if (!recordChecks.isStoredSashingWidth(width)) return null;
   const { fabric, cornerstones, cornerFabric, own } = sashing;
   return { ...fieldsOf(sashing, SASHING_FIELDS), width, fabric: fabricOr(fabric), cornerstones: cornerstones === true, cornerFabric: fabricOr(cornerFabric), own: recordOf(own) };
 }

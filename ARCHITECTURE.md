@@ -13,7 +13,7 @@ Read [Project files](QUILT_FORMAT.md) for the data contract, [Cutting methods](C
 
 Start with the [module directory by domain aspect](#modules-by-domain-aspect) to locate a change. Use the maps below to find its callers and dependencies. The [runtime diagram](#runtime-and-data-flow) follows a quilt through the application.
 
-**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 82 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
+**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 84 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
 
 ### Application, editing and storage
 
@@ -31,8 +31,11 @@ flowchart TD
     grid_edits --> edit_core["edit-core.js"]
     quilt_edits --> edit_core
     quilt_edits --> store
-    edit_core --> store
-    store --> project_history["project-history.js"]
+    edit_core --> record_checks["record-checks.js"]
+    edit_core --> record_values["record-values.js"]
+    project_history["project-history.js"] --> record_values
+    block_draft --> draft_units["draft-units.js"]
+    store --> project_history
     store --> project_files["project-files.js"]
     store --> project_persistence["project-persistence.js"]
     project_files --> layout["layout.js"]
@@ -53,8 +56,9 @@ flowchart TD
     patch_library --> layout["layout.js"]
     feature_dialog["feature-dialog.js"] --> feature_block["feature-block.js"]
     feature_block --> grid_edits
-    feature_block --> target_size["target-size.js"]
-    target_dialog["target-dialog.js"] --> target_size
+    target_dialog["target-dialog.js"] --> target_size["target-size.js"]
+    target_size --> grid_edits
+    block_library --> project_files["project-files.js"]
     border_dialog["border-dialog.js"] --> pieced_borders["pieced-borders.js"]
     pieced_borders --> borders["borders.js"]
     target_size --> borders
@@ -67,6 +71,8 @@ flowchart TD
     laying --> border_pattern["border-pattern.js"]
 ```
 
+The inspector asks each tool whether it can use a complete linked grid. A feature replaces cells inside the existing frame. Finished-size search can adjust only plain borders. Both tools use the centre and spacing from `gridEdits.completeGrid`.
+
 A stored block definition describes one design. Each grid cell gives a copy its pose and patch IDs. A feature covers several cells. Sashing fills the remaining spaces. The same `layout.js` placements supply the drawing and the production calculation.
 
 ### Cutting, purchasing and assembly
@@ -77,6 +83,8 @@ flowchart TD
     cutting_page --> cutting_views["cutting-views.js"]
     cutting_views --> assembly_views["assembly-views.js"]
     assembly_views --> assembly_plan["assembly-plan.js"]
+    assembly_views --> draft_assembly["draft-assembly.js"]
+    draft_assembly --> draft_units["draft-units.js"]
     production --> assembly_plan
     production --> production_cuts["production-cuts.js"]
     production --> guide_materials["guide-materials.js"]
@@ -113,7 +121,8 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 |  | **[`laying.js`](js/laying.js)** | Position individual patches, strips and border layers |
 |  | **[`mixed-grids.js`](js/mixed-grids.js)** | Join adjacent grids and recover their member grids when opening files |
 |  | **[`quilt-checks.js`](js/quilt-checks.js)** | Detect uncovered areas, overlaps and patches outside the top |
-| Drafting and reusing blocks | [`block-draft.js`](js/block-draft.js) | Convert squares, half-square triangles and hourglasses into editable definitions |
+| Drafting and reusing blocks | [`draft-units.js`](js/draft-units.js) | Read saved square and triangle units and provide patch poses to the block designer and assembly diagrams |
+|  | [`block-draft.js`](js/block-draft.js) | Convert squares, half-square triangles and hourglasses into editable definitions |
 |  | [`block-studio.js`](js/block-studio.js) | Paint a draft, save a variation or update linked copies |
 |  | [`patch-library.js`](js/patch-library.js) | Match copied shapes, fabrics and definitions to the destination quilt |
 |  | [`block-library.js`](js/block-library.js) | Extract a complete block from a selection, sample or project file |
@@ -174,7 +183,8 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 |  | [`layout-dialog.js`](js/layout-dialog.js) | Compare layouts and manage Apply and Cancel |
 |  | [`quilt-tools.js`](js/quilt-tools.js) | Collect sizes and choices for repeat, border, sashing and resize tools |
 |  | [`paste-preview.js`](js/paste-preview.js) | Preview a copied selection in its new quilt |
-| Project history and saves | [`store.js`](js/store.js) | Own the active quilt, check proposal revisions and notify observers |
+| Project history and saves | [`record-values.js`](js/record-values.js) | Compare structured project values and identify the design revision behind an edit |
+|  | [`store.js`](js/store.js) | Own the active quilt, check proposal revisions and notify observers |
 |  | [`project-history.js`](js/project-history.js) | Record undo and redo snapshots and enforce layout locks |
 |  | [`project-persistence.js`](js/project-persistence.js) | Coordinate IndexedDB transactions, pending writes and revision checks |
 |  | [`storage-status.js`](js/storage-status.js) | Display save failures, storage use and recovery choices |
@@ -200,7 +210,7 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 |  | [`sample-quilt-files.js`](js/sample-quilt-files.js) | Supply generated sample projects and catalogue metadata offline |
 |  | [`sample-quilts.js`](js/sample-quilts.js) | Prepare sample facts, thumbnails and project edits |
 |  | [`sample-picker.js`](js/sample-picker.js) | Browse and load sample quilts |
-|  | [`block-layouts.js`](js/block-layouts.js) | Build the mixed sampler and suggest a free location for a block |
+|  | [`block-layouts.js`](js/block-layouts.js) | Build the mixed sampler, define its download sizes and suggest a free location for a block |
 |  | [`square-cubes.js`](js/square-cubes.js) | Construct the Tumbling Cubes repeat and its example quilt |
 
 ## Runtime and data flow
@@ -244,9 +254,13 @@ A project holds shape and fabric libraries plus a construction tree made of `blo
 - **Edit linked copies.** [Block drafts](js/block-draft.js) support squares, half-square triangles and hourglass units. A fabric change or turn that preserves the unit structure reuses part identities and drawing order. When a draft changes structure, [grid edits](js/grid-edits.js) rebuild the edited definition’s cells under its existing ID. Copies keep their poses and drawing order. A different local definition can have the same name and parts without linking to those edits. Saving a variation keeps existing copies unchanged.
 - **Mix designs.** [Mixed grids](js/mixed-grids.js) can combine compatible rectangular placements. It stores the mixed arrangement using compatible member grids in Format 2. A real join retains every definition still referenced by a default or a cell. A temporary assembly join uses the original definition numbering so that two blocks with the same name keep their cutting-list references.
 
+[The edit validator](js/edit-core.js) checks the same dimension limits as the saved-project reader before constructing a view. Change dialogs and Apply share this check. A new plain border uses the same tree checks and counts its added strips without rebuilding the entire quilt. Grid changes count new patches before allocating identifiers.
+
+[Record comparisons](js/record-values.js) preserve the order of arrays and ignore the order of object properties. The layout lock compares positions, drawing order and referenced shapes while allowing fabric-only edits. Only reconciliation of detached records in [the patch library](js/patch-library.js) can disregard an incoming record ID when matching equivalent materials or shapes.
+
 A tool builds a proposal with `editCore.changeWith` against the current design revision. `editCore.prepare` validates a candidate for preview. When the user chooses Apply, `quiltEdits.applyChange` goes through the store. It checks the layout lock and revision before preparing and publishing the new design. A temporary mixed grid keeps its starting revision when a tool copies the project. That revision stays out of the saved file. A rejected proposal changes neither history nor storage. Opening a project, undoing, redoing or changing a design invalidates older proposals. Checking a cutting row leaves the design revision alone. A paste resolves its temporary shapes and fabrics first and then binds the proposal to the destination quilt.
 
-The [sample catalogue](samples/index.json) supplies finished repeat widths, any on-point extraction and the default feature design. A continuous field can omit a rectangular repeat by specifying `block: null`. The [sampler recipe](samples/sampler.json) selects nine library placements and a source fabric ID for each frame role. The generator builds the library and reopens both sampler downloads before it replaces the offline bundle.
+The [sample catalogue](samples/index.json) supplies finished repeat widths, any on-point extraction and the default feature design. A continuous field can omit a rectangular repeat by specifying `block: null`. The [sampler recipe](samples/sampler.json) selects nine library placements and a source fabric ID for each frame role. The picker and generator use the same [sampler frames](js/block-layouts.js) for the finished size, border and sashing. The generator builds the library, verifies each finished side and reopens the downloads before replacing the offline bundle. Tests compare the downloads with the published example files.
 
 ## From a patch to a production packet
 
@@ -255,6 +269,10 @@ Call `production.build(project)` for the complete result. It includes fabric row
 The result carries `asCut` separately from the list of warnings. Suppressing a message cannot change the expected width of a row. Where the cuts do not prove a full top size, the result leaves that field empty. The [module check](scripts/check-module-dag.mjs) rejects dependencies from production into storage, sample data or rendering.
 
 ### Cutting and sewing
+
+The layout view keys generated shapes by exact dimensions and construction flags. A display label cannot determine which recipe to use. [Measurements](js/measurements.js) keeps the precision of a single drawn coordinate separate from the allowance for aligning several joined edges. A single rounded position can extend half a drawing step past the canvas. Backing uses the canvas edge in that case and includes larger overhangs.
+
+Rectangles, mitred strips and templates all use `measurements.stockSize` to round outward from exact stock dimensions. Directional lookups use the normalized print angle. If a rounded template outline covers different oriented stock sizes, the guide separates those cutting rows and drawings. Other template keys and saved progress remain stable. Placement instructions use the precision of the trim target.
 
 [Cut recipes](js/cut-recipes.js) describe ruler cuts, diagonal cuts, strips and templates. [Cut plan](js/cut-plan.js) groups compatible patches and recognizes units that can be sewn together. The selected method determines starting shapes, batch counts, spares and trim instructions. A geometric triangle in the quilt may use a share of a larger starting square.
 
@@ -337,6 +355,8 @@ node tests/sample-production.test.mjs --focus --csv /tmp/reference-quilts.csv
 ```
 
 ## Maintaining the application
+
+The [dependency checks](scripts/check-module-dag.mjs) protect both calculation and reading. The block library must read a detached file without loading the store. The cutting page and draft reader also stay independent of the edit commands. Browser import passes an image decoder from the picker. Production modules always read the supplied quilt.
 
 | Change | Run from the repository root | What to verify |
 | --- | --- | --- |

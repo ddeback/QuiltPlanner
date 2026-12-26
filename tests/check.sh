@@ -36,10 +36,13 @@ for group in static production modules ui; do
       bash tests/release-stamp.test.sh
       ;;
     production) node tests/sample-production.test.mjs ;;
-    modules) node scripts/run-browser-tests.mjs 'tests/index.html?timing=skip' ;;
+    modules)
+      npm run check:types
+      node scripts/run-browser-tests.mjs tests/index.html
+      ;;
     ui)
       for width in 1280 390; do
-        "${PYTHON:-python3}" tests/browser/run.py all --width "$width"
+        "${PYTHON:-python3}" tests/browser/run.py all --width "$width" --jobs "${BROWSER_JOBS:-1}"
       done
       ;;
   esac

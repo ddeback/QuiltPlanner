@@ -10,6 +10,7 @@ import { cutPlan } from './cut-plan.js';
 import { cuttingPage } from './cutting-page.js';
 import { editCore } from './edit-core.js';
 import { editor } from './editor.js';
+import { featureBlock } from './feature-block.js';
 import { featureDialog } from './feature-dialog.js';
 import { geo } from './geometry.js';
 import { layout } from './layout.js';
@@ -173,14 +174,14 @@ function wholeQuiltHtml(changes) {
   const list = changes.length
     ? html`<ul class="change-list">${changes.map((change) => html`<li>${changeRowHtml(change, `q-${change.tool}-${change.node}`)}</li>`)}</ul>`
     : '';
-  const grid = !locked && targetSize.grid(joined || S());
+  const design = joined || S();
   const tools = locked ? '' : html`
         ${arrangeBlocks.gridsOf(S()).length > 0 && html`<button class="btn block" id="q-arrange">Arrange blocks</button>`}
         <button class="btn block" id="q-border" data-tool="border">Add a border</button>
         ${S().fabrics.length >= 2 && html`<button class="btn block" id="q-pieced">Piece a border</button>`}
         <button class="btn block" id="q-sashing" data-tool="sashing">Add sashing</button>
-        ${grid && grid.cells.length > 1 && html`<button class="btn block" id="q-feature">Add a feature block</button>`}
-        ${grid && html`<button class="btn block" id="q-target">Find a finished size</button>`}
+        ${featureBlock.grid(design) && html`<button class="btn block" id="q-feature">Add a feature block</button>`}
+        ${targetSize.grid(design) && html`<button class="btn block" id="q-target">Find a finished size</button>`}
         <button class="btn block" id="q-resize" data-tool="resize">Resize the quilt</button>`;
   return html`<section class="insp-section whole-quilt-section">
         <h4>Whole quilt</h4>

@@ -38,8 +38,8 @@ function squareCutRecipe(shape, a, diagonal, seam) {
 }
 
 const typedRecipes = {
-  hst: (shape, p, scale, seam, fixed) => squareCutRecipe(shape, fixed ? p.size * scale : snapEighth(p.size * scale), 'once', seam),
-  qst: (shape, p, scale, seam, fixed) => squareCutRecipe(shape, fixed ? p.size * scale : snapEighth(p.size * scale), 'twice', seam),
+  hst: (shape, p, scale, seam, fixed) => squareCutRecipe(shape, measurements.scaledSide(p.size, scale, fixed), 'once', seam),
+  qst: (shape, p, scale, seam, fixed) => squareCutRecipe(shape, measurements.scaledSide(p.size, scale, fixed), 'twice', seam),
   rightTriangle: (shape, p, scale, seam) =>
     (Math.abs(p.w * scale - p.h * scale) <= SAME_LENGTH ? squareCutRecipe(shape, snapEighth(p.w * scale), 'once', seam) : null),
   isoTriangle: (shape, p, scale, seam) =>

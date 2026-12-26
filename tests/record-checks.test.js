@@ -8,6 +8,16 @@
     PNG, UNREADABLE, NO_REPAIRS, repairs, withCentrePieces, sq, zigzag, colourFabric,
   } = window.QTestStore;
 
+  test('record identity preserves drawing order and local IDs, independent of field order', () => {
+    const a = { id: 'first', copy: { flipY: 1, rotation: 90 }, order: ['blue', 'red'] };
+    const b = { order: ['blue', 'red'], copy: { rotation: 90, flipY: 1 }, id: 'first', optional: undefined };
+    assert.ok(Q.sameValue(a, b));
+    assert.equal(Q.sameValue(a, { ...b, order: ['red', 'blue'] }), false);
+    const other = { ...b, id: 'another' };
+    assert.equal(Q.sameValue(a, other), false);
+    assert.ok(Q.patchLibrary.sameRecord(a, other), 'only detached record matching ignores the source ID');
+  });
+
   // ---------------------------------------------------------------- quoted numbers
 
   // A hand-edited file can quote its numbers, and `+` joins quoted ones: "1.5" + 4 is "1.54".
@@ -329,6 +339,9 @@
     await store().saveNow();
   });
 
+  const repairedPrint = {
+    id: 'f2', name: 'Print', kind: 'color', color: '#bdbdbd', boughtAs: 'fatQuarter', directional: true,
+  };
   storeTest('store: a truncated raster in browser storage is repaired once and keeps its purchasing settings', async () => {
     await fresh();
     const print = printFabric({ dataUrl: 'data:image/png;base64,iVBORw0KGgo=', boughtAs: 'fatQuarter', directional: true });
@@ -336,14 +349,12 @@
     await store().saveNow();
     await store().load();
     assert.deepEqual(store().lastRepairs(), repairs({ picturesLost: 1 }));
-    assert.deepEqual(store().fabricById('f2'), {
-      id: 'f2', name: 'Print', kind: 'color', color: '#bdbdbd', boughtAs: 'fatQuarter', directional: true,
-    });
+    assert.deepEqual(store().fabricById('f2'), repairedPrint);
     assert.equal(store().fabricById('valid').dataUrl, PNG);
     await store().flushPending();
     await store().load();
     assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
-    assert.equal(store().fabricById('f2').color, '#bdbdbd');
+    assert.deepEqual(store().fabricById('f2'), repairedPrint);
   });
 
   storeTest('store: an image fabric whose picture cannot be shown, or a fabric of no known kind, opens as a grey solid', async () => {
@@ -611,16 +622,18 @@
     await putRecord({
       ...project,
       shapes: [...project.shapes, { id: 'drawn', name: 'Drawn', type: 'custom', params: null, points: [[0, 0], [1, 1]] }],
-      fabricOrder: [...(project.fabricOrder || []), 'gone'],
+      fabricOrder: [...(project.fabricOrder || []), 'f2'],
     });
-    await putFabricRecord({ id: 'gone', name: 'Gone', kind: 'image', widthIn: 8, imgW: 1, imgH: 1 });
+    const { dataUrl, ...missingPicture } = printFabric({ boughtAs: 'fatQuarter', directional: true });
+    await putFabricRecord(missingPicture);
     try {
       const { written, transactions } = await writesDuring(() => store().load());
       const opened = { name: S().name, status: store().saveStatus(), repairs: store().lastRepairs() };
       await store().load();
       assert.deepEqual(opened, { name: 'Saved quilt', status: { ok: true }, repairs: repairs({ shapesRemoved: 1, picturesLost: 1 }) });
       assert.ok(!written.project.shapes.some((s) => s.id === 'drawn'), 'the removed shape is gone from storage');
-      assert.deepEqual(written.fabrics.find((f) => f.id === 'gone'), { id: 'gone', name: 'Gone', kind: 'color', color: '#bdbdbd' }, 'the fabric record is stored solid');
+      assert.deepEqual(written.fabrics.find((f) => f.id === 'f2'), repairedPrint, 'the fabric record is stored solid');
+      assert.deepEqual(store().fabricById('f2'), repairedPrint);
       assert.deepEqual(transactions, [['kv', 'fabrics']], 'one transaction writes the record and the library back');
       assert.deepEqual([store().lastRepairs(), store().saveStatus()], [NO_REPAIRS, { ok: true }], 'the next load repairs nothing');
     } finally {

@@ -82,6 +82,40 @@
     assert.deepEqual(store().saveStatus(), { ok: true });
   });
 
+  // Shrinking only the canvas leaves the old 12″ cells intact. A later resize can
+  // scale those cells or the sashing beyond the file limit even on a small canvas.
+  storeTest.each('store: resize keeps a pieced grid readable through autosave and file open', [
+    { label: 'cell side', gap: 2, limit: 250, over: 251 },
+    { label: 'sashing width', gap: 20, limit: 150, over: 200 },
+  ], async ({ gap, limit, over }) => {
+    await fresh();
+    store().importProjectFile(JSON.stringify(Q.sampleQuiltFiles.files['nine-patch']));
+    const sash = { cols: 3, rows: 4, width: gap, fabricId: S().fabrics[0].id };
+    assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addSashing(S(), sash, store().uid)), APPLIED);
+    assert.deepEqual(Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), { width: 3, height: 3 })), APPLIED);
+    await store().load();
+    assert.equal(S().pieces.length, 71);
+    const before = store().exportProjectFile();
+    const refused = Q.resizeDesign.resize(S(), over);
+    assert.equal(refused.ok, false);
+    assert.deepEqual(Q.resizeDesign.preview(S(), over), refused);
+    assert.deepEqual(Q.quiltEdits.applyChange(refused), { applied: false, reason: 'refused', message: refused.message });
+    assert.equal(store().exportProjectFile(), before);
+    assert.equal(store().canUndo(), false);
+    assert.deepEqual(store().saveStatus(), { ok: true });
+
+    assert.deepEqual(Q.quiltEdits.applyChange(Q.resizeDesign.resize(S(), limit)), APPLIED);
+    const grid = S().layout.centre.grids[0];
+    assert.equal(Math.max(grid.cellWidth, grid.cellHeight, grid.sashing.width), 1000);
+    const file = store().exportProjectFile(), pieces = S().pieces;
+    await store().load();
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
+    assert.deepEqual(S().pieces, pieces);
+    store().importProjectFile(file);
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
+    assert.deepEqual(S().pieces, pieces);
+  });
+
   storeTest('store: a quota failure before load keeps the unsaved quilt and its undo step for retry', async () => {
     await fresh();
     const piece = addPiece(null), local = store().exportProjectFile();
@@ -2685,12 +2719,12 @@
     assert.deepEqual(S().pieces.map((p) => p.id), [firstPiece.id, secondPiece.id]);
     assert.equal(S().layout.centre.pieces, treeBefore, 'unchanged centre pieces array is structurally shared');
 
-    // Redo back forward twice and verify locked layoutKey cache across repeated locked undo/redo attempts
+    // Redo back forward twice and verify layout lock cache across repeated locked undo/redo attempts
     assert.deepEqual([store().redo(), store().redo()], [APPLIED, APPLIED]);
     assert.equal(store().fabricById(fabId).color, '#123abc');
     store().setLocked(true);
     assert.deepEqual([store().undo(), store().undo()], [APPLIED, APPLIED], 'quilt and fabric edits undo while locked');
-    assert.deepEqual([store().undo(), store().undo()], [LOCKED, LOCKED], 'cached layoutKey refuses piece addition consistently');
+    assert.deepEqual([store().undo(), store().undo()], [LOCKED, LOCKED], 'cached locked layout refuses piece addition consistently');
     store().setLocked(false);
     await store().saveNow();
   });
@@ -2907,6 +2941,20 @@
     assert.equal(store().fabricAsset(img2).url, assetBefore, 'failed updateFabric keeps existing blob asset');
     assert.equal(store().canUndo(), undoCountBefore);
     await store().saveNow();
+  });
+
+  storeTest('store: each known fabric is restored once, with unlisted fabrics last', async () => {
+    const { project, fabrics } = await saveQuilt();
+    const [first, second, ...rest] = ids(fabrics);
+    const ordered = [second, first, ...rest];
+    await putRecord({ ...project, fabricOrder: [second, 'missing', second, first, first] });
+    await store().load();
+    assert.deepEqual(ids(S().fabrics), ordered);
+    assert.deepEqual(ids(JSON.parse(store().exportProjectFile()).fabrics), ordered);
+    await store().saveNow();
+    assert.deepEqual((await stored()).project.fabricOrder, ordered);
+    await store().load();
+    assert.deepEqual(ids(S().fabrics), ordered, 'the corrected order survives a second restore');
   });
 
   storeTest('store: non-array project.fabricOrder in IndexedDB recovers cleanly on load', async () => {

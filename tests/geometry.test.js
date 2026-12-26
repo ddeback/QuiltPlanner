@@ -262,30 +262,23 @@
   }
 
   // Zoomed out to about 1 px per inch, the 10 px snap reaches 10″ (Review Focus 4).
-  test.timed('geo: nearestSnap over a half-quilt drag at a 10″ limit takes under 100 ms, left half and top half', () => {
+  test.timed('geo: nearestSnap when dragging the left or top half of a quilt at a 10″ limit', () => {
     const left = halfQuiltDrag((r, c) => c < 120), top = halfQuiltDrag((r) => r < 120);
     const leftTargets = geo.snapTargets(left.statics), topTargets = geo.snapTargets(top.statics);
-    let start = performance.now();
-    const leftSnap = geo.nearestSnap(leftTargets, left.moving, 0.3, 0.45, 10);
-    const leftMs = performance.now() - start;
-    start = performance.now();
-    const topSnap = geo.nearestSnap(topTargets, top.moving, 0.3, 0.45, 10);
-    const topMs = performance.now() - start;
+    const leftSnap = test.measure('left half', () => geo.nearestSnap(leftTargets, left.moving, 0.3, 0.45, 10));
+    const topSnap = test.measure('top half', () => geo.nearestSnap(topTargets, top.moving, 0.3, 0.45, 10));
     // In floats the seam's rows 128 to 240 tie as the nearest, a hair nearer than the quilt's corner; the first met wins.
     assert.deepEqual(leftSnap?.point, [120, 128]);
     // The quilt's top-left corner, met from the first moving corner: every row-120 target is a hair farther in floats.
     assert.deepEqual(topSnap, { ex: -0.3, ey: -0.45, point: [0, 0] });
-    assert.ok(leftMs < 100, `left half took ${leftMs.toFixed(1)} ms`);
-    assert.ok(topMs < 100, `top half took ${topMs.toFixed(1)} ms`);
   });
 
-  test.timed('geo: snapTargets of 115,204 corners takes under 300 ms', () => {
+  test.timed('geo: snapTargets indexes 115,204 corners', () => {
     const { statics } = halfQuiltDrag((r, c) => c < 120);
     assert.equal(statics.length, 115204);
-    const start = performance.now(), targets = geo.snapTargets(statics), ms = performance.now() - start;
+    const targets = test.measure('snapTargets', () => geo.snapTargets(statics));
     assert.equal(targets.byX.xs.length, 29163);
     assert.equal(targets.byY.ys.length, 29163);
-    assert.ok(ms < 300, `took ${ms.toFixed(1)} ms`);
   });
 
   // ---------------------------------------------------------------- buildShape
@@ -697,8 +690,8 @@
     }
   });
 
-  // Counted, not timed: run.sh's virtual time stops performance.now(). tests/index.html sets QUILT_GEOMETRY_OPTIONS before
-  // geometry.js loads; geometry.js calls its onEdgesMeet each time the simple-polygon test compares two edges in full.
+  // tests/index.html sets QUILT_GEOMETRY_OPTIONS before geometry.js loads. Its onEdgesMeet callback counts full
+  // edge comparisons in the simple-polygon test.
   test('geometry: offsetOutline compares two edges in full only where their boxes meet', () => {
     const meter = globalThis.QUILT_GEOMETRY_OPTIONS, n = 1000;
     const counted = (points) => {

@@ -22,7 +22,7 @@ const {
   scaledDefinitions,
 } = blockMath;
 const {
-  NO_CHANGE, plural, countText, takesText, sentences, unchangedChange, freshGridId, gridOrderAfter,
+  plural, countText, takesText, sentences, unchangedChange, freshGridId, gridOrderAfter,
   hasOwnFabric, isOverridden,
 } = editCore;
 
@@ -392,24 +392,40 @@ const isSameCopy = (a, b) => areAnglesNear(a.rotation, b.rotation) && a.flipX ==
 // True when a copy lies other than its arrangement lays it at its place: the quilter turned or mirrored it.
 const isHandSet = (copy, laid) => !isSameCopy(copy, copyAt(laid.rotation));
 
-// The ids a change makes and takes away, each list in laying order. A new id is unique across the quilt.
+// Record each new slot or copy in laying order. A copy reserves all its parts at once, so even a rejected
+// grid of large blocks needs only one entry per cell. Only new objects are filled in by allocate().
 function idLedger(state, uid) {
-  const tree = { blocks: state.blocks, layout: state.layout, order: state.order }, added = [], gone = [];
-  const newId = () => {
-    const id = layoutApi.freshId(tree, uid);
-    added.push(id);
-    return id;
-  };
+  const pending = [], gone = [];
+  let count = 0;
+  function reserve(entry, parts) {
+    pending.push({ entry, parts });
+    count += parts ? parts.length : 1;
+    return entry;
+  }
+  const newSlot = () => reserve({});
+  const newCopy = (rotation, parts) => reserve({ copy: copyAt(rotation) }, parts);
+  function allocate() {
+    const added = [];
+    const newId = () => {
+      const id = layoutApi.freshId(state, uid);
+      added.push(id);
+      return id;
+    };
+    for (const { entry, parts } of pending) {
+      if (parts) entry.ids = Object.fromEntries(parts.map((part) => [part.id, newId()]));
+      else entry.id = newId();
+    }
+    return added;
+  }
   const drop = (laidIds) => {
     for (const id of laidIds) gone.push(id);
   };
-  return { added, gone, newId, drop };
+  return { get count() { return count; }, gone, newSlot, newCopy, drop, allocate };
 }
 
 // A cell as the arrangement lays it new: a copy at its turn, each part with a new id, or a plain block.
 function freshCell(definition, laid, ids) {
-  if (laid.isPlain) return { plain: { id: ids.newId() } };
-  return { copy: copyAt(laid.rotation), ids: Object.fromEntries(definition.parts.map((part) => [part.id, ids.newId()])) };
+  return laid.isPlain ? { plain: ids.newSlot() } : ids.newCopy(laid.rotation, definition.parts);
 }
 
 // A cell the Layout lays again (§9.3): a copy takes the new turn, its mirrors reset, unless a plain block goes there;
@@ -553,7 +569,7 @@ function reconciledOwn(own, keys, ids) {
   const wanted = new Set(keys), goneKeys = Object.keys(own).filter((key) => !wanted.has(key));
   if (!goneKeys.length && keys.every((key) => hasOwn(own, key))) return own;
   ids.drop(goneKeys.map((key) => own[key].id).filter(isLaidId));
-  return Object.fromEntries(keys.map((key) => [key, hasOwn(own, key) ? own[key] : { id: ids.newId() }]));
+  return Object.fromEntries(keys.map((key) => [key, hasOwn(own, key) ? own[key] : ids.newSlot()]));
 }
 
 // The setting triangles once changed: none off On point, or when the answer leaves them off; a deleted set stays
@@ -655,19 +671,20 @@ function placedGridChange(state, { grid, nextGrid, definition, ids, facts, isFab
   const { centre } = state.layout, size = gridSize(nextGrid, definition), wasSize = gridSize(grid, definition);
   const isResized = size.w !== wasSize.w || size.h !== wasSize.h;
   const sized = isResized ? { ...centre, ...editCore.centreSizeAfter(state, grid, wasSize, size) } : centre;
+  const sizeRefused = editCore.quiltTooBig({ ...state.layout, centre: sized }) || editCore.newPiecesRefusal(ids.count);
+  if (sizeRefused) return sizeRefused;
+  const tooMany = editCore.pieceCountRefusal(state.pieces.length + ids.count - ids.gone.length, state);
+  if (tooMany) return refusal(tooMany);
+  const added = ids.allocate();
   const tidy = editCore.withoutEmptyNodes(state.blocks, centre.grids.map((g) => (g === grid ? nextGrid : g)));
   const layout = { ...state.layout, centre: { ...sized, grids: tidy.grids } };
-  const sizeRefused = editCore.quiltTooBig(layout) || editCore.newPiecesRefusal(ids.added.length);
-  if (sizeRefused) return sizeRefused;
-  const order = gridOrderAfter(state.order, grid, { added: ids.added, gone: ids.gone.concat(tidy.gone) });
+  const order = gridOrderAfter(state.order, grid, { added, gone: ids.gone.concat(tidy.gone) });
   const tree = { blocks: tidy.blocks, layout, order };
   const view = layoutApi.view(tree, state.shapes);
-  const tooMany = ids.added.length > ids.gone.length && editCore.countRefusal(view, state);
-  if (tooMany) return refusal(tooMany);
   const isGone = !tidy.grids.includes(nextGrid);
   const { notes, pieceIds } = isGone ? { notes: [GRID_GOES], pieceIds: [] } : gridOverlap(view, grid.id);
   return editCore.changeWith(state, {
-    tree, added: ids.added, line: sentences([...changeNotes(facts), ...notes]), pieceIds,
+    tree, added, line: sentences([...changeNotes(facts), ...notes]), pieceIds,
     ...(isFabricOnly ? { layout: false } : {}),
   });
 }

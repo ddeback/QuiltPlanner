@@ -559,7 +559,8 @@ function repairShape(shape, repairs) {
 function repairFabricKind(fabric, repairs) {
   if (isShowable(fabric)) return fabric;
   repairs.picturesLost += 1;
-  return { id: fabric.id, name: fabric.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
+  // Keep purchase and cutting settings for repairFabric to validate.
+  return { ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS.color), kind: 'color', color: FALLBACK_FABRIC_COLOUR };
 }
 
 function repairFabric(fabric) {

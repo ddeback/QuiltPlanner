@@ -6,32 +6,25 @@ import { blocks } from './blocks.js';
 import { borders as bordersApi } from './borders.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
-import { geo } from './geometry.js';
 import { gridEdits } from './grid-edits.js';
 import { layout } from './layout.js';
-import { mixedGrids } from './mixed-grids.js';
 import { productionCuts } from './production-cuts.js';
 import { recordChecks } from './record-checks.js';
 
-const { CANVAS_SIDE, MAX_NEW_PIECES, fillsCentre, prepare, changeWith, unchangedChange } = editCore;
+const { CANVAS_SIDE, MAX_NEW_PIECES, prepare, changeWith, unchangedChange } = editCore;
 const { MAX_BLOCKS } = blockMath;
 const fits = (n) => Number.isFinite(n) && n >= CANVAS_SIDE.min && n <= CANVAS_SIDE.max;
 const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BLOCKS;
 const stripWidth = (n) => n >= 0.5 && n <= 24 && Number.isInteger(n * 8);
 const close = (a, b) => Math.abs(a - b) < 1e-9;
-const span = (n, size, gap) => geo.round(n * size + (n - 1) * gap);
+const { span } = gridEdits;
 const refused = (message) => ({ ok: false, message });
 
 function source(state) {
-  state = mixedGrids.combine(state) || state;
-  const { centre, borders } = state.layout, [grid] = centre.grids;
-  if (centre.pieces.length || centre.grids.length !== 1 || !gridEdits.editable(grid) ||
-      grid.cells.some((c) => !c.copy && !c.plain) || borders.some((b) => b.pattern)) return null;
-  const block = state.blocks.find((b) => b.id === grid.block), gap = grid.sashing?.width || 0;
-  if (!block || !fillsCentre(centre, grid, {
-    w: span(grid.across, block.width, gap), h: span(grid.down, block.height, gap),
-  })) return null;
-  return { state, grid, block, gap, outer: borders.at(-1), inside: borders.slice(0, -1) };
+  const { borders } = state.layout;
+  if (borders.some((b) => b.pattern)) return null;
+  const current = gridEdits.completeGrid(state);
+  return current && { ...current, outer: borders.at(-1), inside: borders.slice(0, -1) };
 }
 
 // Keep the same slots as Change blocks. In particular, mixed designs can

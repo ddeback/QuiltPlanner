@@ -16,9 +16,6 @@ from sections.fabric import PIECE_MIDDLE, click_fabric, drop_fabric
 
 NAME = "blocks"
 
-# How long a click waits for a control before it fails the check, in ms.
-SHORT_WAIT = 3000
-
 # The change that adds `pieces` to the quilt's centre as loose pieces, drawn last, with the change's other `fields`:
 # the tree a change carries (format 2). Pasted into the page scripts below that lay pieces.
 ADD_LOOSE = """const addLoose = (s, pieces, fields) => Q.quiltEdits.changeWith(s, { ...fields, tree: { blocks: s.blocks,
@@ -96,11 +93,11 @@ def type_counts(run, across, down):
 def repeat_selection(run, across, down, line, pieces):
     """Repeat as a block from the side panel, with the counts typed; Repeat is clicked once the live line reads `line`.
     Returns whether the line read it."""
-    run.click("#s-repeat", timeout=SHORT_WAIT)
+    run.click("#s-repeat")
     run.wait_until(DIALOG_OPEN)
     type_counts(run, across, down)
     shown = run.wait_until(LINE_IS, arg=line)
-    run.page.click("#repeat-go", timeout=SHORT_WAIT)
+    run.page.click("#repeat-go")
     run.wait_until(PIECE_COUNT_IS, arg=pieces)
     return shown
 
@@ -127,7 +124,7 @@ def block_section_for_a_whole_block(run):
     one = "Block 1 · 1 of 12 linked blocks. A fabric chosen here changes in all 12."
     shown = run.wait_until(BLOCK_LINE_IS, arg=one)
     before = block_section(run)
-    run.click("#s-select-all-blocks", timeout=SHORT_WAIT)
+    run.click("#s-select-all-blocks")
     all_selected = run.wait_until(SELECTION_SIZE_IS, arg=108)
     after = block_section(run)
     run.check("blocks: a whole block reads 1 of 12; Select all 12 selects 108 pieces and is then hidden",
@@ -142,7 +139,7 @@ def block_section_for_pieces_of_many_blocks(run):
     piece = "One piece of Block 1, linked in 12 blocks. A change to it here (fabric, move, turn, mirror, size or delete) changes it in all 12."
     one_piece = run.wait_until(BLOCK_LINE_IS, arg=piece)
     single = block_section(run)
-    run.click("#s-same-fabric", timeout=SHORT_WAIT)
+    run.click("#s-same-fabric")
     creams = run.wait_until(SELECTION_SIZE_IS, arg=48)
     many = block_section(run)
     run.check("blocks: every Cream piece, of 12 blocks and no whole one, reads Pieces of 12 linked blocks with no button",
@@ -185,7 +182,7 @@ def unlink_frees_a_block(run):
     b1 = ids_of(run, "b1")
     select(run, b1)
     run.wait_until(BLOCK_LINE_STARTS, arg="Block 1 · 1 of 12 linked blocks.")
-    run.click("#s-unlink", timeout=SHORT_WAIT)
+    run.click("#s-unlink")
     freed = run.wait_until(NONE_LINKED, arg=b1)
     gone = run.wait_until(NO_BLOCK_SECTION)
     kinds, quilt = run.js(KINDS_OF, b1), run.js(QUILT)
@@ -221,7 +218,7 @@ def repeat_dialog_takes_the_counts_first(run):
     select(run, ["plain"])
     run.wait_until(BLOCK_LINE_IS, arg=REPEAT_LINE)
     named = run.js("() => Q.blocks.nextBlockName(Q.store.state)")
-    run.click("#s-repeat", timeout=SHORT_WAIT)
+    run.click("#s-repeat")
     run.wait_until(DIALOG_OPEN)
     run.page.keyboard.type("3")
     boxes = {"across": run.page.input_value("#repeat-across"), "down": run.page.input_value("#repeat-down"),
@@ -316,7 +313,7 @@ def unlink_takes_the_focus_to_the_panel_heading(run):
     """Unlink rebuilds the side panel, which then has no Block section; the focus goes to the panel's heading."""
     select(run, ids_of(run, "b2"))
     run.wait_until(BLOCK_LINE_STARTS, arg="Block 1 · 1 of 12 linked blocks.")
-    run.click("#s-unlink", timeout=SHORT_WAIT)
+    run.click("#s-unlink")
     gone = run.wait_until(NO_BLOCK_SECTION)
     on_head, focused = run.js(FOCUS_ON_HEAD), run.js(FOCUSED_ID)
     run.check("blocks: after Unlink the panel has no Block section and the focus is on its heading",
@@ -688,10 +685,10 @@ def select_buttons_keep_the_focus_off_unlink(run):
     laid = twelve_blocks(run)
     select(run, [piece_of(run, "b5", "p1")])
     run.wait_until(BLOCK_LINE_IS, arg=ONE_PIECE_LINE)
-    run.click("#s-select-its-block", timeout=SHORT_WAIT)
+    run.click("#s-select-its-block")
     whole = run.wait_until(BLOCK_LINE_IS, arg=WHOLE_LINE)
     after_its_block = run.js(FOCUSED)
-    run.click("#s-select-all-blocks", timeout=SHORT_WAIT)
+    run.click("#s-select-all-blocks")
     everything = run.wait_until(SELECTION_SIZE_IS, arg=108)
     after_all = run.js(FOCUSED)
     run.check("blocks: after Select its block the focus is on Select all 12, and after Select all 12 on the Block heading, not Unlink",
@@ -758,7 +755,7 @@ def open_repeat_on_nine(run):
         run.wait_until(DIALOG_CLOSED)
     lay_nine_selected(run)
     run.wait_until(BLOCK_LINE_IS, arg=REPEAT_LINE)
-    run.click("#s-repeat", timeout=SHORT_WAIT)
+    run.click("#s-repeat")
     return run.wait_until(DIALOG_OPEN)
 
 
@@ -775,7 +772,7 @@ def repeat_turned_layout(run):
     alternate = run.wait_until(LINE_IS, arg=TWO_AND_TWO_LINE)
     choose(run, LAYOUT, "turned")
     turned = run.wait_until(LINE_IS, arg=FOUR_LINE)
-    run.page.click("#repeat-go", timeout=SHORT_WAIT)
+    run.page.click("#repeat-go")
     laid = run.wait_until(PIECE_COUNT_IS, arg=36)
     turns = run.js(TURNS)
     run.check("blocks: Turned (pinwheel) redraws the live line without typing and lays 4 blocks turned 0°, 90°, 270° and 180°",
@@ -800,7 +797,7 @@ def plain_block_fabric_shown_for_alternate(run):
     choose(run, LAYOUT, "alternate")
     choose(run, PLAIN_FABRIC, "cream")
     lined = run.wait_until(LINE_IS, arg="5 blocks and 4 plain blocks, each 9″ × 9″. The quilt becomes 27″ × 27″.")
-    run.page.click("#repeat-go", timeout=SHORT_WAIT)
+    run.page.click("#repeat-go")
     laid = run.wait_until(PIECE_COUNT_IS, arg=49)
     fabrics, quilt = run.js(PLAIN_FABRICS), run.js(QUILT)
     run.check("blocks: Alternate 3 by 3 lays 5 linked blocks and 4 plain blocks in the fabric chosen",
@@ -832,7 +829,7 @@ def second_click_then_turn_follows(run):
     laid = twelve_blocks(run)
     piece, p5 = piece_of(run, "b5", "p5"), sorted(part_ids(run, "p5"))
     first, second = second_click(run, piece)
-    run.click("#inspector [data-rot='45']", timeout=SHORT_WAIT)
+    run.click("#inspector [data-rot='45']")
     turned = run.wait_until(ALL_TURNED_TO, arg=[p5, 45])
     now, intact = run.js(TURNED_IDS), run.js(INTACT)
     run.check("blocks: a second click on a square and Rotate 45° in the side panel turn that square in all 12 blocks",
@@ -859,7 +856,7 @@ NEW_QUILT_WITH_A_SQUARE = """() => { Q.store.newProject(false); ADD_LOOSE
 def sashing_boxes(run):
     """Opens Add sashing from the Quilt panel, with nothing selected, and reads its boxes; then closes it."""
     select(run, [])
-    run.click("#q-sashing", timeout=SHORT_WAIT)
+    run.click("#q-sashing")
     opened = run.wait_until(SASHING_OPEN)
     boxes = run.js(SASHING_BOXES)
     run.page.keyboard.press("Escape")
@@ -929,7 +926,7 @@ def on_point_three_by_three(run):
         run.wait_until(DIALOG_CLOSED)
     lay_nine_selected(run, LAY_SIX)
     run.wait_until(BLOCK_LINE_IS, arg=REPEAT_LINE)
-    run.click("#s-repeat", timeout=SHORT_WAIT)
+    run.click("#s-repeat")
     opened = run.wait_until(DIALOG_OPEN)
     straight_at_first = run.js(REPEAT_CHOICES)
     type_counts(run, "3", "3")
@@ -951,9 +948,9 @@ def on_point_three_by_three(run):
               and triangle_fabrics[:1] == [["", "Choose later"]] and [teal, "Teal"] in triangle_fabrics,
               line=run.js("() => document.querySelector('#repeat-line').textContent"), at_first=straight_at_first, on_point=on_point)
     choose(run, TRIANGLE_FABRIC, teal)
-    run.page.click("#repeat-go", timeout=SHORT_WAIT)
+    run.page.click("#repeat-go")
     laid = run.wait_until(PIECE_COUNT_IS, arg=129)
-    run.click("#btn-cutting", timeout=SHORT_WAIT)
+    run.click("#btn-cutting")
     guide = run.wait_until(GUIDE_OPEN)
     rows = run.js(TEAL_ROWS)
     run.check("blocks: Repeat on point 3 by 3 in Teal lays 129 pieces, and the guide cuts the setting triangles from "

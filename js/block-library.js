@@ -7,9 +7,9 @@ import { blocks } from './blocks.js';
 import { geo } from './geometry.js';
 import { layout } from './layout.js';
 import { patchLibrary } from './patch-library.js';
+import { projectFiles } from './project-files.js';
 import { quiltChecks } from './quilt-checks.js';
 import { recordChecks } from './record-checks.js';
-import { store } from './store.js';
 
 const { LIMITS, ON_POINT, CELL_KIND, isLoose } = blockMath;
 const invalidSelection = 'Select one whole linked block or the loose pieces of one block.';
@@ -90,7 +90,7 @@ function fromSelection(state, ids, name) {
   return selected[0].block ? linked(state, selected, name) : loose(state, selected, name);
 }
 
-function read(data, { opened, repairs } = store.readProjectFile(data)) {
+function read(data, { opened, repairs } = projectFiles.readProjectFile(data)) {
   // Normal Open may repair a quilt. A library import must not silently drop
   // a definition, a patch or an image and offer the result as a whole block.
   if (recordChecks.wasRepaired(repairs) || (data.blocks?.length ?? 0) !== opened.tree.blocks.length)
@@ -101,9 +101,9 @@ function read(data, { opened, repairs } = store.readProjectFile(data)) {
 
 const fromFile = (text) => entries(read(JSON.parse(text)));
 
-async function fromBrowserFile(text) {
+async function fromBrowserFile(text, readBrowserFile) {
   const data = JSON.parse(text);
-  return entries(read(data, await store.readBrowserFile(data)));
+  return entries(read(data, await readBrowserFile(data)));
 }
 
 function entries(state) {
@@ -164,5 +164,5 @@ function repeatExample(entry) {
   return { ...state, ...change.tree, quilt, pieces, shapes };
 }
 
-const toFile = (entry) => store.exportProjectFile(stateOf(entry));
+const toFile = (entry) => projectFiles.exportProjectFile(stateOf(entry));
 export const blockLibrary = { samples, fromFile, fromBrowserFile, fromSelection, stateOf, toFile, repeatExample };

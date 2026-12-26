@@ -376,6 +376,27 @@
   // The Change blocks dialog's line, likewise.
   const blocksLineOf = (state, opened) => (form = {}) => Q.quiltTools.changeBlocksLine(state, firstGridId(state), { ...opened, ...form });
 
+  test('inner changes preview the same pieced-border refusal as Apply', () => {
+    const pin = Q.blockLibrary.stateOf(fx.sampleBlocks().find(e => e.slug === 'pinwheel'));
+    const id = firstGridId(pin);
+    const grid = Q.editCore.preview(pin, Q.blocks.changeBlocks(pin, id, { across: 2, down: 2 }, changeUid));
+    const [main, accent] = pin.fabrics;
+    const framed = Q.editCore.preview(grid, Q.borders.addBorder(grid, { width: 2, fabricId: main.id }, changeUid));
+    const outer = Q.editCore.preview(framed, Q.piecedBorders.change(framed, {
+      style: 'sawtooth', width: 2, fabricId: main.id, accentId: accent.id, cornerId: main.id,
+    }, changeUid));
+    const proposal = Q.borders.changeBorder(outer, 0, { width: 3 });
+    const refusal = Q.editCore.prepare(outer, proposal);
+    assert.equal(refusal.ok, false);
+    assert.ok(refusal.message.includes('pieced border'));
+    const width = { width: '3', fabricId: main.id };
+    assert.deepEqual(Q.quiltTools.changeBorderLine(outer, 0, width), refused(refusal.message));
+    const count = { across: '3', down: '2', layout: 'straight', setting: 'straight' };
+    assert.deepEqual(blocksLineOf(outer, count)(), refused(refusal.message));
+    assert.ok(Q.quiltTools.changeBorderLine(framed, 0, width).canApply);
+    assert.ok(blocksLineOf(framed, count)().canApply);
+  });
+
   test('change sashing line: the model\'s refusals, "No change yet" waiting with no refusal colour, and what a change does', () => {
     const state = laidNine({ across: 3, down: 3 }, { width: 2, cornerstones: true, fabricId: 'cream', cornerFabricId: 'navy' });
     const line = sashingLineOf(state, { width: '2', cornerstones: true, fabricId: 'cream', cornerFabricId: 'navy' });

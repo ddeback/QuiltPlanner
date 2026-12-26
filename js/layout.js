@@ -148,12 +148,13 @@ function placesOf(grid, definition) {
 
 // One shape object per layout shape and the word that names it, so the pieces of one outline share it and the view's
 // shapes stay the same objects from one tree to the next.
-const layoutShapes = new Map();
-function layoutShapeOf({ type, params, word, mitredBorder, diagonalJoin }) {
-  const key = type + '|' + JSON.stringify(params) + '|' + word + '|' + (mitredBorder === true ? '1' : '0') + '|' + (diagonalJoin === true ? '1' : '0');
+const layoutShapes = new Map(), exactIds = new WeakMap();
+function layoutShapeOf(spec) {
+  const exactId = layingApi.exactShapeId(spec), key = exactId + '|' + spec.word;
   let shape = layoutShapes.get(key);
   if (!shape) {
-    shape = layingApi.layoutShape(type, params, word, { mitredBorder, diagonalJoin });
+    shape = layingApi.layoutShape(spec.type, spec.params, spec.word, spec);
+    exactIds.set(shape, exactId);
     layoutShapes.set(key, shape);
   }
   return shape;
@@ -497,26 +498,44 @@ function libraryOf(shapes) {
   return shapes.some(isLayoutShape) ? shapes.filter((shape) => !isLayoutShape(shape)) : shapes;
 }
 
+// Distinct dimensions can round to one layout id. Use full precision for just those ids, on both the shapes
+// and their pieces. Keep the cached slots and previous views unchanged when collisions appear or disappear.
+function distinguishSizes(pieces, slots, collisions) {
+  const replacements = new Map();
+  for (const { piece, shape } of slots) {
+    if (collisions.has(shape.id) && shape.id !== exactIds.get(shape)) replacements.set(piece, exactIds.get(shape));
+  }
+  return pieces.map((piece) => replacements.has(piece) ? { ...piece, shapeId: replacements.get(piece) } : piece);
+}
+
 // The library, then the layout shapes of the drawn slots in the order they are first drawn, each named after the
 // first piece drawn of it: a plain block and a sashing strip of one size share a shape (§7.6).
-function viewShapes(library, slots, order) {
-  const places = placesIn(order), first = new Map();
+function viewShapes(library, slots, order, pieces) {
+  const places = placesIn(order), first = new Map(), ids = new Set(), collisions = new Set();
   for (const { piece, shape } of slots) {
-    const at = places.get(piece.id), seen = first.get(shape.id);
-    if (at !== undefined && (!seen || at < seen.at)) first.set(shape.id, { at, shape });
+    const at = places.get(piece.id);
+    if (at === undefined) continue;
+    const exactId = exactIds.get(shape), seen = first.get(exactId);
+    if (!seen) {
+      if (ids.has(shape.id)) collisions.add(shape.id);
+      ids.add(shape.id);
+    }
+    if (!seen || at < seen.at) first.set(exactId, { at, shape, exactId });
   }
-  if (!first.size) return library;
-  const laid = [...first.values()].sort((a, b) => a.at - b.at).map((entry) => entry.shape);
+  if (!first.size) return { pieces, shapes: library };
+  if (collisions.size) pieces = distinguishSizes(pieces, slots, collisions);
+  const laid = [...first.values()].sort((a, b) => a.at - b.at);
   let byLaid = shapesByLibrary.get(library);
   if (!byLaid) shapesByLibrary.set(library, (byLaid = new Map()));
-  const key = laid.map((shape) => shape.id + '|' + shape.name).join('\n');
+  const key = laid.map(({ exactId, shape }) => exactId + '|' + shape.name).join('\n');
   let shapes = byLaid.get(key);
   if (!shapes) {
-    shapes = library.concat(laid);
+    shapes = library.concat(laid.map(({ exactId, shape }) =>
+      collisions.has(shape.id) && shape.id !== exactId ? { ...shape, id: exactId } : shape));
     byLaid.set(key, shapes);
     libraries.set(shapes, library);
   }
-  return shapes;
+  return { pieces, shapes };
 }
 
 // The last answer for each layout object, with the other inputs it was worked out from. Kept by layout so an undo, a
@@ -530,7 +549,8 @@ function view(tree, shapes) {
   const library = libraryOf(shapes), kept = answers.get(tree.layout);
   if (kept && kept.blocks === tree.blocks && kept.order === tree.order && kept.library === library) return kept.answer;
   const nodes = nodeLists(tree);
-  const answer = { pieces: viewPieces(tree.order, nodes), shapes: viewShapes(library, nodes.slots, tree.order), ...quiltSize(tree.layout) };
+  const pieces = viewPieces(tree.order, nodes);
+  const answer = { ...viewShapes(library, nodes.slots, tree.order, pieces), ...quiltSize(tree.layout) };
   answers.set(tree.layout, { blocks: tree.blocks, order: tree.order, library, answer });
   return answer;
 }

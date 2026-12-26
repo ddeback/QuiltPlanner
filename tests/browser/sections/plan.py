@@ -252,6 +252,20 @@ def plan_tools(run):
                   return html.includes('as-pieced-border') && html.includes('48½″') &&
                     s.layout.borders[0].pattern.direction === 'counterclockwise';
               }"""))
+    patterned = run.js(FILE)
+    run.check("plan: a pieced border permits a feature but cannot be resized by Find a finished size",
+              page.locator("#q-target").count() == 0 and page.locator("#q-feature").count() == 1)
+    run.click("#q-feature")
+    run.click("#plan-apply")
+    run.close_sheet()
+    run.check("plan: assembly retains the sawteeth and the new feature together",
+              run.js("""() => {
+                  const s = Q.store.state, html = Q.assemblyViews.html(s, Q.cuttingPage.build(s));
+                  return html.includes('as-section-map') && html.includes('as-pieced-border') &&
+                    html.includes('26½″') && html.includes('48½″');
+              }"""))
+    run.click("#btn-undo")
+    run.check("plan: undoing the feature keeps every sawtooth", run.js(FILE) == patterned)
     run.click("#btn-undo")
     run.check("plan: one undo returns to the plain border", run.js(FILE) == original)
 

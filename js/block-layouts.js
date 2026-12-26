@@ -35,9 +35,14 @@ function sampler(entries, data) {
   return { name, width: side, height: side, state, clipboard, rows, slug: 'mixed-sampler' };
 }
 
-// Both versions use the same cuts and normal layout operations as the editor.
-// Their files start at the default sewing settings, independently of the open quilt.
-function framedSampler(base, withSashing, data) {
+// The picker advertises the finished side. Sample generation checks that
+// the normal layout operations below actually produce that measurement.
+const samplerFrames = [
+  { side: 44, border: 4, sashing: 0 },
+  { side: 48, border: 4, sashing: 2 },
+];
+
+function framedSampler(base, { border, sashing }, data) {
   let serial = 0, state = base;
   const uid = (prefix) => prefix + '_frame_' + (++serial);
   // Paste remaps local ids. Match the source record using the same rule
@@ -52,10 +57,10 @@ function framedSampler(base, withSashing, data) {
   function apply(change) {
     state = editCore.preview(state, change);
   }
-  if (withSashing) {
-    apply(bordersApi.addSashing(state, { width: 2, cornerstones: true, fabricId: fabric('sashing'), cornerFabricId: fabric('cornerstones') }, uid));
+  if (sashing) {
+    apply(bordersApi.addSashing(state, { width: sashing, cornerstones: true, fabricId: fabric('sashing'), cornerFabricId: fabric('cornerstones') }, uid));
   } else state = mixedGrids.combine(state);
-  apply(bordersApi.addBorder(state, { width: 4, fabricId: fabric('border') }, uid));
+  apply(bordersApi.addBorder(state, { width: border, fabricId: fabric('border') }, uid));
   return { ...state, name: base.name + ' ' + state.quilt.width + 'in' };
 }
 
@@ -86,4 +91,4 @@ function nextSpace(state, width, height) {
   return [centre.width, 0];
 }
 
-export const blockLayouts = { sampler, framedSampler, nextSpace };
+export const blockLayouts = { sampler, samplerFrames, framedSampler, nextSpace };

@@ -60,8 +60,9 @@ function pressedOpenText(g, count, made, placing) {
 
 // Where the ruler goes to trim a triangle square, an hourglass square and a flying goose.
 const TRIANGLE_SQUARE_PLACING = 'with the ruler\'s 45° line on the seam';
-const hourglassPlacing = (g) => 'the seams crossing at the centre, ' + F(g.centre) + ' from each side';
-const goosePlacing = (g, seam) => 'keeping the point ' + F(seam) + ' below the top edge, at the middle (' + F(g.centre) + ' from each side)';
+const fromEachSide = (g) => cutPlan.formatTarget(g.centre) + ' from each side';
+const hourglassPlacing = (g) => 'the seams crossing at the centre, ' + fromEachSide(g);
+const goosePlacing = (g, seam) => 'keeping the point ' + F(seam) + ' below the top edge, at the middle (' + fromEachSide(g) + ')';
 
 // The last step of an hourglass of two fabrics or three: two triangle squares sewn across their seam and cut apart.
 const hourglassLastStep = (g, seam) => 'Draw a line from corner to corner across the seam, sew ' + F(seam) +

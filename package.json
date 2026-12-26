@@ -6,6 +6,7 @@
     "check:types": "tsc --allowJs --checkJs --noEmit --strict --target ES2022 js/measurements.js"
   },
   "devDependencies": {
+    "playwright-core": "1.66.1",
     "typescript": "5.9.3"
   }
 }

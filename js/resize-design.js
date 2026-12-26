@@ -7,7 +7,6 @@ import { editCore } from './edit-core.js';
 import { geo } from './geometry.js';
 import { layout as layoutApi } from './layout.js';
 import { productionCuts } from './production-cuts.js';
-import { recordChecks } from './record-checks.js';
 
 // A typed width that matches the current one to this ratio is no resize at all.
 const SAME_WIDTH = 1e-9;
@@ -34,13 +33,6 @@ function resizedPiece(piece, factor) {
 }
 
 const sizeText = (width, height) => cutPlan.formatInches(width) + ' × ' + cutPlan.formatInches(height);
-
-// The first definition over the side the repair on open keeps a linked block to, or undefined: the open would drop it
-// and unlink its pieces.
-function tooBigDefinition(definitions) {
-  const side = blockMath.LIMITS.side;
-  return definitions.find((definition) => definition.width > side || definition.height > side);
-}
 
 // The tolerance for a square is in inches. Enlarging a nearly square block can make the reader
 // straighten an on-point grid or discard quarter turns, including turns made by hand in a straight grid.
@@ -133,16 +125,7 @@ function propose(state, newWidth) {
   const layout = { ...state.layout, ...resizedLayout(state.layout, target) };
   const tooSmall = centreRefusal(state, layout);
   if (tooSmall) return tooSmall;
-  // A plain strip inside a pieced layout cannot be widened independently
-  // to the minimum stored width without changing the repeat.
-  if (layout.borders.some(({ width, endWidth = width }) => !recordChecks.isCuttable(width) || !recordChecks.isCuttable(endWidth)))
-    return refusal('That would make a border too narrow to save. Choose a larger width.');
   const blocks = state.blocks.length ? blockMath.scaledDefinitions(state.blocks, factor) : state.blocks;
-  const tooBig = tooBigDefinition(blocks);
-  if (tooBig) {
-    return refusal('That would make a linked block ' + sizeText(tooBig.width, tooBig.height) + ': the limit is ' +
-      blockMath.LIMITS.side + '″ each way');
-  }
   if (invalidTurns(blocks, layout.centre.grids)) {
     return refusal('Turned and on-point blocks must stay square. Choose a smaller width or unlink the grid first.');
   }

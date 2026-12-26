@@ -1,4 +1,4 @@
-# Runs syntax, offline-cache, release-stamp, unit/module browser tests, and the full Playwright UI E2E suite on PRs and main.
+# Use the same test groups locally and on PRs and main.
 name: Test
 
 on:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   unit-and-static:
-    name: Syntax, Manifest, Release Stamp & Module Tests
+    name: Static checks, production quilts and browser modules
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -21,46 +21,13 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Check JavaScript syntax across app, scripts and tests
-        run: |
-          for f in js/*.js sw.js tests/*.js tests/*.mjs scripts/*.mjs; do
-            node --check "$f"
-          done
-
-      - name: Check native imports, cycles and production dependencies
-        run: |
-          node scripts/check-module-dag.mjs --self-test
-          node scripts/check-module-dag.mjs
-
-      - name: Run headless module, store, manifest and API surface invariants
-        run: node tests/headless-invariants.test.mjs
-
-      - name: Run standalone Format 1 converter tests
-        run: node tests/upgrade-v1-quilt.test.mjs
-
-      - name: Check offline cache manifest and test
-        run: |
-          bash tests/check-offline-cache.test.sh
-          bash tests/check-offline-cache.sh
-
-      - name: Check the sample quilts and generator
-        run: |
-          node scripts/sync-samples.mjs --check
-          node tests/sync-samples.test.mjs
-
-      - name: Check release stamp against pages.yml
+      - name: Install test dependencies
         run: |
           python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml==6.0.3
-          bash tests/release-stamp.test.sh
+          npm ci --ignore-scripts
 
-      - name: Install TypeScript and the browser driver
-        run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.1
-
-      - name: Check measurement types
-        run: npm run check:types
-
-      - name: Run headless browser module test page
-        run: node scripts/run-browser-tests.mjs tests/index.html
+      - name: Validate the application and production quilts
+        run: bash tests/check.sh static production modules
 
   browser-e2e:
     name: Full-App Browser E2E Suite (1280px & 390px)
@@ -80,11 +47,8 @@ jobs:
           python3 -m pip install --quiet playwright==1.63.0
           python3 -m playwright install chromium
 
-      - name: Run desktop browser E2E suite (1280px)
-        run: python3 tests/browser/run.py all --width 1280
-
-      - name: Run phone browser E2E suite (390px)
-        run: python3 tests/browser/run.py all --width 390
+      - name: Run desktop and phone workflows
+        run: bash tests/check.sh ui
 
       - name: Upload failure screenshots and logs on error
         if: failure()

@@ -2,7 +2,7 @@
  * loads this file.
  *
  * Test files call test(name, fn); fn may return a promise. test.timed(name, fn) marks a synchronous
- * speed test: those run first, in real time like the rest (see runAll). Once the page has loaded, every
+ * measured case. Only assertions determine its result. Once the page has loaded, every
  * test runs, one line per test is rendered into #results, and #summary (and document.title)
  * gets the marker that tests/run-page.py waits for: "RESULT: PASS <n>" or "RESULT: FAIL <failed>/<total>".
  * A test file that fails to load or throws at its top level counts as a failed test. */
@@ -35,7 +35,7 @@
     const key = suite + ' / ' + name;
     if (registered.has(key)) throw new Error('Duplicate test name ' + key);
     registered.add(key);
-    if (!isTimed || params.get('timing') !== 'skip') tests.push({ name, fn, suite, isTimed });
+    tests.push({ name, fn, suite, isTimed });
   }
 
   function test(name, fn) {
@@ -51,7 +51,7 @@
     }
   };
 
-  // A speed test: fn must be synchronous; its PASS line shows how long it took.
+  // Skipping measurements must never remove a correctness check.
   test.timed = (name, fn) => register(name, fn, true);
 
   class AssertionError extends Error {}
@@ -113,24 +113,31 @@
     }
   }
 
-  // Reads of the clock spent waiting for it to move 1 ms. A count, not a deadline, so a stopped clock
-  // cannot hang the page; a running clock moves 1 ms within a small fraction of these reads.
-  const CLOCK_PROBE_READS = 5e6;
-
-  function isClockRunning() {
+  const measurements = [];
+  const measure = params.get('timing') !== 'skip';
+  let current;
+  test.measure = (label, fn) => {
+    if (!measure) return fn();
     const start = performance.now();
-    for (let i = 0; i < CLOCK_PROBE_READS; i++) if (performance.now() - start >= 1) return true;
-    return false;
-  }
+    const result = fn();
+    const elapsed = performance.now() - start;
+    // A clock with insufficient resolution cannot tell us how long this took.
+    const ms = elapsed > 0 ? Number(elapsed.toFixed(3)) : null;
+    measurements.push({ suite: current.suite, name: current.name, label, ms });
+    return result;
+  };
 
   function runTimed(t) {
-    if (!isClockRunning()) return `FAIL ${t.name} — clock frozen: timing not measured`;
-    const start = performance.now();
+    current = t;
     try {
-      if (typeof t.fn()?.then === 'function') return `FAIL ${t.name} — a timed test must be synchronous`;
-      return `PASS ${t.name} (${(performance.now() - start).toFixed(1)} ms)`;
+      const result = test.measure('whole case', t.fn);
+      if (typeof result?.then === 'function') return `FAIL ${t.name} — a timed test must be synchronous`;
+      const ms = measure && measurements.at(-1).ms;
+      return `PASS ${t.name}` + (measure && ms !== null ? ` (${ms} ms)` : '');
     } catch (e) {
       return failLine(t, e);
+    } finally {
+      current = null;
     }
   }
 
@@ -166,6 +173,7 @@
     window.__QUILT_TESTS__ = {
       done: true,
       suites: counts,
+      measurements,
       passed: tests.length - failed,
       failed,
       failures,

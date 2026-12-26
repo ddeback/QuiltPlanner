@@ -4,10 +4,11 @@
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
+import { geo } from './geometry.js';
 import { layout } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
 import { patchLibrary } from './patch-library.js';
-import { store } from './store.js';
+import { sameValue } from './record-values.js';
 
 const { changeWith, withCentre, gridOrderAfter, withoutEmptyNodes } = editCore;
 const refused = (message) => ({ ok: false, message });
@@ -20,6 +21,22 @@ const empty = (cell) => !cell.copy && !cell.plain && !cell.pieces;
 const designOf = (grid, cell) => cell.copy && (cell.block || grid.block);
 const chooseCell = 'Choose a cell in a straight or turned block grid.';
 const unlinked = 'This cell has unlinked pieces. Move or remove those pieces first.';
+
+const span = (n, size, gap) => geo.round(n * size + (n - 1) * gap);
+
+// The same complete centre can be offered by tools with different framing
+// rules. Joining detached grids here only constructs a candidate.
+function completeGrid(original) {
+  const state = mixedGrids.combine(original) || original;
+  const { centre } = state.layout, [grid] = centre.grids;
+  if (centre.pieces.length || centre.grids.length !== 1 || !editable(grid) ||
+      grid.cells.length !== grid.across * grid.down || grid.cells.some((cell) => !cell.copy && !cell.plain)) return null;
+  const block = definitionOf(state, grid.block), gap = grid.sashing?.width || 0;
+  if (!block || !editCore.fillsCentre(centre, grid, {
+    w: span(grid.across, block.width, gap), h: span(grid.down, block.height, gap),
+  })) return null;
+  return { state, grid, block, gap };
+}
 
 // An empty destination moves the entire copy into the hole. The ids and
 // drawing order travel with the block, including any hand turns or mirrors.
@@ -91,7 +108,7 @@ function replace(state, targets, entries, uid, keepPoses = false) {
       // A local id carries neither a pose nor a drawing order. A saved
       // copy has both, even when its definition is already in the quilt.
       if (typeof entries[pick] === 'string') continue;
-      const keepPose = keepPoses || entries.length === 2 || store.sameValue(copy, cell.copy);
+      const keepPose = keepPoses || entries.length === 2 || sameValue(copy, cell.copy);
       if (order.length > 1) {
         const placement = { ids: order.map((part) => cell.ids[part]), next: 0, counted: !keepPose };
         for (const id of placement.ids) layers.set(id, placement);
@@ -237,4 +254,4 @@ function rebuildLinked(state, source, targets, draft, uid) {
   return changeWith(state, { tree, added, shapes: shapes.made, count, blockId: source.id });
 }
 
-export const gridEdits = { editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked, rebuildLinked };
+export const gridEdits = { completeGrid, span, editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked, rebuildLinked };

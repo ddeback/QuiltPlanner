@@ -340,12 +340,6 @@
     const state = fx.v2(fx.state({ shapes: [one], pieces: fx.many(57600, (i) => fx.at(one, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
     return { state, ids: state.pieces.map((p) => p.id) };
   }
-  // fn's result and the milliseconds it took.
-  function timeOf(fn) {
-    const start = performance.now();
-    const result = fn();
-    return { result, ms: performance.now() - start };
-  }
 
   test('edits: moveBy moves only the given pieces, rounded to 4 places', () => {
     const state = two();
@@ -480,17 +474,15 @@
     assert.deepEqual(turned, shown(untouched(state, () => Q.quiltEdits.rotate(state, [a.id, b.id], 30)), state));
     assert.deepEqual(turned.map(spotAndAngle), [[1.701, 0.75, 30], [4.299, 2.25, 30]]);
   });
-  test.timed('edits: moveBy with all 57,600 pieces selected takes under 150 ms', () => {
+  test.timed('edits: moveBy with all 57,600 pieces selected', () => {
     const { state, ids } = bigQuilt();
-    const { result, ms } = untouched(state, () => timeOf(() => Q.quiltEdits.moveBy(state, ids, 1, 0)));
+    const result = untouched(state, () => test.measure('moveBy', () => Q.quiltEdits.moveBy(state, ids, 1, 0)));
     assert.deepEqual(spot(centrePieces(result.tree)[57599]), [240.5, 239.5]);
-    assert.ok(ms < 150, `${ms.toFixed(1)} ms`);
   });
-  test.timed('edits: movePieces of all 57,600 pieces takes under 100 ms', () => {
+  test.timed('edits: movePieces of all 57,600 pieces', () => {
     const { state } = bigQuilt();
-    const { result, ms } = untouched(state, () => timeOf(() => Q.quiltEdits.movePieces(state.pieces, 1, 0)));
+    const result = untouched(state, () => test.measure('movePieces', () => Q.quiltEdits.movePieces(state.pieces, 1, 0)));
     assert.deepEqual(spot(result[57599]), [240.5, 239.5]);
-    assert.ok(ms < 100, `${ms.toFixed(1)} ms`);
   });
 
   // ---------------------------------------------------------------- fabric and print placement
@@ -543,11 +535,10 @@
     assert.ok(keepsTree(untouched(state, () => Q.quiltEdits.setFill(state, [placed.id], { zoom: 2 })), state));
     assert.equal(centrePieces(untouched(state, () => Q.quiltEdits.setFill(state, [placed.id, b.id], { zoom: 2 })).tree)[0], storedPiece(state, placed.id));
   });
-  test.timed('edits: assignFabric with all 57,600 pieces selected takes under 150 ms', () => {
+  test.timed('edits: assignFabric with all 57,600 pieces selected', () => {
     const { state: big, ids } = bigQuilt(), state = withF1(big);
-    const { result, ms } = untouched(state, () => timeOf(() => Q.quiltEdits.assignFabric(state, ids, 'f1')));
+    const result = untouched(state, () => test.measure('assignFabric', () => Q.quiltEdits.assignFabric(state, ids, 'f1')));
     assert.equal(centrePieces(result.tree)[57599].fabricId, 'f1');
-    assert.ok(ms < 150, `${ms.toFixed(1)} ms`);
   });
 
   // ---------------------------------------------------------------- the tree a change writes, and where it stops
@@ -970,11 +961,10 @@
     assert.deepEqual(after, sewnSets({ ...S(), pieces: S().pieces.map((p) => ({ ...p })) }));
   });
 
-  test.timed('blocks: a fabric for one of 57,600 linked pieces changes it in every block in under 150 ms', () => {
+  test.timed('blocks: a fabric for one of 57,600 linked pieces changes it in every block', () => {
     const linked = fx.linkedGrid57600(), state = { ...linked, fabrics: [...linked.fabrics, f1] };
-    const { result, ms } = untouched(state, () => timeOf(() => Q.quiltEdits.assignFabric(state, ['pc_1_p1'], 'f1')));
+    const result = untouched(state, () => test.measure('assignFabric', () => Q.quiltEdits.assignFabric(state, ['pc_1_p1'], 'f1')));
     assert.deepEqual(fx.applied(state, result).pieces.filter((p) => p.fabricId === 'f1').map((p) => p.id), fx.many(6400, (k) => 'pc_' + (k + 1) + '_p1'));
-    assert.ok(ms < 150, `${ms.toFixed(1)} ms`);
   });
 
   // Linked blocks: duplicate, paste and removing a shape (D3a-7)

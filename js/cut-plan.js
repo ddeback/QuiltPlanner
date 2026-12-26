@@ -178,7 +178,8 @@ function recipeLookup(state, seam) {
     const fixed = piece.exactCut === true;
     let memo = piece.shapeId + '|' + scale + (fixed ? '|repeat' : '');
     if (fabric) {
-      const fillRot = Math.round(fillRotationFor(piece, fabric) * 100) / 100;
+      // Keep the same normalized angle as the recipe, including either side of a quarter-turn threshold.
+      const fillRot = fillRotationFor(piece, fabric);
       memo = 'dir|' + memo + '|' + fillRot + '|' + flipSign(piece.flipX) + '|' + flipSign(piece.flipY) + '|' + fabric.kind;
     }
     if (!recipes.has(memo)) recipes.set(memo, fabric
@@ -186,6 +187,31 @@ function recipeLookup(state, seam) {
       : cutPlan.recipeFor(shape, scale, seam, fixed));
     return recipes.get(memo);
   };
+}
+
+// A print fixes the cutting axes. Two prints can share a rounded outline
+// but require different blanks. Split only these ambiguous keys, preserving
+// saved progress elsewhere. Free templates can turn to use a common drawing.
+function recipesFor(state, seam, pieces, skip) {
+  const lookup = recipeLookup(state, seam);
+  const entries = [], templates = new Map();
+  for (const piece of pieces) {
+    if (skip?.has(piece.id)) continue;
+    const recipe = lookup(piece);
+    entries.push({ piece, recipe });
+    if (recipe?.kind !== 'template' || !recipe.directional) continue;
+    const size = recipe.cutW + 'x' + recipe.cutH;
+    const first = templates.get(recipe.key);
+    if (first === undefined) templates.set(recipe.key, size);
+    else if (first !== size) templates.set(recipe.key, null);
+  }
+  if (!templates.size) return entries;
+  for (const entry of entries) {
+    const r = entry.recipe;
+    if (r?.kind === 'template' && templates.get(r.key) === null)
+      entry.recipe = { ...r, key: r.key + '|stock|' + r.cutW + 'x' + r.cutH };
+  }
+  return entries;
 }
 
 // Each fabric's place in the library, by id.
@@ -211,11 +237,8 @@ function rows(state, settings, sewing) {
 // counted times Make, and the pieces with no recipe.
 function cutRows(state, settings, sewnPieceIds) {
   const fabricOrder = fabricOrderOf(state);
-  const recipeOf = recipeLookup(state, settings.seam);
   const groups = new Map(), plainHands = new Map(), missing = [];
-  for (const piece of state.pieces) {
-    if (sewnPieceIds && sewnPieceIds.has(piece.id)) continue;
-    const recipe = recipeOf(piece);
+  for (const { piece, recipe } of recipesFor(state, settings.seam, state.pieces, sewnPieceIds)) {
     if (!recipe) {
       missing.push(piece.id);
       continue;
@@ -891,7 +914,7 @@ function sewnPieces(state, settings, sewing, ids) {
 
 export const cutPlan = {
   settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatTarget, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
-  mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
+  mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, recipesFor, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
   templateWire, templateLines,
   sewnSets, sewnCut, sewnPieces, piecesOfSet, looseSquares,
   angleSlack: ANGLE_SLACK, maxAngleDrift: MAX_ANGLE_DRIFT, withinAngleAndDrift,

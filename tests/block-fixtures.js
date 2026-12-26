@@ -2,7 +2,10 @@
 Object.assign(window.fx, {
   sampleBlocks: () => Q.blockLibrary.samples(Q.sampleQuiltFiles),
   sampler: () => Q.blockLayouts.sampler(fx.sampleBlocks(), Q.sampleQuiltFiles).state,
-  framedSampler: (withSashing) => Q.blockLayouts.framedSampler(fx.sampler(), withSashing, Q.sampleQuiltFiles),
+  framedSampler: (withSashing, base = fx.sampler()) => {
+    const frame = Q.blockLayouts.samplerFrames.find(f => f.side === (withSashing ? 48 : 44));
+    return Q.blockLayouts.framedSampler(base, frame, Q.sampleQuiltFiles);
+  },
   cloth: (state, name) => state.fabrics.find((f) => f.name === name).id,
   applyBlockEdit(state, change) {
     assert.ok(change.ok, change.message);

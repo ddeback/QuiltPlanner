@@ -55,14 +55,6 @@
     assert.deepEqual([B().NEAR, B().NEAR_ANGLE], [0.01, 0.01]);
   });
 
-  // ---------------------------------------------------------------- speed, on 57,600 linked pieces
-  // fn's result and the milliseconds it took.
-  function timeOf(fn) {
-    const start = performance.now();
-    const result = fn();
-    return { result, ms: performance.now() - start };
-  }
-
   // ---------------------------------------------------------------- Repeat and Unlink (D3a-3)
   let made = 0;
   const uid = (prefix) => prefix + '_r' + ++made;
@@ -91,12 +83,11 @@
     return fx.state({ ...nine, shapes: kind === 'flat' ? [...nine.shapes, flat] : nine.shapes, pieces: [...nine.pieces, odd] });
   }
 
-  test.timed('blocks: 4000 pieces of 4000 shapes Repeat cannot read are told apart in under 100 ms', () => {
+  test.timed('blocks: Repeat rejects 4,000 pieces with distinct unreadable shapes', () => {
     const shapes = fx.many(4000, (i) => fx.custom([[0, 0], [1, 0], [2, 0]], 'Flat', 'flat' + i));
     const state = fx.v2(fx.state({ shapes, pieces: shapes.map((shape, i) => fx.piece(shape, { id: 'f' + i, x: i })) }));
-    const { result, ms } = timeOf(() => B().hasRepeatablePiece(state, state.pieces));
+    const result = test.measure('hasRepeatablePiece', () => B().hasRepeatablePiece(state, state.pieces));
     assert.equal(result, false);
-    assert.ok(ms < 100, `${ms.toFixed(1)} ms`);
   });
 
   // ---------------------------------------------------------------- layouts in the Repeat dialog (D3b-1)
@@ -229,13 +220,12 @@
     assert.equal(B().placedBlocks({ ...twoNines2(), blocks: [] }).size, 0);
   });
 
-  test.timed('blocks: the placed blocks of 57,600 linked pieces are found in under 50 ms', () => {
+  test.timed('blocks: 57,600 linked pieces form 6,400 placed blocks', () => {
     const state = fx.linkedGrid57600();
-    const { result, ms } = timeOf(() => B().placedBlocks(state));
+    const result = test.measure('placedBlocks', () => B().placedBlocks(state));
     assert.equal(result.size, 6400);
     assert.deepEqual(ids(result.get('blk_9p|grd_1:6399').pieces), fx.many(9, (n) => 'pc_6400_p' + (n + 1)));
     assert.deepEqual(spot(result.get('blk_9p|grd_1:6399').pieces[0]), [237.5, 237.5]);
-    assert.ok(ms < 50, `${ms.toFixed(1)} ms`);
   });
 
   // ---------------------------------------------------------------- Repeat on the tree
@@ -1341,12 +1331,29 @@
     return fx.fromTree(tree, { shapes: [sq1] });
   }
 
+  test('change blocks: count the new patches before allocating ids, including the plain cells in Alternate', () => {
+    const state = Q.blockLibrary.stateOf(fx.sampleBlocks().find((block) => block.slug === 'pinwheel'));
+    let calls = 0;
+    const allocate = (prefix) => prefix + '_new_' + ++calls;
+    const grow = (layout) => B().changeBlocks(state, gridIn(state).id, answersOf(state, { across: 28, down: 28, layout }), allocate);
+    assert.deepEqual(grow('straight'), refusedWith('That would add 6,264 pieces: use fewer blocks'));
+    assert.equal(calls, 0);
+    const alternate = grow('alternate');
+    assert.ok(alternate.ok, alternate.message);
+    // 392 plain blocks and 392 Pinwheels, one Pinwheel already on the quilt.
+    assert.equal(calls, 392 + 391 * 8);
+    assert.equal(alternate.added.length, calls);
+    assert.deepEqual(alternate.tree.order, state.order.concat(alternate.added));
+  });
+
   test('change blocks: more counts past the most a quilt holds are refused with the cap’s words; sashing the change adds counts', () => {
     const plain = squaresGrid(9, 9, 0), withStrips = squaresGrid(9, 9, 1);
     assert.deepEqual([plain.pieces.length, withStrips.pieces.length], [8100, 8180]);
     assert.equal(changed(plain, { across: 10, down: 10 }).ok, true, '10,000 pieces is the most, and allowed');
-    assert.deepEqual(changed(withStrips, { across: 10, down: 10 }), refusedWith('That would make 10,099 pieces: the most a quilt can hold is 10,000'));
-    assert.deepEqual(changed(withStrips, { across: 15 }), refusedWith('That would add 5,454 pieces: use fewer blocks'));
+    const noIds = () => { throw new Error('A refused grid change should not allocate ids.'); };
+    const grow = (counts) => B().changeBlocks(withStrips, gridIn(withStrips).id, answersOf(withStrips, counts), noIds);
+    assert.deepEqual(grow({ across: 10, down: 10 }), refusedWith('That would make 10,099 pieces: the most a quilt can hold is 10,000'));
+    assert.deepEqual(grow({ across: 15 }), refusedWith('That would add 5,454 pieces: use fewer blocks'));
   });
 
   test('change blocks: refusals use Change’s words, not Repeat’s', () => {

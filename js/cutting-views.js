@@ -356,7 +356,7 @@ function detailText(row, settings) {
   if (r.kind === 'square-cut') {
     parts.push('cut each square ' + r.diagonal + ' on the diagonal');
     if (r.diagonal === 'once')
-      parts.push('if making a square, press and square up to ' + cutPlan.formatTarget(r.finished[0] + 2 * settings.seam));
+      parts.push('if making a square, press and square up to ' + cutPlan.formatTarget(measurements.unfinished(r.finished[0], settings.seam)));
   }
   if (r.sewn) parts.push(sewnDetailText(r));
   const cutting = r.kind === 'strip' ? angledText(row, settings) : '';
@@ -844,10 +844,8 @@ function guideHtml(guide, state, swatchStyle, options) {
 // (hand tells the two hands of a chiral cut apart). Recipes come from cutPlan.recipeLookup, the lookup
 // cutPlan.rows uses, so each shape and scale is worked out once.
 function selectionCut(state, pieces, seam) {
-  const recipeOf = cutPlan.recipeLookup(state, seam);
   let first = null;
-  for (const piece of pieces) {
-    const recipe = recipeOf(piece);
+  for (const { piece, recipe } of cutPlan.recipesFor(state, seam, pieces)) {
     if (!recipe) return null;
     const hand = cutPlan.pieceHand(piece, recipe);
     if (!first) first = { recipe, hand };

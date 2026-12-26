@@ -6,7 +6,7 @@ import { borders as bordersApi } from './borders.js';
 import { editCore } from './edit-core.js';
 import { laying } from './laying.js';
 import { layout as layoutApi } from './layout.js';
-import { store } from './store.js';
+import { sameValue } from './record-values.js';
 
 function change(state, { width, style, direction = 'clockwise', fabricId, accentId, cornerId, replace = false }, uid) {
   const { borders } = state.layout;
@@ -48,7 +48,7 @@ function change(state, { width, style, direction = 'clockwise', fabricId, accent
     if (reuse && old.own[key].fill && layoutApi.slotFabric(old, 'fabric', key) === fabric[role])
       own[key].fill = old.own[key].fill;
   }
-  if (reuse && store.sameValue(old, border)) return { ...editCore.unchangedChange(state), ...fit };
+  if (reuse && sameValue(old, border)) return { ...editCore.unchangedChange(state), ...fit };
   const order = reuse ? state.order : inside.order.concat(added);
   return editCore.changeWith(state, { ...fit, tree: { blocks: state.blocks, layout, order }, quilt, added });
 }

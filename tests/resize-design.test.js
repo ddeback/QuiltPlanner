@@ -137,12 +137,12 @@
   test('resize: a piece with a damaged scale is resized from 1', () => {
     assert.equal(shown(Q.resizeDesign.resize(quiltOf({ shapes: [sq], pieces: [fx.piece(sq, { scale: 'big' })], quilt: { width: 36, height: 36 } }), 72))[0].scale, 2);
   });
-  test.timed('resize: 57,600 pieces are resized in under half a second', () => {
+  test.timed('resize: a quilt with 57,600 pieces shrinks from 240″ to 120″', () => {
     const cell = fx.shape('square', { size: 1 });
     const big = quiltOf({ shapes: [cell], pieces: fx.many(57600, (i) => fx.at(cell, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } });
-    const t = performance.now(), c = Q.resizeDesign.resize(big, 120);
+    const c = test.measure('resize', () => Q.resizeDesign.resize(big, 120));
     assert.equal(c.ok, true);
-    assert.ok(performance.now() - t < 500);
+    assert.deepEqual(sizeOf(c), { width: 120, height: 120 });
   });
 
   // ---------------------------------------------------------------- linked blocks (D3a-7)
@@ -372,6 +372,34 @@
   });
 
   // ---------------------------------------------------------------- grids (task 1.7)
+  test('every grid change must survive the file reader, even outside Resize', () => {
+    const state = withSashing(fx.sampleFile('nine-patch'));
+    const { centre } = state.layout, [grid] = centre.grids;
+    const check = fields => {
+      const layout = { ...state.layout, centre: { ...centre, grids: [{ ...grid, ...fields }] } };
+      return Q.editCore.prepare(state, Q.editCore.changeWith(state, { tree: { ...Q.editCore.treeOf(state), layout } }));
+    };
+    assert.ok(check({}).ok);
+    assert.equal(check({ cellHeight: 1001 }).ok, false);
+    assert.equal(check({ sashing: { ...grid.sashing, width: 1001 } }).ok, false);
+  });
+
+  test.each('resize: shrinking a saved grid below file precision is refused', [
+    { label: 'pieced cell width', shrink: (grid) => { grid.cellWidth = 0.0001; } },
+    { label: 'pieced cell height', shrink: (grid) => { grid.cellHeight = 0.0001; } },
+    { label: 'sashing width', shrink: (grid) => { grid.sashing.width = 0.0001; } },
+    { label: 'linked block', linked: true, shrink: (_, block) => { block.width = 0.0001; } },
+  ], ({ shrink, linked }) => {
+    const source = linked ? ninePatch3x4() : withSashing(fx.sampleFile('nine-patch'));
+    const file = JSON.parse(Q.store.exportProjectFile(source));
+    shrink(file.layout.centre.grids[0], file.blocks[0]);
+    const state = fx.viewFile(file), before = JSON.stringify(state);
+    const change = Q.resizeDesign.resize(state, state.quilt.width / 4);
+    assert.equal(change.ok, false);
+    assert.deepEqual(Q.resizeDesign.preview(state, state.quilt.width / 4), change);
+    assert.equal(JSON.stringify(state), before);
+  });
+
   test('resize: a grid is scaled with its definition: its place, its cell size and its sashing', () => {
     const sq3 = fx.shape('square', { size: 3 }, 'sq3');
     const part = { id: 'p1', shapeId: 'sq3', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null };

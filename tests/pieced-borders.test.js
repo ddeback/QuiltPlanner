@@ -70,6 +70,38 @@
     }
   });
 
+  test('pieced border: a tiny resize in either direction gives the same recipes before and after reopening', () => {
+    const base = sampler(), recipes = (s) => Q.productionCuts.analyze(s).cut.rows.map((row) => row.recipe);
+    let s = preview(base, change(base, options(base), uid));
+    for (const width of [48.0001, 48]) {
+      const resized = preview(s, Q.resizeDesign.resize(s, width));
+      const current = recipes(resized);
+      s = fx.viewFile(JSON.parse(exportProjectFile(resized)));
+      assert.deepEqual(current, recipes(s), width + '″');
+      const patch = resized.pieces.find((piece) => piece.origin.kind === 'border');
+      const shape = resized.shapes.find((item) => item.id === patch.shapeId);
+      assert.equal(shape.params.size, outer(resized).width);
+    }
+  });
+
+  test('pieced border: a checkerboard patch just larger than a cornerstone keeps its own cut and saved piece id', () => {
+    const base = sampler(), checked = preview(base, change(base, { ...options(base), style: 'checkerboard' }, uid));
+    const resized = preview(checked, Q.resizeDesign.resize(checked, 48.0001));
+    const file = JSON.parse(exportProjectFile(resized));
+    // Keep the cornerstones at 2″ alongside the slightly larger checkerboard squares.
+    file.layout.centre.grids[0].sashing.width = 2;
+    const patchId = file.layout.borders[0].own['top:0:0'].id;
+    const opened = fx.viewFile(file), saved = JSON.parse(exportProjectFile(opened));
+    assert.deepEqual(saved.order, file.order);
+    assert.deepEqual(saved.shapes, file.shapes);
+    for (const s of [opened, fx.viewFile(saved)]) {
+      const patch = s.pieces.find((p) => p.id === patchId);
+      assert.equal(s.shapes.find((shape) => shape.id === patch.shapeId).params.size, outer(s).width / 2);
+      const row = Q.productionCuts.analyze(s).cut.rows.find((r) => r.pieceIds.includes(patchId));
+      assert.equal(row.recipe.cutW, 2.625);
+    }
+  });
+
   test('pieced border: unlink an inner border without rounding the enclosing repeat', () => {
     const base = sampler(), opts = { ...options(base), replace: false };
     const nested = preview(base, change(base, opts, uid));

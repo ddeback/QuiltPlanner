@@ -512,45 +512,8 @@ const STRIP = 'strip', BORDER = 'border';
 const LAID_REFUSALS = new Map([[STRIP, SASHING_STAYS], [CORNERSTONE, SASHING_STAYS], [PLAIN, BLOCKS_LAY], [TRIANGLE, BLOCKS_LAY], [BORDER, BORDER_STAYS]]);
 const PIECED = 'pieced';
 
-// The own keys of a view piece laid from a stored loose or cell piece, in standard order (origin first, as layout
-// lays it, with optional fill last). Matching this order lets withoutOrigin and bulk loose edits copy via an object
-// literal instead of rest destructuring while keeping exact key presence and key order (which store's layout lock
-// serialises).
-const VIEW_PIECE_KEYS = ['origin', 'id', 'shapeId', 'x', 'y', 'rotation', 'flipX', 'flipY', 'scale', 'fabricId', 'fill'];
-
-function standardViewKeyCount(piece) {
-  let i = 0;
-  for (const key in piece) {
-    if (!hasOwn(piece, key)) continue;
-    if (key !== VIEW_PIECE_KEYS[i]) return 0;
-    i++;
-  }
-  return i === 10 || i === 11 ? i : 0;
-}
-
-function copyStandardViewPiece(piece, x, y, fabricId) {
-  const k = standardViewKeyCount(piece);
-  if (k === 10) {
-    return {
-      id: piece.id, shapeId: piece.shapeId, x, y,
-      rotation: piece.rotation, flipX: piece.flipX, flipY: piece.flipY,
-      scale: piece.scale, fabricId,
-    };
-  }
-  if (k === 11) {
-    return {
-      id: piece.id, shapeId: piece.shapeId, x, y,
-      rotation: piece.rotation, flipX: piece.flipX, flipY: piece.flipY,
-      scale: piece.scale, fabricId, fill: piece.fill,
-    };
-  }
-  return null;
-}
-
-function withoutOrigin(piece) {
-  const copied = copyStandardViewPiece(piece, piece.x, piece.y, piece.fabricId);
-  if (copied) return copied;
-  const { origin, ...stored } = piece;
+// Keep every stored field, including extensions and optional print placement.
+function withoutOrigin({ origin, ...stored }) {
   return stored;
 }
 const isSlot = (piece) => LAID_REFUSALS.has(piece.origin.kind);
@@ -987,10 +950,7 @@ function moveBy(state, ids, dx, dy) {
   const direct = editPlainLooseCentre(state, ids, (v) => {
     const nx = geo.round(v.x + dx), ny = geo.round(v.y + dy);
     if (nx === v.x && ny === v.y) return null;
-    const copied = copyStandardViewPiece(v, nx, ny, v.fabricId);
-    if (copied) return copied;
-    const { origin, ...rest } = v;
-    return { ...rest, x: nx, y: ny };
+    return { ...withoutOrigin(v), x: nx, y: ny };
   });
   if (direct) return direct;
   const whole = wholeGridIds(state, ids);
@@ -1062,10 +1022,7 @@ function assignFabric(state, ids, fabricId) {
   if (!held) return { ...changeWith(state, {}), layout: false };
   const direct = editPlainLooseCentre(state, ids, (v) => {
     if (v.fabricId === fabricId) return null;
-    const copied = copyStandardViewPiece(v, v.x, v.y, fabricId);
-    if (copied) return copied;
-    const { origin, ...rest } = v;
-    return { ...rest, fabricId };
+    return { ...withoutOrigin(v), fabricId };
   }, { layout: false });
   if (direct) return direct;
   return editFabricOf(state, ids, (p) => (p.fabricId === fabricId ? p : { ...p, fabricId }));

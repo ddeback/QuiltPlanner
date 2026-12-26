@@ -3,6 +3,7 @@
 
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
+import { measurements } from './measurements.js';
 
 const INCHES_PER_YARD = 36;
 // Fabric for the patches and the binding is bought in eighths of a yard; backing in quarters (backingLengths).
@@ -530,16 +531,21 @@ const BATTING_SIZES = [
   { name: 'King', w: 120, h: 120 },
 ];
 
+// Rounding a patch centre can push an edge half a drawing step past the canvas.
+// Check each edge independently so a real overhang on the opposite side survives.
+const canvasEdge = (position, edge) => Math.abs(position - edge) <= measurements.POSITION_TOLERANCE ? edge : position;
+
 // The canvas, grown to take in every piece that reaches past it; a piece with an unreadable shape is left out.
 function quiltBox(state) {
   const shapes = new Map(state.shapes.map((s) => [s.id, s]));
-  const points = [[0, 0], [state.quilt.width, state.quilt.height]];
+  const { width, height } = state.quilt;
+  const points = [[0, 0], [width, height]];
   for (const piece of state.pieces) {
     const shape = shapes.get(piece.shapeId);
     if (shape && cutPlan.cleanOutline(shape.points)) points.push(...geo.pieceWorldPoints(piece, shape));
   }
-  const b = geo.bounds(points);
-  return { w: b.w, h: b.h };
+  const { minX, minY, maxX, maxY } = geo.bounds(points);
+  return { w: canvasEdge(maxX, width) - canvasEdge(minX, 0), h: canvasEdge(maxY, height) - canvasEdge(minY, 0) };
 }
 
 const backingLengths = (panels, panelLength) => {

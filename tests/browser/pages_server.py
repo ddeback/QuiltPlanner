@@ -44,6 +44,18 @@ class PagesServer(http.server.ThreadingHTTPServer):
         self.log_path = log_path
         self.entries = []
         self._log_lock = threading.Lock()
+        self._hold = None
+
+    @contextlib.contextmanager
+    def hold_responses(self, *paths):
+        """Keep matching requests pending until the caller observes the cache result or exits on error."""
+        resume = threading.Event()
+        self._hold = paths, resume
+        try:
+            yield
+        finally:
+            self._hold = None
+            resume.set()
 
     @property
     def url(self):
@@ -66,6 +78,9 @@ class PagesHandler(http.server.BaseHTTPRequestHandler):
         route = urllib.parse.urlsplit(self.path).path
         release = server.worker_release if route == "/sw.js" and server.worker_release else server.release
         delay_ms = server.path_delays.get(route, server.delay_ms)
+        hold = server._hold
+        if hold and (not hold[0] or route in hold[0]):
+            hold[1].wait()
         time.sleep(delay_ms / 1000)
         path = self.file_for(server.release_dirs[release])
         if path is None and route == "/favicon.ico":

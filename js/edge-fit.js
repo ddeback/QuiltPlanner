@@ -8,7 +8,7 @@ import { measurements } from './measurements.js';
 
 // Positions are stored to four decimal places. A scaled block and the patches
 // inside it can each have gone through that rounding independently.
-const NEAR = 0.0005;
+const NEAR = measurements.JOIN_TOLERANCE;
 const near = (a, b) => Math.abs(a - b) <= NEAR;
 
 // A unit occupies its finished box on the drawing. Its edges for sewing come

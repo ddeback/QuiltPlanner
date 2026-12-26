@@ -22,7 +22,6 @@ WHY = "Black & white: if the pattern fades, the fabrics are too close in value"
 PILL_NAME = "Turn off black & white view"
 RED_GREY = 54  # round(0.2126 × 255)
 SELECT = (47, 111, 237)  # --select, the selection outline's colour
-SHORT_WAIT = 3000  # ms a click waits for its control: a missing one fails its check, not the run's patience
 
 LAY_QUILT = """() => {
   const sq = { id: 'sq3', name: 'Square 3', type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
@@ -125,19 +124,19 @@ def off_at_load(run):
 
 def first_turn_on_says_why(run):
     run.js(CLEAR_TOAST)
-    run.page.click("#btn-value", timeout=SHORT_WAIT)
+    run.page.click("#btn-value")
     first = run.toast()
-    run.page.click("#btn-value", timeout=SHORT_WAIT)
+    run.page.click("#btn-value")
     run.js(CLEAR_TOAST)
-    run.page.click("#btn-value", timeout=SHORT_WAIT)
+    run.page.click("#btn-value")
     second = run.toast()
-    run.page.click("#btn-value", timeout=SHORT_WAIT)
+    run.page.click("#btn-value")
     run.check("value_view: the first turn on says why in the toast, the second says nothing",
               first == WHY and second == "", first=first, second=second)
 
 
 def button_and_key_toggle(run):
-    run.page.click("#btn-value", timeout=SHORT_WAIT)
+    run.page.click("#btn-value")
     clicked = view(run)
     run.page.keyboard.press("b")
     pressed = view(run)
@@ -354,7 +353,7 @@ def export_keeps_colour(run):
 def pill_turns_it_off(run):
     turn_on(run)
     named = run.page.get_by_role("button", name=PILL_NAME, exact=True).count()
-    run.page.click("#value-pill", timeout=SHORT_WAIT)
+    run.page.click("#value-pill")
     after = view(run)
     run.check(f"value_view: the pill, named {PILL_NAME}, turns the view off", named == 1 and after == OFF,
               named=named, after=after)

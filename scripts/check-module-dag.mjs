@@ -60,17 +60,17 @@ export function tarjanScc(nodes, edgesByNode) {
   return sccs;
 }
 
-function checkProduction(edges) {
+function checkBoundary(edges, entry, forbidden, name) {
   const seen = new Set();
   function visit(file, chain) {
     if (seen.has(file)) return;
-    if (forbiddenInProduction.has(file)) {
-      throw new Error('Forbidden production dependency: ' + [...chain, file].join(' -> '));
+    if (forbidden.has(file)) {
+      throw new Error(`Forbidden ${name} dependency: ` + [...chain, file].join(' -> '));
     }
     seen.add(file);
     for (const next of edges.get(file)) visit(next, [...chain, file]);
   }
-  visit('./production.js', []);
+  visit(entry, []);
   return seen.size;
 }
 
@@ -110,7 +110,15 @@ async function checkGraph(sources) {
     }
   }
   if (!modules.has('./production.js')) throw new Error('Missing js/production.js');
-  return { modules: modules.size, production: checkProduction(edges) };
+  const production = checkBoundary(edges, './production.js', forbiddenInProduction, 'production');
+  // Detached readers may depend on file validation. Drawing or opening a
+  // block for inspection must never import the user's active project.
+  const active = new Set(['./store.js', './project-persistence.js', './fabric-assets.js']);
+  const editing = new Set([...active, './block-draft.js', './grid-edits.js', './edit-core.js', './block-library.js']);
+  for (const reader of ['./draft-units.js', './cutting-page.js', './block-library.js']) {
+    if (modules.has(reader)) checkBoundary(edges, reader, reader === './block-library.js' ? active : editing, 'reader');
+  }
+  return { modules: modules.size, production };
 }
 
 async function selfTest() {
@@ -133,6 +141,14 @@ async function selfTest() {
   await assert.rejects(sample("import { absent } from './base.js'", { './base.js': '' }), /absent/);
   await assert.rejects(sample('export const plan = 1;'), /Duplicate export/);
   await assert.rejects(sample('', { './unused.js': '' }), /Unreachable/);
+  for (const [reader, dependency] of [['draft-units', 'edit-core'], ['block-library', 'store'], ['cutting-page', 'block-draft']]) {
+    await assert.rejects(sample('', {
+      './app.js': `import './production.js'; import './${reader}.js';`,
+      [`./${reader}.js`]: "import './bridge.js';",
+      './bridge.js': `import './${dependency}.js';`,
+      [`./${dependency}.js`]: '',
+    }), /Forbidden reader dependency/);
+  }
   for (const file of ['markup', 'cutting-svg', 'store', 'project-persistence', 'fabric-assets', 'samples', 'sample-quilt-files', 'ui']) {
     await assert.rejects(sample(`import './${file}.js'`, { [`./${file}.js`]: '' }), /Forbidden production dependency/);
   }

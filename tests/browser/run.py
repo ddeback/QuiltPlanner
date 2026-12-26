@@ -19,8 +19,10 @@ import os
 import pathlib
 import pkgutil
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
@@ -80,10 +82,17 @@ def expose_test_modules(app):
         script.write("\n" + "\n".join(imports) + "\nwindow.Q ??= { " + ", ".join(fields) + " };\n")
 
 
+def prepare_interactive(app_dir):
+    """Install the test namespace in a staged module app. Classic releases already provide window.Q."""
+    if '<script type="module"' in (app_dir / "index.html").read_text(encoding="utf-8"):
+        expose_test_modules(app_dir / "js" / "app.js")
+
+
 def run_section(browser, section, app_dir, viewport, app_url):
     record = {"section": section.NAME, "app": app_url, "viewport": viewport, "console": [], "checks": {},
               "timed_out_waits": []}
     run = Run(browser, app_dir, viewport, record, app_url)
+    started = time.monotonic()
     try:
         section.run(run)
     except Exception as exc:  # the record must carry what failed; the other sections still run
@@ -92,6 +101,8 @@ def run_section(browser, section, app_dir, viewport, app_url):
             run.page.screenshot(path=str(OUT / f"{section.NAME}-failure.png"))
         print(f"FAIL {section.NAME}: {record['failed']}")
     finally:
+        record["elapsed_ms"] = round((time.monotonic() - started) * 1000, 1)
+        record["browser"] = browser.version
         run.close()
     return record
 
@@ -134,6 +145,25 @@ def run_section_worker(section_name, app_dir_str, viewport, app_url):
     return record, buf.getvalue()
 
 
+def record_timings(app, records, width, jobs):
+    measurements = []
+    for record in records:
+        section = record["section"]
+        measurements.append({"suite": section, "name": "section", "ms": record["elapsed_ms"]})
+        for name, check in record["checks"].items():
+            for field, label in (("seconds", "boot"), ("page_seconds", "navigation commit")):
+                if field in check:
+                    measurements.append({"suite": section, "name": name, "label": label,
+                                         "ms": round(check[field] * 1000, 1)})
+    result = {"runner": "ui", "browser": records[0]["browser"], "width": width, "jobs": jobs,
+              "measurements": measurements}
+    try:
+        subprocess.run(["node", str(HERE.parent / "timings.mjs"), str(app.resolve())],
+                       input=json.dumps(result), text=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"Timing history unavailable: {exc}", file=sys.stderr)
+
+
 def main():
     sections = find_sections()
     suite_help = "\n".join(f"  {name:<11} {' '.join(members)}" for name, members in SUITES.items())
@@ -165,8 +195,7 @@ def main():
         app_dir.mkdir()
         copy_app(args.app.resolve(), app_dir)
         interactive = shutil.copytree(app_dir, pathlib.Path(tmp) / "app")
-        if '<script type="module"' in (interactive / "index.html").read_text(encoding="utf-8"):
-            expose_test_modules(interactive / "js" / "app.js")
+        prepare_interactive(interactive)
         app_url = server.url + "app/index.html"
         if jobs <= 1 or len(names) <= 1:
             with sync_playwright() as p:
@@ -191,6 +220,8 @@ def main():
         path = OUT / f"{record['section']}-{stamp}.json"
         path.write_text(json.dumps({"run": stamp, "from": str(args.app.resolve()), **record}, indent=1, ensure_ascii=False),
                         encoding="utf-8")
+    if records:
+        record_timings(args.app, records, args.width, jobs)
     checks = [c for r in records for c in r["checks"].values()]
     failed = [r["section"] for r in records if is_failed(r)]
     skipped_note = f"; skipped {len(skipped_phone)} single-width sections" if skipped_phone else ""

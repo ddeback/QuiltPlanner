@@ -11,7 +11,6 @@ import { markup } from './markup.js';
 import { sampleQuiltFiles } from './sample-quilt-files.js';
 import { squareCubes } from './square-cubes.js';
 import { store } from './store.js';
-import { targetSize } from './target-size.js';
 
 const { html } = markup;
 const $ = (id) => document.getElementById('feature-' + id);
@@ -23,7 +22,7 @@ function field(id, name, count, value) {
 }
 
 function open() {
-  const state = store.state, grid = targetSize.grid(state);
+  const state = store.state, grid = featureBlock.grid(state);
   if (!grid || state.locked) return;
   const designs = [...blockLibrary.samples(sampleQuiltFiles), ...squareCubes.blocks()];
   const group = (label, entries, offset = 0) => html`<optgroup label="${label}">${entries.map((b, i) =>

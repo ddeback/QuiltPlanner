@@ -7,8 +7,7 @@ usage:
   capture.py --app DIR --out FILE --timing [--label L] [--force]
                                                        time opens and moves of the timing quilts into FILE
 
-Copies the shipped files of --app into a temp folder, with this checkout's tests/cutting-fixtures.js beside them,
-and opens the copy's own index.html from file:// in a fresh Chromium profile whose store uses the database 'gate'.
+Serves an interactive copy of --app over loopback HTTP. A fresh Chromium context uses the database 'gate'.
 Any console message or page error fails the run. See README.md beside this file. Dev tooling only.
 """
 import argparse
@@ -18,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import closing, contextmanager
 
 from playwright.sync_api import sync_playwright
 
@@ -25,9 +25,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 TESTS = HERE.parent
 sys.path.insert(0, str(TESTS / "browser"))
 from common import BOOTED  # noqa: E402  (the browser suite's boot condition)
+import pages_server  # noqa: E402
 import run as browser_run  # noqa: E402  (the browser suite's copy of the shipped files)
 
-CUTTING_FIXTURES = TESTS / "cutting-fixtures.js"
 TIMING_DIR = HERE / "timing"
 STORE_OPTIONS = "window.QUILT_STORE_OPTIONS = { dbName: 'gate' };"
 V1_SAMPLES = ["churn-dash", "sawtooth-star", "ohio-star"]
@@ -46,16 +46,16 @@ class ConsoleMessage(RuntimeError):
 class AppPage:
     """The app's own page, opened from a temp copy of --app, with the gate's scripts added."""
 
-    def __init__(self, playwright, app_dir, scripts):
+    def __init__(self, browser, url, scripts):
         self.problems = []
-        # An empty user data dir gives a fresh temporary profile, as tests/run-page.py opens its page.
-        self.context = playwright.chromium.launch_persistent_context("", args=["--allow-file-access-from-files"])
+        self.context = browser.new_context()
         self.context.set_default_timeout(CALL_TIMEOUT_MS)
         self.page = self.context.new_page()
         self.page.on("console", lambda m: self.problems.append(f"console {m.type}: {m.text}"))
         self.page.on("pageerror", lambda e: self.problems.append(f"pageerror: {e}"))
         self.page.add_init_script(script=STORE_OPTIONS)
-        self.page.goto((app_dir / "index.html").as_uri())
+        self.page.goto(url, timeout=BOOT_TIMEOUT_MS)
+        self.check()
         self.page.wait_for_function(BOOTED, timeout=BOOT_TIMEOUT_MS)
         for script in scripts:
             self.page.add_script_tag(path=script)
@@ -82,21 +82,36 @@ class AppPage:
         self.context.close()
 
 
-def staged_app(app, into):
-    """The shipped files of `app` and its samples, with tests/cutting-fixtures.js beside them, in `into`."""
-    browser_run.copy_app(app, into)
-    shutil.copytree(app / "samples", into / "samples")
-    (into / "tests").mkdir()
-    shutil.copy2(CUTTING_FIXTURES, into / "tests" / CUTTING_FIXTURES.name)
-    return into
+@contextmanager
+def interactive_page(app, scripts):
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as playwright:
+        staged = browser_run.copy_app(app, pathlib.Path(tmp))
+        browser_run.prepare_interactive(staged)
+        with pages_server.serve({"capture": staged}) as server, closing(browser_run.launch_chromium(playwright)) as browser:
+            with closing(AppPage(browser, server.url + "index.html", scripts)) as page:
+                yield page
+                page.settle()
 
 
-def gate_quilts(app, fixtures):
-    """(name, path) of every gate quilt: the app's samples, then each fixture, its v1-samples included."""
+def gate_quilts(app, fixtures, version, reads_v1):
+    """The app's samples and fixtures. The v1-samples archive is for releases that read Format 1."""
     quilts = [(f"samples/{p.stem}", p) for p in sorted((app / "samples").glob("*.quilt"))]
     if fixtures:
-        quilts += [(f"fixtures/{p.relative_to(fixtures).with_suffix('').as_posix()}", p)
-                   for p in sorted(fixtures.rglob("*.quilt")) if START_DIR not in p.relative_to(fixtures).parts]
+        if not fixtures.is_dir():
+            sys.exit(f"capture.py: no fixture directory at {fixtures}")
+        for path in sorted(fixtures.rglob("*.quilt")):
+            rel = path.relative_to(fixtures)
+            if START_DIR in rel.parts:
+                continue
+            if not reads_v1 and rel.parts[0] == V1_DIR:
+                print(f"skipping {rel} (this app cannot read Format 1)")
+                continue
+            file_version = json.loads(path.read_text(encoding="utf-8"))["version"]
+            if (file_version == 1 and not reads_v1) or file_version > version:
+                sys.exit(f"capture.py: {path} uses Format {file_version}, unsupported by this app. See tests/gate/README.md")
+            quilts.append((f"fixtures/{rel.with_suffix('').as_posix()}", path))
+    if not quilts:
+        sys.exit("capture.py: no sample or fixture quilts found")
     return quilts
 
 
@@ -206,21 +221,29 @@ def refuse_overwrite(args):
 def main():
     args = parse_args()
     app = args.app.resolve()
-    refuse_overwrite(args)
-    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as playwright:
-        staged = staged_app(app, pathlib.Path(tmp))
-        scripts = [staged / "tests" / CUTTING_FIXTURES.name, HERE / "v070_fixtures.js"] if args.make_fixtures else [HERE / "capture.js"]
-        page = AppPage(playwright, staged, scripts)
-        try:
-            if args.make_fixtures:
-                make_fixtures(page, app, args.fixtures.resolve())
-            elif args.timing:
-                time_quilts(page, app, tree_of(app, args.label), args.out.resolve())
-            else:
-                capture(page, gate_quilts(app, args.fixtures and args.fixtures.resolve()), args.out.resolve())
-            page.settle()
-        finally:
-            page.close()
+    if args.timing and not any(TIMING_DIR.glob("*.quilt")):
+        sys.exit(f"capture.py: no historical timing quilts in {TIMING_DIR}. See tests/gate/README.md")
+    scripts = [HERE / "capture.js"]
+    if args.make_fixtures:
+        # The current cutting-fixtures.js builds Format 2 projects. The historical generator needs its own copy.
+        scripts = [app / "tests" / "cutting-fixtures.js", HERE / "v070_fixtures.js"]
+        if not scripts[0].is_file():
+            sys.exit("capture.py: --make-fixtures requires tests/cutting-fixtures.js from 1563efb in --app. See tests/gate/README.md")
+    with interactive_page(app, scripts) as page:
+        version = page.call("JSON.parse(Q.store.exportProjectFile()).version")
+        reads_v1 = page.call("!Q.store.FORMAT_1_FILE")
+        if args.make_fixtures and (version != 1 or page.call("JSON.parse(fx.plainFile()).version") != 1):
+            sys.exit("capture.py: --make-fixtures requires v0.7.1 and Format 1 fixtures. See tests/gate/README.md")
+        if args.timing and not reads_v1:
+            sys.exit("capture.py: historical timing quilts require a Format 1 reader. See tests/README.md#timing-history")
+        refuse_overwrite(args)
+        if args.make_fixtures:
+            make_fixtures(page, app, args.fixtures.resolve())
+        elif args.timing:
+            time_quilts(page, app, tree_of(app, args.label), args.out.resolve())
+        else:
+            quilts = gate_quilts(app, args.fixtures, version, reads_v1)
+            capture(page, quilts, args.out.resolve())
 
 
 if __name__ == "__main__":

@@ -329,9 +329,9 @@ for offline use. Local testing over HTTP exercises the same browser behavior.
 - Add each new module to [the module manifest](scripts/module-manifest.mjs) by responsibility.
   Run `node scripts/sync-modules.mjs` to refresh the import map, offline inventory and test exports.
   Run `node scripts/check-module-dag.mjs` to verify imports and check for dependency cycles.
-- Use `npm ci` and `npm run check:types` to check the measurement rules. TypeScript is a development tool.
+- Use `npm ci` to install the locked TypeScript and Playwright test dependencies. The app runs directly from the published files.
 - Run `bash tests/check.sh static production modules` before editing a release. The
-  [review](REVIEW.md#application-wide-verification) lists the sample quilts and edge cases these checks cover.
+  [review](REVIEW.md#code-smell-review) lists the sample quilts and edge cases these checks cover.
 
 <details>
 <summary><strong>Project layout</strong></summary>
