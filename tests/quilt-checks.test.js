@@ -45,6 +45,23 @@
     assert.equal(find(st, 'uncovered', { ...S0, copies: 2 }), undefined); });
   test('checks: a gap under one square inch is not reported', () => { const nearly = fx.shape('rectangle', { w: 36, h: 35.98 });   // 0.72 sq in short
     assert.equal(find(fx.state({ shapes: [nearly], fabrics: [navy], pieces: [fx.at(nearly, 0, 0, { fabricId: 'A' })] }), 'uncovered'), undefined); });
+  test('checks: count only the union inside the quilt, including rotated and mirrored rectangles', () => {
+    const bar = fx.shape('rectangle', { w: 6, h: 3 });
+    const st = fx.state({ shapes: [bar], quilt: { width: 6, height: 6 }, pieces: [
+      fx.at(bar, -1, 0), // 5 × 3 inside
+      fx.piece(bar, { x: 4.5, y: 3, rotation: 90, flipX: -1 }), // 3 × 6, overlapping 2 × 3
+      fx.at(bar, 8, 0), // entirely outside
+    ] });
+    assert.near(QC.coverage(st, 6, 6).minimumGap, 9);
+    assert.ok(find(st, 'uncovered').text.startsWith('At least 9 sq in'));
+    assert.equal(find(st, 'overlap').pieceIds.length, 2);
+    assert.equal(find(st, 'outside').pieceIds.length, 2);
+  });
+  test('checks: a drawn rectangle with a straight-side midpoint counts only once', () => {
+    const drawn = fx.custom([[0, 0], [1, 0], [3, 0], [3, 3], [0, 3]]);
+    const st = fx.state({ shapes: [sq, drawn], pieces: [fx.at(sq, 0, 0), fx.at(drawn, 0, 0)] });
+    assert.deepEqual(QC.coverage(st, 6, 3), { minimumGap: 9, uncertain: false, hasOverlap: true });
+  });
   test('checks: smaller than the seam allowances', () => { const tiny = fx.shape('square', { size: 0.4 });
     const st = fx.state({ shapes: [big, tiny], fabrics: [navy], pieces: [fx.at(big, 0, 0, { fabricId: 'A' }), fx.at(tiny, 40, 40, { fabricId: 'A' })] });
     assert.equal(find(st, 'tooSmall').text, '1 piece is smaller than its seam allowances'); });
@@ -62,6 +79,30 @@
   const hst = fx.shape('hst', { size: 3 }), hex = fx.shape('hexagon', { side: 2 }), q1 = fx.shape('qst', { size: 1 });
   const lone = (pieces, quilt) => fx.state({ shapes: [sq, big, circ, qc, dp, hst, hex, q1], fabrics: [navy], pieces, quilt });
   const overlap = (st) => find(st, 'overlap');
+  test('checks: a triangle stack can hide missing coverage, but a full appliqué background is conclusive', () => {
+    const quilt = { width: 3, height: 3 };
+    const stacked = lone([fx.at(hst, 0, 0), fx.at(hst, 0, 0)], quilt);
+    assert.equal(find(stacked, 'coverageUnknown').level, 'info');
+    assert.equal(find(stacked, 'uncovered'), undefined, 'no unsupported area figure');
+    const applique = lone([fx.at(sq, 0, 0), fx.at(circ, 0.5, 0.5)], quilt);
+    assert.deepEqual(QC.coverage(applique, 3, 3), { minimumGap: 0, uncertain: false, hasOverlap: true });
+    assert.ok(!kinds(applique).includes('coverageUnknown'));
+  });
+  test('checks: placement compares actual outlines across groups, including coincident copies', () => {
+    const st = lone([
+      fx.at(hst, 0, 0, { id: 'base' }),
+      fx.at(hst, 0, 0, { id: 'mate', rotation: 180 }),
+      fx.at(hst, 0, 0, { id: 'copy' }),
+      fx.at(sq, 3, 0, { id: 'edge' }),
+      fx.at(sq, 3, 0, { id: 'existing-stack' }),
+      fx.at(sq, 8, 8, { id: 'missing', shapeId: 'missing' }),
+    ]);
+    assert.deepEqual(QC.overlapWith(st, (p) => p.id === 'copy'), {
+      pieceIds: ['base'], proposedIds: ['copy'], unreadableIds: ['missing'],
+    });
+    assert.deepEqual(QC.overlapWith(st, (p) => p.id === 'base' || p.id === 'copy').pieceIds, [],
+      'complementary triangles, touching squares and pre-existing stacks do not collide across groups');
+  });
   // four quarter-square triangles filling the 1″ cell at (cx, cy); qst points are [[0,0],[1,0],[0.5,0.5]]
   const qstCell = (cx, cy) => [[0.5, 0.25, 0], [0.75, 0.5, 90], [0.5, 0.75, 180], [0.25, 0.5, 270]].map(([x, y, rotation]) => fx.piece(q1, { x: cx + x, y: cy + y, rotation }));
 

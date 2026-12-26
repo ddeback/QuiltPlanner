@@ -16,6 +16,7 @@
   let spaceDown = false;
   const touches = new Map();
   let clipboard = null;
+  let copiedElsewhere = false;
   let moveRaf = 0;
   let queuedMove = null;
   let linked = null;
@@ -171,6 +172,7 @@
         drag = null;
       }
       if (reason === 'load') {
+        copiedElsewhere = Boolean(clipboard);
         editor.selection.clear();
         fit();
       }
@@ -629,8 +631,15 @@
 
   function copySelected() {
     if (!editor.selection.size) return false;
-    clipboard = Q.quiltEdits.clipboardOf(S(), [...editor.selection]);
-    return clipboard.length > 0;
+    const snapshot = Q.quiltEdits.clipboardOf(S(), [...editor.selection]);
+    const absent = Q.patchLibrary.missing(snapshot);
+    if (absent) {
+      Q.ui.toast('Cannot copy. The selection is missing a ' + absent + '.');
+      return false;
+    }
+    clipboard = snapshot;
+    copiedElsewhere = false;
+    return clipboard.pieces.length > 0;
   }
 
   function cutSelected() {
@@ -639,6 +648,14 @@
   }
 
   function paste() {
+    if (!clipboard || layoutLocked()) return;
+    if (copiedElsewhere) {
+      Q.pastePreview.open(clipboard, (change) => {
+        applyAddition(change);
+        frameSelection();
+      });
+      return;
+    }
     applyAddition(Q.quiltEdits.paste(S(), clipboard, placement(), Q.store.uid));
   }
 
@@ -712,6 +729,7 @@
     addPiece,
     duplicateSelected,
     copySelected,
+    clipboardSize: () => clipboard ? clipboard.pieces.length : 0,
     cutSelected,
     paste,
     deleteSelected,

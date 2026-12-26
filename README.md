@@ -49,6 +49,21 @@ files you save.
   and a second click one piece, and a change to that piece is made in every block; *Unlink* frees
   blocks to change on their own. A whole block stays in its grid: to move the grid, choose *Select
   the whole grid* and drag.
+- **Copy a block to another quilt**. Save the source quilt first. Select the whole linked block
+  and choose *Copy to another quilt*. Open or create the destination in the **same tab**. With
+  nothing selected, choose *Paste* in the Quilt panel. You can also use Ctrl+C and Ctrl+V
+  (⌘ on Mac). Reloading the tab clears the copy.
+  - The preview shows the new pieces in red. Choose *To the right*, *Below* or *Top left*, or
+    enter distances such as `6 1/2` inches from the top left **inside the borders**. The quilt
+    grows to fit, up to 400″. Check for overlap before pressing *Paste*. Undo removes the whole
+    transfer, including any shapes and fabrics added with it.
+  - Whole linked blocks keep their links and bring their shapes, fabrics and print images.
+    Identical definitions can share edits in the destination. A partial selection or a group of
+    loose patches stays loose. To link a group from a sample, select one block's pieces and use
+    *Repeat as a block* first.
+  - Repeat and Change blocks also warn when a layout would cover other pieces. Overlays are
+    allowed. The cutting guide measures gaps between axis-aligned rectangles even when some
+    overlap. It flags cases where irregular outlines make coverage uncertain.
 - **Border, sashing and resize**: with nothing selected, the Quilt panel has three tools under
   **Whole quilt**, after a list of the borders, sashing and grids of blocks it can change. The sizes
   you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all work. Each change is one
@@ -63,7 +78,10 @@ files you save.
     tick *Cornerstones*. No piece may cross a block edge.
   - **Resize the quilt**: type a new width. The height follows and every piece grows or shrinks to
     match, while library shapes keep their size. The dialog says when finished sizes are off the ⅛″
-    ruler (template pieces are not checked).
+    ruler (template pieces are not checked). Resize and the cutting guide also compare adjoining
+    straight rows and columns using the rounded cuts, seam allowances and any trim targets.
+    When the unfinished lengths differ, measure the sewn row before cutting sashing to length.
+    The check skips ambiguous seams and never trims a patch for you.
   - **Change**: select a piece of a border, the sashing or a grid of linked blocks, or use the list
     under **Whole quilt**, and choose *Change border*, *Change sashing* or *Change blocks*. The dialog
     that laid it opens filled in, to change its width, fabric, number of blocks or how they are set.
@@ -265,13 +283,16 @@ js/storage-status.js      Save-failure banner, asks the browser to keep data, st
 js/ui.js                  Shared UI primitives: notices, toasts, confirm dialogs, tooltips, swatches, and SW update status
 js/editor-stage.js        SVG canvas stage: viewport pan/zoom, value-view filter, pattern fill sync, and selection overlays
 js/editor.js              Quilt canvas controller: selection, pointer/touch gestures, snapping, clipboard, and transforms
+js/paste-preview.js       Cross-quilt placement dialog, proposed quilt outline and overlap warnings
 js/builder.js             New/edit shape dialog (basic shapes + point-to-point drawing)
 js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
 js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
+js/edge-fit.js            Unfinished edge lengths for the resize preview and cutting guide
 js/block-math.js          Pure block-grid geometry, cell/setting math, and block transform helpers
 js/edit-core.js           Shared layout, block, border, resize, and piece-edit domain helpers
+js/patch-library.js       Copied shapes, fabrics and block definitions, plus shared solid-colour lookup
 js/blocks.js              Linked blocks: definitions, Repeat, Change blocks and Unlink
 js/layout.js              The quilt stored as a tree: its size, piece ids and drawing order, and the view every reader draws from
 js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from

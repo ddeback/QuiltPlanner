@@ -18,28 +18,6 @@
     });
   }
 
-  // Finds a colour fabric by its colour or makes it, as Q.quiltEdits.shapeMaker does shapes. fabricFor gives the first
-  // colour fabric of `fabrics`, or of those it has made, of this colour (case ignored); else a new one, made once and
-  // listed in `made`, named as the file names it or, when another fabric has that name, numbered: Rust 2, Rust 3.
-  // `fabrics` itself is left alone.
-  function fabricMaker(fabrics, uid) {
-    const known = fabrics.slice();
-    const made = [];
-    function fabricFor({ name, color }) {
-      const wanted = String(color).toLowerCase();
-      const found = known.find((f) => f.kind === 'color' && String(f.color).toLowerCase() === wanted);
-      if (found) return found;
-      const taken = new Set(known.map((f) => f.name));
-      let free = name;
-      for (let i = 2; taken.has(free); i++) free = `${name} ${i}`;
-      const fabric = { id: uid('fab'), name: free, kind: 'color', color: wanted };
-      known.push(fabric);
-      made.push(fabric);
-      return fabric;
-    }
-    return { fabricFor, made };
-  }
-
   // A format 2 file holds a typed shape by its type and sizes and a custom shape by its points.
   const isTyped = (s) => s.type !== 'custom';
 
@@ -71,8 +49,12 @@
     const fileFabrics = file.fabrics.filter((f) => fabricsUsed.has(f.id));
     if (fileFabrics.some((f) => f.kind !== 'color')) return { ok: false, message: SOLIDS_MESSAGE };
     const shapes = shapesFor(state, file, uid);
-    const { fabricFor, made: fabrics } = fabricMaker(state.fabrics, uid);
-    const fabricIds = new Map(fileFabrics.map((f) => [f.id, fabricFor(f).id]));
+    const { findOrMake, made: fabrics } = Q.patchLibrary.solids(state.fabrics, uid);
+    const fabricIds = new Map(fileFabrics.map((f) => {
+      const color = f.color.toLowerCase();
+      const fabric = findOrMake((value) => value.toLowerCase() === color, () => f.name, color);
+      return [f.id, fabric.id];
+    }));
     const pieces = loosePieces(file).map((p) => ({
       ...p,
       id: uid('pc'),

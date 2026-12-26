@@ -9,7 +9,7 @@
 
   const {
     MIN_CENTRE_SIDE, figureText, bordersTakeText, treeOf, changeWith, withCentre,
-    pieceRefusal, pieceCountRefusal, countRefusal, shapeMaker, layoutOutline, libraryShapes, withoutEmptyNodes,
+    pieceRefusal, pieceCountRefusal, countRefusal, shapeMaker, libraryShapes, withoutEmptyNodes,
   } = Q.editCore;
 
   const refused = (message) => ({ applied: false, reason: 'refused', message });
@@ -19,8 +19,8 @@
   // A change that changes nothing makes no commit, and one equal to the quilt as it is makes no undo step either:
   // Q.store.commit skips an unchanged snapshot. A change that would put a piece or a shape out of reach, give a shape
   // too many corners, or add pieces past Q.layout.MAX_LAID_PIECES is refused with a message before anything is
-  // written, each checked on the view of the tree and library the change makes. Fabrics, the quilt's name, quilt
-  // fields, the library and the tree land in that order and make one undo step; a change marked layout: false (fabric
+  // written, each checked on the view of the tree and library the change makes. Both libraries and the tree are
+  // validated together before one commit; a change marked layout: false (fabric
   // or print placement) is applied while the layout is locked. A change without a tree leaves the tree as it is.
   function applyChange(change) {
     const state = Q.store.state;
@@ -29,22 +29,65 @@
     const tree = change.tree || treeOf(state);
     // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
     const stateLibrary = Q.layout.libraryOf(state.shapes);
+    const shapeError = shapeChangeRefusal(stateLibrary, change);
+    if (shapeError) return refused(shapeError);
     const library = libraryAfter(stateLibrary, change);
     const seen = Q.layout.view(tree, library);
     const message = reachRefusal(change, tree, seen, state) || countRefusal(seen, state);
     if (message) return refused(message);
     if (changesNothing(change, tree, library === stateLibrary, state)) return { applied: true };
-    // Each sends its own 'fabrics' notice, as the pattern import does; the commit below makes the undo step.
-    for (const fabric of change.fabrics || []) Q.store.addFabric(fabric, { commit: false });
-    for (const fabricId of change.removedFabricIds || []) Q.store.removeFabric(fabricId, { commit: false });
+    let fabrics;
+    try {
+      fabrics = Q.store.fabricsAfter(change);
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      return refused(error.message);
+    }
+    const changesLibrary = library !== stateLibrary;
+    if (changesLibrary || fabrics !== state.fabrics || change.added?.length) {
+      const missing = libraryRefusal(state, seen, fabrics);
+      if (missing) return refused(missing);
+    }
     if (renames(change, state)) state.name = change.name;
     setQuiltFields(state.quilt, change.quilt);
-    const changesLibrary = library !== stateLibrary;
     // The store lays the same view again from its memo: one writer of the tree and the fields drawn from it.
-    Q.store.putTree(tree, library);
+    Q.store.putTree(tree, library, fabrics);
     // The library redraws on 'shapes', as after deleting a shape.
     Q.store.commit(changesLibrary ? 'shapes' : 'quilt');
     return { applied: true };
+  }
+
+  function shapeChangeRefusal(library, { shapes = [], replacedShapes = [], removedShapeIds = [] }) {
+    if (!shapes.length && !replacedShapes.length) return null;
+    const held = new Set(library.map((shape) => shape.id)), touched = new Set(removedShapeIds);
+    for (const [changes, replacing] of [[shapes, false], [replacedShapes, true]]) {
+      for (const shape of changes) {
+        if (!Q.recordChecks.isOwnId(shape?.id) || shape.id.startsWith(Q.layout.LAYOUT_PREFIX) || touched.has(shape.id) || held.has(shape.id) !== replacing)
+          return 'Each new shape needs a unique identifier.';
+        if (shape.type !== 'custom' && (!hasOwn(Q.geo.SHAPE_TYPES, shape.type) || !Q.geo.isPlainObject(shape.params)))
+          return 'That shape has an unknown type or missing sizes.';
+        if (!Array.isArray(shape.points) || shape.points.length < 3 || !shape.points.every((p) => Array.isArray(p) && p.length === 2))
+          return 'A shape has an unreadable outline.';
+        touched.add(shape.id);
+      }
+    }
+    return null;
+  }
+
+  // Damaged files can already contain missing references. Keep those pieces
+  // editable, but never introduce a new missing reference in a library edit.
+  function libraryRefusal(state, seen, fabrics) {
+    const hasMissing = (list, oldList, field) => {
+      const ids = new Set(list.map((record) => record.id));
+      const missing = seen.pieces.filter((p) => p[field] != null && !ids.has(p[field]));
+      if (!missing.length) return false;
+      const held = new Set(oldList.map((record) => record.id));
+      const before = new Map(state.pieces.map((p) => [p.id, p[field]]));
+      return missing.some((p) => held.has(p[field]) || before.get(p.id) !== p[field]);
+    };
+    if (hasMissing(seen.shapes, state.shapes, 'shapeId')) return 'A piece needs a shape missing from the library.';
+    if (hasMissing(fabrics, state.fabrics, 'fabricId')) return 'A piece needs a fabric missing from the library.';
+    return null;
   }
 
   const isStateTree = (tree, state) => tree.blocks === state.blocks && tree.layout === state.layout && tree.order === state.order;
@@ -238,7 +281,9 @@
   // the centre's frame (Q.layout.toCentre) stores in the centre. Centred on `at`, its corner on the snap step; else after
   // the pieces in `afterIds`, top aligned, or under them from the centre's left edge when that passes its right edge;
   // else the top left corner of an empty quilt; else centred on `centre`, its corner on the grid.
-  function groupCorner(state, box, { at, afterIds = [], centre }) {
+  function groupCorner(state, box, { corner, at, afterIds = [], centre }) {
+    // The transfer dialog already measures the upper-left corner inside the borders.
+    if (corner) return corner;
     const q = state.quilt, { borders } = state.layout, inCentre = (length) => Q.layout.toCentre(borders, length);
     if (at) {
       const step = q.snapStep || 0.25;
@@ -256,10 +301,9 @@
   // view or clipboard pieces, each copied deep with a new id. A piece on a layout shape goes on a library shape
   // (libraryShapes); the pieces of a whole linked block, intact by the quilt's definition as it is now, become a 1 × 1
   // grid of it, still linked (singleGrid); every other piece is loose, in the cell of loose pieces its box lies inside,
-  // else in the centre. Whole blocks past Q.layout.MAX_GRIDS are added loose too, so nothing is lost, and the change's
-  // `notice` says how many (gridLimitNotice). A group the library holds none of the shapes of has no box: it would not
-  // be drawn, so nothing is added.
-  function addGroup(state, pieces, place, uid) {
+  // else in the centre. Duplicate can leave blocks loose at the grid limit with a notice.
+  // Paste must keep every complete link or refuse the entire edit.
+  function addGroup(state, pieces, place, uid, keepLinks = false) {
     const { shapeIdOf, made } = libraryShapes(state, pieces, uid);
     const shapes = state.shapes.concat(made);
     const copies = pieces.map((piece) => ({ ...JSON.parse(JSON.stringify(piece)), shapeId: shapeIdOf(piece) }));
@@ -281,11 +325,19 @@
       grids.push(grid);
       for (const piece of block) linked.add(piece);
     }
+    if (keepLinks && moved.some((piece) => piece.block && !linked.has(piece))) {
+      return { ok: false, message: pastLimit ? 'This quilt has no room for all the copied grids. Unlink or remove a grid first.' :
+        'The whole block cannot be placed at this angle. Check the copied selection.' };
+    }
     const loose = moved.filter((piece) => !linked.has(piece)).map((piece) => {
       const { origin, block, outline, ...stored } = piece;
       return { ...stored, id: idOf.get(piece) };
     });
-    const placed = withLoosePlaced({ ...centre, grids: centre.grids.concat(grids) }, loose, shapes, state.blocks);
+    const roomForGroup = place.corner ? {
+      width: Math.max(centre.width, Q.geo.round(left + box.w)),
+      height: Math.max(centre.height, Q.geo.round(top + box.h)),
+    } : {};
+    const placed = withLoosePlaced({ ...centre, ...roomForGroup, grids: centre.grids.concat(grids) }, loose, shapes, state.blocks);
     const grown = grownCentre(placed, grids, state.blocks);
     if (grown.width !== centre.width || grown.height !== centre.height) {
       const tooBig = Q.editCore.quiltTooBig({ ...state.layout, centre: grown });
@@ -419,22 +471,33 @@
   // place needs no centre: copies that have a box are of originals that have one, so afterIds always places them.
   const duplicate = (state, ids, uid) => addGroup(state, state.pieces.filter(isOneOf(ids)), { afterIds: ids }, uid);
 
-  // Pure: the given pieces as the clipboard keeps them, in drawing order: deep copies of the view's pieces, each on a
-  // layout shape carrying that shape's outline and name, so a paste puts it on a library shape even after its node has
-  // changed or gone, or in a New quilt (design §7.6).
+  // Save the source records now. Loading another project replaces the entire library.
   function clipboardOf(state, ids) {
-    return state.pieces.filter(isOneOf(ids)).map((piece) => {
-      const outline = layoutOutline(state, piece.shapeId);
-      return JSON.parse(JSON.stringify(outline ? { ...piece, outline } : piece));
-    });
+    const pieces = state.pieces.filter(isOneOf(ids));
+    return Q.patchLibrary.capture(state, pieces, wholeBlocks(state, pieces));
   }
 
-  // Pure: a copy of each clipboard piece whose shape the library still holds, or that carries its outline, as addGroup
-  // copies them, placed by `place`. No clipboard (null), or none left, adds nothing.
+  // An array of local view pieces is also accepted for in-project callers. All
+  // clipboard pastes, including previews, go through the same placement path.
   function paste(state, clipboard, place, uid) {
-    const shapeIds = new Set(state.shapes.map((s) => s.id));
-    const kept = (clipboard || []).filter((p) => p.outline || shapeIds.has(p.shapeId));
-    return addGroup(state, kept, place, uid);
+    if (!clipboard) return changeWith(state, {});
+    const source = Array.isArray(clipboard)
+      ? Q.patchLibrary.capture(state, clipboard, wholeBlocks(state, clipboard)) : clipboard;
+    if (!source.pieces.length) return changeWith(state, {});
+    const message = pieceCountRefusal(state.pieces.length + source.pieces.length, state);
+    if (message) return { ok: false, message };
+    const incoming = Q.patchLibrary.resolve(state, source, uid);
+    if (!incoming.ok) return incoming;
+    const staged = {
+      ...state,
+      shapes: state.shapes.concat(incoming.shapes),
+      blocks: state.blocks.concat(incoming.blocks),
+    };
+    const change = addGroup(staged, incoming.pieces, place, uid, true);
+    if (!change.ok) return change;
+    if (change.added.length !== source.pieces.length)
+      return { ok: false, message: 'The copied selection could not be placed in full.' };
+    return { ...change, shapes: incoming.shapes.concat(change.shapes), fabrics: incoming.fabrics };
   }
 
   // The ids of the grids whose every laid piece is among `ids` (design §9.1): a selection holding all of a grid stands for

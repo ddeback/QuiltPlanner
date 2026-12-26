@@ -688,6 +688,16 @@ body.locked .piece { cursor: pointer; }
 .value-pill { border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 .value-pill:hover { background: var(--panel-2); }
 
+/* ---------------------------------------------------------------- paste preview */
+#paste-dialog .modal-body { display: grid; gap: 12px; }
+#paste-dialog p { margin: 0; }
+#paste-summary { font-weight: 600; }
+#paste-picture { width: 100%; height: clamp(120px, 30vh, 270px); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+#paste-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+#paste-dialog .row { gap: 12px; }
+#paste-warning { color: var(--accent); }
+#paste-warning:not(:empty) { margin-top: 6px; }
+
 /* ---------------------------------------------------------------- cutting guide */
 .cutting-body { background: var(--panel-2); }
 .cg-page { max-width: var(--page-width); margin: 0 auto; display: flex; flex-direction: column; gap: 18px; font-size: 14px; line-height: 1.45; }

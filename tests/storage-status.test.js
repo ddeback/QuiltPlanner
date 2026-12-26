@@ -26,6 +26,7 @@
       state: { fabrics: [] },
       saveStatus: () => ({ ...status }),
       subscribe: (fn) => listeners.push(fn),
+      publish: (reason) => listeners.forEach((fn) => fn(reason)),
       setStatus(next) {
         status = next;
         for (const fn of listeners) fn('save-status');
@@ -83,6 +84,19 @@
     const ask = S().makePersistAsker({ storage, memory: fakeMemory(), initialFabrics: [img('sample1'), solid('s')] });
     assert.equal(await ask([img('sample1'), solid('s'), solid('new')]), false);
     assert.equal(storage.calls, 0);
+  });
+
+  test('a photo added with a quilt or shape edit asks for storage once', async () => {
+    for (const reason of ['quilt', 'shapes']) {
+      const store = fakeStore(), storage = fakeStorage();
+      S().init({ store, storage, memory: fakeMemory(), container: document.createElement('div') });
+      store.state.fabrics = [img('pasted')];
+      store.publish(reason);
+      await settled();
+      store.publish('history');
+      await settled();
+      assert.equal(storage.calls, 1, reason);
+    }
   });
 
   test('persist asker asks once when the user adds an image fabric', async () => {

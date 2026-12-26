@@ -63,13 +63,21 @@
   }
 
   // ---- library shape promotion & empty node pruning
+  // A loaded file can contain an identifier the local generator would issue.
+  function freshRecordId(prefix, known, uid) {
+    let id;
+    do id = uid(prefix);
+    while (known.some((record) => record.id === id));
+    return id;
+  }
+
   function shapeMaker(shapes, uid) {
     const known = Q.layout.libraryOf(shapes).slice();
     const made = [];
     function findOrMake(points, makeShape) {
       let shape = known.find((s) => Array.isArray(s.points) && Q.geo.sameOutline(s.points, points));
       if (!shape) {
-        shape = { id: uid('shp'), ...makeShape(points) };
+        shape = { id: freshRecordId('shp', known, uid), ...makeShape(points) };
         known.push(shape);
         made.push(shape);
       }
@@ -211,6 +219,7 @@
     newPiecesRefusal,
     tooBig,
     quiltTooBig,
+    freshRecordId,
     shapeMaker,
     layoutOutline,
     libraryShapes,

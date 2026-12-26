@@ -114,7 +114,7 @@
     const p = Q.resizeDesign.preview(state, width);
     if (!p.ok) return refusalLine(p.message);
     const templates = p.templates ? ' Pieces cut with a template are not checked against the ruler.' : '';
-    return plainLine(`The quilt becomes ${sizeText(p.width, p.height)}.` + rulerText(p) + templates);
+    return plainLine(`The quilt becomes ${sizeText(p.width, p.height)}.` + rulerText(p) + templates + (p.edgeFit ? ' ' + p.edgeFit : ''));
   }
 
   // The sashing dialog's typed answers, read for addSashing; a count or width that cannot be read is null.
@@ -151,11 +151,17 @@
   // Pieces covering this many square inches less than their block's rectangle leave gaps between the blocks.
   const GAP_AREA = 0.01;
 
-  // The square inches the given pieces cover, as the quilt checks count it; a piece the library cannot draw covers none.
-  function coveredArea(state, pieceIds) {
-    const given = new Set(pieceIds);
-    const items = Q.quiltChecks.readable({ ...state, pieces: state.pieces.filter((piece) => given.has(piece.id)) });
-    return items.reduce((sum, it) => sum + Q.geo.polygonArea(it.shape.points) * it.scale * it.scale, 0);
+  // A definition's parts are already in its own frame, even when the grid
+  // turns them on point. Count overlaps separately from missing coverage.
+  function blockCoverageText(state, definition) {
+    const { parts, width, height } = definition;
+    const { minimumGap, hasOverlap, uncertain } = Q.quiltChecks.coverage({ shapes: state.shapes, pieces: parts }, width, height);
+    const gaps = minimumGap > GAP_AREA
+      ? ` These pieces do not fill their ${sizeText(width, height)} rectangle, so the blocks will have gaps between them.`
+      : '';
+    const overlap = hasOverlap ? ' Some pieces overlap within the block.' : '';
+    const check = uncertain ? ' ' + Q.quiltChecks.coverageNote : '';
+    return gaps + overlap + check;
   }
 
   // "1 block", "5 blocks", "1 plain block", "4 plain blocks": counted as the Change lines count (Q.blocks loads first).
@@ -199,15 +205,16 @@
   function repeatLine(state, pieceIds, form) {
     const change = Q.blocks.repeat(state, pieceIds, repeatAnswers(form), lineUid);
     if (!change.ok) return refusalLine(change.message);
-    const tooMany = Q.quiltEdits.countRefusal(Q.layout.view(change.tree, state.shapes), state);
+    const view = Q.layout.view(change.tree, state.shapes);
+    const tooMany = Q.quiltEdits.countRefusal(view, state);
     if (tooMany) return refusalLine(tooMany);
     const { blocks, layout } = change.tree, { grids } = layout.centre;
-    const definition = blocks[blocks.length - 1], blockIds = Object.values(grids[grids.length - 1].cells[0].ids);
+    const definition = blocks[blocks.length - 1], grid = grids[grids.length - 1];
     const block = sizeText(definition.width, definition.height), isOnPoint = isSetOnPoint(change);
     const laid = laidText({ ...change, isOnPoint }, block) + quiltSizeText(state, layout, isOnPoint);
-    const hasGaps = definition.width * definition.height - coveredArea(state, blockIds) > GAP_AREA;
-    const gaps = hasGaps ? ` These pieces do not fill their ${block} rectangle, so the blocks will have gaps between them.` : '';
-    return plainLine(laid + gaps);
+    const neighbors = Q.blocks.gridOverlap(view, grid.id);
+    const notes = Q.editCore.sentences(neighbors.notes);
+    return plainLine(laid + blockCoverageText(state, definition) + (notes ? ' ' + notes : ''), neighbors.pieceIds);
   }
 
   // ---------------------------------------------------------------- the Change dialogs' lines (design §9.3)
@@ -306,7 +313,8 @@
       const { blocks, layout } = change.tree, grid = gridOf({ layout }, gridId);
       if (!grid) return quiltSizeText(state, layout, form.setting === ON_POINT).trimStart();
       const definition = blocks.find((d) => d.id === grid.block), laid = laidCounts(grid);
-      return laidText(laid, sizeText(definition.width, definition.height)) + quiltSizeText(state, layout, laid.isOnPoint);
+      const coverage = laid.placedCount && change.layout !== false ? blockCoverageText(state, definition) : '';
+      return laidText(laid, sizeText(definition.width, definition.height)) + quiltSizeText(state, layout, laid.isOnPoint) + coverage;
     }, lockedText);
   }
 

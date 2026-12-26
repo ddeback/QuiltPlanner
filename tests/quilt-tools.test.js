@@ -272,6 +272,26 @@
     assert.equal(repeatText(holed, NINE_IDS.filter((id) => id !== 'n5'), '3', '4'),
       '12 blocks, each 9″ × 9″. The quilt becomes 27″ × 36″. These pieces do not fill their 9″ × 9″ rectangle, so the blocks will have gaps between them.');
   });
+  test('repeat line: a duplicate cannot cover a missing quadrant, and the guide measures all four gaps', () => {
+    const square = fx.shape('square', { size: 4.5 });
+    const pieces = [[0, 0], [0, 4.5], [4.5, 4.5], [0, 0]].map(([x, y]) => fx.at(square, x, y));
+    const state = quiltOf({ shapes: [square], pieces, quilt: { width: 9, height: 9 } });
+    const form = { across: '2', down: '2' };
+    const line = Q.quiltTools.repeatText(state, state.order, form);
+    assert.ok(line.includes('gaps') && line.includes('overlap'), line);
+    const change = Q.blocks.repeat(state, state.order, { across: 2, down: 2 }, changeUid);
+    assert.ok(change.ok);
+    const after = fx.applied(state, change);
+    const guide = Q.cuttingPage.build(after);
+    assert.equal(guide.checks.find((c) => c.kind === 'duplicate').pieceIds.length, 4);
+    assert.ok(guide.checks.find((c) => c.kind === 'uncovered').text.startsWith('At least 81 sq in'));
+  });
+  test('repeat line: unsupported overlapping outlines ask for a visual check of coverage', () => {
+    const triangle = fx.shape('hst', { size: 3 });
+    const state = quiltOf({ shapes: [triangle], pieces: [fx.at(triangle, 0, 0), fx.at(triangle, 0, 0)] });
+    const line = Q.quiltTools.repeatText(state, state.order, { across: '1', down: '1' });
+    assert.ok(line.includes('Check for gaps by eye') && line.includes('overlap'), line);
+  });
   test('repeat line: blank counts ask for them', () => {
     assert.equal(repeatText(fx.nine(), NINE_IDS, '', '4'), 'Type how many blocks across and down');
     assert.equal(repeatText(fx.nine(), NINE_IDS, '3', '  '), 'Type how many blocks across and down');
@@ -397,6 +417,26 @@
     const line = blocksLineOf(state, { across: '2', down: '2', setting: 'straight', layout: 'straight', plainFabricId: '', triangleFabricId: '' });
     assert.deepEqual(line({ across: '3' }), applicable('1 piece over the blocks stays where it is. 6 blocks, each 9″ × 9″. The quilt stays 36″ × 36″.', ['over']));
     assert.deepEqual(line({ down: '3' }).pieceIds, null, 'a piece beside the blocks is not shown');
+  });
+  test('repeat and change blocks: touching grids stay quiet, overlapping grids show only existing neighbors', () => {
+    const square = fx.shape('square', { size: 3 });
+    const pieces = [fx.at(square, 0, 0, { id: 'left' }), fx.at(square, 6, 0, { id: 'right' })];
+    const start = quiltOf({ shapes: [square], pieces, quilt: { width: 9, height: 3 } });
+    const one = (state, id) => fx.applied(state, Q.blocks.repeat(state, [id], { across: 1, down: 1 }, changeUid));
+    const right = one(start, 'right');
+    const repeat = (across) => Q.quiltTools.repeatText(right, ['left'], { across, down: '1' });
+    assert.ok(!repeat('2').includes('overlap'));
+    assert.ok(repeat('3').includes('overlap 1 piece in another grid'));
+    const both = one(right, 'left'), id = both.layout.centre.grids[1].id;
+    const preview = (across) => Q.quiltTools.changeBlocksLine(both, id, { across, down: '1', layout: 'straight' });
+    assert.equal(preview('2').pieceIds, null);
+    const overlapping = preview('3');
+    assert.ok(overlapping.canApply && overlapping.text.includes('overlap 1 piece in another grid'), overlapping.text);
+    assert.deepEqual(overlapping.pieceIds, ['right']);
+    const change = Q.blocks.changeBlocks(both, id, { across: 3, down: 1 }, changeUid);
+    assert.deepEqual(change.pieceIds, overlapping.pieceIds);
+    const after = fx.applied(both, change);
+    assert.equal(Q.cuttingPage.build(after).checks.find((c) => c.kind === 'duplicate').pieceIds.length, 1);
   });
 
   test('change lines while the layout is locked: untouched they say only fabrics can change, a fabric applies, and a layout answer is refused', () => {

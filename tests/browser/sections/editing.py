@@ -139,11 +139,38 @@ def pieces_paste_gone_shape(run):
     run.wait_until(SHAPE_COUNT_IS, arg=2)
     before = run.js(PIECES)
     press(run, "Control+v")
-    run.wait_until(PIECE_COUNT_IS, arg=5)
+    run.wait_until(PIECE_COUNT_IS, arg=6)
     after = run.js(PIECES)
-    run.check("pieces: Ctrl+V after the copied piece's shape was deleted adds nothing",
-              before["count"] == 5 and after["snapshot"] == before["snapshot"] and after["selection"] == before["selection"],
+    restored = run.js("""() => { const p = Q.store.state.pieces.at(-1), s = Q.store.shapeById(p.shapeId);
+        return s && s.type === 'hst' && s.params.size === 3 && Q.editor.selection.has(p.id); }""")
+    run.check("pieces: Ctrl+V restores the copied triangle with its deleted shape",
+              before["count"] == 5 and after["count"] == 6 and restored,
               before=before["count"], after=after["count"], selection=after["selection"])
+    run.click("#btn-undo")
+    run.wait_until(PIECE_COUNT_IS, arg=5)
+    run.check("pieces: one undo removes both restored shape and patch", run.js(PIECES)["snapshot"] == before["snapshot"])
+
+
+def pieces_paste_another_quilt(run):
+    start_pieces(run, ["sq0", "sq1"])
+    run.click("#s-copy")
+    open_shapes_project(run)
+    before = run.js(PIECES)
+    run.click("#q-paste")
+    run.click("#paste-presets [data-place=start]")
+    warning = run.page.locator("#paste-warning").text_content()
+    run.check("pieces: the preview flags the two squares it would cover", "overlaps 2 existing pieces" in warning, warning=warning)
+    run.page.fill("#paste-left", "400")
+    run.check("pieces: a placement past the quilt size limit is disabled", run.page.locator("#paste-apply").is_disabled())
+    press(run, "Escape")
+    run.check("pieces: cancelling a cross-quilt paste changes nothing", run.js(PIECES) == before)
+    press(run, "Control+v")
+    run.page.fill("#paste-left", "36 1/2")
+    run.click("#paste-apply")
+    check_added(run, "pieces: Paste uses the preview's fractional offset", before,
+                [["sq3", 38, 1.5, "white"], ["sq3", 41, 1.5, "white"]])
+    run.check("pieces: the canvas takes in the copied squares", run.js("() => Q.store.state.quilt.width") == 42.5)
+    check_one_undo(run, "pieces: one undo restores the old canvas and pieces", before)
 
 
 def pieces_cut(run):
@@ -208,6 +235,7 @@ def run_pieces(run):
     pieces_add(run)
     pieces_duplicate(run)
     pieces_copy_paste(run)
+    pieces_paste_another_quilt(run)
     pieces_paste_gone_shape(run)
     pieces_cut(run)
     pieces_delete(run)

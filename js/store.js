@@ -68,8 +68,9 @@
   const withoutPoints = ({ points, ...shape }) => shape;
   const storedShapes = (shapes) => libraryOf(shapes).map((shape) => (shape.type === 'custom' ? shape : withoutPoints(shape)));
 
-  function putTree(tree, library) {
+  function putTree(tree, library, fabrics = state.fabrics) {
     const seen = Q.layout.view(tree, library);
+    if (fabrics !== state.fabrics) putFabrics(fabrics);
     state.blocks = tree.blocks;
     state.layout = tree.layout;
     state.order = tree.order;
@@ -138,7 +139,6 @@
 
   // ---------------- structural undo / redo history ----------------
   const history = { past: [], future: [], limit: 150 };
-  const fabricImages = new Map();
 
   function withoutImage(fabric) {
     const { dataUrl, ...meta } = fabric;
@@ -156,7 +156,9 @@
       name: state.name,
       quilt: structuredClone(quiltFieldsOf(withoutGuideFields(state.quilt))),
       shapes: libraryOf(state.shapes).map(cloneShape),
-      fabrics: state.fabrics.map(withoutImage),
+      // Shallow copies share immutable image strings. An older entry must
+      // still refer to its own photo when an id gets reused after deletion.
+      fabrics: state.fabrics.map((fabric) => ({ ...fabric })),
       blocks: state.blocks,
       layout: state.layout,
       order: state.order,
@@ -194,25 +196,18 @@
       order: state.order,
     });
 
-  function rememberImages() {
-    for (const f of state.fabrics) if (f.dataUrl) fabricImages.set(f.id, f.dataUrl);
-  }
-
   let lastEntry = null;
   let pieceOrLibraryEdits = 0;
 
   function resetHistory() {
     history.past = [];
     history.future = [];
-    fabricImages.clear();
-    rememberImages();
     lastEntry = captureEntry();
   }
 
   function commit(reason = 'change') {
     const next = captureEntry();
     if (!lastEntry) {
-      rememberImages();
       lastEntry = next;
       scheduleSave();
       emit(reason);
@@ -220,7 +215,6 @@
     }
     const piecesOrLibrariesChanged = !samePiecesAndLibraries(next, lastEntry);
     if (!piecesOrLibrariesChanged && next.name === lastEntry.name && sameValue(next.quilt, lastEntry.quilt)) return;
-    rememberImages();
     history.past.push(lastEntry);
     if (history.past.length > history.limit) history.past.shift();
     history.future = [];
@@ -233,8 +227,7 @@
   function restore(entry) {
     state.name = entry.name;
     state.quilt = { ...structuredClone(entry.quilt), ...guideFieldsOf(state.quilt) };
-    restoreFabrics(entry.fabrics);
-    putTree({ blocks: entry.blocks, layout: entry.layout, order: entry.order }, entry.shapes.map(cloneShape));
+    putTree({ blocks: entry.blocks, layout: entry.layout, order: entry.order }, entry.shapes.map(cloneShape), entry.fabrics);
     const prev = lastEntry;
     lastEntry = entry;
     if (!samePiecesAndLibraries(entry, prev)) pieceOrLibraryEdits += 1;
@@ -242,20 +235,21 @@
     emit('history');
   }
 
-  function restoreFabrics(metas) {
+  // The full next library is valid before this runs. Keep unchanged records
+  // and image assets. Queue differences for the same save as the new tree.
+  function putFabrics(fabrics) {
     const current = new Map(state.fabrics.map((f) => [f.id, f]));
-    state.fabrics = metas.map((meta) => {
-      const f = fabricImages.has(meta.id) ? { ...meta, dataUrl: fabricImages.get(meta.id) } : { ...meta };
-      const old = current.get(meta.id);
-      current.delete(meta.id);
-      if (old && old.dataUrl === f.dataUrl && sameValue(withoutImage(old), meta)) return old;
+    state.fabrics = fabrics.map((f) => {
+      const old = current.get(f.id);
+      current.delete(f.id);
+      if (sameValue(old, f)) return old;
       if (old && old.dataUrl !== f.dataUrl) releaseFabricAsset(f.id);
-      saveFabric(f);
-      return f;
+      markFabric(f.id);
+      return { ...f };
     });
     for (const id of current.keys()) {
       releaseFabricAsset(id);
-      deleteFabricRecord(id);
+      markFabric(id);
     }
   }
 
@@ -311,7 +305,7 @@
           const d = req.result;
           const dropped = () => {
             if (dbPromise === opening) dbPromise = null;
-            fabricsUnsaved = true;
+            markLibrary();
           };
           d.onclose = dropped;
           d.onversionchange = () => {
@@ -342,19 +336,33 @@
     return new Promise((resolve, reject) => {
       const t = d.transaction(names, mode);
       t.onabort = () => reject(t.error || new Error('The browser cancelled the save.'));
-      let result;
       try {
-        result = fn(t.objectStore(names[0]), t);
+        fn(t.objectStore(names[0]), t);
       } catch (err) {
         t.abort();
         throw err;
       }
-      t.oncomplete = () => resolve(result && 'result' in result ? result.result : true);
+      t.oncomplete = () => resolve();
     });
   }
 
   let status = { ok: true };
-  let fabricsUnsaved = false;
+  // Until a transaction succeeds each outstanding save must include the
+  // library edits. A newer edit or a lost connection invalidates its receipt.
+  const dirtyFabrics = new Set();
+  let rewriteLibrary = false;
+  let libraryRevision = 0;
+
+  function markFabric(id) {
+    dirtyFabrics.add(id);
+    libraryRevision++;
+  }
+
+  function markLibrary() {
+    rewriteLibrary = true;
+    libraryRevision++;
+  }
+
   const writesInFlight = new Set();
   let writesHeld = false;
 
@@ -387,13 +395,18 @@
 
   function write(storeNames, fn) {
     if (writesHeld) return Promise.resolve(false);
+    const revision = libraryRevision;
     const done = tx(storeNames, 'readwrite', fn).then(
       () => {
-        if (!fabricsUnsaved) setSaveStatus({ ok: true });
+        if (revision === libraryRevision) {
+          dirtyFabrics.clear();
+          rewriteLibrary = false;
+          setSaveStatus({ ok: true });
+        }
         return true;
       },
       (err) => {
-        if ([].concat(storeNames).includes('fabrics')) fabricsUnsaved = true;
+        if (storeNames.includes('fabrics')) rewriteLibrary = true;
         saveFailed(err);
         return false;
       }
@@ -405,9 +418,13 @@
 
   async function readStored() {
     try {
-      const project = await tx('kv', 'readonly', (s) => s.get('project'));
-      const fabrics = await tx('fabrics', 'readonly', (s) => s.getAll());
-      return { ok: true, project, fabrics };
+      // A second tab can save while this one opens. Read one consistent version.
+      let project, fabrics;
+      await tx(['kv', 'fabrics'], 'readonly', (kv, t) => {
+        project = kv.get('project');
+        fabrics = t.objectStore('fabrics').getAll();
+      });
+      return { ok: true, project: project.result, fabrics: fabrics.result };
     } catch (error) {
       return { ok: false, error };
     }
@@ -434,11 +451,24 @@
       fabricOrder: state.fabrics.map((f) => f.id),
       starterLevel: STARTER_LEVEL,
     };
-    const rewriteFabrics = Boolean((isPlainObject(options) && options.rewriteFabrics) || fabricsUnsaved);
-    fabricsUnsaved = false;
-    return write(rewriteFabrics ? ['kv', 'fabrics'] : 'kv', (kv, t) => {
+    if (options.rewriteFabrics) markLibrary();
+    // Capture both stores now. The database may still be opening when a
+    // second quilt replaces this one, or a fabric is updated in place.
+    const rewrite = rewriteLibrary;
+    const changes = new Map();
+    if (rewrite || dirtyFabrics.size) {
+      if (!rewrite) for (const id of dirtyFabrics) changes.set(id, null);
+      for (const f of state.fabrics) if (rewrite || dirtyFabrics.has(f.id)) changes.set(f.id, { ...f });
+    }
+    return write(rewrite || changes.size ? ['kv', 'fabrics'] : ['kv'], (kv, t) => {
       kv.put(project, 'project');
-      if (rewriteFabrics) putAllFabrics(t.objectStore('fabrics'), state.fabrics);
+      if (!rewrite && !changes.size) return;
+      const fabrics = t.objectStore('fabrics');
+      if (rewrite) fabrics.clear();
+      for (const [id, f] of changes) {
+        if (f) fabrics.put(f);
+        else fabrics.delete(id);
+      }
     });
   }
 
@@ -446,19 +476,6 @@
     saveProject();
     await Promise.all(writesInFlight);
     return saveStatus();
-  }
-
-  function saveFabric(f) {
-    return write('fabrics', (s) => s.put(f));
-  }
-
-  function deleteFabricRecord(id) {
-    return write('fabrics', (s) => s.delete(id));
-  }
-
-  function putAllFabrics(fabricStore, fabrics) {
-    fabricStore.clear();
-    for (const f of fabrics) fabricStore.put(f);
   }
 
   // ---------------- Format 2 open & project I/O ----------------
@@ -501,6 +518,9 @@
   }
 
   function putOpened({ name, quilt, shapes, fabrics, tree, locked }) {
+    if (fabrics !== state.fabrics) {
+      for (const id of fabricAssets.keys()) releaseFabricAsset(id);
+    }
     state.name = name;
     state.quilt = quilt;
     state.fabrics = fabrics;
@@ -592,7 +612,6 @@
     }
     const repairs = { ...NO_REPAIRS };
     const opened = openedV2(data, data.fabrics, null, repairs);
-    for (const id of fabricAssets.keys()) releaseFabricAsset(id);
     putOpened({ ...opened, name: nameOrUntitled(data.name), locked: !!data.locked });
     repairsAtOpen = repairs;
     shapesAddedAtOpen = 0;
@@ -642,19 +661,11 @@
     image: new Set(FABRIC_MUTABLE_LIST.image),
   });
 
-  function addFabric(fabric, options = {}) {
+  function newFabric(fabric, id) {
     if (!isPlainObject(fabric)) throw new TypeError('Fabric must be an object.');
     const kind = fabric.kind;
     if (!hasOwn(FABRIC_MUTABLE_LIST, kind)) throw new TypeError('Unsupported fabric kind.');
-    let id;
-    if (hasOwn(fabric, 'id') && fabric.id !== undefined) {
-      if (!isOwnId(fabric.id) || fabricById(fabric.id)) {
-        throw new TypeError('Fabric id must be a unique valid identifier.');
-      }
-      id = fabric.id;
-    } else {
-      id = uid('fab');
-    }
+    if (!isOwnId(id)) throw new TypeError('Invalid fabric identifier.');
     const rest = knownFieldsOf(fabric, FABRIC_MUTABLE_LIST[kind]);
     const f = {
       id,
@@ -667,10 +678,32 @@
     };
     if (typeof f.boughtAs !== 'string') delete f.boughtAs;
     if (f.directional !== true) delete f.directional;
+    return f;
+  }
+
+  // Prepare a compound edit without writes, notifications or object URL changes.
+  // Additions need explicit ids because the proposed layout already refers to them.
+  function fabricsAfter({ fabrics = [], removedFabricIds = [] }) {
+    if (!fabrics.length && !removedFabricIds.length) return state.fabrics;
+    const taken = new Set(state.fabrics.map((f) => f.id));
+    const removed = new Set(removedFabricIds);
+    const kept = state.fabrics.filter((f) => !removed.has(f.id));
+    for (const fabric of fabrics) {
+      const f = newFabric(fabric, fabric?.id);
+      if (taken.has(f.id)) throw new TypeError('Fabric id must be unique.');
+      if (f.kind === 'image' && (!isSize(f.imgW) || !isSize(f.imgH))) throw new TypeError('Missing fabric image dimensions.');
+      taken.add(f.id);
+      kept.push(f);
+    }
+    return kept;
+  }
+
+  function addFabric(fabric, options = {}) {
+    const f = newFabric(fabric, fabric?.id === undefined ? uid('fab') : fabric.id);
+    if (fabricById(f.id)) throw new TypeError('Fabric id must be unique.');
     state.fabrics.push(f);
-    saveFabric(f);
-    if (options.commit === false) emit('fabrics');
-    else commit('fabrics');
+    markFabric(f.id);
+    if (options.commit !== false) commit('fabrics');
     return f;
   }
 
@@ -727,16 +760,15 @@
       }
     }
     if (hadImage && (kindChanged || hasOwn(changes, 'dataUrl'))) releaseFabricAsset(id);
-    saveFabric(f);
+    markFabric(f.id);
     commit('fabrics');
   }
 
   function removeFabric(id, options = {}) {
     state.fabrics = state.fabrics.filter((f) => f.id !== id);
     releaseFabricAsset(id);
-    deleteFabricRecord(id);
-    if (options.commit === false) emit('fabrics');
-    else commit('fabrics');
+    markFabric(id);
+    if (options.commit !== false) commit('fabrics');
   }
 
   Q.store = {
@@ -746,6 +778,8 @@
     subscribe,
     emit,
     putTree,
+    fabricsAfter,
+    sameValue,
     commit,
     undo,
     redo,

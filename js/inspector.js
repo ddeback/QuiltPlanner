@@ -99,7 +99,9 @@
     // The heading takes the focus when a Change dialog's Remove or Unlink takes away the button that opened it.
     return html`
       <div class="insp-head"><h3 tabindex="-1">Quilt</h3><p>${S().pieces.length} piece${S().pieces.length === 1 ? '' : 's'}</p></div>
-      ${S().locked ? lockedNote() : ''}
+      ${S().locked ? lockedNote() : editor.clipboardSize() ? html`<section class="insp-section">
+        <button class="btn block" id="q-paste">${icon('copy')}Paste ${Q.editCore.countText(editor.clipboardSize(), 'piece')}</button>
+      </section>` : ''}
       <section class="insp-section">
         <h4>Finished size</h4>
         <div class="row gap">${field('Width', num('q-w', fmt(q.width), sideAttrs))}${field('Height', num('q-h', fmt(q.height), sideAttrs))}</div>
@@ -175,6 +177,7 @@
   }
 
   function bindQuilt() {
+    $('#q-paste')?.addEventListener('click', editor.paste);
     Q.storageStatus.fillStorageLine($('#storage-line'));
     const q = () => S().quilt;
     const set = (changes) => {
@@ -288,6 +291,9 @@
         ${cut ? html`<p class="insp-cut">${cut}</p>` : ''}
       </div>
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
+      <section class="insp-section">
+        <button class="btn block sm" id="s-copy">${icon('copy')}Copy to another quilt</button>
+      </section>
       ${blockSectionHtml(blockNote(sel))}
       ${gridSectionHtml(gridNote(sel))}
       ${borderSectionHtml(borderNote(sel))}
@@ -557,6 +563,9 @@
     onBox('s-scale', 'scale', (percent) => percent > 0 && editor.setScale(percent / 100));
     onBox('s-x', 'left', (left) => editor.setPosition(left, null));
     onBox('s-y', 'top', (top) => editor.setPosition(null, top));
+    on('s-copy', 'click', () => {
+      if (editor.copySelected()) Q.ui.toast('Copied. Open the other quilt in this tab and choose Paste in the Quilt panel.');
+    });
     on('s-dup', 'click', editor.duplicateSelected);
     on('s-del', 'click', editor.deleteSelected);
     on('s-front', 'click', () => editor.reorder('front'));

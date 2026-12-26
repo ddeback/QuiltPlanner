@@ -471,20 +471,10 @@
   // fabric of the library, or of the fabrics it has made, within 3 Lab units of the palette colour; else a new one,
   // made once and listed in `made`, under a name no other fabric has. The library itself is left alone.
   function fabricMaker(state, uid) {
-    const known = state.fabrics.slice();
-    const made = [];
-    function fabricFor(group) {
-      const isNear = (f) => f.kind === 'color' && dist2(srgbToLab(...hexToRgb(f.color)), group.lab) < 3 ** 2;
-      const found = known.find(isNear);
-      if (found) return found;
-      const takenNames = new Set(known.map((f) => f.name));
-      let name = colourName(group.rgb);
-      for (let i = 2; takenNames.has(name); i++) name = `${colourName(group.rgb)} ${i}`;
-      const fabric = { id: uid('fab'), name, kind: 'color', color: group.hex };
-      known.push(fabric);
-      made.push(fabric);
-      return fabric;
-    }
+    const { findOrMake, made } = Q.patchLibrary.solids(state.fabrics, uid);
+    const fabricFor = (group) => findOrMake(
+      (color) => dist2(srgbToLab(...hexToRgb(color)), group.lab) < 3 ** 2,
+      () => colourName(group.rgb), group.hex);
     return { fabricFor, made };
   }
 

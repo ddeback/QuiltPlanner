@@ -342,6 +342,36 @@
     </footer>
   </dialog>
 
+  <dialog id="paste-dialog" class="modal" aria-labelledby="paste-title">
+    <header class="modal-head">
+      <h2 id="paste-title">Paste into quilt</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body">
+      <p id="paste-summary"></p>
+      <svg id="paste-picture" role="img" aria-label="Quilt layout with the copied pieces in red"></svg>
+      <p class="hint">Red marks the new pieces. Measure from the top left inside the borders.</p>
+      <div id="paste-presets">
+        <button class="btn sm" data-place="right">To the right</button>
+        <button class="btn sm" data-place="below">Below</button>
+        <button class="btn sm" data-place="start">Top left</button>
+      </div>
+      <div class="row">
+        <label class="field grow"><span>From left (inches)</span><input type="text" id="paste-left" inputmode="decimal" autocomplete="off"></label>
+        <label class="field grow"><span>From top (inches)</span><input type="text" id="paste-top" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <div aria-live="polite">
+        <p id="paste-size"></p>
+        <p class="hint" id="paste-warning"></p>
+      </div>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="paste-apply">Paste</button>
+    </footer>
+  </dialog>
+
   <!-- Cutting guide -->
   <dialog id="cutting-dialog" class="modal modal-xl" aria-labelledby="cutting-dialog-title">
     <header class="modal-head">
@@ -712,6 +742,7 @@
   <script src="js/sample-quilt-files.js?v=dev"></script>
   <script src="js/colour-picker.js?v=dev"></script>
   <script src="js/cut-plan.js?v=dev"></script>
+  <script src="js/edge-fit.js?v=dev"></script>
   <script src="js/yardage.js?v=dev"></script>
   <script src="js/quilt-checks.js?v=dev"></script>
   <script src="js/record-checks.js?v=dev"></script>
@@ -723,6 +754,7 @@
   <script src="js/storage-status.js?v=dev"></script>
   <script src="js/export.js?v=dev"></script>
   <script src="js/edit-core.js?v=dev"></script>
+  <script src="js/patch-library.js?v=dev"></script>
   <script src="js/blocks.js?v=dev"></script>
   <script src="js/borders.js?v=dev"></script>
   <script src="js/resize-design.js?v=dev"></script>
@@ -734,6 +766,7 @@
   <script src="js/cutting-page.js?v=dev"></script>
   <script src="js/cutting-charts.js?v=dev"></script>
   <script src="js/ui.js?v=dev"></script>
+  <script src="js/paste-preview.js?v=dev"></script>
   <script src="js/editor-stage.js?v=dev"></script>
   <script src="js/editor.js?v=dev"></script>
   <script src="js/builder.js?v=dev"></script>

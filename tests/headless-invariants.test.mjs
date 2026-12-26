@@ -14,6 +14,7 @@ const DOMAIN_MODULES = [
   'samples',
   'sample-quilt-files',
   'cut-plan',
+  'edge-fit',
   'yardage',
   'quilt-checks',
   'record-checks',
@@ -23,6 +24,7 @@ const DOMAIN_MODULES = [
   'layout-checks',
   'store',
   'edit-core',
+  'patch-library',
   'blocks',
   'borders',
   'resize-design',
@@ -39,6 +41,7 @@ const CUTTING_PAGE_MODULES = [
 ];
 
 const EDITOR_MODULES = [
+  'paste-preview',
   'editor-stage',
   'editor',
 ];
@@ -135,8 +138,8 @@ function validateManifestIcons(manifest, coreSet, existsOnDisk) {
   assert.equal(purposes.has('maskable'), true, 'manifest.webmanifest must include a "maskable" icon entry');
 }
 
-// 1. All 20 browser-independent domain & persistence modules load cleanly with typeof window === 'undefined'
-assert.equal(DOMAIN_MODULES.length, 20);
+// 1. All 22 browser-independent domain & persistence modules load cleanly with typeof window === 'undefined'
+assert.equal(DOMAIN_MODULES.length, 22);
 const ctx = vm.createContext({ console, structuredClone, setTimeout, clearTimeout });
 assert.equal(vm.runInContext('typeof window', ctx), 'undefined');
 assert.equal(vm.runInContext('typeof document', ctx), 'undefined');

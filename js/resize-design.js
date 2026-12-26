@@ -122,11 +122,10 @@
 
   const isOnRuler = (x) => Q.cutPlan.isMultiple(x, Q.cutPlan.eighthInch);
 
-  // The rows of the resized quilt, cut at the quilt's own settings: the view of its tree, as Apply would lay it.
-  function resizedRows(state, change) {
+  // The resized quilt as Apply would lay it, including its current sewing choices.
+  function resizedView(state, change) {
     const seen = Q.layout.view(change.tree, state.shapes);
-    const resized = { ...state, quilt: { ...state.quilt, ...change.quilt, width: seen.width, height: seen.height }, shapes: seen.shapes, pieces: seen.pieces };
-    return Q.cutPlan.rows(resized, Q.cutPlan.settings(state.quilt)).rows;
+    return { ...state, ...change.tree, quilt: { ...state.quilt, ...change.quilt, width: seen.width, height: seen.height }, shapes: seen.shapes, pieces: seen.pieces };
   }
 
   // One cut counts once, however many fabrics it comes in.
@@ -139,7 +138,10 @@
   function preview(state, newWidth) {
     const change = resize(state, newWidth);
     if (!change.ok) return change;
-    const rows = resizedRows(state, change), cuts = distinctCuts(rows);
+    const resized = resizedView(state, change), settings = Q.cutPlan.settings(resized.quilt);
+    const plan = Q.cutPlan.rows(resized, settings, Q.cutPlan.sewingOf(resized.quilt));
+    const rows = plan.rows, cuts = distinctCuts(rows);
+    const edgeFit = Q.edgeFit.checks(resized, settings, plan).map((check) => check.text).join(' ');
     const { width, height } = Q.layout.quiltSize(change.tree.layout);
     return {
       ok: true,
@@ -149,6 +151,7 @@
       sizes: cuts.length,
       offRuler: cuts.filter((recipe) => !recipe.finished.every(isOnRuler)).length,
       templates: rows.some((row) => row.flags.template),
+      ...(edgeFit ? { edgeFit } : {}),
     };
   }
 

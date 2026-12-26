@@ -10,6 +10,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Added
 
 - Printable cutting charts for half-square triangles, flying geese, hourglasses and on-point setting triangles. The charts work offline and mark matching finished sizes in the quilt.
+- Copy linked blocks between quilts in the same tab, preview the placement and undo the transfer in one step. Whole blocks include their shapes, fabrics and print images.
+- Resize and the cutting guide warn when rounded cuts make adjoining straight edges different lengths after sewing.
+- Repeat and Change blocks warn about overlap before placing blocks. The guide accounts for overlapping rectangles when checking for gaps.
+
+### Fixed
+
+- A paste with missing dependencies now leaves the destination unchanged. Conflicting shape, fabric and block IDs no longer cause partial transfers or substitute a different print.
+- Edits publish the library and layout together and save both in one browser transaction. Undo and redo preserve the original print even when another image reuses its ID.
 
 ## [0.7.8] - 2026-12-22
 

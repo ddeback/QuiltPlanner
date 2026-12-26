@@ -307,15 +307,12 @@
     const mixed = untouched(state, () => Q.quiltEdits.duplicate(state, [a.id, orphan.id], uid));
     assert.deepEqual(centrePieces(mixed.tree).slice(2).map((p) => [p.shapeId, ...spot(p)]), [[sq.id, 4.5, 1.5], ['gone', 13, 1.5]]);
   });
-  test('edits: paste drops pieces whose shape has gone; with none left it changes nothing', () => {
-    const state = two(), orphan = fx.piece({ id: 'gone' }, { x: 20, y: 20 }), clipboard = [a, orphan];
-    const c = untouched(clipboard, () => untouched(state, () => Q.quiltEdits.paste(state, clipboard, middleOfView, uid)));
-    const copy = last(c);
-    assert.deepEqual([centrePieces(c.tree).length, c.added, copy.shapeId, spot(copy)], [3, [copy.id], sq.id, [20.5, 20.5]]);
-    assert.ok(copy.id !== a.id, copy.id);
-    const none = untouched(state, () => Q.quiltEdits.paste(state, [orphan], middleOfView, uid));
-    assert.ok(keepsTree(none, state));
-    assert.deepEqual([none.ok, none.added], [true, []]);
+  test('edits: a missing dependency refuses the whole paste, even if the other shape is available', () => {
+    const state = two(), orphan = fx.piece({ id: 'gone' }, { x: 20, y: 20 });
+    for (const clipboard of [[a, orphan], [orphan]]) {
+      const c = untouched(clipboard, () => untouched(state, () => Q.quiltEdits.paste(state, clipboard, middleOfView, uid)));
+      assert.ok(!c.ok && c.message.includes('shape gone'));
+    }
   });
   test('edits: removePieces takes the pieces out and keeps the others in order', () => {
     const third = fx.at(sq, 6, 0), state = two({ pieces: [a, b, third] });
@@ -896,7 +893,7 @@
   // keeps them; theMiddle a paste with nothing selected, the view on the 27″ × 36″ quilt's middle; areLinkedBlocksIntact(count)
   // true when the store holds count placed blocks, each intact, whatever plain pieces it holds beside them.
   const newest = (count) => S().pieces.slice(-count);
-  const clipboardOf = (ids) => JSON.parse(JSON.stringify(S().pieces.filter((p) => ids.includes(p.id))));
+  const clipboardOf = (ids) => Q.quiltEdits.clipboardOf(S(), ids);
   const theMiddle = { afterIds: [], centre: [13.5, 18] };
   const linkedCount = () => S().pieces.filter((p) => 'block' in p).length;
   const partIds = (count) => fx.many(count, (i) => 'p' + (i + 1));
@@ -941,39 +938,103 @@
     assert.deepEqual(placedIdsOf(newest(18)), [...fx.many(9, () => third), ...fx.many(9, () => fourth)], 'a second paste counts on');
   });
 
-  storeTest('blocks: pasting whole blocks into a quilt without the definition gives plain pieces', () => {
+  storeTest('blocks: pasting whole blocks into another quilt brings their missing definition', () => {
     openNinePatch3x4();
     const clipboard = clipboardOf(idsIn('b1'));
     openNine();
     assert.deepEqual(apply(Q.quiltEdits.paste(S(), clipboard, theMiddle, Q.store.uid)), { applied: true });
-    assert.deepEqual([S().pieces.length, linkedCount(), S().blocks.length, gridsOf().length], [18, 0, 0, 0]);
+    assert.deepEqual([S().pieces.length, linkedCount(), S().blocks.length, gridsOf().length], [18, 9, 1, 1]);
   });
 
-  storeTest('blocks: copies that no longer match their definition are pasted plain', () => {
+  storeTest('paste: refuse a missing source record even if the destination has its id', () => {
+    openNinePatch3x4();
+    const copy = clipboardOf(idsIn('b1'));
+    openNine();
+    const before = Q.store.exportProjectFile();
+    for (const [key, word] of [['shapes', 'shape sq3'], ['fabrics', 'fabric navy'], ['blocks', 'block']]) {
+      const incomplete = { ...copy, [key]: [] };
+      const plan = Q.quiltEdits.paste(S(), incomplete, theMiddle, Q.store.uid);
+      assert.ok(!plan.ok && plan.message.includes(word), plan.message);
+      assert.equal(apply(plan).reason, 'refused');
+      assert.equal(Q.store.exportProjectFile(), before);
+      assert.equal(Q.store.canUndo(), false);
+    }
+  });
+
+  storeTest('paste: the linked block brings its print and square past colliding ids in one undo step', () => {
+    const source = fx.v2File(fx.nine());
+    const print = { id: 'navy', name: 'Navy', kind: 'image', imgW: 1, imgH: 1, widthIn: 6, directional: true,
+      boughtAs: 'fatQuarter', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' };
+    source.fabrics[0] = print;
+    Q.store.importProjectFile(JSON.stringify(source));
+    repeatAll(3, 4);
+    const copy = clipboardOf(idsIn('b1'));
+    const destination = fx.v2File(fx.nine());
+    destination.shapes[0].params.size = 2;
+    Q.store.importProjectFile(JSON.stringify(destination));
+    const before = Q.store.exportProjectFile();
+    const plan = Q.quiltEdits.paste(S(), copy, { corner: [36, 0] }, Q.store.uid);
+    assert.equal(Q.store.exportProjectFile(), before, 'preview leaves the destination intact');
+    assert.deepEqual(apply(plan), { applied: true });
+    const pasted = newest(9), { shapeId, fabricId } = pasted[0];
+    assert.ok(shapeId !== 'sq3' && fabricId !== 'navy');
+    assert.deepEqual(Q.store.fabricById(fabricId), { ...print, id: fabricId });
+    assert.deepEqual([Q.store.shapeById('sq3').params.size, Q.store.shapeById(shapeId).params.size, S().quilt.width], [2, 3, 45]);
+    assert.deepEqual(pasted.map((p) => p.fabricId), fx.many(9, (i) => i % 2 ? 'cream' : fabricId));
+    assert.ok(areLinkedBlocksIntact(1));
+    const after = Q.store.exportProjectFile();
+    Q.store.undo();
+    assert.equal(Q.store.exportProjectFile(), before);
+    Q.store.redo();
+    assert.equal(Q.store.exportProjectFile(), after);
+    Q.store.importProjectFile(after);
+    assert.ok(areLinkedBlocksIntact(1));
+    assert.deepEqual(Q.store.fabricById(fabricId), { ...print, id: fabricId });
+    const next = Q.quiltEdits.paste(S(), copy, { corner: [36, 9] }, Q.store.uid);
+    assert.deepEqual([next.shapes, next.fabrics, next.tree.blocks.length], [[], [], 1], 'second paste reuses the imported records');
+  });
+
+  storeTest('paste: two identical swatches remain separate stocks, reserving an exact id match first', () => {
+    const file = fx.v2File(fx.nine());
+    file.fabrics[0] = { ...file.fabrics[1], id: 'navy' };
+    Q.store.importProjectFile(JSON.stringify(file));
+    const copy = clipboardOf(['n1', 'n2']);
+    openNine();
+    const change = Q.quiltEdits.paste(S(), copy, theMiddle, Q.store.uid);
+    assert.deepEqual(apply(change), { applied: true });
+    const [first, second] = newest(2);
+    assert.equal(second.fabricId, 'cream');
+    assert.ok(!['navy', 'cream'].includes(first.fabricId));
+    assert.deepEqual(Q.store.fabricById(first.fabricId), { ...Q.store.fabricById('cream'), id: first.fabricId });
+  });
+
+  storeTest('blocks: a changed definition keeps its own copies and the clipboard keeps the original', () => {
     openNinePatch3x4();
     const clipboard = clipboardOf(idsIn('b1')), [definition] = S().blocks;
     const moved = { ...definition, parts: definition.parts.map((part) => (part.id === 'p1' ? { ...part, x: part.x + 1 } : part)) };
     const edited = fx.applied(S(), Q.quiltEdits.changeWith(S(), { tree: { blocks: [moved], layout: S().layout, order: S().order } }));
     const change = Q.quiltEdits.paste(edited, clipboard, theMiddle, Q.store.uid), after = fx.applied(edited, change);
-    assert.deepEqual([change.added.length, after.pieces.length, after.layout.centre.grids.length], [9, 117, 1]);
-    assert.ok(after.pieces.slice(108).every((p) => !('block' in p)), 'none linked');
+    assert.deepEqual([change.added.length, after.pieces.length, after.layout.centre.grids.length], [9, 117, 2]);
+    assert.equal(after.blocks[0], moved);
+    assert.ok(after.blocks[1].id !== moved.id);
+    assert.deepEqual(after.blocks[1].parts, definition.parts);
+    assert.ok(Q.blocks.isIntact(after.blocks[1], after.pieces.slice(108)));
     // Against the definition as the quilt holds it, the same copies are a whole block.
     const linked = fx.applied(S(), Q.quiltEdits.paste(S(), clipboard, theMiddle, Q.store.uid));
     assert.ok(linked.pieces.slice(108).every((p) => p.block && p.block.placed === linked.layout.centre.grids[1].id + ':0'));
   });
 
-  // Review Focus 1: a whole block pasted where its definition is not, or is no longer as it was copied, links to nothing.
-  storeTest('paste: of a whole block into a quilt without its definition gives loose pieces, in a New quilt and after its part moved', () => {
+  storeTest('paste: linked blocks survive New and changes to their original definition', () => {
     openNinePatch3x4();
     const clipboard = clipboardOf(idsIn('b1'));
     Q.store.newProject(true);
     assert.deepEqual(apply(Q.quiltEdits.paste(S(), clipboard, theMiddle, Q.store.uid)), { applied: true }, 'in a New quilt keeping the library');
-    assert.deepEqual([S().pieces.length, linkedCount(), S().blocks.length, gridsOf().length], [9, 0, 0, 0]);
+    assert.deepEqual([S().pieces.length, linkedCount(), S().blocks.length, gridsOf().length], [9, 9, 1, 1]);
     openNinePatch3x4();
     const copied = clipboardOf(idsIn('b1'));
     assert.deepEqual(apply(Q.quiltEdits.moveBy(S(), [idsIn('b5')[4]], 0.5, 0)), { applied: true }, "the definition's p5 moves in every block");
     assert.deepEqual(apply(Q.quiltEdits.paste(S(), copied, theMiddle, Q.store.uid)), { applied: true });
-    assert.deepEqual([S().pieces.length, linkedCount(), gridsOf().length, S().layout.centre.pieces.length], [117, 108, 1, 9]);
+    assert.deepEqual([S().pieces.length, linkedCount(), gridsOf().length, S().layout.centre.pieces.length], [117, 117, 2, 0]);
   });
 
   storeTest('paste: of whole blocks makes one 1 × 1 grid each, linked: a fabric chosen for a pasted part changes every copy', () => {
@@ -1401,7 +1462,7 @@
   test("copy: a laid strip pastes on a library shape: the library's own of that outline, else a new one with the strip's name", () => {
     const state = sashedTwo(), strip = state.pieces.find((p) => p.id === 's1'), stripShape = state.shapes.find((s) => s.id === strip.shapeId);
     const clipboard = untouched(state, () => Q.quiltEdits.clipboardOf(state, ['s1']));
-    assert.equal(JSON.stringify(clipboard[0].outline), JSON.stringify({ name: stripShape.name, type: 'rectangle', params: { w: 3, h: 1 } }));
+    assert.equal(JSON.stringify(clipboard.pieces[0].outline), JSON.stringify({ name: stripShape.name, type: 'rectangle', params: { w: 3, h: 1 } }));
     const pasted = untouched(state, () => Q.quiltEdits.paste(state, clipboard, middleOfView, uid)), made = pasted.shapes;
     assert.deepEqual(made.map((s) => [s.name, s.type, s.params, s.id.startsWith('lay:')]), [[stripShape.name, 'rectangle', { w: 3, h: 1 }, false]]);
     const copy = last(pasted);
@@ -1418,12 +1479,10 @@
     Q.store.newProject(false);
     assert.deepEqual(apply(Q.quiltEdits.paste(S(), clipboard, theMiddle, Q.store.uid)), { applied: true });
     const [piece] = S().pieces, shape = S().shapes.find((s) => s.id === piece.shapeId);
-    assert.deepEqual([S().pieces.length, piece.origin.kind, shape.name, shape.type, shape.params], [1, 'loose', clipboard[0].outline.name, 'rectangle', { w: 3, h: 1 }]);
+    assert.deepEqual([S().pieces.length, piece.origin.kind, shape.name, shape.type, shape.params], [1, 'loose', clipboard.pieces[0].outline.name, 'rectangle', { w: 3, h: 1 }]);
   });
 
-  // The task 1.7 review, I2: past the most grids a quilt holds, the rest of the whole blocks are added as loose pieces, so
-  // nothing is lost, and the change carries a notice saying how many were left unlinked and why.
-  test('paste: whole blocks past the most grids a quilt holds paste as loose pieces, with a notice saying how many', () => {
+  test('paste: refuse to lose a link at the grid limit, while Duplicate retains its loose-piece notice', () => {
     const quiltOf = (count) => {
       const grids = fx.many(count, (i) => ({ id: 'g' + i, left: 3 * (i % 10), top: 3 * Math.floor(i / 10), block: 'blk_3',
         arrangement: 'straight', across: 1, down: 1, cells: [copyCell('c' + i)], plainFabric: null, triangles: null, sashing: null }));
@@ -1431,7 +1490,8 @@
     };
     const max = Q.layout.MAX_GRIDS, full = quiltOf(max);
     const c = Q.quiltEdits.paste(full, Q.quiltEdits.clipboardOf(full, ['c0']), middleOfView, uid);
-    assert.deepEqual([gridsIn(c.tree).length, c.tree.layout.centre.pieces.length, c.notice], [max, 1, '1 block was left unlinked: the most a quilt can hold is 500 grids']);
+    assert.ok(!c.ok && c.message.includes('copied grids'));
+    assert.equal(full.layout.centre.pieces.length, 0);
     const nearly = quiltOf(max - 1), twin = Q.quiltEdits.duplicate(nearly, ['c0', 'c1', 'c2'], uid);
     assert.deepEqual([gridsIn(twin.tree).length, twin.tree.layout.centre.pieces.length, twin.notice], [max, 2, '2 blocks were left unlinked: the most a quilt can hold is 500 grids']);
     assert.ok(!('notice' in Q.quiltEdits.duplicate(nearly, ['c0'], uid)), 'a change within the limit carries no notice');

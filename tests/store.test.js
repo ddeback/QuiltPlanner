@@ -284,7 +284,7 @@
     let f, afterProjectSave;
     await withIndexedDB(fakeIndexedDB({ failOn: (names) => names.includes('fabrics') }), async () => {
       f = store().addFabric({ name: 'Lost', kind: 'color', color: '#010203' });
-      // The project record still saves, but the fabric did not, so saving is not ok.
+      // The fabric failure aborts the project save too.
       afterProjectSave = await store().saveNow();
     });
     assert.equal(afterProjectSave.ok, false);
@@ -514,7 +514,7 @@
     await store().saveNow();
   });
 
-  storeTest('grouped adds (commit: false, then one commit) make one undo step, as a pattern import does', async () => {
+  storeTest('grouped adds (commit: false, then one commit) make one undo step', async () => {
     await fresh();
     const before = ids(S().fabrics);
     const a = store().addFabric({ name: 'A', kind: 'color', color: '#111111' }, { commit: false });
@@ -1497,7 +1497,7 @@
     const count = S().fabrics.length;
     const emits = recordEmits();
     try { assert.deepEqual(Q.quiltEdits.applyChange(change()), { applied: true }); } finally { emits.stop(); }
-    assert.deepEqual(emits.reasons, ['fabrics', 'quilt'], 'each new fabric sends its own notice before the one commit');
+    assert.deepEqual(emits.reasons, ['quilt'], 'the new fabric and its piece publish together');
     assert.deepEqual(store().fabricById('fab-x'), fabric);
     assert.equal(S().pieces[0].fabricId, 'fab-x');
     assert.deepEqual(store().undo(), { applied: true });
@@ -1522,13 +1522,125 @@
     assert.deepEqual([S().fabrics.length, store().canUndo()], [0, false]);
     const emits = recordEmits();
     try { assert.deepEqual(Q.quiltEdits.applyChange(importChange()), { applied: true }); } finally { emits.stop(); }
-    assert.deepEqual(emits.reasons, ['fabrics', 'fabrics', 'shapes'], 'the import made a 2″ square, so the library redraws');
+    assert.deepEqual(emits.reasons, ['shapes'], 'the import made a 2″ square, so the library redraws');
     assert.deepEqual(sizes(), [4, 2, 2, 2]);
     assert.deepEqual(S().fabrics.map((f) => f.name), ['Black', 'Grey']);
     assert.deepEqual(store().undo(), { applied: true });
     assert.deepEqual([...sizes(), S().fabrics.length, store().canUndo()], [36, 48, 1, 1, 0, false]);
     await store().saveNow();
   });
+  storeTest('edits: subscribers see a complete sample, fabric removal and each undo or redo exactly once', async () => {
+    await openQuilt({}, [], []);
+    const sample = Q.sampleQuilts.changeFrom(S(), Q.sampleQuiltFiles.files['card-trick'], store().uid);
+    const notices = [];
+    const stop = store().subscribe((reason) => {
+      const missing = S().pieces.filter((p) => !store().shapeById(p.shapeId) || (p.fabricId != null && !store().fabricById(p.fabricId)));
+      notices.push([reason, S().pieces.length, S().fabrics.length, missing.length]);
+    });
+    try {
+      assert.deepEqual(Q.quiltEdits.applyChange(sample), { applied: true });
+      store().undo();
+      assert.equal(store().canUndo(), false);
+      store().redo();
+      const cream = S().fabrics.find((f) => f.name === 'Cream');
+      assert.deepEqual(removeFabric(cream.id), { applied: true });
+      assert.equal(S().pieces.filter((p) => p.fabricId === null).length, 128);
+      store().undo();
+      assert.equal(S().pieces.filter((p) => p.fabricId === cream.id).length, 128);
+      store().redo();
+    } finally { stop(); }
+    assert.deepEqual(notices, [
+      ['shapes', 384, 4, 0], ['history', 0, 0, 0], ['history', 384, 4, 0],
+      ['quilt', 384, 3, 0], ['history', 384, 4, 0], ['history', 384, 3, 0],
+    ]);
+    await store().saveNow();
+    await store().load();
+    assert.equal(S().pieces.filter((p) => p.fabricId === null).length, 128);
+    assert.equal(S().fabrics.length, 3);
+  });
+
+  const pastedImage = { id: 'ink', name: 'Ink', kind: 'image', imgW: 1, imgH: 1, widthIn: 8, dataUrl: PNG };
+
+  storeTest('edits: bad dependencies refuse the entire edit before publishing, revoking images or writing', async () => {
+    const sq = fx.shape('square', { size: 3 }), p = fx.at(sq, 0, 0, { fabricId: pastedImage.id });
+    await openQuilt({}, [sq], [p], [pastedImage]);
+    await store().saveNow();
+    const original = store().exportProjectFile(), asset = store().fabricAsset(imageFabric());
+    await asset.ready;
+    const transactions = () => memory.connections.flatMap((c) => c.transactions);
+    const before = transactions(), emits = recordEmits();
+    const blue = fx.fabric('Blue');
+    try {
+      for (const bad of [
+        { fabrics: [blue, blue] },
+        { fabrics: [blue, pastedImage], removedFabricIds: [pastedImage.id] },
+        { fabrics: [blue, { ...pastedImage, id: 'photo', dataUrl: 'bad' }] },
+        { fabrics: [blue, { ...pastedImage, id: 'photo', imgH: -1 }] },
+        { fabrics: [blue], shapes: [sq] },
+        { fabrics: [blue], shapes: [{ ...sq, id: 'new', params: null }] },
+        { fabrics: [blue], shapes: [{ ...sq, id: Q.layout.LAYOUT_PREFIX + 'reserved' }] },
+        { fabrics: [blue], removedShapeIds: [sq.id] },
+        { fabrics: [blue], removedFabricIds: [pastedImage.id] },
+      ]) {
+        const change = piecesChange([{ ...p, x: 6 }], { name: 'Rejected', ...bad });
+        assert.equal(Q.quiltEdits.applyChange(change).reason, 'refused');
+        assert.equal(store().exportProjectFile(), original);
+        assert.equal(store().fabricAsset(imageFabric()), asset);
+      }
+    } finally { emits.stop(); }
+    assert.deepEqual(emits.reasons, []);
+    assert.equal(store().canUndo(), false);
+    await new Promise((resolve) => setTimeout(resolve, 420));
+    assert.deepEqual(transactions(), before, 'no autosave was queued');
+  });
+
+  storeTest('edits: a pasted photo, shape and piece save together on quota retry, undo and redo', async () => {
+    await openQuilt({}, [], []);
+    await store().saveNow();
+    const before = await stored(), transactions = () => memory.connections.flatMap((c) => c.transactions);
+    const count = transactions().length;
+    const sq = fx.shape('square', { size: 3 }), p = fx.at(sq, 0, 0, { fabricId: pastedImage.id });
+    const change = piecesChange([p], { added: [p.id], shapes: [sq], fabrics: [pastedImage] });
+    memory.setFailWriteOn((names) => names.includes('fabrics'));
+    assert.deepEqual(Q.quiltEdits.applyChange(change), { applied: true });
+    assert.equal((await store().saveNow()).reason, 'quota');
+    assert.deepEqual(await stored(), before);
+    memory.setFailWriteOn(null);
+    assert.deepEqual(await store().saveNow(), { ok: true });
+    const saved = await stored();
+    assert.deepEqual(saved.fabrics, [pastedImage]);
+    assert.deepEqual(saved.project.order, [p.id]);
+    assert.deepEqual(ids(saved.project.shapes), [sq.id]);
+    store().undo();
+    await store().saveNow();
+    assert.deepEqual(await stored(), before);
+    store().redo();
+    await store().saveNow();
+    assert.deepEqual(await stored(), saved);
+    assert.deepEqual(transactions().slice(count), fx.many(4, () => ['kv', 'fabrics']));
+    await store().load();
+    assert.deepEqual(store().fabricById(pieceById(p.id).fabricId), pastedImage);
+  });
+
+  storeTest('edits: history keeps the original image when a later paste reuses its removed id', async () => {
+    await openQuilt({}, [], [], [pastedImage]);
+    const asset = store().fabricAsset(imageFabric());
+    await asset.ready;
+    removeFabric(pastedImage.id);
+    const other = { ...pastedImage, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=' };
+    Q.quiltEdits.applyChange(piecesChange(S().pieces, { fabrics: [other] }));
+    const replacement = store().fabricAsset(imageFabric());
+    assert.ok(replacement !== asset);
+    await replacement.ready;
+    store().undo();
+    store().undo();
+    assert.deepEqual(imageFabric(), pastedImage);
+    store().redo();
+    store().redo();
+    assert.deepEqual(imageFabric(), other);
+    await store().saveNow();
+  });
+
   storeTest('edits: an import finds the white a quilt file saved as #fff, and makes no second white', async () => {
     const sq = fx.shape('square', { size: 3 });
     await openQuilt({ width: 36, height: 48 }, [sq], [], [{ id: 'f1', name: 'White', kind: 'color', color: '#fff' }]);

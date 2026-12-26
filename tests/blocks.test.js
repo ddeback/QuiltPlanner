@@ -1376,6 +1376,21 @@
     assert.ok(['beside', 'over'].every((id) => after3.layout.centre.pieces.some((p) => p.id === id)), 'they stay loose pieces of the centre');
   });
 
+  test('change blocks: a piece in a retained hole is clear, but one in a new sashing strip is shown', () => {
+    const laid = nineLaid(2, 2);
+    const holed = after(laid, Q.quiltEdits.removePieces(laid, ids(cellPieces(laid, 1))));
+    const clear = withLooseSquare(holed, 'inside-hole', 10.5, 1.5);
+    assert.deepEqual(changed(clear, { across: 3 }).pieceIds, [], 'the empty cell has no interior to overlap');
+    const withSashing = sashed(laid, 3, false);
+    const underStrip = withLooseSquare(withSashing, 'at-strip', 22.5, 1.5);
+    const change = changed(underStrip, { across: 3 });
+    assert.deepEqual(change.pieceIds, ['at-strip']);
+    const result = after(underStrip, change);
+    const hit = Q.quiltChecks.run(result, Q.cutPlan.settings(result.quilt)).find((c) => c.kind === 'overlap');
+    assert.ok(hit.pieceIds.includes('at-strip'));
+    assert.ok(result.pieces.some((p) => p.origin.kind === 'strip' && hit.pieceIds.includes(p.id)));
+  });
+
   test('change blocks: a fabric-only answer carries layout: false; one that lays pieces does not', () => {
     const alternate = nineLaid(3, 3, 'alternate');
     assert.deepEqual([changed(alternate, { plainFabricId: 'navy' }).layout, changed(alternate, { plainFabricId: 'navy', down: 4 }).layout], [false, undefined]);

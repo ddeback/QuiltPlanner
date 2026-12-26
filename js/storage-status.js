@@ -121,14 +121,19 @@
     container.prepend(banner);
 
     const status = () => saveStatusOf(store);
-    const maybeAsk = makePersistAsker({ storage, memory, initialFabrics: store.state.fabrics });
+    let fabrics = store.state.fabrics;
+    const maybeAsk = makePersistAsker({ storage, memory, initialFabrics: fabrics });
     renderBanner(banner, status(), save);
     store.subscribe((reason) => {
       if (reason === 'save-status') {
         renderBanner(banner, status(), save);
         // app.js does not redraw the quilt panel for this notice, so a storage line showing there is updated here.
         fillStorageLine(document.getElementById('storage-line'), storage, store);
-      } else if (reason === 'fabrics' || reason === 'load') maybeAsk(store.state.fabrics);
+      } else if (reason === 'fabrics' || reason === 'load' || fabrics !== store.state.fabrics) {
+        // A paste can replace the library as part of a single quilt or shapes notice.
+        fabrics = store.state.fabrics;
+        maybeAsk(fabrics);
+      }
     });
   }
 

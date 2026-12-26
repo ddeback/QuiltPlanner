@@ -257,7 +257,7 @@
     const allChecks = Q.quiltChecks.run(state, settings, { advisories: true });
     const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
     const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));
-    const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }));
+    const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }), Q.edgeFit.checks(state, settings, cut));
     const warned = new Set(checks.filter((c) => c.level === 'warn').flatMap((c) => c.fabricIds));
     const fabrics = amounts.map((g, i) => {
       const fab = g.fabricId !== null ? quiltFabrics.get(g.fabricId) : null;

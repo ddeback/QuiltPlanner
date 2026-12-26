@@ -603,9 +603,34 @@
     return `${listText(gone)} ${droppedCopies + droppedPlains === 1 ? 'goes' : 'go'}`;
   }
 
-  // The line's sentences: what the change overrides (fabrics, hand turns, holes), then what goes, then the loose pieces
-  // over the blocks, which stay where they are.
-  function changeNotes({ plain, triangles, tally, overCount }) {
+  // Compare the pieces the proposed grid will actually lay, including sashing
+  // and setting triangles. Empty cells and unfilled corners are not solid.
+  // Only neighbors already on the quilt can be selected with Show.
+  function gridOverlap(view, gridId) {
+    const belongs = (piece) => piece.origin.node === gridId && piece.origin.kind !== 'border';
+    if (view.pieces.every(belongs)) return { notes: [], pieceIds: [] };
+    const { pieceIds, unreadableIds } = Q.quiltChecks.overlapWith(view, belongs);
+    const hit = new Set(pieceIds);
+    const grids = new Set();
+    let loose = 0, borders = 0;
+    for (const piece of view.pieces) {
+      if (!hit.has(piece.id)) continue;
+      if (isLoose(piece)) loose++;
+      else if (piece.origin.kind === 'border') borders++;
+      else grids.add(piece.origin.node);
+    }
+    const others = pieceIds.length - loose - borders;
+    const notes = [
+      loose && plural(loose, '1 piece over the blocks stays where it is', 'N pieces over the blocks stay where they are'),
+      others && `The blocks would overlap ${countText(others, 'piece')} in ${grids.size === 1 ? 'another grid' : 'other grids'}`,
+      borders && `The blocks would overlap ${countText(borders, 'border strip')}`,
+      unreadableIds.length && 'Some shapes could not be checked for overlap',
+    ].filter(Boolean);
+    return { notes, pieceIds };
+  }
+
+  // The line's sentences: what the change overrides (fabrics, hand turns, holes), then what goes.
+  function changeNotes({ plain, triangles, tally }) {
     return [
       plain.overridden && plural(plain.overridden, `1 plain block with its own fabric ${takesText(plain.fabric)}`,
         `N plain blocks with their own fabric ${takesText(plain.fabric)}`),
@@ -614,7 +639,6 @@
       tally.handSet && plural(tally.handSet, '1 block turned or mirrored by hand will be turned again', 'N blocks turned or mirrored by hand will be turned again'),
       tally.refilled && plural(tally.refilled, '1 empty cell gets its block back', 'N empty cells get their blocks back'),
       goneText(tally),
-      overCount && plural(overCount, '1 piece over the blocks stays where it is', 'N pieces over the blocks stay where they are'),
     ].filter(Boolean);
   }
 
@@ -632,14 +656,13 @@
     if (sizeRefused) return sizeRefused;
     const order = gridOrderAfter(state.order, grid, { added: ids.added, gone: ids.gone.concat(tidy.gone) });
     const tree = { blocks: tidy.blocks, layout, order };
-    const tooMany = ids.added.length > ids.gone.length && Q.editCore.countRefusal(Q.layout.view(tree, state.shapes), state);
+    const view = Q.layout.view(tree, state.shapes);
+    const tooMany = ids.added.length > ids.gone.length && Q.editCore.countRefusal(view, state);
     if (tooMany) return refusal(tooMany);
     const isGone = !tidy.grids.includes(nextGrid);
-    const items = isGone ? [] : Q.layout.looseInCentre(state);
-    const overIds = Q.editCore.looseOn(items, { left: nextGrid.left, top: nextGrid.top, ...size }).map((item) => item.piece.id);
-    const notes = changeNotes({ ...facts, overCount: overIds.length });
+    const { notes, pieceIds } = isGone ? { notes: [GRID_GOES], pieceIds: [] } : gridOverlap(view, grid.id);
     return Q.editCore.changeWith(state, {
-      tree, added: ids.added, line: sentences(isGone ? [...notes, GRID_GOES] : notes), pieceIds: overIds,
+      tree, added: ids.added, line: sentences([...changeNotes(facts), ...notes]), pieceIds,
       ...(isFabricOnly ? { layout: false } : {}),
     });
   }
@@ -849,6 +872,7 @@
     unlink,
     unlinkGrid,
     changeBlocks,
+    gridOverlap,
     // The Change blocks dialog gives it as the setting triangles' list value for "Deleted: leave them off".
     TRIANGLES_OFF,
     // What every Change's line is made of, so Change sashing (Q.borders) and the dialogs (Q.quiltTools) word theirs

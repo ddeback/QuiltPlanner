@@ -156,6 +156,105 @@
   // The state with the change applied, as Q.quiltEdits.applyChange applies it.
   const resized = (state, change) => fx.applied(state, change);
 
+  const fitWarnings = (guide) => guide.checks.filter((c) => c.kind === 'edgeFit');
+  const linkedNine = () => repeated(fx.v2(fx.ninePatch(12)), 3, 4, { layout: 'alternate', plainFabricId: 'cream' });
+  const atWidth = (state, width) => width === state.quilt.width ? state : resized(state, Q.resizeDesign.resize(state, width));
+  const withSashing = (state) => resized(state, Q.borders.addSashing(state, {
+    cols: 3, rows: 4, width: 2, cornerstones: false, fabricId: state.fabrics[0].id,
+  }, uid));
+
+  test('edge fit: snapped cuts can still add up to a shorter row than the adjoining strip', () => {
+    const patch = fx.shape('square', { size: 1 }), strip = fx.shape('rectangle', { w: 32, h: 1 });
+    const pieces = fx.many(32, (i) => fx.at(patch, i, 0)).concat(fx.at(strip, 0, 1));
+    const state = quiltOf({ shapes: [patch, strip], pieces, quilt: { width: 32, height: 2 } });
+    assert.deepEqual(fitWarnings(Q.cuttingPage.build(state)), []);
+    // 1.00390625″ snaps to 1″. The sewn row measures 32 × 1½″ minus 31 × ½″.
+    const preview = Q.resizeDesign.preview(state, 32.125);
+    assert.equal(preview.offRuler, 0);
+    const [warning] = fitWarnings(Q.cuttingPage.build(atWidth(state, 32.125)));
+    assert.ok(warning.text.includes('32½″') && warning.text.includes('32⅝″') && warning.text.includes('⅛″ difference'));
+    assert.equal(warning.pieceIds.length, 33);
+    assert.equal(preview.edgeFit, warning.text);
+  });
+
+  test('edge fit: overlap elsewhere on a seam leaves a separate block checkable', () => {
+    const patch = fx.shape('rectangle', { w: 16 / 3, h: 2 }), strip = fx.shape('rectangle', { w: 16, h: 2 });
+    const square = fx.shape('square', { size: 2 });
+    const row = fx.many(3, (i) => fx.at(patch, i * 16 / 3, 0)).concat(fx.at(strip, 0, 2));
+    const check = (extra) => fitWarnings(Q.cuttingPage.build(quiltOf({
+      shapes: [patch, strip, square], pieces: row.concat(extra), quilt: { width: 23, height: 4 },
+    })));
+    const clear = check([]);
+    assert.equal(clear.length, 1);
+    assert.ok(clear[0].text.includes('16⅝″') && clear[0].text.includes('16½″'));
+    assert.deepEqual(check([fx.at(square, 20, 0), fx.at(square, 21, 0)]), clear);
+    assert.deepEqual(check([fx.at(square, 1, 0)]), [], 'an overlap in the row itself makes the fit ambiguous');
+  });
+
+  test('edge fit: the original and linked Nine Patch share the same resize and guide warning', () => {
+    for (const state of [fx.sampleFile('nine-patch'), linkedNine()]) {
+      const after = atWidth(state, 48), guide = Q.cuttingPage.build(after);
+      const [warning] = fitWarnings(guide);
+      // Three 5⅞″ cuts minus two joins of ½″, next to a single 16½″ cut.
+      assert.equal(fitWarnings(guide).length, 1, 'same mismatch in both directions');
+      assert.ok(warning.text.includes('16⅝″') && warning.text.includes('16½″') && warning.text.includes('⅛″ difference'));
+      assert.equal(warning.pieceIds.length, 4);
+      assert.ok(warning.pieceIds.every((id) => after.pieces.some((p) => p.id === id)));
+      assert.equal(Q.resizeDesign.preview(state, 48).edgeFit, warning.text);
+      assert.ok(Q.quiltTools.resizeText(state, '48').includes(warning.text));
+      for (const print of [false, true]) assert.ok(Q.cuttingPage.guideHtml(guide, after, () => '', { print }).includes(warning.text));
+      const sashed = withSashing(after), sashedGuide = Q.cuttingPage.build(sashed);
+      const strip = fitWarnings(sashedGuide).find((w) => w.text.includes('52¾″'));
+      assert.ok(strip.text.includes('52½″') && strip.text.includes('¼″ difference'));
+      assert.ok(strip.text.includes('before cutting sashing'));
+      assert.ok(sashed.pieces.some((p) => p.origin.kind === 'strip' && strip.pieceIds.includes(p.id)));
+      const firstSashed = withSashing(state), at72 = Q.cuttingPage.build(atWidth(firstSashed, 72));
+      assert.equal(Q.resizeDesign.preview(firstSashed, 72).edgeFit, fitWarnings(at72).map((w) => w.text).join(' '));
+      assert.ok(Q.quiltTools.resizeText(firstSashed, '72').includes('72⅞″'));
+    }
+  });
+
+  test('edge fit: Nine Patch controls match with and without sashing', () => {
+    for (const state of [fx.sampleFile('nine-patch'), linkedNine()]) {
+      for (const width of [36, 45, 54]) {
+        const after = atWidth(state, width);
+        if (width !== 36) assert.equal(Q.resizeDesign.preview(state, width).edgeFit, undefined);
+        assert.deepEqual(fitWarnings(Q.cuttingPage.build(after)), []);
+        assert.deepEqual(fitWarnings(Q.cuttingPage.build(withSashing(after))), []);
+      }
+    }
+  });
+
+  test('edge fit: each join consumes two of the chosen seam allowances, independent of Make', () => {
+    const st = fx.sampleFile('nine-patch');
+    st.quilt.seamAllowance = 0.375;
+    st.quilt.copies = 2;
+    const [warning] = fitWarnings(Q.cuttingPage.build(atWidth(st, 48)));
+    // 3 × 6⅛″ minus 4 × ⅜″ = 16⅞″.
+    assert.ok(warning.text.includes('16⅞″') && warning.text.includes('16¾″'));
+    assert.equal(warning.pieceIds.length, 4);
+  });
+
+  test('edge fit: a trimmed triangle square contributes its target, never its parent square', () => {
+    const st = fx.hstPairs(1), side = fx.shape('rectangle', { w: 0.5, h: 1 / 3 });
+    // Three adjoining cuts ⅞″ high give a 1⅝″ column. The 1″ triangle square
+    // is sewn from larger squares and trimmed to 1½″ before joining.
+    const parts = fx.many(3, (i) => fx.at(side, 1, i / 3, { fabricId: 'f1' }));
+    st.shapes.push(side);
+    st.pieces.push(...parts);
+    st.quilt.width = 1.5;
+    for (const way of Q.cutPlan.sewingRules.triangleSquares) {
+      st.quilt.sewing = { triangles: 'sewAndTrim', triangleSquares: way };
+      const [w] = fitWarnings(Q.cuttingPage.build(st));
+      assert.ok(w.text.includes('1⅝″') && w.text.includes('sewn unit measures 1½″'), way);
+      assert.equal(w.pieceIds.length, 5);
+    }
+    st.pieces = st.pieces.filter((p) => p !== parts[1]);
+    assert.deepEqual(fitWarnings(Q.cuttingPage.build(st)), [], 'gap between parts');
+    st.pieces.push(parts[1], { ...parts[1], id: 'duplicate' });
+    assert.deepEqual(fitWarnings(Q.cuttingPage.build(st)), [], 'overlap makes the join ambiguous');
+  });
+
   // Rewritten for format 2: Resize scales the definitions, the grids and the loose pieces in one pass (design §9.2).
   test('resize: blocks are scaled with the quilt', () => {
     const state = ninePatch3x4(), before = JSON.stringify(state);

@@ -213,13 +213,13 @@
 
   // Candidate pairs come from a grid of buckets; boxes are shrunk by NEAR / 2 a side first, since
   // boxes meeting by NEAR or less cannot hold an overlap deeper than that.
-  function overlap(items, stackOf, fabricIds) {
+  function overlappingItems(items, skipPair) {
     const half = NEAR / 2;
     const boxes = items.map(({ box }) => ({ minX: box.minX + half, minY: box.minY + half, maxX: box.maxX - half, maxY: box.maxY - half }));
     const cell = Math.max(1, median(items.map(({ box }) => Math.max(box.w, box.h))));
     const partsByShape = new Map(), hit = new Uint8Array(items.length), buckets = new Map(), large = [];
     const test = (i, j) => {
-      if (stackOf[i] === stackOf[j] || (hit[i] && hit[j]) || !boxesMeet(boxes[i], boxes[j])) return;
+      if ((hit[i] && hit[j]) || skipPair(i, j) || !boxesMeet(boxes[i], boxes[j])) return;
       if (outlinesOverlap(items[i], items[j], partsByShape)) hit[i] = hit[j] = 1;
     };
     boxes.forEach((b, i) => {
@@ -238,18 +238,110 @@
     });
     const isLarge = new Set(large);
     for (const i of large) for (let j = 0; j < items.length; j++) if (j !== i && (!isLarge.has(j) || j > i)) test(i, j);
-    const both = items.filter((_, i) => hit[i]);
+    return items.filter((_, i) => hit[i]);
+  }
+
+  // A proposed view already replaces any moved grid. Compare only across the two
+  // sets, including stacks, so Show can select neighbors in the original quilt.
+  function overlapWith(view, isProposed) {
+    const { readable, unreadable } = prepare(view);
+    const proposed = readable.map(({ piece }) => Boolean(isProposed(piece)));
+    const pieceIds = [], proposedIds = [], unreadableIds = unreadable.map(({ piece }) => piece.id);
+    if (proposed.includes(true) && proposed.includes(false)) {
+      const hits = overlappingItems(readable, (i, j) => proposed[i] === proposed[j]);
+      for (const { piece } of hits) (isProposed(piece) ? proposedIds : pieceIds).push(piece.id);
+    }
+    return { pieceIds, proposedIds, unreadableIds };
+  }
+
+  function overlap(both, fabricIds) {
     if (!both.length) return null;
     return check('overlap', 'info', both.map((it) => it.piece.id), fabricsOf(both, fabricIds),
       `${both.length} pieces overlap. Appliqué on top is expected; otherwise the amounts may be high.`);
   }
 
-  function uncovered(items, w, h, settings) {
+  // Sweep left to right. A segment tree over the sorted y coordinates keeps
+  // the covered height between consecutive x events, counting each span once
+  // even when several patches share it. O(n log n) time, O(n) storage.
+  function rectangleUnion(events) {
+    if (!events.length) return 0;
+    const ys = [...new Set(events.flatMap(({ top, bottom }) => [top, bottom]))].sort((a, b) => a - b);
+    const index = new Map(ys.map((y, i) => [y, i]));
+    const layers = new Int32Array(4 * ys.length), lengths = new Float64Array(4 * ys.length);
+    function update(node, start, end, top, bottom, delta) {
+      if (top <= start && bottom >= end) layers[node] += delta;
+      else {
+        const middle = Math.floor((start + end) / 2);
+        if (top < middle) update(node * 2, start, middle, top, bottom, delta);
+        if (bottom > middle) update(node * 2 + 1, middle, end, top, bottom, delta);
+      }
+      lengths[node] = layers[node] ? ys[end] - ys[start]
+        : end - start === 1 ? 0 : lengths[node * 2] + lengths[node * 2 + 1];
+    }
+    let area = 0, previous = 0;
+    for (const { x, top, bottom, delta } of events.sort((a, b) => a.x - b.x)) {
+      area += (x - previous) * lengths[1];
+      update(1, 0, ys.length - 1, index.get(top), index.get(bottom), delta);
+      previous = x;
+    }
+    return area;
+  }
+
+  // Test the placed outline, not the name of its library shape. Allow only
+  // floating-point noise from quarter turns, never the overlap tolerance.
+  function axisRectangle(points, box) {
+    if (points.length < 4) return false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      if (Math.abs(points[i][0] - points[j][0]) > 1e-9 && Math.abs(points[i][1] - points[j][1]) > 1e-9) return false;
+    }
+    // Drawn rectangles can have extra points on a straight side. An L shape
+    // also has only horizontal and vertical edges, but does not fill its box.
+    return points.length === 4 || Math.abs(Q.geo.polygonArea(points) - box.w * box.h) < 1e-9;
+  }
+
+  function inspect(state) {
+    const { readable, unreadable } = prepare(state), stackOf = stacks(readable);
+    const overlapping = overlappingItems(readable, (i, j) => stackOf[i] === stackOf[j]);
+    return { readable, unreadable, stackOf, overlapping };
+  }
+
+  // Rectangles are clipped to the canvas before union. Other outlines can
+  // contribute at most their own area. Where these overlap or cross an edge,
+  // only the lower bound on missing area is known. A full rectangle underneath
+  // appliqué still proves coverage regardless of the shapes above it.
+  function coverageOf({ readable, unreadable, stackOf, overlapping }, w, h) {
+    const events = [], hits = new Set(overlapping);
+    let otherArea = 0, uncertain = unreadable.length > 0, hasOverlap = hits.size > 0;
+    readable.forEach(({ points, shape, box, scale }, i) => {
+      const stacked = stackOf[i] !== i;
+      if (stacked) hasOverlap = true;
+      if (!axisRectangle(points, box)) {
+        const curved = shape.type === 'circle' || shape.type === 'quarterCircle' || shape.type === 'drunkardsPath';
+        const wire = curved && Q.geo.shapeBulgeWire(shape);
+        const area = wire ? Math.abs(Q.geo.signedBulgeArea(wire)) : Q.geo.polygonArea(shape.points);
+        otherArea += area * scale * scale;
+        if (curved || stacked || hits.has(readable[i]) || reachesOutside(box, w, h)) uncertain = true;
+        return;
+      }
+      const left = Math.max(0, box.minX), right = Math.min(w, box.maxX);
+      const top = Math.max(0, box.minY), bottom = Math.min(h, box.maxY);
+      if (left < right && top < bottom) events.push({ x: left, top, bottom, delta: 1 }, { x: right, top, bottom, delta: -1 });
+    });
+    const remaining = w * h - rectangleUnion(events);
+    const minimumGap = unreadable.length ? 0 : Math.max(0, remaining - otherArea);
+    return { minimumGap, uncertain: uncertain && remaining > Q.cutPlan.tolerance, hasOverlap };
+  }
+
+  const coverage = (state, w, h) => coverageOf(inspect(state), w, h);
+  const coverageNote = 'Check for gaps by eye. The area covered by these outlines cannot be measured exactly.';
+
+  function uncovered(checked, w, h, settings) {
     if (settings.copies > 1) return null;
-    const covered = items.reduce((sum, it) => sum + Q.geo.polygonArea(it.shape.points) * it.scale * it.scale, 0);
-    const n = Math.floor(w * h - covered + Q.cutPlan.tolerance);
-    if (n < 1) return null;
-    return check('uncovered', 'info', [], [], `At least ${n} sq in of the quilt has no piece on it, so no fabric is listed for that area.`);
+    const { minimumGap, uncertain } = coverageOf(checked, w, h);
+    const n = Math.floor(minimumGap + Q.cutPlan.tolerance);
+    if (n < 1) return uncertain ? check('coverageUnknown', 'info', [], [], coverageNote) : null;
+    return check('uncovered', 'info', [], [], `At least ${n} sq in of the quilt has no piece on it, so no fabric is listed for that area.` +
+      (uncertain ? ' ' + coverageNote : ''));
   }
 
   function tooSmall(items, settings, fabricIds) {
@@ -563,21 +655,20 @@
   function run(state, settings, options) {
     if (!(state.pieces || []).length) return [];
     const fabricIds = new Set((state.fabrics || []).map((f) => f.id));
-    const { readable, unreadable } = prepare(state);
+    const checked = inspect(state), { readable, unreadable, stackOf, overlapping } = checked;
     const w = state.quilt.width, h = state.quilt.height;
-    const stackOf = stacks(readable);
     const base = [
       missingShape(unreadable, fabricIds),
       noFabric(readable, fabricIds),
       duplicate(readable, stackOf, fabricIds),
       outside(readable, w, h, fabricIds),
-      overlap(readable, stackOf, fabricIds),
-      uncovered(readable, w, h, settings),
+      overlap(overlapping, fabricIds),
+      uncovered(checked, w, h, settings),
       tooSmall(readable, settings, fabricIds),
     ].filter(Boolean);
     return options && options.advisories ? base.concat(advisoriesFromPrepared(readable, stackOf, w, h, settings, fabricIds)) : base;
   }
 
   // readable and reachesOutside are shared with the border tools, so their refusals agree with these checks.
-  Q.quiltChecks = { run, advisories, readable: (state) => prepare(state).readable, reachesOutside };
+  Q.quiltChecks = { run, advisories, readable: (state) => prepare(state).readable, reachesOutside, coverage, coverageNote, overlapWith };
 })((globalThis.Q = globalThis.Q || {}));
