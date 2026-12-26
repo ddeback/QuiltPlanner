@@ -19,6 +19,7 @@ quilt is fitted below it, and so is every later fit the Fit button or the 0 key 
 
 import base64
 import pathlib
+import time
 from collections import namedtuple
 
 from guide import GUIDE_OPEN, close_guide
@@ -372,8 +373,20 @@ def double_tap_button(run):
     main = run.page
     run.open_app(run.new_context(has_touch=True))
     middle = run.js(BUTTON_MIDDLE)
-    run.page.touchscreen.tap(*middle)
-    run.page.touchscreen.tap(*middle)
+    # Supply real touch events with a known double-tap interval. Two separate
+    # driver calls can otherwise arrive as two deliberate single taps.
+    cdp = run.page.context.new_cdp_session(run.page)
+    start = time.time() - 0.2
+    run.js("() => { window.tapCounts = []; document.addEventListener('click', e => window.tapCounts.push(e.detail), true); }")
+    try:
+        for offset in (0, 0.12):
+            point = {"x": middle[0], "y": middle[1], "id": 0}
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point], "timestamp": start + offset})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": [], "timestamp": start + offset + 0.03})
+    finally:
+        cdp.detach()
+    counts = run.js("() => window.tapCounts")
+    run.check("sample: Chromium registered a double tap", counts == [1, 2], counts=counts)
     run.wait_until(DIALOG_OPEN)
     run.page.wait_for_timeout(300)
     opened, pieces = run.js(DIALOG_OPEN), run.state()["pieces"]
