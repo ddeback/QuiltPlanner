@@ -175,6 +175,8 @@ def controls_named(run, cdp):
 
 def keyboard_tooltip(run):
     """Tab to Undo shows its tooltip; Escape hides it and still reaches the app, which clears the selection."""
+    # Keep the pointer off the Lock button left hovered by the previous check.
+    run.page.mouse.move(0, 0)
     run.js("() => Q.editor.setSelection(['sq0'])")
     run.page.focus("#project-name")
     run.page.keyboard.press("Tab")
@@ -248,6 +250,42 @@ def handbook_link(run):
     run.page.bring_to_front()
     run.page.keyboard.press("Escape")
     run.wait_until(HELP_CLOSED)
+
+
+def help_charts_and_blocks(run):
+    """Open each cutting table directly from Tips, without first opening the cutting guide."""
+    before = run.js("() => Q.store.exportProjectFile()")
+    run.click("#btn-help")
+    run.wait_until(HELP_OPEN)
+    steps = run.page.locator("#help-blocks ol li:visible").all_inner_texts()
+    text = " ".join(" ".join(steps).split())
+    run.check("controls: Tips explains copying a block, opening the other quilt in the same tab and pasting it",
+              0 <= text.find("Copy to another quilt") < text.find("same tab") < text.find("Paste"), steps=steps)
+
+    for unit, name in [("triangleSquares", "Half-square triangles"), ("geese", "Flying geese"),
+                       ("hourglasses", "Hourglass squares"), ("setting", "On-point setting triangles")]:
+        button = run.page.locator(f'#help-charts button[data-chart-unit="{unit}"]')
+        button.click()
+        table = run.page.get_by_role("table", name=name)
+        run.check(f"controls: Tips opens the {name} table over Help with the guide closed",
+                  run.js(HELP_OPEN) and run.js(GUIDE_CLOSED) and run.page.input_value("#chart-unit") == unit
+                  and table.is_visible() and table.locator("tbody tr").count() > 1)
+        run.page.select_option("#chart-seam", "0.375")
+        try:
+            run.js("() => window.dispatchEvent(new Event('beforeprint'))")
+            matches = run.js("""() => document.querySelector('#chart-page table')
+                .isEqualNode(document.querySelector('#print-area table'))""")
+            run.check(f"controls: printing {name} from Tips uses the displayed cuts", matches)
+        finally:
+            run.js("() => window.dispatchEvent(new Event('afterprint'))")
+        run.page.keyboard.press("Escape")
+        run.wait_until("() => !document.querySelector('#chart-dialog').open")
+        run.check(f"controls: Escape from {name} returns to its button in Tips",
+                  run.js(HELP_OPEN) and button.evaluate("(b) => document.activeElement === b"))
+    run.page.keyboard.press("Escape")
+    run.wait_until(HELP_CLOSED)
+    run.check("controls: browsing and changing seams in the reference tables leaves the quilt unchanged",
+              run.js("() => Q.store.exportProjectFile()") == before)
 
 
 def help_lists_quilting_words(run):
@@ -443,8 +481,8 @@ def dialogs_accessible_names(run, cdp):
       return { id: d.id, ref, text: heading ? heading.textContent.trim() : '' };
     })""")
     bad_static = [d for d in static_dialogs if not d["ref"] or not d["text"]]
-    run.check("controls: all 11 static dialogs have aria-labelledby pointing to a non-empty heading",
-              len(static_dialogs) == 11 and not bad_static, count=len(static_dialogs), bad=bad_static)
+    run.check("controls: all 13 static dialogs have aria-labelledby pointing to a non-empty heading",
+              len(static_dialogs) == 13 and not bad_static, count=len(static_dialogs), bad=bad_static)
 
     opened_names = {}
     try:
@@ -549,6 +587,7 @@ def run(run):
     keyboard_tooltip(run)
     tooltip_leaves_with_its_control(run)
     handbook_link(run)
+    help_charts_and_blocks(run)
     help_lists_quilting_words(run)
     guide_link_opens_words(run)
     help_opens_at_the_top(run)

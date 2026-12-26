@@ -195,6 +195,9 @@ files you save.
   once it has been opened.
 - **Handbook**: step-by-step help on the [project wiki](https://github.com/ddeback/QuiltPlanner/wiki),
   linked from Tips.
+- **Tips & shortcuts**. Choose **?** on the toolbar or **More → Tips** on a phone. Open any
+  of the four printable cutting charts directly, or follow *Use a block in another quilt* to
+  copy a linked block or make one from a built-in sample. Both features work offline.
 - **Quilting words**: Tips explains 36 words the app and the cutting guide use (finished size,
   seam allowance, fat quarter, joined, odd size, what is left of a strip, value, …); the guide's *What the words mean* opens
   them. They work offline.

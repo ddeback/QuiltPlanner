@@ -447,12 +447,14 @@
 
   // Ctrl+P follows the top dialog. Preserve anything prepared by an explicit print button.
   function onBeforePrint() {
-    if (!ui.dialog.open || holdsPrintKind(ui.printArea)) return;
+    if (holdsPrintKind(ui.printArea)) return;
     try {
+      // A chart can also open from Tips, with no guide behind it.
       if (ui.chartDialog?.open) {
         fillPrintArea(ui.printArea, ui.pageStyle, ui.chartPage.innerHTML);
         return;
       }
+      if (!ui.dialog.open) return;
       saveFocusedBoxes();
       fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(ui.picture));
     } catch (err) {
@@ -579,16 +581,26 @@
       draw();
     }
 
-    $('cg-charts').addEventListener('click', () => {
+    function openChart(requestedUnit) {
       const state = Q.store.state;
       matches = quiltSizes(state);
-      unit.value = Object.keys(units).find((key) => matches[key].size) || 'triangleSquares';
+      unit.value = requestedUnit || Object.keys(units).find((key) => matches[key].size) || 'triangleSquares';
       seam.value = String(Q.cutPlan.settings(state.quilt).seam);
       oversize.checked = Q.cutPlan.sewingOf(state.quilt).triangles === 'sewAndTrim';
       chooseUnit();
       ui.chartDialog.showModal();
       ui.chartDialog.querySelector('.modal-body').scrollTop = 0;
-    });
+    }
+
+    $('cg-charts').addEventListener('click', () => openChart());
+    const { html } = Q.markup;
+    const shortcuts = $('help-charts');
+    shortcuts.innerHTML = html`${Object.entries(units).map(([key, label]) => html`
+      <button class="btn" data-chart-unit="${key}" aria-haspopup="dialog" aria-controls="chart-dialog">
+        <svg aria-hidden="true"><use href="#i-chart-${key}"/></svg>${label}
+      </button>`)}`;
+    for (const button of shortcuts.querySelectorAll('[data-chart-unit]'))
+      button.addEventListener('click', () => openChart(button.dataset.chartUnit));
     unit.addEventListener('change', chooseUnit);
     for (const input of [method, seam, oversize]) input.addEventListener('change', draw);
     $('chart-print').addEventListener('click', () => {

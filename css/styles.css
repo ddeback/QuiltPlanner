@@ -457,8 +457,19 @@ kbd {
 .help-handbook a, .help-words-more a { color: var(--accent-hover); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .help-handbook a:hover, .help-words-more a:hover { color: var(--text); }
 
-/* quilting words */
+/* Help uses the same printable charts as the cutting guide. */
 #help-dialog h3 { margin: 22px 0 12px; font-size: 15px; font-weight: 600; }
+.help-reference { line-height: 1.5; }
+.help-reference p { margin: 10px 0; }
+.help-reference ol { padding-left: 1.5em; margin: 0; }
+.help-reference li { padding-left: 4px; margin-bottom: 8px; }
+.help-reference li::marker { color: var(--accent); font-weight: 600; }
+#help-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+#help-charts .btn { justify-content: flex-start; text-align: left; white-space: normal; height: auto; min-height: 44px; padding: 8px 10px; gap: 10px; }
+#help-charts svg { width: 24px; height: 24px; color: var(--accent); stroke-width: 1.25; }
+#help-charts .btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+/* quilting words */
 #help-words { scroll-margin-top: 18px; } /* the modal body's own padding, so the heading is not flush with the head's rule */
 .shortcuts.words { grid-template-columns: minmax(7rem, 9.5rem) 1fr; row-gap: 14px; line-height: 1.45; }
 .shortcuts.words dt { color: var(--text); font-weight: 600; }
