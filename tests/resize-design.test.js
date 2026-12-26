@@ -172,6 +172,40 @@
     assert.equal(Q.quiltEdits.pieceRefusal(after.pieces), null, 'applyChange lets it through');
   });
 
+  // Repeat accepts a block within 0.01″ of square. Enlarging it can take the difference past that limit.
+  const nearlySquare = (answers) => {
+    const shape = fx.shape('rectangle', { w: 3, h: 3.009 });
+    return repeated(quiltOf({ shapes: [shape], pieces: [fx.at(shape, 0, 0)] }), 2, 2, answers);
+  };
+
+  test('resize: the preview and edit refuse sizes that would lose on-point or quarter-turned copies on open', () => {
+    const straight = nearlySquare({});
+    const handTurned = fx.applied(straight, Q.quiltEdits.rotate(straight, [straight.pieces[0].id], 90));
+    assert.equal(handTurned.pieces[0].rotation, 90);
+    for (const state of [nearlySquare({ setting: 'onPoint' }), nearlySquare({ layout: 'turned' }), handTurned]) {
+      const before = JSON.stringify(state);
+      const change = Q.resizeDesign.resize(state, 18);
+      assert.equal(change.ok, false);
+      assert.ok(change.message.includes('square'));
+      assert.deepEqual(Q.resizeDesign.preview(state, 18), change);
+      assert.equal(JSON.stringify(state), before);
+    }
+    assert.equal(Q.resizeDesign.resize(straight, 18).ok, true, 'a straight grid needs no quarter turns');
+  });
+
+  test('resize: valid turned and on-point grids keep every copy and setting triangle across a file round trip', () => {
+    for (const answers of [{ layout: 'turned' }, { setting: 'onPoint' }]) {
+      const state = nearlySquare(answers);
+      const change = Q.resizeDesign.resize(state, state.quilt.width * 1.05);
+      assert.equal(change.ok, true);
+      const file = { ...fx.v2File({ ...state, shapes: Q.layout.libraryOf(state.shapes), pieces: [] }), ...change.tree };
+      const opened = fx.viewFile(JSON.parse(JSON.stringify(file)));
+      assert.deepEqual(opened.layout, change.tree.layout);
+      assert.deepEqual(opened.pieces, resized(state, change).pieces);
+      assert.deepEqual(opened.order, state.order);
+    }
+  });
+
   // ---------------------------------------------------------------- linked blocks (D3a fix wave)
   test('resize: a change that would make a linked block over 1000″ each way is refused', () => {
     // A 9″ block repeated 1 × 1 makes a 9″ quilt; the canvas is then set to 3″, and Resize to 400″ scales it by 133⅓.

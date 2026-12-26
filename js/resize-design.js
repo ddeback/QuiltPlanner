@@ -36,6 +36,18 @@
     return definitions.find((definition) => definition.width > side || definition.height > side);
   }
 
+  // The tolerance for a square is in inches. Enlarging a nearly square block can make the reader
+  // straighten an on-point grid or discard quarter turns, including turns made by hand in a straight grid.
+  function invalidTurns(blocks, grids) {
+    const byId = new Map(blocks.map((block) => [block.id, block]));
+    return grids.some((grid) => {
+      const block = byId.get(grid.block);
+      if (!block || Q.blockMath.isSquareBlock(block)) return false;
+      if (grid.arrangement === Q.blockMath.ON_POINT || grid.arrangement === 'turned') return true;
+      return grid.cells.some(({ copy }) => copy && Q.blockMath.coveringTurn(grid.arrangement, block, copy.rotation) === null);
+    });
+  }
+
   // A grid scaled about the quilt's top left corner: its place, a pieced grid's cell size, its sashing's width and its
   // cells' own pieces, each in its cell's frame. Its copies follow their scaled definition; its plain blocks and setting
   // triangles take the size of the cells they fill. Only the place is rounded, as a piece's is: a length rounded here
@@ -98,6 +110,9 @@
     if (tooBig) {
       return refusal('That would make a linked block ' + sizeText(tooBig.width, tooBig.height) + ': the limit is ' +
         Q.blockMath.LIMITS.side + '″ each way');
+    }
+    if (invalidTurns(blocks, layout.centre.grids)) {
+      return refusal('Turned and on-point blocks must stay square. Choose a smaller width or unlink the grid first.');
     }
     const tree = { blocks, layout, order: state.order };
     const outOfReach = Q.editCore.pieceRefusal(Q.layout.view(tree, state.shapes).pieces);
