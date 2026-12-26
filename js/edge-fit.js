@@ -32,7 +32,7 @@
       for (const id of pieceIds) add([id], recipe.cutW, recipe.cutH, !!recipe.trimTo);
     }
     for (const { pieceIds, side } of Q.cutPlan.looseSquares(cut.rows, pieces, shapes)) {
-      const unfinished = side + 2 * settings.seam;
+      const unfinished = Q.measurements.unfinished(side, settings.seam);
       add(pieceIds, unfinished, unfinished);
     }
     for (const { pieceIds, width, height } of cut.sewn?.units || []) add(pieceIds, width, height);
@@ -68,10 +68,10 @@
       while (!near(a[i].end, b[j].end)) {
         if (a[i].end < b[j].end) {
           if (!a[i + 1] || !near(a[i].end, a[i + 1].start)) break;
-          left += a[++i].length - 2 * seam;
+          left += Q.measurements.finished(a[++i].length, seam);
         } else {
           if (!b[j + 1] || !near(b[j].end, b[j + 1].start)) break;
-          right += b[++j].length - 2 * seam;
+          right += Q.measurements.finished(b[++j].length, seam);
         }
       }
       if (near(a[i].end, b[j].end) && !near(left, right)) {
@@ -152,9 +152,9 @@
     for (const edge of edges) {
       if (!near(cursor, edge.start)) return null;
       cursor = edge.end;
-      sewn += edge.length - 2 * seam;
+      sewn += Q.measurements.finished(edge.length, seam);
     }
-    const target = span + 2 * seam;
+    const target = Q.measurements.unfinished(span, seam);
     if (!near(cursor, start + span) || near(sewn, target)) return null;
     return { across, far, sewn, target, edges };
   }
@@ -176,7 +176,7 @@
       seen.add(y * across + x);
     }
     if (seen.size !== units.length) return null;
-    return { width: across * (cutW - 2 * seam), height: down * (cutH - 2 * seam), across, down, cutW, cutH };
+    return { width: across * (Q.measurements.finished(cutW, seam)), height: down * (Q.measurements.finished(cutH, seam)), across, down, cutW, cutH };
   }
 
   const exact = Q.cutPlan.formatTarget;
@@ -187,7 +187,7 @@
     const short = [], oversize = [];
     for (const u of units) {
       if (u.ids.length !== 1) continue;
-      const [id] = u.ids, dw = u.width - 2 * seam - u.box.w, dh = u.height - 2 * seam - u.box.h;
+      const [id] = u.ids, dw = Q.measurements.finished(u.width, seam) - u.box.w, dh = Q.measurements.finished(u.height, seam) - u.box.h;
       if (dw < -NEAR || dh < -NEAR) short.push(id);
       else if ((dw > NEAR || dh > NEAR) && pieces.get(id).origin?.kind === 'part') oversize.push(id);
     }

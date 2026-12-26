@@ -21,6 +21,7 @@ const CORE = [
   'js/geometry.js',
   'js/samples.js',
   'js/sample-quilt-files.js',
+  'js/measurements.js',
   'js/cut-measures.js',
   'js/cut-triangles.js',
   'js/cut-templates.js',

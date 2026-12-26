@@ -6,9 +6,7 @@
   const { html } = Q.markup;
   const F = Q.cutPlan.formatTarget;
   const edges = ['left', 'right', 'top', 'bottom'];
-  const size = (width, height, seam) => ({
-    width, height, unfinishedWidth: width + 2 * seam, unfinishedHeight: height + 2 * seam,
-  });
+  const { size } = Q.measurements;
 
   // A linked definition can have holes or overlapping patches. Check each
   // design once in its own frame, before treating its copies as rectangles.

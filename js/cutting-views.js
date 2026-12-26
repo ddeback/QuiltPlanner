@@ -59,7 +59,7 @@
   const targetSizes = (lengths) => lengths.map(Q.cutPlan.formatTarget).join(' × ');
   const trimInstruction = (r) => 'trim to ' + targetSizes(r.trimTo) + ' before sewing';
 
-  const asCutFinish = (r, seam) => sizes([r.cutW, r.cutH].slice(0, r.finished.length).map((v) => v - 2 * seam));
+  const asCutFinish = (r, seam) => sizes([r.cutW, r.cutH].slice(0, r.finished.length).map((v) => Q.measurements.finished(v, seam)));
 
   function cutText(row, settings) {
     const r = row.recipe;

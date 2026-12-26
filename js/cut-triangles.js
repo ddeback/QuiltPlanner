@@ -61,10 +61,10 @@
   const squareOf = (side) => [side, side];
   // A set's finished sides: one for a square, both for a rectangle.
   const sidesOf = (finished) => (finished.length === 1 ? squareOf(finished[0]) : finished);
-  const finishedPlusSeams = ({ finished, seam }) => squareOf(finished[0] + 2 * seam);
-  const rectanglePlusSeams = ({ finished, seam }) => sidesOf(finished).map((side) => side + 2 * seam);
+  const finishedPlusSeams = ({ finished, seam }) => squareOf(Q.measurements.unfinished(finished[0], seam));
+  const rectanglePlusSeams = ({ finished, seam }) => sidesOf(finished).map((side) => Q.measurements.unfinished(side, seam));
   // Halfway across the trimmed width: where an hourglass's seams cross, and where a goose's point lies.
-  const halfTrimmedWidth = ({ finished, seam }) => (finished[0] + 2 * seam) / 2;
+  const halfTrimmedWidth = ({ finished, seam }) => (Q.measurements.unfinished(finished[0], seam)) / 2;
   // The side of the square cutting first cuts once on the diagonal for triangles whose short sides finish side, before
   // it is rounded: the square that makes two triangle squares, and a goose's side triangles' square.
   const onceCutSide = (side, seam) => squareSide(side, 'once', seam);
@@ -86,7 +86,7 @@
         label: 'Four at a time (bias edges)',
         made: 4, cutAfter: true,
         parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) =>
-          squareOf(Math.SQRT2 * (finished[0] + 2 * seam) + 2 * seam) } },
+          squareOf(Math.SQRT2 * (Q.measurements.unfinished(finished[0], seam)) + 2 * seam) } },
         // Allow another ¼″ beyond the ruler cut for squaring the bias edges.
         trimCut: (exact) => roundUp(exact, EIGHTH_INCH) + 0.25,
         trimTo: finishedPlusSeams, centre: null,
@@ -151,7 +151,7 @@
         made: 1, cutAfter: false,
         parts: {
           goose: { of: 'goose', count: 1, exact: rectanglePlusSeams },
-          side: { of: 'side', count: 2, exact: ({ finished, seam }) => squareOf(finished[1] + 2 * seam) },
+          side: { of: 'side', count: 2, exact: ({ finished, seam }) => squareOf(Q.measurements.unfinished(finished[1], seam)) },
         },
         trimTo: null, centre: null,
       },
@@ -167,7 +167,7 @@
             of: 'base', count: 1, gathered: true, exact: rectanglePlusSeams,
             corners: (tally) => ({ count: tally.cutArgs.corners, leg: tally.cutArgs.leg, fabricId: tally.parts.corner.fabricId }),
           },
-          corner: { of: 'corner', count: 'corners', onBases: true, exact: ({ leg, seam }) => squareOf(leg + 2 * seam), finished: ({ leg }) => [leg] },
+          corner: { of: 'corner', count: 'corners', onBases: true, exact: ({ leg, seam }) => squareOf(Q.measurements.unfinished(leg, seam)), finished: ({ leg }) => [leg] },
         },
         trimTo: null, centre: null,
       },

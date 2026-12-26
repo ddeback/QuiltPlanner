@@ -8,6 +8,7 @@ const groups = [
     'geometry',
     'samples',
     'sample-quilt-files',
+    'measurements',
     'cut-measures',
     'cut-triangles',
     'cut-templates',

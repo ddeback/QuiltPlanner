@@ -2,11 +2,7 @@
 (function (Q) {
   'use strict';
 
-  const EPS = 1e-6;
-  // The ruler's smallest mark: cut sizes round up to it.
-  const EIGHTH_INCH = 0.125;
-  // How far a measurement may sit from the nearest eighth and still be read as that eighth.
-  const SNAP_REACH = 0.005;
+  const { EPS, EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize } = Q.measurements;
   // Two lengths this close are the same length.
   const SAME_LENGTH = 0.001;
   // Two measured sides of an outline this close are the same side.
@@ -15,22 +11,6 @@
   const ANGLE_SLACK = 0.5;
   // Maximum perpendicular vertex drift (in inches) allowed when snapping an off-angle outline edge onto a rotary cut.
   const MAX_ANGLE_DRIFT = 0.015;
-
-  // Adding 0 turns -0 into 0, so a negative rounding never prints as "-0".
-  const roundUp = (x, step) => Math.ceil(x / step - EPS) * step + 0;
-
-  // Whether x lands on a whole number of steps.
-  const isMultiple = (x, step) => Math.abs(x / step - Math.round(x / step)) <= EPS;
-
-  function snapEighth(x) {
-    let m = Math.round(x * 8) / 8;
-    if (m === 0) m = x < 0 ? -EIGHTH_INCH : EIGHTH_INCH;
-    return Math.abs(x - m) <= SNAP_REACH + 1e-9 ? m : x;
-  }
-
-  // Cut size: the finished side read to the ruler, plus the seam allowance on both sides, rounded up to the next ⅛″.
-  // Rectangles and the border dialog's line both use it, so the dialog cannot announce a cut the guide does not list.
-  const cutSize = (finished, seam) => roundUp(snapEighth(finished) + 2 * seam, EIGHTH_INCH);
 
   const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= SAME_LENGTH;
 

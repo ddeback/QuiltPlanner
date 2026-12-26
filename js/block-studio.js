@@ -47,7 +47,7 @@
         $('scale').textContent = 'Choose a size that divides into eighths of an inch.';
         return message('Check the finished side and unit count.', true);
       }
-      $('scale').textContent = F(side / across) + ' units · ' + F(side / across + 2 * seam) + ' before joining with ' + F(seam) + ' seams.';
+      $('scale').textContent = F(side / across) + ' units · ' + F(Q.measurements.unfinished(side / across, seam)) + ' before joining with ' + F(seam) + ' seams.';
       try {
         const preview = Q.blockDraft.entry(draft());
         const buttons = cells.map((u, i) => {
@@ -63,7 +63,7 @@
           return message('Keep the original size to update linked copies, or save a variation.', true);
         save.disabled = false;
         message(action() ? 'This changes ' + Q.editCore.countText(source.copies.targets.length, 'linked block') + ' in this quilt.' :
-          F(side) + ' finished · ' + F(side + 2 * seam) + ' unfinished · ' + Q.editCore.countText(preview.clipboard.pieces.length, 'piece'));
+          F(side) + ' finished · ' + F(Q.measurements.unfinished(side, seam)) + ' unfinished · ' + Q.editCore.countText(preview.clipboard.pieces.length, 'piece'));
       } catch (err) { message(err.message, true); }
     }
     function resize(n) {

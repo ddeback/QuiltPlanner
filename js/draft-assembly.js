@@ -48,7 +48,7 @@
     const way = hst && Q.cutPlan.sewingOptions('triangleSquares').find((o) => o.value === hst.sewn.way);
     const batches = [way && 'half-square triangles ' + way.label.toLowerCase(), qst && 'hourglasses two at a time'].filter(Boolean);
     const pieced = hst || qst;
-    const raw = pieced ? pieced.sewn.trimTo[0] : size / across + 2 * seam;
+    const raw = pieced ? pieced.sewn.trimTo[0] : Q.measurements.unfinished(size / across, seam);
     const check = pieced?.sewn.trimmed ? 'Trim each unit to' : 'Check each unit measures';
     return html`<p>For each block, set aside ${Q.cuttingSvg.andList(units)}.
       ${batches.length > 0 && html`Follow <strong>Sew first</strong> to make ${Q.cuttingSvg.andList(batches)}.`}
@@ -77,9 +77,9 @@
       ${mirrored && html`<p>For mirrored copies, reflect the entire chart, including each diagonal, as shown in the quilt rows. Turn the block after piecing.</p>`}
       <p>${fabrics.map(fabricWords).join(' · ')}</p>
       <ol class="as-unit-rows${across > 6 && ' as-unit-wide'}" style="--units:${across}">${rows}</ol>
-      <p>Check each row at ${F(size + 2 * seam)} × ${F(size / across + 2 * seam)} unfinished.
+      <p>Check each row at ${F(Q.measurements.unfinished(size, seam))} × ${F(Q.measurements.unfinished(size / across, seam))} unfinished.
         Nest the opposing seams, pin and sew the rows from top to bottom. Press the row seams open.
-        Check for <strong>${F(size + 2 * seam)} square unfinished</strong>.</p>
+        Check for <strong>${F(Q.measurements.unfinished(size, seam))} square unfinished</strong>.</p>
     </section>`;
   }
 

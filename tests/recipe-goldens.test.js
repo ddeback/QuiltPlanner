@@ -3,6 +3,20 @@
   'use strict';
 
   const CP = Q.cutPlan;
+
+  test('measurements: preserve exact border widths through the ruler and the two raw edges', () => {
+    const m = Q.measurements;
+    assert.equal(m.scaledSide(2.005, 1, false), 2);
+    for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+      const width = m.scaledSide(2.005, 1, true);
+      const { cutW, exactW, trimTo } = m.rectangle(width, 4, seam, false);
+      assert.equal(cutW, 2.125 + 2 * seam);
+      assert.equal(exactW, 2.005 + 2 * seam);
+      assert.deepEqual(trimTo, [exactW, 4 + 2 * seam]);
+      assert.near(20 * m.finished(trimTo[0], seam), 40.1);
+      assert.equal(m.size(12, 8, seam).unfinishedWidth, 12 + 2 * seam);
+    }
+  });
   const pair = [['cream', 'navy']];
 
   // Three copies need two sewings of two units each. A quarter-square unit uses two loose triangles per fabric.

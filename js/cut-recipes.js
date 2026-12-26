@@ -17,20 +17,14 @@
   function rectRecipe(shape, a, b, seam, directional = false) {
     const w = directional ? a : Math.max(a, b), h = directional ? b : Math.min(a, b);
     const square = Math.abs(w - h) <= SAME_LENGTH;
-    const exactW = w + 2 * seam, exactH = h + 2 * seam;
-    // The caller has already chosen the finished dimensions. Never snap
-    // them a second time when rounding raw fabric up to the ruler.
-    const cutW = roundUp(exactW, EIGHTH_INCH), cutH = roundUp(exactH, EIGHTH_INCH);
+    const measured = Q.measurements.rectangle(w, h, seam, square);
+    const { cutW, cutH, exactW, exactH } = measured;
     const finished = square ? [Math.max(w, h)] : [w, h];
-    // A patch can need trimming even when triangles interrupt every measurable edge.
-    // Keep the unfinished target with the recipe, in the order the patch is cut.
-    const needsTrim = cutW > exactW + EPS || cutH > exactH + EPS;
     const diag = shape.diagonalJoin === true;
     return {
       kind: 'rect', key: rectangleKey('rect', directional, diag, cutW, cutH, finished),
       shapeType: shape.type, name: square ? 'square' : 'rectangle', finished, measures: [],
-      cutW, cutH, exactW, exactH, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
-      ...(needsTrim ? { trimTo: square ? [Math.max(exactW, exactH)] : [exactW, exactH] } : {}),
+      ...measured, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
       ...(directional ? { directional: true } : {}),
       ...(diag ? { diagonalJoin: true } : {}),
     };
@@ -91,7 +85,7 @@
 
   // side: scaled, not yet read to the ruler; angle: one of the ruler's. The cut both diamond types share.
   function sideDiamondRecipe(shape, side, angle, seam) {
-    const L = snapEighth(side), sin = Math.sin(angle * DEG), exactH = snapEighth(L * sin) + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
+    const L = snapEighth(side), sin = Math.sin(angle * DEG), exactH = Q.measurements.unfinished(snapEighth(L * sin), seam), cutH = roundUp(exactH, EIGHTH_INCH);
     return stripRecipe(shape, {
       key: 'strip|dia|' + cutH + '|' + angle + '|' + L, name: 'diamond', finished: [L], angle,
       cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: (cutH * Math.cos(angle * DEG)) / sin, advance: cutH / sin, chiral: false,
@@ -120,8 +114,8 @@
     if (!angle) return null;
     const rhombus = Math.abs(rawW - slopedSide) <= SAME_SIDE;
     const w = snapEighth(rawW), h = snapEighth(rawH), sin = Math.sin(angle * DEG);
-    const exactH = h + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
-    const exactSpacing = snapEighth(w * sin) + 2 * seam, spacing = roundUp(exactSpacing, EIGHTH_INCH);
+    const exactH = Q.measurements.unfinished(h, seam), cutH = roundUp(exactH, EIGHTH_INCH);
+    const exactSpacing = Q.measurements.unfinished(snapEighth(w * sin), seam), spacing = roundUp(exactSpacing, EIGHTH_INCH);
     return stripRecipe(shape, {
       key: 'strip|par|' + cutH + '|' + spacing + '|' + angle + '|' + w + 'x' + h, name: 'parallelogram', finished: [w, h], angle,
       cutH, exactH, spacing, exactSpacing, lead: (cutH * Math.cos(angle * DEG)) / sin, advance: spacing / sin, chiral: !rhombus,
@@ -168,7 +162,7 @@
     const slantA = dist(at(1), at(2)), slantB = dist(at(3), at(0)), maxSlant = Math.max(slantA, slantB) * scale;
     if (![60, 60, 120, 120].every((want, n) => withinAngleAndDrift(angles[(first + n) % 4], want, maxSlant))) return null;
     if (Math.abs(slantA - slantB) > SAME_SIDE || Math.abs(long - 2 * short) > 2 * SAME_SIDE) return null;
-    const a = scaledSide(short, scale), exactH = snapEighth((a * Math.sqrt(3)) / 2) + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
+    const a = scaledSide(short, scale), exactH = Q.measurements.unfinished(snapEighth((a * Math.sqrt(3)) / 2), seam), cutH = roundUp(exactH, EIGHTH_INCH);
     const exactSpacing = 2 * a + 2 * seam * Math.sqrt(3), spacing = roundUp(exactSpacing, EIGHTH_INCH), lead = cutH / Math.sqrt(3);
     return stripRecipe(shape, {
       key: 'strip|hhex|' + cutH + '|' + spacing + '|' + a, name: 'half hexagon', finished: [a, 2 * a], angle: 60,
@@ -177,7 +171,7 @@
   }
 
   function typedRectangle(shape, params, scale, seam, fixed, printTurn = null) {
-    const side = (length) => fixed ? length * scale : snapEighth(length * scale);
+    const side = (length) => Q.measurements.scaledSide(length, scale, fixed);
     const w = side(params.size ?? params.w), h = side(params.size ?? params.h);
     const turn = printTurn !== null && printTurn % 2 === 1;
     return rectRecipe(shape, turn ? h : w, turn ? w : h, seam, printTurn !== null);
@@ -206,7 +200,7 @@
   function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
     const directional = printTurn !== null, vertical = directional && printTurn % 2 === 1;
     const inner = snapEighth(params.top * scale), outer = snapEighth(params.bottom * scale), width = snapEighth(params.h * scale);
-    const length = outer + mitredBorderAllowance(seam), height = width + 2 * seam;
+    const length = outer + mitredBorderAllowance(seam), height = Q.measurements.unfinished(width, seam);
     const cutLength = roundUp(length, EIGHTH_INCH), cutHeight = cutSize(width, seam);
     const [exactW, exactH] = vertical ? [height, length] : [length, height];
     const [cutW, cutH] = vertical ? [cutHeight, cutLength] : [cutLength, cutHeight];
