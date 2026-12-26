@@ -59,7 +59,12 @@
         view.innerHTML = Q.layoutDialog.picture(state);
         return set(change);
       }
-      const next = Q.editCore.preview(state, change);
+      const prepared = Q.editCore.prepare(state, change);
+      if (!prepared.ok) {
+        view.innerHTML = Q.layoutDialog.picture(state);
+        return set(prepared);
+      }
+      const next = prepared.project;
       view.innerHTML = compare(next);
       $('counts').textContent = `${change.across} repeats on each end and ${change.down} on each side, plus four corner squares.` +
         (options.style === 'diamond' ? ' Make a test unit and trim evenly around the points.' : '');

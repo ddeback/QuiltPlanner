@@ -74,7 +74,9 @@
         change = edits.checkerboard(state, grid.id, a, b, Q.store.uid);
         line = 'Replace the entire grid with alternating designs.';
       }
-      draw(change?.ok ? Q.editCore.preview(state, change) : state);
+      const prepared = change && Q.editCore.prepare(state, change);
+      draw(prepared?.ok ? prepared.project : state);
+      if (prepared && !prepared.ok) return set(prepared);
       set(change, change?.unchanged ? 'No change yet.' : line);
     }
     function reset() { from = to = null; update(); }

@@ -8,13 +8,11 @@
   const {
     NO_FABRIC_LETTER,
     NO_FABRIC_NAME,
-    EPS,
     UNIT_WORDS,
     fileUnit,
     unitFraction,
     templateSize,
     plural,
-    yards,
     isFlipped,
     letterFor,
     isBindingRow,
@@ -34,8 +32,6 @@
     templatesHtml,
   } = Q.cuttingTemplates;
   const {
-    figure,
-    needed,
     rowText,
     guideHtml,
     pictureHtml,
@@ -45,6 +41,8 @@
     bindingOptions,
     acceptSetting,
   } = Q.cuttingViews;
+
+  const { figure, needed, purchases, buyText, yardsDown } = Q.guideMaterials;
 
   const rowCheck = (kind, level, rows, text) => ({
     kind, level, pieceIds: rows.flatMap((r) => r.pieceIds), fabricIds: [...new Set(rows.map((r) => r.fabricId))], text,
@@ -151,18 +149,6 @@
     return [...groups.slice(0, at), [row], ...groups.slice(at)];
   }
 
-  // For each pack unit a fabric on the page is counted in, in Q.yardage.units' order: the pieces of all those fabrics,
-  // the packs they fill mixed, and the packs when each fabric comes from its own. A fabric that fell back to the yard is in none.
-  function packTotals(fabrics) {
-    return Object.entries(Q.yardage.units).filter(([, precut]) => precut.perPack > 0).flatMap(([unit, precut]) => {
-      const counts = fabrics.filter((f) => f.amount.unit === unit).map((f) => f.amount.value);
-      if (!counts.length) return [];
-      const packsFor = (pieces) => Q.cutPlan.roundUp(pieces / precut.perPack, 1);
-      const pieces = counts.reduce((sum, n) => sum + n, 0);
-      return [{ unit, pieces, perPack: precut.perPack, packs: packsFor(pieces), apart: counts.reduce((sum, n) => sum + packsFor(n), 0) }];
-    });
-  }
-
   // Put each strip's recipients after its source, in cutting order. Resolve every reference
   // against this final order, including rows that both use a saved end and provide another.
   function takersAfterGivers(rows, fabric) {
@@ -227,14 +213,6 @@
     return { ...row, sewn: { ...row.sewn, partners: row.sewn.partners.map(named) } };
   }
 
-  // Both ways of making the quilt must account for stock using their own strips and buying unit.
-  function purchases(planned, settings, quilt) {
-    return Q.yardage.fabricAmounts(planned, settings).map((g) => {
-      const have = onHandOf(quilt, g.fabricId, g.amount.unit);
-      return { ...g, have, buy: buyText(g.amount, have, g.rows, settings) };
-    });
-  }
-
   function build(state) {
     const settings = Q.cutPlan.settings(state.quilt);
     const choice = Q.cutPlan.sewingOf(state.quilt);
@@ -283,14 +261,9 @@
         warn: warned.has(g.fabricId),
       };
     });
-    const finishingNote = settings.copies > 1
-      ? 'Backing, binding and batting are left out: the guide can\'t tell how the ' + settings.copies + ' copies will be set together.'
-      : '';
-    // The fabric whose section holds the binding row: the supplies table's Binding line reads this, never the saved choice.
-    const bound = fabrics.find((f) => f.rows.some(isBindingRow));
     return {
-      settings, fabrics, bindingFabricId: bound ? bound.fabricId : null, packs: packTotals(fabrics),
-      finishing: Q.yardage.finishing(state, settings, measured), finishingNote, checks, advisories, ticks: tickTotals(fabrics, state.quilt.cutDone),
+      settings, fabrics, ...Q.guideMaterials.finishing(state, settings, fabrics, measured),
+      checks, advisories, ticks: tickTotals(fabrics, state.quilt.cutDone),
       sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
     };
   }
@@ -437,7 +410,6 @@
   }
 
   // ---------------------------------------------------------------- on hand and to buy
-  const EIGHTH_YARD = 1 / 8;
   // The most a HAVE box takes, and the most fabrics the quilt keeps an amount for (the format's limits).
   const { maxAmount: MAX_ON_HAND_AMOUNT, maxFabrics: MAX_ON_HAND } = Q.cutPlan.onHandRules;
   const ON_HAND_REFUSALS = {
@@ -447,19 +419,6 @@
   };
   const YARDS_WORD = /\s*(?:yards?|yds?)$/i;
   const WHOLE_NUMBER = /^[0-9]+$/;
-
-  // An amount by the yard counts to the ⅛ yd below it, so the HAVE box shows what BUY counts (⅓ yd is ¼ yd).
-  const yardsDown = (x) => Math.floor(x / EIGHTH_YARD + EPS) * EIGHTH_YARD;
-
-  // What the quilt holds on hand of a fabric, in the unit the guide counts it in now, or null: an amount in another unit
-  // does not count. quilt.onHand is as Q.store's repair leaves it, or missing.
-  function onHandOf(quilt, fabricId, unit) {
-    const onHand = quilt.onHand;
-    if (fabricId === null || !onHand || !Object.prototype.hasOwnProperty.call(onHand, fabricId)) return null;
-    const entry = onHand[fabricId];
-    if (entry.unit !== fileUnit(unit)) return null;
-    return unit === 'yd' ? yardsDown(entry.amount) : entry.amount;
-  }
 
   // What a HAVE box holds, text as typed, for a fabric the guide counts in unit: by the yard a number in a form the size
   // boxes read, with or without yd; in pieces a whole number. amount is null for an emptied box.
@@ -502,31 +461,6 @@
     if (!entries.some(([id]) => id === key)) return [...entries, [key, value]];
     return entries.map((entry) => (entry[0] === key ? [key, value] : entry));
   }
-
-
-  // What is left to buy of a fabric whose amount needed is amount, with onHand of it (null: nothing typed), in amount's
-  // unit. For yardage each strip has to fit either the cloth on hand or the new cut. Use the same
-  // purchase for BUY and the shopping list, on screen and on paper. A blank HAVE counts the full amount.
-  function buyText(amount, onHand, rows, settings) {
-    if (onHand === null) return { text: '', toBuy: amount.value };
-    const byYard = amount.unit === 'yd', have = byYard ? yardsDown(onHand) : onHand;
-    const short = byYard ? Q.cutPlan.roundUp(amount.value - have, EIGHTH_YARD) : amount.value - have;
-    if (byYard && have > 0 && short > 0 && rows) {
-      const purchase = Q.yardage.yardPurchase(rows, settings, have, short);
-      return { ...purchase, text: figure(purchase.toBuy, amount) };
-    }
-    if (short > 0) return { text: figure(short, amount), toBuy: short };
-    return { text: enoughText(amount, have - amount.value), toBuy: 0 };
-  }
-
-  // What is left over is named once it is ⅛ yd or one piece; "spare" stays the triangles' word.
-  function enoughText(amount, left) {
-    if (amount.atLeast) return 'may be enough: the amount needed is a minimum';
-    const leftOver = amount.unit === 'yd' ? yardsDown(left) : left;
-    if (leftOver <= 0) return 'enough';
-    return 'enough, ' + (amount.unit === 'yd' ? yards(leftOver) : leftOver) + ' left over';
-  }
-
 
   // The amounts alone, without the checks, so the inspector stays quick on big quilts. Keyed by fabric id, '' for none.
   function neededTextByFabric(state) {

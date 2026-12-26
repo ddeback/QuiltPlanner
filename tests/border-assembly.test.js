@@ -30,6 +30,52 @@
     }
   });
 
+  test.each('resized pieced borders keep the exact repeat before rounding the cut', [
+    { label: 'piano keys', style: 'keys', seam: 0.25, count: 80 },
+    { label: 'directional keys', style: 'keys', seam: 0.375, count: 80, directional: true },
+    { label: 'checkerboard', style: 'checkerboard', seam: 0.125, count: 160 },
+  ], ({ style, seam, count, directional }) => {
+    const base = pieced(sampler(), { style });
+    const s = Q.editCore.preview(base, Q.resizeDesign.resize(base, 48.12));
+    s.quilt = { ...s.quilt, seamAllowance: seam };
+    if (directional) s.fabrics = s.fabrics.map((f) => ({ ...f, directional: true }));
+    const guide = Q.cuttingPage.build(s), sizing = Q.edgeFit.sizing(guide.checks);
+    const ids = new Set(Q.layout.borderSlots(s.layout).filter((slot) => slot.side).map((slot) => slot.id));
+    assert.equal(ids.size, count);
+    const rawKey = 2.005 + 2 * seam;
+    for (const row of guide.fabrics.flatMap((f) => f.rows)) {
+      if (!row.pieceIds.some((id) => ids.has(id))) continue;
+      const r = row.recipe;
+      assert.near(Math.min(r.exactW, r.exactH), rawKey);
+      assert.equal(Math.min(r.cutW, r.cutH), 2.125 + 2 * seam);
+      const text = Q.cuttingViews.rowText(row, guide.settings, sizing).main;
+      assert.ok(text.includes(Q.cutPlan.formatTarget(rawKey)), text);
+      for (const id of row.pieceIds) ids.delete(id);
+    }
+    assert.equal(ids.size, 0);
+    const sewn = 20 * rawKey - 19 * 2 * seam;
+    assert.near(sewn, 40.1 + 2 * seam);
+    assert.ok(sizing.text.includes(Q.cutPlan.formatTarget(sewn)), sizing.text);
+    assert.ok(Q.assemblyPlan.html(s, guide).includes(Q.cutPlan.formatTarget(rawKey)));
+  });
+
+  test('sawtooth repeats just over a ruler mark need extra cloth even in sew-first mode', () => {
+    const base = pieced(sampler());
+    const s = Q.editCore.preview(base, Q.resizeDesign.resize(base, 48.048));
+    s.quilt = { ...s.quilt, sewing: { triangles: 'sew' } };
+    const guide = Q.cuttingPage.build(s);
+    const ids = new Set(Q.layout.borderSlots(s.layout).filter((slot) => slot.side).map((slot) => slot.id));
+    assert.equal(ids.size, 80);
+    for (const row of guide.fabrics.flatMap((f) => f.rows)) {
+      if (!row.pieceIds.some((id) => ids.has(id))) continue;
+      assert.near(row.recipe.finished[0], 4.004);
+      assert.equal(row.recipe.cutW, 5);
+      assert.ok(row.recipe.trim);
+      for (const id of row.pieceIds) ids.delete(id);
+    }
+    assert.equal(ids.size, 0);
+  });
+
   test.each('sawtooth border: replace the 48″ sampler strips and reconcile shared cuts', [
     { label: 'cut squares', triangles: 'cut', seam: 0.25, square: 4.875, navy: 39.375, cream: 51.75 },
     { label: 'sew and trim', triangles: 'sewAndTrim', seam: 0.375, square: 5.5, navy: 47.75, cream: 63.5 },

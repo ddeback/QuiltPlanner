@@ -12,7 +12,7 @@
   // from the cut or trim target, oriented as placed, regardless of strip direction.
   function unitsOf(state, settings, cut, pieces) {
     const shapes = new Map(state.shapes.map((shape) => [shape.id, shape]));
-    const units = [];
+    const units = [], slots = Q.layout.slotsByPiece(state);
     function add(ids, width, height) {
       const outlines = ids.map((id) => {
         const piece = pieces.get(id);
@@ -23,9 +23,9 @@
       // A rotated diamond or a partly filled box has no such straight seam.
       if (box.w <= NEAR || box.h <= NEAR || Math.abs(area - box.w * box.h) > NEAR * (box.w + box.h)) return;
       if ((box.w > box.h) !== (width > height)) [width, height] = [height, width];
-      const origin = pieces.get(ids[0]).origin;
-      const sash = ids.length === 1 && origin && origin.kind === 'strip';
-      units.push({ box, ids, width, height, sash });
+      const slot = slots.get(ids[0]);
+      const sash = ids.length === 1 && slot?.kind === 'strip';
+      units.push({ box, ids, width, height, sash, slot });
     }
     for (const { recipe, pieceIds } of cut.rows) {
       if (recipe.kind !== 'rect' || recipe.mitredBorder || recipe.sewn) continue;
@@ -204,10 +204,9 @@
 
   function sizeDrift(state, units, pieces, seam) {
     const borders = state.layout?.borders || [];
-    const left = borders.reduce((sum, b) => sum + b.width, 0);
-    const top = borders.reduce((sum, b) => sum + (b.endWidth ?? b.width), 0);
+    const left = Q.layout.toQuilt(borders, 0), top = Q.layout.toQuilt(borders, 0, 'y');
     const { width, height } = state.layout?.centre || state.quilt;
-    const centre = borders.length ? units.filter((u) => pieces.get(u.ids[0]).origin?.kind !== 'border') : units;
+    const centre = borders.length ? units.filter((u) => u.slot?.kind !== 'border') : units;
     const row = outsideRun(centre, true, top, false, left, width, seam) ||
       outsideRun(centre, true, top + height, true, left, width, seam);
     const column = outsideRun(centre, false, left, false, top, height, seam) ||
@@ -235,11 +234,9 @@
   function borderDrift(units, pieces, seam) {
     const runs = new Map();
     for (const unit of units) {
-      const origin = pieces.get(unit.ids[0]).origin;
-      if (origin?.kind !== 'border') continue;
-      const side = /^(top|bottom|left|right):/.exec(origin.slot)?.[1];
-      if (!side) continue;
-      const key = origin.node + ':' + side;
+      const { slot } = unit;
+      if (slot?.kind !== 'border' || !slot.role || !slot.side) continue;
+      const { side } = slot, key = slot.border + ':' + side;
       if (!runs.has(key)) runs.set(key, { side, items: [] });
       runs.get(key).items.push(unit);
     }
@@ -256,10 +253,12 @@
     if (!issues.length) return null;
     const pieceIds = [...new Set(issues.flatMap((r) => r.edges.flatMap((e) => e.unit.ids)))];
     const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
-    const { side, sewn, target } = issues[0];
+    const short = issues.find((run) => run.sewn < run.target);
+    const { side, sewn, target } = short || issues[0];
     const text = 'Before trimming, the ' + side + ' border run measures ' + exact(sewn) +
-      ' unfinished between the corners. The target is ' + exact(target) +
-      '. Trim each patch to the cutting list target before joining the border.';
+      ' unfinished between the corners. The target is ' + exact(target) + (short
+        ? '. These cuts are too short. Resize the border to a ruler-friendly repeat before cutting.'
+        : '. Trim each patch to the cutting list target before joining the border.');
     return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
   }
 

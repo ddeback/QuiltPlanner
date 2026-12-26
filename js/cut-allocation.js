@@ -16,21 +16,14 @@
   function patternUses(layout) {
     if (!layout?.borders.some((b) => b.pattern)) return null;
     if (byLayout.has(layout)) return byLayout.get(layout);
-    const result = new Map();
-    let inner = layout.centre;
-    layout.borders.forEach((border, i) => {
-      if (border.pattern) {
-        const roles = { primary: 'main', secondary: 'contrast', corner: 'corner squares' };
-        const groups = new Map(Object.entries(roles).map(([role, label]) => [role, {
-          kind: 'border', number: i + 1, role, label, name: 'border ' + (i + 1) + ' ' + label,
-        }]));
-        for (const [key, { role }] of Q.borderPattern.entries(inner.width, inner.height, border.width, border.pattern)) {
-          const entry = border.own[key];
-          if (entry) result.set(entry.id, groups.get(role));
-        }
-      }
-      inner = Q.layout.quiltSize({ centre: inner, borders: [border] });
-    });
+    const result = new Map(), groups = new Map();
+    const labels = { primary: 'main', secondary: 'contrast', corner: 'corner squares' };
+    for (const { border, role, id } of Q.layout.borderSlots(layout)) {
+      if (!layout.borders[border].pattern) continue;
+      const number = border + 1, label = labels[role], name = 'border ' + number + ' ' + label;
+      if (!groups.has(name)) groups.set(name, { kind: 'border', number, role, label, name });
+      result.set(id, groups.get(name));
+    }
     byLayout.set(layout, result);
     return result;
   }
@@ -42,15 +35,17 @@
       blocks.set(blockId, { kind: 'block', blockId, name });
     }
     const byPiece = new Map(patternUses(state.layout));
+    const slots = Q.layout.slotsByPiece(state);
     for (const piece of state.pieces) {
       if (byPiece.has(piece.id)) continue;
-      const link = piece.block && blocks.get(piece.block.id);
+      const slot = slots.get(piece.id);
+      const link = blocks.get(slot?.blockId ?? piece.block?.id);
       if (link) {
         byPiece.set(piece.id, link);
         continue;
       }
-      const kind = piece.origin?.kind || 'loose';
-      const border = kind === 'border' ? Q.layout.borderIndexOf(piece.origin.node) : -1;
+      const kind = slot?.kind || piece.origin?.kind || 'loose';
+      const border = slot?.border ?? -1;
       const name = border >= 0 ? 'border ' + (border + 1) : uses[kind] || uses.loose;
       if (!other.has(name)) other.set(name, { kind, name });
       byPiece.set(piece.id, other.get(name));
@@ -93,11 +88,17 @@
   const edgePairs = [['left', 'right'], ['top', 'bottom']];
   function borderUses(row, state) {
     if (!state.layout?.borders.length || row.recipe?.kind !== 'rect') return [];
-    const uses = [];
+    const uses = [], slots = Q.layout.slotsByPiece(state);
+    const sides = new Map();
+    for (const id of row.pieceIds) {
+      const slot = slots.get(id);
+      if (slot?.kind !== 'border' || state.layout.borders[slot.border].pattern) continue;
+      if (!sides.has(slot.border)) sides.set(slot.border, new Set());
+      sides.get(slot.border).add(slot.side);
+    }
     state.layout.borders.forEach((layer, index) => {
-      if (layer.pattern) return;
-      const matches = (side) => row.pieceIds.includes(layer.own[side].id);
-      const [uprights, crosswise] = edgePairs.map((pair) => pair.filter(matches));
+      if (!sides.has(index)) return;
+      const [uprights, crosswise] = edgePairs.map((pair) => pair.filter((side) => sides.get(index).has(side)));
       const count = uprights.length + crosswise.length;
       if (!count) return;
       const position = layer.mitred ? Q.cuttingSvg.andList([...uprights, ...crosswise]) + ' · mitred corners'
@@ -133,7 +134,7 @@
   function borderCuts(layout, guide) {
     const cuts = new Map();
     if (!guide || !layout.borders.length) return cuts;
-    const ids = new Set(layout.borders.flatMap((layer) => Object.values(layer.own).map((entry) => entry.id)));
+    const ids = new Set(Q.layout.borderSlots(layout).map((slot) => slot.id));
     for (const fabric of guide.fabrics) {
       fabric.rows.forEach((row, index) => {
         if (!row.pieceIds.length) return;

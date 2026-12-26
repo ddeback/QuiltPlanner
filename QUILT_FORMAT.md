@@ -444,9 +444,7 @@ Sashing on a grid with a feature block uses cornerstones. Omit the strips and co
 
 | Field | Type | Notes |
 |---|---|---|
-| `width` | `number` (`>= 0.00005`, `<= 1000`) | The strips' width, in inches. A pieced layer uses `sawtooth`, `geese`, `checkerboard`, `keys` or `diamond`, with direction `clockwise` or `counterclockwise`. Both inside lengths must hold a whole number of repeats. Corner squares use keys `topLeft`, `topRight`, `bottomLeft` and `bottomRight`. The other keys have the form `side:unit:part` with zero-based indexes. Each patch has its own id and can override the layer fabric. Older readers cannot reproduce these borders. Open, cut and save these designs using this version or newer.
-
-The dialogs take `½″`–`24″`; a stored width may be any width that [can be cut](#coordinates-units-and-transforms) up to `1000`, because Resize scales it. |
+| `width` | `number` (`>= 0.00005`, `<= 1000`) | Finished strip width in inches. The dialogs accept `½″`–`24″`. Resize can produce any width that [can be cut](#coordinates-units-and-transforms) up to `1000″`. |
 | `fabric` | `Identifier \| null` | The strips' fabric. |
 | `cornerstones` | `boolean` | Whether a square lies where two strips cross. |
 | `cornerFabric` | `Identifier \| null` | The cornerstones' fabric. |
@@ -482,6 +480,8 @@ Each centre is rounded to `0.0001″`. There are `2 × (across − 1) + 2 × (do
 | `diagonalJoin` | `boolean` (optional) | When `true`, strips longer than usable fabric width are joined with 45° diagonal seams (losing one cut strip width per join) instead of straight 90° seams; omitted when `false`. |
 | `pattern` | optional object | A pieced border stores a `style` and a `direction`. Omit `endWidth`, `mitred` and `diagonalJoin` for these layers. |
 | `own` | object | Plain borders have exactly four entries, one per strip: `left`, `right`, `top`, `bottom` (see [Laid pieces and slots](#laid-pieces-and-slots)). |
+
+A pieced layer uses `sawtooth`, `geese`, `checkerboard`, `keys` or `diamond`, with direction `clockwise` or `counterclockwise`. Both inside lengths must hold a whole number of repeats. Corner squares use keys `topLeft`, `topRight`, `bottomLeft` and `bottomRight`. The other keys have the form `side:unit:part` with zero-based indexes. Each patch has its own id and can override the layer fabric. Older readers cannot reproduce these borders. Open, cut and save these designs using this version or newer.
 
 The dialogs take `½″`–`24″` for each width. Resize can scale either outside this range. Both strip pairs must leave room for the centre within the quilt's `1000″` limit on each side.
 

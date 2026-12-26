@@ -3,24 +3,20 @@
 (function (Q) {
   'use strict';
 
-  const EPS = 1e-6;
-  // The ruler's smallest mark: cut sizes round up to it.
-  const EIGHTH_INCH = 0.125;
-  // How far a measurement may sit from the nearest eighth and still be read as that eighth.
-  const SNAP_REACH = 0.005;
-  // Two lengths this close are the same length.
-  const SAME_LENGTH = 0.001;
-  // Two measured sides of an outline this close are the same side.
-  const SAME_SIDE = 0.002;
-  // Degrees an outline's angle may sit off a right angle or a ruler angle, bounded by MAX_ANGLE_DRIFT physical skew.
-  const ANGLE_SLACK = 0.5;
-  // Maximum perpendicular vertex drift (in inches) allowed when snapping an off-angle outline edge onto a rotary cut.
-  const MAX_ANGLE_DRIFT = 0.015;
+  const { dist, cross, dot } = Q.geo;
+  const {
+    EPS, EIGHTH_INCH, SAME_LENGTH, ANGLE_SLACK, MAX_ANGLE_DRIFT, ODD_MARGIN,
+    roundUp, isMultiple, snapEighth, cutSize, overCut, cleanOutline, withinAngleAndDrift,
+    flipSign, isFlipped, fillRotationFor,
+  } = Q.cutMeasures;
+  const { SEWN_WAYS, sewnCut } = Q.cutTriangles;
+  const { templateWire, templateLines } = Q.cutTemplates;
+  const { recipeFor, directionalRecipeFor, outlineInPrint, MITRE_EXTRA, mitredBorderAllowance } = Q.cutRecipes;
+
   const EIGHTHS = ['', '⅛', '¼', '⅜', '½', '⅝', '¾', '⅞'];
 
-  const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  const oneOf = (v, allowed, def) => (isNumber(v) && allowed.includes(v) ? v : def);
+  const oneOf = (v, allowed, def) => (Number.isFinite(v) && allowed.includes(v) ? v : def);
 
   // The one table of cutting settings, in the guide's order: each quilt field, its name in settings(), its
   // default and the values it may hold. settings repairs file values into the range; the guide's setting boxes
@@ -41,7 +37,7 @@
 
   function repairedSetting(f, v) {
     if (f.choices) return oneOf(v, f.choices, f.default);
-    if (!isNumber(v)) return f.default;
+    if (!Number.isFinite(v)) return f.default;
     return clamp(f.whole ? Math.floor(v) : v, f.min, f.max);
   }
 
@@ -50,25 +46,6 @@
     const q = quilt || {};
     return Object.fromEntries(SETTING_FIELDS.map((f) => [f.key, repairedSetting(f, q[f.field])]));
   }
-
-  // Adding 0 turns -0 into 0, so a negative rounding never prints as "-0".
-  const roundUp = (x, step) => Math.ceil(x / step - EPS) * step + 0;
-
-  // Whether x lands on a whole number of steps.
-  const isMultiple = (x, step) => Math.abs(x / step - Math.round(x / step)) <= EPS;
-
-  function snapEighth(x) {
-    let m = Math.round(x * 8) / 8;
-    if (m === 0) m = x < 0 ? -EIGHTH_INCH : EIGHTH_INCH;
-    return Math.abs(x - m) <= SNAP_REACH + 1e-9 ? m : x;
-  }
-
-  // Shapes store lengths to 4 places: a size worked out from stored lengths is rounded to 4 places to give back the stored size.
-  const round4 = (x) => Math.round(x * 1e4) / 1e4;
-
-  // Cut size: the finished side read to the ruler, plus the seam allowance on both sides, rounded up to the next ⅛″.
-  // Rectangles and the border dialog's line both use it, so the dialog cannot announce a cut the guide does not list.
-  const cutSize = (finished, seam) => roundUp(snapEighth(finished) + 2 * seam, EIGHTH_INCH);
 
   // n eighths as a ruler reading: 31 -> '3⅞', 4 -> '½', 0 -> '0'.
   function eighthsText(n) {
@@ -157,20 +134,6 @@
     return Number.isFinite(value) ? value : null;
   }
 
-  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= SAME_LENGTH;
-
-  function cleanOutline(points) {
-    if (!Array.isArray(points)) return null;
-    const kept = [];
-    for (const p of points) {
-      if (!Array.isArray(p) || !isNumber(p[0]) || !isNumber(p[1])) return null;
-      if (!kept.length || !near(p, kept[kept.length - 1])) kept.push([p[0], p[1]]);
-    }
-    if (kept.length > 1 && near(kept[0], kept[kept.length - 1])) kept.pop();
-    if (kept.length < 3 || Q.geo.polygonArea(kept) < EPS) return null;
-    return kept;
-  }
-
   // Whole cuts of that length side by side across W.
   const fitsAcross = (W, length) => Math.floor(W / length + EPS);
 
@@ -182,384 +145,6 @@
     return fitsAcross(W, lengthAlongStrip);
   }
 
-  // ---------------------------------------------------------------- outline measurements
-  const { dist, cross, dot } = Q.geo;
-  const unit = (x, y) => Q.geo.unit([x, y]);
-
-  // The directions of the edges arriving at and leaving vertex i.
-  function edgesAt(pts, i) {
-    const n = pts.length, prev = pts[(i + n - 1) % n], p = pts[i], next = pts[(i + 1) % n];
-    return [unit(p[0] - prev[0], p[1] - prev[1]), unit(next[0] - p[0], next[1] - p[1])];
-  }
-
-  function turnDegrees(pts, i) {
-    const [d1, d2] = edgesAt(pts, i);
-    return (Math.atan2(cross(d1, d2), dot(d1, d2)) * 180) / Math.PI;
-  }
-
-  // An outline must not come out short: a cut that is bigger than the exact size by more than 1/16″ is called odd.
-  const ODD_MARGIN = 0.0625;
-  const overCut = (cut, exact) => cut - exact > ODD_MARGIN + EPS;
-
-  // ---------------------------------------------------------------- squares and rectangles
-  // a and b are the finished sides, already scaled and snapped.
-  function withinAngleAndDrift(deg, want, span) {
-    const diff = Math.abs(deg - want);
-    if (diff > ANGLE_SLACK + EPS) return false;
-    return !(span > 0) || span * Math.sin((diff * Math.PI) / 180) <= MAX_ANGLE_DRIFT + EPS;
-  }
-
-  function rectRecipe(shape, a, b, seam) {
-    const big = Math.max(a, b), small = Math.min(a, b), square = big - small <= SAME_LENGTH;
-    const exactW = big + 2 * seam, exactH = small + 2 * seam;
-    const cutW = cutSize(big, seam), cutH = cutSize(small, seam);
-    const finished = square ? [big] : [big, small];
-    const diag = shape && shape.diagonalJoin === true;
-    return {
-      kind: 'rect', key: 'rect|' + (diag ? 'diag|' : '') + cutW + '|' + cutH + '|' + finished.join('x'),
-      shapeType: shape.type, name: square ? 'square' : 'rectangle', finished, measures: [],
-      cutW, cutH, exactW, exactH, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
-      ...(diag ? { diagonalJoin: true } : {}),
-    };
-  }
-
-  // Four corners, each within 0.5° and MAX_ANGLE_DRIFT physical skew of a right angle, turning the same way, with opposite sides equal.
-  function drawnRectRecipe(shape, pts, seam) {
-    if (pts.length !== 4) return null;
-    const turns = pts.map((_, i) => turnDegrees(pts, i));
-    const sides = pts.map((p, i) => dist(p, pts[(i + 1) % 4]));
-    if (turns.some((t, i) => Math.sign(t) !== Math.sign(turns[0]) ||
-      !withinAngleAndDrift(Math.abs(t), 90, Math.max(sides[(i + 3) % 4], sides[i])))) return null;
-    if (Math.abs(sides[0] - sides[2]) > SAME_SIDE || Math.abs(sides[1] - sides[3]) > SAME_SIDE) return null;
-    return rectRecipe(shape, snapEighth(sides[0]), snapEighth(sides[1]), seam);
-  }
-
-  // ---------------------------------------------------------------- triangles cut from squares
-
-  // Half-square triangles: a square of side a + (2 + √2)·seam, cut once on the diagonal.
-  // Quarter-square triangles: a square of side c + 2(1 + √2)·seam, cut twice. a and c are snapped finished sizes.
-  const SQUARE_CUTS = {
-    once: { extra: 2 + Math.SQRT2, piecesPerCut: 2 },
-    twice: { extra: 2 * (1 + Math.SQRT2), piecesPerCut: 4 },
-  };
-
-  // A finished size off the ruler (14.1421″ for an on-point setting triangle) has no exact cut, so patterns cut the
-  // square a little large and trim after sewing; ¼″ is the step they use.
-  const TRIM_STEP = 0.25;
-  // The least a square cut large is made bigger than the exact one: under 1⁄16″ is too little to trim, and the guide
-  // would say "cut large and trim" beside a cut equal to the exact size.
-  const LEAST_TRIM = 0.0625;
-  // The least each square sewn first and cut to trim to size (D1-5) has to trim: a rule of its own, since LEAST_TRIM
-  // leaves no extra at all at some seams.
-  const TRIM_MARGIN = 0.125;
-
-  function squareCutRecipe(shape, a, diagonal, seam) {
-    const exact = a + SQUARE_CUTS[diagonal].extra * seam, trim = !isMultiple(a, EIGHTH_INCH);
-    const cut = trim ? roundUp(exact + LEAST_TRIM, TRIM_STEP) : roundUp(exact, EIGHTH_INCH);
-    // Never odd: on the ruler it is cut to the next ⅛″ (3⅞″ for a 3″ triangle), off the ruler it is cut large on purpose and trimmed.
-    return {
-      kind: 'square-cut', key: 'sq|' + diagonal + '|' + cut + '|' + a, shapeType: shape.type, name: 'triangle',
-      finished: [a], measures: [], cutW: cut, cutH: cut, exactW: exact, exactH: exact,
-      piecesPerCut: SQUARE_CUTS[diagonal].piecesPerCut, odd: false, trim, diagonal, chiral: false,
-    };
-  }
-
-  // ---------------------------------------------------------------- angled strips
-  // A strip is cut cutH high; each slice starts lead along the strip and the next one advance further on.
-  // Only the angles a ruler carries are cut this way: within 0.5° of 30°, 45° or 60°, and then exactly that angle.
-  // On a strip recipe angle is the ruler line of the cut, spacing the second ruler measure (a slice width, or the half
-  // hexagon's long side), finished the sizes the row prints.
-  const RULER_ANGLES = [30, 45, 60];
-  const DEG = Math.PI / 180;
-  const rulerAngle = (deg) => RULER_ANGLES.find((a) => Math.abs(deg - a) <= ANGLE_SLACK);
-
-  // extraOnLongEdge: the strip's extra height lies on the long edge only, so the sewn piece stays exact and the cut is
-  // never an odd size; cutLarge says the strip is cut more than 1⁄16″ over, which the guide tells the quilter.
-  // alternates: the pieces lie one way up, then the other, along the strip, so every other cut runs the other way (the
-  // guide's strip picture zigzags them); otherwise the cuts are parallel.
-  function stripRecipe(shape, cut) {
-    const cutW = cut.lead + cut.advance, extraOnLongEdge = !!cut.extraOnLongEdge;
-    return {
-      kind: 'strip', key: cut.key, shapeType: shape.type, name: cut.name, finished: cut.finished, measures: [],
-      cutW, cutH: cut.cutH, exactW: cutW, exactH: cut.exactH, piecesPerCut: 1,
-      odd: !extraOnLongEdge && (overCut(cut.cutH, cut.exactH) || overCut(cut.spacing, cut.exactSpacing)),
-      cutLarge: extraOnLongEdge && overCut(cut.cutH, cut.exactH),
-      lead: cut.lead, advance: cut.advance, spacing: cut.spacing, exactSpacing: cut.exactSpacing, angle: cut.angle, chiral: cut.chiral,
-      alternates: !!cut.alternates,
-    };
-  }
-
-  // a: the snapped side. Triangles alternate point up and point down along the strip.
-  function equilateralRecipe(shape, a, seam) {
-    const exactH = (a * Math.sqrt(3)) / 2 + 3 * seam, cutH = roundUp(exactH, EIGHTH_INCH), step = cutH / Math.sqrt(3);
-    return stripRecipe(shape, {
-      key: 'strip|eq|' + cutH + '|' + a, name: 'triangle', finished: [a], angle: 60,
-      cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: step, advance: step, chiral: false, alternates: true,
-    });
-  }
-
-  // side: scaled, not yet read to the ruler; angle: one of the ruler's. The cut both diamond types share.
-  function sideDiamondRecipe(shape, side, angle, seam) {
-    const L = snapEighth(side), sin = Math.sin(angle * DEG), exactH = snapEighth(L * sin) + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
-    return stripRecipe(shape, {
-      key: 'strip|dia|' + cutH + '|' + angle + '|' + L, name: 'diamond', finished: [L], angle,
-      cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: (cutH * Math.cos(angle * DEG)) / sin, advance: cutH / sin, chiral: false,
-    });
-  }
-
-  // w and h: the diagonals as the shape stores them, not yet scaled. Equal diagonals once scaled make a square on point.
-  // The side is read to 4 places before the scale, as a diamond by side and angle stores it, so the two types of one
-  // size and fabric share a row at every scale.
-  function diamondRecipe(shape, w, h, scale, seam) {
-    const scaledW = w * scale, scaledH = h * scale;
-    if (Math.abs(scaledW - scaledH) <= SAME_LENGTH) {
-      const L = snapEighth(Math.hypot(scaledW, scaledH) / 2);
-      return rectRecipe(shape, L, L, seam);
-    }
-    const angle = rulerAngle((2 * Math.atan(Math.min(scaledW, scaledH) / Math.max(scaledW, scaledH))) / DEG);
-    return angle ? sideDiamondRecipe(shape, round4(Math.hypot(w, h) / 2) * scale, angle, seam) : null;
-  }
-
-  // w, h and slant: scaled, not yet snapped. The angle and the rhombus test use them as they are,
-  // since snapping first would turn a true rhombus such as 2.1213 / 1.5 / 1.5 into a lopsided one.
-  function parallelogramRecipe(shape, rawW, rawH, rawSlant, seam) {
-    const raw = Math.atan2(rawH, rawSlant), angle = rulerAngle(raw / DEG);
-    if (!angle) return null;
-    const rhombus = Math.abs(rawW - rawH / Math.sin(raw)) <= SAME_SIDE;
-    const w = snapEighth(rawW), h = snapEighth(rawH), sin = Math.sin(angle * DEG);
-    const exactH = h + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
-    const exactSpacing = snapEighth(w * sin) + 2 * seam, spacing = roundUp(exactSpacing, EIGHTH_INCH);
-    return stripRecipe(shape, {
-      key: 'strip|par|' + cutH + '|' + spacing + '|' + angle + '|' + w + 'x' + h, name: 'parallelogram', finished: [w, h], angle,
-      cutH, exactH, spacing, exactSpacing, lead: (cutH * Math.cos(angle * DEG)) / sin, advance: spacing / sin, chiral: !rhombus,
-    });
-  }
-
-  // ---------------------------------------------------------------- half diamonds and half hexagons, by outline
-  // They are read from the outline, whatever type drew it. The outline is the shape's clean one, before the piece's
-  // scale: resizing a piece must not turn its strip row into a template row.
-  // The side as the shape stores it (4 places), then scaled and read to the ruler.
-  const scaledSide = (side, scale) => snapEighth(round4(side) * scale);
-  const isAngle = (deg, want) => Math.abs(deg - want) <= ANGLE_SLACK;
-
-  // The inside angle at each corner, or null when the corners do not all turn the same way.
-  function insideAngles(pts) {
-    const turns = pts.map((_, i) => turnDegrees(pts, i));
-    return turns.every((t) => Math.sign(t) === Math.sign(turns[0])) ? turns.map((t) => 180 - Math.abs(t)) : null;
-  }
-
-  // Three corners: two of 30° and one wide corner with equal sides; the side is the equal sides' mean.
-  // Cut from a strip with alternating 30° cuts; the strip's extra height lies on the long edge.
-  function halfDiamondRecipe(shape, clean, scale, seam) {
-    const angles = clean.length === 3 ? insideAngles(clean) : null;
-    if (!angles) return null;
-    const wide = angles.indexOf(Math.max(...angles)), [first, second] = [0, 1, 2].filter((i) => i !== wide);
-    const sideA = dist(clean[wide], clean[first]), sideB = dist(clean[wide], clean[second]);
-    if (!withinAngleAndDrift(angles[first], 30, sideA * scale) || !withinAngleAndDrift(angles[second], 30, sideB * scale)) return null;
-    if (Math.abs(sideA - sideB) > SAME_SIDE) return null;
-    const a = scaledSide((sideA + sideB) / 2, scale), exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
-    return stripRecipe(shape, {
-      key: 'strip|hdia|' + cutH + '|' + a, name: 'half diamond', finished: [a], angle: 30,
-      cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: cutH * Math.sqrt(3), advance: cutH * Math.sqrt(3), chiral: false, alternates: true, extraOnLongEdge: true,
-    });
-  }
-
-  // Four corners: two neighbours of 60° and two of 120°; the slanted sides equal and the side between the 60° corners
-  // twice the side between the 120° corners. The side is the short parallel one.
-  function halfHexagonRecipe(shape, clean, scale, seam) {
-    const angles = clean.length === 4 ? insideAngles(clean) : null;
-    if (!angles) return null;
-    const first = [0, 1, 2, 3].find((i) => [60, 60, 120, 120].every((want, n) => isAngle(angles[(i + n) % 4], want)));
-    if (first === undefined) return null;
-    const at = (n) => clean[(first + n) % 4], long = dist(at(0), at(1)), short = dist(at(2), at(3));
-    const slantA = dist(at(1), at(2)), slantB = dist(at(3), at(0)), maxSlant = Math.max(slantA, slantB) * scale;
-    if (![60, 60, 120, 120].every((want, n) => withinAngleAndDrift(angles[(first + n) % 4], want, maxSlant))) return null;
-    if (Math.abs(slantA - slantB) > SAME_SIDE || Math.abs(long - 2 * short) > 2 * SAME_SIDE) return null;
-    const a = scaledSide(short, scale), exactH = snapEighth((a * Math.sqrt(3)) / 2) + 2 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
-    const exactSpacing = 2 * a + 2 * seam * Math.sqrt(3), spacing = roundUp(exactSpacing, EIGHTH_INCH), lead = cutH / Math.sqrt(3);
-    return stripRecipe(shape, {
-      key: 'strip|hhex|' + cutH + '|' + spacing + '|' + a, name: 'half hexagon', finished: [a, 2 * a], angle: 60,
-      cutH, exactH, spacing, exactSpacing, lead, advance: spacing - lead, chiral: false, alternates: true,
-    });
-  }
-
-  // Shape types with a cut of their own, from the params the shape is drawn with. Null falls through to the outline.
-  const TYPED_RECIPES = {
-    square: (shape, p, scale, seam) => rectRecipe(shape, snapEighth(p.size * scale), snapEighth(p.size * scale), seam),
-    rectangle: (shape, p, scale, seam) => rectRecipe(shape, snapEighth(p.w * scale), snapEighth(p.h * scale), seam),
-    hst: (shape, p, scale, seam) => squareCutRecipe(shape, snapEighth(p.size * scale), 'once', seam),
-    qst: (shape, p, scale, seam) => squareCutRecipe(shape, snapEighth(p.size * scale), 'twice', seam),
-    rightTriangle: (shape, p, scale, seam) =>
-      (Math.abs(p.w * scale - p.h * scale) <= SAME_LENGTH ? squareCutRecipe(shape, snapEighth(p.w * scale), 'once', seam) : null),
-    isoTriangle: (shape, p, scale, seam) =>
-      (Math.abs(p.w * scale - 2 * p.h * scale) <= SAME_LENGTH ? squareCutRecipe(shape, snapEighth(p.w * scale), 'twice', seam) : null),
-    equilateral: (shape, p, scale, seam) => equilateralRecipe(shape, snapEighth(p.size * scale), seam),
-    diamond: (shape, p, scale, seam) => diamondRecipe(shape, p.w, p.h, scale, seam),
-    angleDiamond: (shape, p, scale, seam) => sideDiamondRecipe(shape, p.side * scale, p.angle, seam),
-    parallelogram: (shape, p, scale, seam) => parallelogramRecipe(shape, p.w * scale, p.h * scale, p.slant * scale, seam),
-  };
-
-  // ---------------------------------------------------------------- templates
-  // A template's exact arcs, in the same frame as its polygon. Passing a directional
-  // fabric puts the print upright. Otherwise the template can turn with the patch.
-  function templateWire(piece, shape, fabric = null) {
-    const wire = Q.geo.shapeBulgeWire(shape);
-    if (!wire) return null;
-    const scale = Q.geo.pieceScale(piece);
-    if (!fabric) return Q.geo.transformBulgeWire(wire, Q.M.scale(isFlipped(piece) ? -scale : scale, scale));
-    const b = Q.geo.shapeBounds(shape), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
-    const matrix = Q.M.chain(Q.M.rotate(-fillRotationFor(piece, fabric)),
-      Q.M.scale(flipSign(piece.flipX) * scale, flipSign(piece.flipY) * scale), Q.M.translate(-cx, -cy));
-    return Q.geo.transformBulgeWire(wire, matrix);
-  }
-
-  // Sizing and printing must use the same cutting line. Keep the polygon as a
-  // fallback for a curve whose offset cannot be constructed and for overlap checks.
-  function templateLines(outline, seam, sewWire) {
-    const cutting = Q.geo.offsetOutline(outline, seam);
-    const cutBulge = sewWire && cutting ? Q.geo.offsetBulgeWire(sewWire, seam) : null;
-    const box = cutBulge ? Q.geo.bulgeWireBounds(cutBulge.wire) : Q.geo.bounds(cutting ? cutting.points : outline);
-    return { cutting, cutBulge, box };
-  }
-
-  function patchSize(pts, seam, wire) {
-    const { cutting, cutBulge, box } = templateLines(pts, seam, wire);
-    // Where the seam overlaps itself, allow for the furthest a mitred point can reach.
-    const grown = cutting ? 0 : 2 * Q.geo.OFFSET_MITRE_LIMIT * seam;
-    // A true arc can extend just past a ruler mark. Never snap that overhang away.
-    const measure = (side) => cutBulge ? side : snapEighth(side + grown);
-    return { w: measure(box.w), h: measure(box.h) };
-  }
-
-  // Each vertex as [length of the edge leaving it, turn there in degrees], walked anticlockwise.
-  function outlineWalk(pts) {
-    const ccw = Q.geo.signedArea(pts) > 0 ? pts : pts.slice().reverse();
-    return ccw.map((p, i) => [dist(p, ccw[(i + 1) % ccw.length]), turnDegrees(ccw, i)]);
-  }
-
-  // Adding 0 keeps -0 from printing as "-0.000".
-  const fixed = (v, digits) => (Math.round(v * 10 ** digits) / 10 ** digits + 0).toFixed(digits);
-
-  function smallestRotation(walk) {
-    const items = walk.map(([len, turn]) => fixed(len, 3) + ',' + fixed(turn, 2));
-    let best = null;
-    for (let i = 0; i < items.length; i++) {
-      const s = items.slice(i).concat(items.slice(0, i)).join(';');
-      if (best === null || s < best) best = s;
-    }
-    return best;
-  }
-
-  function sameWalkRotated(a, b) {
-    if (a.length !== b.length) return false;
-    const n = a.length;
-    for (let r = 0; r < n; r++) {
-      let ok = true;
-      for (let i = 0; i < n && ok; i++) {
-        const x = a[i], y = b[(i + r) % n];
-        ok = Math.abs(x[0] - y[0]) <= SAME_SIDE && Math.abs(x[1] - y[1]) <= ANGLE_SLACK;
-      }
-      if (ok) return true;
-    }
-    return false;
-  }
-
-  // Some builds clamp a param; the template shows the value the shape is really drawn with.
-  const DRAWN_PARAMS = {
-    drunkardsPath: (p) => ({ ...p, r: Math.min(p.r, p.size) }),
-  };
-
-  function templateMeasures(type, params, scale) {
-    if (!params) return [];
-    const drawn = DRAWN_PARAMS[type] ? DRAWN_PARAMS[type](params) : params;
-    return Q.geo.SHAPE_TYPES[type].params.map((prm) => {
-      if (prm.unit === 'deg') return [prm.label.toLowerCase(), drawn[prm.key], false, 'deg'];
-      return [
-        prm.label.toLowerCase(),
-        prm.integer ? Math.max(3, Math.round(drawn[prm.key])) : snapEighth(drawn[prm.key] * scale),
-        !!prm.integer,
-      ];
-    });
-  }
-
-  // pts: the clean outline, scaled.
-  function templateRecipe(shape, pts, params, scale, seam) {
-    const b = Q.geo.bounds(pts), patch = patchSize(pts, seam, templateWire({ scale }, shape));
-    const exactW = Math.max(patch.w, patch.h), exactH = Math.min(patch.w, patch.h);
-    const walk = outlineWalk(pts), mirrorWalk = outlineWalk(pts.map(([x, y]) => [-x, y]));
-    const S = smallestRotation(walk), Sm = smallestRotation(mirrorWalk);
-    const chiral = !sameWalkRotated(walk, mirrorWalk);
-    return {
-      kind: 'template', key: 'tpl|' + (S < Sm ? S : Sm), shapeType: shape.type, name: shape.name,
-      finished: [snapEighth(Math.max(b.w, b.h)), snapEighth(Math.min(b.w, b.h))],
-      measures: templateMeasures(shape.type, params, scale),
-      cutW: roundUp(exactW, EIGHTH_INCH), cutH: roundUp(exactH, EIGHTH_INCH), exactW, exactH, piecesPerCut: 1, odd: false,
-      chiral, ownReversed: chiral && S > Sm,
-    };
-  }
-
-  // ---------------------------------------------------------------- 45° mitred border strips
-  // Rotary cutting allowance for 45° mitred border strips: inner + 2·borderWidth + 3″ (or 2(1 + √2)·seam when wider),
-  // matching the border dialog's +3″ rule while leaving generic library trapezoids on templates.
-  const MITRE_EXTRA = 3;
-
-  function mitredBorderAllowance(seam) {
-    return Math.max(MITRE_EXTRA, 2 * (1 + Math.SQRT2) * seam);
-  }
-
-  function mitredBorderRecipe(shape, params, scale, seam) {
-    const inner = snapEighth(params.top * scale), outer = snapEighth(params.bottom * scale), width = snapEighth(params.h * scale);
-    const exactW = outer + mitredBorderAllowance(seam), exactH = width + 2 * seam;
-    const cutW = roundUp(exactW, EIGHTH_INCH), cutH = cutSize(width, seam);
-    const finished = [outer, width];
-    const diag = shape && shape.diagonalJoin === true;
-    return {
-      kind: 'rect', key: 'mitre|' + (diag ? 'diag|' : '') + cutW + '|' + cutH + '|' + finished.join('x'),
-      shapeType: shape.type, name: 'mitred border strip', mitredBorder: true, innerLength: inner,
-      finished, measures: [], cutW, cutH, exactW, exactH, piecesPerCut: 1,
-      odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
-      ...(diag ? { diagonalJoin: true } : {}),
-    };
-  }
-
-  function directionalMitredBorderRecipe(shape, params, scale, qt, seam) {
-    const base = mitredBorderRecipe(shape, params, scale, seam);
-    const diagTag = base.diagonalJoin ? 'diag|' : '';
-    if (qt % 2 === 0) {
-      return { ...base, key: 'mitre|dir|' + diagTag + base.cutW + '|' + base.cutH + '|' + base.finished.join('x'), directional: true };
-    }
-    const finished = [base.finished[1], base.finished[0]];
-    return {
-      ...base,
-      key: 'mitre|dir|' + diagTag + base.cutH + '|' + base.cutW + '|' + finished.join('x'),
-      finished,
-      cutW: base.cutH,
-      cutH: base.cutW,
-      exactW: base.exactH,
-      exactH: base.exactW,
-      directional: true,
-    };
-  }
-
-  // ---------------------------------------------------------------- recipes and rows
-  function recipeFor(shape, scale, seam) {
-    const clean = cleanOutline(shape.points);
-    if (!clean) return null;
-    // A typed shape's outline is always the one its sizes build (format 2 builds it from them, §7.2), so they are its
-    // measures; a drawn shape has none.
-    const params = Q.geo.shapeParams(shape.type, shape.params);
-    if (shape.mitredBorder === true && shape.type === 'trapezoid' && params) return mitredBorderRecipe(shape, params, scale, seam);
-    const typed = params && TYPED_RECIPES[shape.type];
-    const recipe = typed ? typed(shape, params, scale, seam) : null;
-    if (recipe) return recipe;
-    const pts = clean.map(([x, y]) => [x * scale, y * scale]);
-    return drawnRectRecipe(shape, pts, seam) || halfDiamondRecipe(shape, clean, scale, seam) || halfHexagonRecipe(shape, clean, scale, seam) ||
-      templateRecipe(shape, pts, params, scale, seam);
-  }
-
-  // The sign of a flip, -1 or 1, by the rule the store cleans a flip with (js/store.js repairPiece): below 0 is -1, else 1.
-  const flipSign = (flip) => (flip < 0 ? -1 : 1);
-  const isFlipped = (piece) => flipSign(piece.flipX) * flipSign(piece.flipY) < 0;
   // Which hand of its cut a piece is: always false for a cut that is its own mirror image. Two pieces of one
   // recipe key with different hands are mirror images of each other.
   const pieceHand = (piece, recipe) => recipe.chiral && (recipe.kind === 'template' && recipe.ownReversed) !== isFlipped(piece);
@@ -576,141 +161,32 @@
     return hand === plain.hand ? { hand, reversed: false, recipe } : { hand, reversed: true, recipe: plain.recipe };
   }
 
-  // ---------------------------------------------------------------- directional recipes
-  const QUARTER_COS_SIN = [[1, 0], [0, -1], [-1, 0], [0, 1]];
-
-  // Which quarter turn (0, 1, 2, 3) deg sits within ANGLE_SLACK of (handling 360° wraparound), else null.
-  function quarterTurn(deg) {
-    const a = Q.geo.normAngle(deg), q = Math.round(a / 90);
-    return Math.abs(a - q * 90) <= ANGLE_SLACK ? q % 4 : null;
-  }
-
-  // Only print (image) fabrics carry visible print placement; solid directional fabrics ignore stale piece.fill.
-  const fillRotationFor = (piece, fabric) =>
-    (fabric && fabric.kind === 'image' && piece.fill && Number.isFinite(piece.fill.rotation) ? Q.geo.normAngle(piece.fill.rotation) : 0);
-
-  // Piece outline transformed into print space (fabric right-side up: +X across WOF, +Y down the bolt).
-  // Inverse of the linear part of Q.geo.fabricMatrix: R(-fillRot) · S(flipX · scale, flipY · scale) · (p - centre).
-  function outlineInPrint(clean, scale, flipX, flipY, fillRot = 0) {
-    const b = Q.geo.bounds(clean), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
-    const a = Q.geo.normAngle(fillRot || 0), q = Math.round(a / 90);
-    let c, s;
-    if (Math.abs(a - q * 90) <= EPS) [c, s] = QUARTER_COS_SIN[q % 4];
-    else { const rad = (-a * Math.PI) / 180; c = Math.cos(rad); s = Math.sin(rad); }
-    return clean.map(([px, py]) => {
-      const sx = (px - cx) * flipX * scale, sy = (py - cy) * flipY * scale;
-      return [c * sx - s * sy, s * sx + c * sy];
-    });
-  }
-
-  function directionalRectRecipe(shape, wPrint, hPrint, seam) {
-    const square = Math.abs(wPrint - hPrint) <= SAME_LENGTH;
-    const exactW = wPrint + 2 * seam, exactH = hPrint + 2 * seam;
-    const cutW = cutSize(wPrint, seam), cutH = cutSize(hPrint, seam);
-    const finished = square ? [Math.max(wPrint, hPrint)] : [wPrint, hPrint];
-    const diag = shape && shape.diagonalJoin === true;
-    return {
-      kind: 'rect', key: 'rect|dir|' + (diag ? 'diag|' : '') + cutW + '|' + cutH + '|' + finished.join('x'),
-      shapeType: shape.type, name: square ? 'square' : 'rectangle', finished, measures: [],
-      cutW, cutH, exactW, exactH, piecesPerCut: 1, odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
-      directional: true,
-      ...(diag ? { diagonalJoin: true } : {}),
-    };
-  }
-
-  function directionalDrawnRectRecipe(shape, ptsInPrint, seam) {
-    if (ptsInPrint.length !== 4) return null;
-    const turns = ptsInPrint.map((_, i) => turnDegrees(ptsInPrint, i));
-    const sides = ptsInPrint.map((p, i) => dist(p, ptsInPrint[(i + 1) % 4]));
-    if (turns.some((t, i) => Math.sign(t) !== Math.sign(turns[0]) ||
-      !withinAngleAndDrift(Math.abs(t), 90, Math.max(sides[(i + 3) % 4], sides[i])))) return null;
-    if (Math.abs(sides[0] - sides[2]) > SAME_SIDE || Math.abs(sides[1] - sides[3]) > SAME_SIDE) return null;
-    const edgeDeg = (Math.atan2(ptsInPrint[1][1] - ptsInPrint[0][1], ptsInPrint[1][0] - ptsInPrint[0][0]) * 180) / Math.PI;
-    const qt = quarterTurn(edgeDeg);
-    if (qt === null) return null;
-    const horizontal = qt % 2 === 0;
-    const wPrint = snapEighth(horizontal ? sides[0] : sides[1]);
-    const hPrint = snapEighth(horizontal ? sides[1] : sides[0]);
-    return directionalRectRecipe(shape, wPrint, hPrint, seam);
-  }
-
-  function printOutlineKey(ptsInPrint) {
-    const b = Q.geo.bounds(ptsInPrint);
-    const ccw = Q.geo.signedArea(ptsInPrint) > 0 ? ptsInPrint : ptsInPrint.slice().reverse();
-    const items = ccw.map(([x, y]) => fixed(x - b.minX, 3) + ',' + fixed(y - b.minY, 3));
-    let best = null;
-    for (let i = 0; i < items.length; i++) {
-      const s = items.slice(i).concat(items.slice(0, i)).join(';');
-      if (best === null || s < best) best = s;
-    }
-    return best;
-  }
-
-  function directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam, wire) {
-    const b = Q.geo.bounds(ptsInPrint), patch = patchSize(ptsInPrint, seam, wire);
-    const exactW = patch.w, exactH = patch.h;
-    return {
-      kind: 'template', key: 'tpl|dir|' + printOutlineKey(ptsInPrint), shapeType: shape.type, name: shape.name,
-      finished: [snapEighth(b.w), snapEighth(b.h)],
-      measures: templateMeasures(shape.type, params, scale),
-      cutW: roundUp(exactW, EIGHTH_INCH), cutH: roundUp(exactH, EIGHTH_INCH), exactW, exactH, piecesPerCut: 1, odd: false,
-      chiral: false, ownReversed: false, directional: true,
-    };
-  }
-
-  function directionalRecipeFor(shape, piece, fabric, seam) {
-    const clean = cleanOutline(shape.points);
-    if (!clean) return null;
-    const scale = Q.geo.pieceScale(piece), fx = flipSign(piece.flipX), fy = flipSign(piece.flipY);
-    const fillRot = fillRotationFor(piece, fabric), qt = quarterTurn(fillRot);
-    const params = Q.geo.shapeParams(shape.type, shape.params);
-    if (shape.mitredBorder === true && shape.type === 'trapezoid' && params && qt !== null) {
-      return directionalMitredBorderRecipe(shape, params, scale, qt, seam);
-    }
-    if (params && (shape.type === 'square' || shape.type === 'rectangle') && qt !== null) {
-      const rawW = shape.type === 'square' ? params.size * scale : params.w * scale;
-      const rawH = shape.type === 'square' ? params.size * scale : params.h * scale;
-      const wPrint = snapEighth(qt % 2 === 1 ? rawH : rawW), hPrint = snapEighth(qt % 2 === 1 ? rawW : rawH);
-      return directionalRectRecipe(shape, wPrint, hPrint, seam);
-    }
-    if (params && shape.type === 'parallelogram' && qt !== null && qt % 2 === 0) {
-      const r = parallelogramRecipe(shape, params.w * scale, params.h * scale, params.slant * scale, seam);
-      if (r) return { ...r, key: 'dir|' + r.key, chiral: true, directional: true };
-    }
-    const ptsInPrint = outlineInPrint(clean, scale, fx, fy, fillRot);
-    return directionalDrawnRectRecipe(shape, ptsInPrint, seam) ||
-      directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam, templateWire(piece, shape, fabric));
-  }
-
   // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
   // only when a piece of it is asked for; the call goes through Q.cutPlan so a test can count it.
   function recipeLookup(state, seam) {
     const shapes = new Map(state.shapes.map((s) => [s.id, s]));
     const recipes = new Map();
-    const hasDirectional = state.fabrics.some((f) => f.directional === true);
-    if (!hasDirectional) {
-      return (piece) => {
-        const shape = shapes.get(piece.shapeId);
-        if (!shape) return null;
-        const scale = Q.geo.pieceScale(piece), memo = piece.shapeId + '|' + scale;
-        if (!recipes.has(memo)) recipes.set(memo, Q.cutPlan.recipeFor(shape, scale, seam));
-        return recipes.get(memo);
-      };
+    const fabrics = new Map(state.fabrics.filter((f) => f.directional).map((f) => [f.id, f]));
+    // A repeated border cannot absorb even a small change to each patch.
+    // Its pieces can share a shape with another part of the quilt, so keep
+    // the precision choice in the recipe cache key, not on the shared shape.
+    const repeats = new Set();
+    for (const border of state.layout?.borders || []) {
+      if (border.pattern) for (const entry of Object.values(border.own)) repeats.add(entry.id);
     }
-    const fabrics = new Map(state.fabrics.map((f) => [f.id, f]));
     return (piece) => {
       const shape = shapes.get(piece.shapeId);
       if (!shape) return null;
-      const scale = Q.geo.pieceScale(piece);
-      const fabric = piece.fabricId !== null && piece.fabricId !== undefined ? fabrics.get(piece.fabricId) : null;
-      if (!fabric || !fabric.directional) {
-        const memo = piece.shapeId + '|' + scale;
-        if (!recipes.has(memo)) recipes.set(memo, Q.cutPlan.recipeFor(shape, scale, seam));
-        return recipes.get(memo);
+      const scale = Q.geo.pieceScale(piece), fabric = fabrics.get(piece.fabricId);
+      const fixed = repeats.has(piece.id);
+      let memo = piece.shapeId + '|' + scale + (fixed ? '|repeat' : '');
+      if (fabric) {
+        const fillRot = Math.round(fillRotationFor(piece, fabric) * 100) / 100;
+        memo = 'dir|' + memo + '|' + fillRot + '|' + flipSign(piece.flipX) + '|' + flipSign(piece.flipY) + '|' + fabric.kind;
       }
-      const fillRot = Math.round(fillRotationFor(piece, fabric) * 100) / 100;
-      const memo = 'dir|' + piece.shapeId + '|' + scale + '|' + fillRot + '|' + flipSign(piece.flipX) + '|' + flipSign(piece.flipY) + '|' + fabric.kind;
-      if (!recipes.has(memo)) recipes.set(memo, directionalRecipeFor(shape, piece, fabric, seam));
+      if (!recipes.has(memo)) recipes.set(memo, fabric
+        ? directionalRecipeFor(shape, piece, fabric, seam, fixed)
+        : Q.cutPlan.recipeFor(shape, scale, seam, fixed));
       return recipes.get(memo);
     };
   }
@@ -854,7 +330,7 @@
   // corner of the rectangle a point of the base or a triangle's right angle, every point of the base on its sides, and
   // the areas adding up. The rectangle is measured along a corner triangle's legs, so a quilt turned on point still fits.
   function filledRectangle(base, corners) {
-    const leg = corners[0].short[0], along = unit(leg[1][0] - leg[0][0], leg[1][1] - leg[0][1]), across = [-along[1], along[0]];
+    const leg = corners[0].short[0], along = Q.geo.unit([leg[1][0] - leg[0][0], leg[1][1] - leg[0][1]]), across = [-along[1], along[0]];
     const inFrame = (p) => [dot(p, along), dot(p, across)];
     const basePoints = base.pts.map(inFrame), rightAngles = corners.map((t) => inFrame(t.corner));
     const box = Q.geo.bounds(basePoints.concat(rightAngles));
@@ -1075,154 +551,6 @@
   function sewnSets(state, settings, options) {
     if (options && options.near) return findSewnSets({ ...state, pieces: piecesNear(state, options.near) }, settings);
     return keptSearch(state, settings).answer;
-  }
-
-  // ---------------------------------------------------------------- sizes for sewing first
-  // Each way of sewing a kind of set: made, what one sewing gives; cutAfter, whether the sewn squares are cut on the
-  // diagonal after sewing; n, for a way whose sewn pieces are trimmed to size, how many TRIM_MARGINs its cut takes under
-  // trim to size: the pieces its square is cut into along each side before any diagonal (2 for eight at a time, cut in
-  // half across and down first; 1 for the rest, one at a time included); parts, each cut's
-  // fabric of the set (of), pieces per sewing and fabric (count, or 'corners' for a corners set's own number) and exact
-  // size before rounding (exact); trimTo and centre, functions or null.
-  // Every function takes sewnCut's args. A new way is one more entry here; sewnCut reads them all alike.
-  // Ways whose sets carry sizes of their own beyond the finished size add cutArgsOf(set), the rest of sewnCut's args read
-  // from a set: sets of one tally share them. A part may add: gathered, when sets of one tally may differ in its fabric (one
-  // Sew first block serves them all); finished(cutArgs), its row's finished size when not the set's; corners(tally), what
-  // its row's pieces have sewn on (recipe.sewn.corners); onBases, when its row says the bases it is sewn on (sewn.bases);
-  // partners, how its fabric's row names the set's other fabrics (PART_PARTNERS, 'each' when not given).
-  const squareOf = (side) => [side, side];
-  // A set's finished sides: one for a square, both for a rectangle.
-  const sidesOf = (finished) => (finished.length === 1 ? squareOf(finished[0]) : finished);
-  const finishedPlusSeams = ({ finished, seam }) => squareOf(finished[0] + 2 * seam);
-  const rectanglePlusSeams = ({ finished, seam }) => sidesOf(finished).map((side) => side + 2 * seam);
-  // Halfway across the trimmed width: where an hourglass's seams cross, and where a goose's point lies.
-  const halfTrimmedWidth = ({ finished, seam }) => (finished[0] + 2 * seam) / 2;
-  // The side of the square cutting first cuts once on the diagonal for triangles whose short sides finish side, before
-  // it is rounded: the square that makes two triangle squares, and a goose's side triangles' square.
-  const onceCutSide = (side, seam) => side + SQUARE_CUTS.once.extra * seam;
-  // The square cutting first cuts twice on the diagonal for triangles whose long side finishes finished[0]: the square
-  // that makes two hourglass squares (two sewings take √2 seam allowances each), and a goose's square.
-  const twiceCutSquare = ({ finished, seam }) => squareOf(finished[0] + SQUARE_CUTS.twice.extra * seam);
-  const SEWN_WAYS = {
-    triangleSquares: {
-      // Two squares, one of each fabric, sewn a seam allowance either side of a diagonal and cut apart on it.
-      twoAtATime: {
-        label: 'Two at a time',
-        made: 2, cutAfter: true, n: 1,
-        parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(onceCutSide(finished[0], seam)) } },
-        trimTo: finishedPlusSeams, centre: null,
-      },
-      // Sew the perimeter, then cut both diagonals. The seam between the diagonal
-      // cuts is the hypotenuse of the opened unit. Its outside edges are on the bias.
-      fourAtATime: {
-        label: 'Four at a time (bias edges)',
-        made: 4, cutAfter: true,
-        parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) =>
-          squareOf(Math.SQRT2 * (finished[0] + 2 * seam) + 2 * seam) } },
-        // Allow another ¼″ beyond the ruler cut for squaring the bias edges.
-        trimCut: (exact) => roundUp(exact, EIGHTH_INCH) + 0.25,
-        trimTo: finishedPlusSeams, centre: null,
-      },
-      // Two large squares, one of each fabric, sewn either side of both diagonals, cut in half across and down and then on
-      // both diagonals: four two-at-a-time squares in one, each cut apart on its own diagonal. Its size is rounded as a
-      // whole, so it can be an eighth less than twice the two-at-a-time cut. Cut in half both ways first, it takes two
-      // margins to trim, one for each two-at-a-time square across it.
-      eightAtATime: {
-        label: 'Eight at a time',
-        made: 8, cutAfter: true, n: 2,
-        parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(2 * onceCutSide(finished[0], seam)) } },
-        trimTo: finishedPlusSeams, centre: null,
-      },
-      // Two squares of the triangle square's size, one of each fabric, sewn on the diagonal as stitch and flip sews; both
-      // are cut a seam allowance past the seam and the top one pressed open over it. Nothing is cut after sewing, but
-      // under trim to size the squares are cut larger and the triangle square trimmed, as the source advises beginners.
-      oneAtATime: {
-        label: 'One at a time',
-        made: 1, cutAfter: false, n: 1,
-        parts: { square: { of: 'each', count: 1, exact: finishedPlusSeams } },
-        trimTo: finishedPlusSeams, centre: null,
-      },
-    },
-    hourglasses: {
-      // Two squares sewn into two triangle squares, which are sewn together and cut apart again across the seam.
-      twoAtATime: {
-        made: 2, cutAfter: true, n: 1,
-        parts: { square: { of: 'each', count: 1, exact: twiceCutSquare } },
-        trimTo: finishedPlusSeams, centre: halfTrimmedWidth,
-      },
-    },
-    threeFabricHourglasses: {
-      // Two pairs, the shared fabric with each other one, sewn into triangle squares; one of each pair sewn together and
-      // cut apart across the seam gives two hourglass squares alike, so there is no hand to count. Each fabric's row is
-      // sewn with the other two together.
-      twoAtATime: {
-        made: 4, cutAfter: true, n: 1,
-        parts: {
-          shared: { of: 'shared', count: 2, partners: 'together', exact: twiceCutSquare },
-          other: { of: 'others', count: 1, partners: 'together', exact: twiceCutSquare },
-        },
-        trimTo: finishedPlusSeams, centre: halfTrimmedWidth,
-      },
-    },
-    geese: {
-      // A large square of the goose's fabric with four small squares of the sides', sewn and cut on the diagonal twice:
-      // the large square is the goose's square cut twice, each small one a side triangle's square cut once.
-      fourAtATime: {
-        label: 'Four at a time',
-        made: 4, cutAfter: true, n: 1,
-        parts: {
-          goose: { of: 'goose', count: 1, exact: twiceCutSquare },
-          side: { of: 'side', count: 4, exact: ({ finished, seam }) => squareOf(onceCutSide(finished[1], seam)) },
-        },
-        trimTo: rectanglePlusSeams, centre: halfTrimmedWidth,
-      },
-      // A rectangle of the goose's fabric with a square of the sides' sewn across each end on its diagonal, trimmed past
-      // the seam and pressed open: cut to the goose's size, nothing cut after sewing.
-      stitchAndFlip: {
-        label: 'Stitch and flip',
-        made: 1, cutAfter: false,
-        parts: {
-          goose: { of: 'goose', count: 1, exact: rectanglePlusSeams },
-          side: { of: 'side', count: 2, exact: ({ finished, seam }) => squareOf(finished[1] + 2 * seam) },
-        },
-        trimTo: null, centre: null,
-      },
-    },
-    corners: {
-      // A square per corner, sewn across a corner of the base on its diagonal, trimmed past the seam and pressed open, one
-      // corner at a time. The steps never depend on the base's fabric, so one tally gathers bases of every fabric.
-      stitchAndFlip: {
-        made: 1, cutAfter: false,
-        cutArgsOf: (set) => ({ corners: set.corners.length, leg: set.corners[0].leg }),
-        parts: {
-          base: {
-            of: 'base', count: 1, gathered: true, exact: rectanglePlusSeams,
-            corners: (tally) => ({ count: tally.cutArgs.corners, leg: tally.cutArgs.leg, fabricId: tally.parts.corner.fabricId }),
-          },
-          corner: { of: 'corner', count: 'corners', onBases: true, exact: ({ leg, seam }) => squareOf(leg + 2 * seam), finished: ({ leg }) => [leg] },
-        },
-        trimTo: null, centre: null,
-      },
-    },
-  };
-
-  // The cuts for sewing a set one way: { made, parts, trimTo, trimmed, centre }, each part { cutW, cutH, count }.
-  // args: { set, way, finished, seam, trim, corners, leg }. A part is cut to the next ⅛″; with trim, a way with n cuts it
-  // larger, to the next ¼″ past n margins. A method with its own trimCut supplies the oversize rule.
-  // Stitch and flip and corners have no trimTo, so they are cut exact whatever trim says.
-  function sewnCut(args) {
-    const way = SEWN_WAYS[args.set] && SEWN_WAYS[args.set][args.way];
-    if (!way) throw new Error('No way of sewing ' + args.set + ' called ' + args.way);
-    const trimmed = Boolean(args.trim && way.trimTo);
-    const cut = (exact) => {
-      if (!trimmed) return roundUp(exact, EIGHTH_INCH);
-      return way.trimCut ? way.trimCut(exact) : roundUp(exact + way.n * TRIM_MARGIN, TRIM_STEP);
-    };
-    const parts = Object.fromEntries(Object.entries(way.parts).map(([name, part]) => {
-      const [w, h] = part.exact(args);
-      return [name, { cutW: cut(w), cutH: cut(h), count: part.count === 'corners' ? args.corners : part.count }];
-    }));
-    return { made: way.made, parts, trimTo: way.trimTo ? way.trimTo(args) : null, trimmed, centre: way.centre ? way.centre(args) : null };
   }
 
   // ---------------------------------------------------------------- rows sewn first

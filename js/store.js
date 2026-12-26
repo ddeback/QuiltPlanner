@@ -69,15 +69,16 @@
   const storedShapes = (shapes) => libraryOf(shapes).map((shape) => (shape.type === 'custom' ? shape : withoutPoints(shape)));
 
   function putTree(tree, library, fabrics = state.fabrics) {
-    const seen = Q.layout.view(tree, library);
+    const { width, height, pieces, shapes } = Q.layout.view(tree, library);
+    putPrepared({ ...tree, pieces, shapes, fabrics, name: state.name, quilt: { ...state.quilt, width, height } });
+  }
+
+  function putPrepared({ name, quilt, fabrics, blocks, layout, order, shapes, pieces }) {
     if (fabrics !== state.fabrics) putFabrics(fabrics);
-    state.blocks = tree.blocks;
-    state.layout = tree.layout;
-    state.order = tree.order;
-    state.quilt.width = seen.width;
-    state.quilt.height = seen.height;
-    state.shapes = seen.shapes;
-    state.pieces = seen.pieces;
+    // Editor controls retain the current quilt reference across a normal edit.
+    for (const key of Object.keys(state.quilt)) if (!hasOwn(quilt, key)) delete state.quilt[key];
+    Object.assign(state.quilt, quilt);
+    Object.assign(state, { name, blocks, layout, order, shapes, pieces });
     if (storeOptions.freezeTree) freezeWritten();
   }
 
@@ -692,11 +693,11 @@
 
   // Prepare a compound edit without writes, notifications or object URL changes.
   // Additions need explicit ids because the proposed layout already refers to them.
-  function fabricsAfter({ fabrics = [], removedFabricIds = [] }) {
-    if (!fabrics.length && !removedFabricIds.length) return state.fabrics;
-    const taken = new Set(state.fabrics.map((f) => f.id));
+  function fabricsAfter({ fabrics = [], removedFabricIds = [] }, current) {
+    if (!fabrics.length && !removedFabricIds.length) return current;
+    const taken = new Set(current.map((f) => f.id));
     const removed = new Set(removedFabricIds);
-    const kept = state.fabrics.filter((f) => !removed.has(f.id));
+    const kept = current.filter((f) => !removed.has(f.id));
     for (const fabric of fabrics) {
       const f = newFabric(fabric, fabric?.id);
       if (taken.has(f.id)) throw new TypeError('Fabric id must be unique.');
@@ -787,6 +788,7 @@
     subscribe,
     emit,
     putTree,
+    putPrepared,
     fabricsAfter,
     sameValue,
     commit,

@@ -5,16 +5,25 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 | Group | What it checks |
 | --- | --- |
 | `static` | JavaScript syntax, dependency order, the test inventory, saved examples, project conversion, offline cache and release stamp |
-| `production` | Every sample and example quilt, plus seven edited and reopened layouts, at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
+| `production` | Every sample and example quilt, plus seven edited layouts and a linked Sawtooth Star, at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
 | `modules` | Functional tests in Chromium over local HTTP. Install `playwright-core` and set `CHROME_PATH` if necessary. |
 | `ui` | Full application workflows at desktop and phone widths. Install Python Playwright and its Chromium browser. Set `PYTHON` to the interpreter in your environment. |
 | `all` | All four groups |
+
+## Add an application module
+
+Register each new file in [the ordered module list](../scripts/module-manifest.mjs) after its dependencies. The group determines which tests load it. Run `node scripts/sync-modules.mjs` and commit the updated script lists in `index.html`, `tests/index.html` and `sw.js`. Node checks import the list directly. GitHub Pages continues to serve ordinary script tags.
+
+Run `node scripts/sync-modules.mjs --check` to detect missing files or stale generated lists without writing anything. The static suite also checks dependency order, offline coverage, test registration and release stamping independently.
 
 ## Reproduce a cutting list
 
 ```sh
 node tests/sample-production.test.mjs --csv /tmp/quilt-guides.csv
+node tests/sample-production.test.mjs --focus --csv /tmp/sampler-and-star.csv
 ```
+
+The focused check covers the 48″, 60″ and 72″ sampler and the 36″, 45″ and 54″ Sawtooth Star. It repeats the Star with nine linked blocks so the assembly rows can be checked alongside the original loose pieces. Each of the 108 cases compares the preview with the applied and reopened project.
 
 The test starts with placed patch outlines. It checks that every edge meets its neighbors or the perimeter exactly once, including T joints and borders. It checks cut dimensions, strip ends and joins, starting squares and yield, separate purchase rounding for each fabric, backing options, binding, and batting. For linked blocks it compares the assembly plan with the positions of blocks, sashing, cornerstones and borders. Loose sample quilts use the patch checks and have no linked assembly rows. A correct result is a mathematical check. Make a test block before cutting a whole quilt.
 

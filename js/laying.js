@@ -86,11 +86,10 @@
 
   // The plain blocks of the cells that hold one, keyed by cell index. Each is the size of its cell, rounded as Repeat
   // rounded it, since a block measured round its pieces carries float noise.
-  function plainBlocks(grid, places) {
-    const isPlain = (place) => Boolean(grid.cells[place.index] && grid.cells[place.index].plain);
-    return places.filter(isPlain).map(({ index, left, top, w, h }) =>
-      ({ key: index, ...laidRectangle(PLAIN_WORD, { left, top, w: Q.geo.round(w), h: Q.geo.round(h) }) }));
-  }
+  const plainBlock = ({ index, left, top, w, h }) =>
+    ({ key: index, ...laidRectangle(PLAIN_WORD, { left, top, w: Q.geo.round(w), h: Q.geo.round(h) }) });
+
+  const plainBlocks = (grid, places) => places.filter(({ index }) => grid.cells[index]?.plain).map(plainBlock);
 
   // ---------------------------------------------------------------- which cell a box lies in
   // Add sashing's sort rule (v0.7.1's sortIntoBlocks): a box lies in the cell holding its top left corner, nudged in by
@@ -151,13 +150,13 @@
   }
 
   // ---------------------------------------------------------------- sashing
-  const sashingStrip = (key, box) => ({ key, kind: 'strip', ...laidRectangle(SASHING_WORD, box) });
-  const cornerstone = (key, box) => ({ key, kind: 'cornerstone', ...laidSquare(CORNERSTONE_WORD, box) });
+  const sashingStrip = (key, role, box) => ({ key, kind: 'strip', role, box, ...laidRectangle(SASHING_WORD, box) });
+  const cornerstone = (key, box) => ({ key, kind: 'cornerstone', role: 'cornerstone', box, ...laidSquare(CORNERSTONE_WORD, box) });
 
   // A grid's sashing strips and cornerstones, none when it has no sashing, in the order Add sashing laid them: the
   // upright strips row by row, then the strips across (one the grid's full width per gap, or one under each block with
   // cornerstones), then the cornerstones. Q.borders' Add sashing keys the slots by this too.
-  function sashing(grid, cellW, cellH) {
+  function sashingPlaces(grid, cellW, cellH) {
     if (!grid.sashing) return [];
     const { width, cornerstones } = grid.sashing, { across, down } = grid;
     const blockLeft = (c) => grid.left + c * (cellW + width), blockTop = (r) => grid.top + r * (cellH + width);
@@ -167,14 +166,14 @@
     for (let r = 0; r < down; r++) {
       for (let c = 1; c < across; c++) {
         if (grid.span && inSpan(grid, r, c - 1) && inSpan(grid, r, c)) continue;
-        upright.push(sashingStrip(`u:r${r}:c${c - 1}`, { left: gapLeft(c), top: blockTop(r), w: width, h: cellH }));
+        upright.push(sashingStrip(`u:r${r}:c${c - 1}`, 'upright', { left: gapLeft(c), top: blockTop(r), w: width, h: cellH }));
       }
     }
     for (let r = 1; r < down; r++) {
-      if (!cornerstones) acrossStrips.push(sashingStrip(`a:r${r - 1}`, { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
+      if (!cornerstones) acrossStrips.push(sashingStrip(`a:r${r - 1}`, 'across', { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
       else for (let c = 0; c < across; c++) {
         if (grid.span && inSpan(grid, r - 1, c) && inSpan(grid, r, c)) continue;
-        acrossStrips.push(sashingStrip(`a:r${r - 1}:c${c}`, { left: blockLeft(c), top: gapTop(r), w: cellW, h: width }));
+        acrossStrips.push(sashingStrip(`a:r${r - 1}:c${c}`, 'across', { left: blockLeft(c), top: gapTop(r), w: cellW, h: width }));
       }
     }
     if (cornerstones) {
@@ -187,6 +186,9 @@
     }
     return [...upright, ...acrossStrips, ...corners];
   }
+
+  // Keep the shape-and-pose contract used by editing and file repair.
+  const sashing = (grid, w, h) => sashingPlaces(grid, w, h).map(({ key, kind, shape, pose }) => ({ key, kind, shape, pose }));
 
   // ---------------------------------------------------------------- borders
   // One border's strips round a quilt width × height, from the border's own top left corner: the sides the height inside
@@ -225,7 +227,7 @@
   // Every border's strips or patches, innermost border first, each { border, key, shape, pose }. A border goes round the
   // centre and the borders inside it, and the borders outside it move it out by their widths. The size inside each
   // border is rounded as Add border rounded the quilt's.
-  function borderStrips({ centre, borders }) {
+  function borderPlaces({ centre, borders }) {
     const strips = [];
     let width = centre.width, height = centre.height;
     borders.forEach((border, i) => {
@@ -235,8 +237,9 @@
         : border.mitred === true
         ? mitredBorderLaids(width, height, border.width)
         : borderBoxes(width, height, border).map(([key, box]) => [key, laidRectangle(BORDER_WORD, box)]);
-      for (const [key, { shape, pose: laid }] of entries) {
-        strips.push({ border: i, key, shape: border.diagonalJoin === true ? { ...shape, ...diagExtra } : shape,
+      for (const [key, { shape, pose: laid, role }] of entries) {
+        const side = role === 'corner' ? undefined : key.split(':', 1)[0];
+        strips.push({ border: i, key, role, side, shape: border.diagonalJoin === true ? { ...shape, ...diagExtra } : shape,
           pose: { ...laid, x: inBorders(outside, laid.x), y: inBorders(outside, laid.y, 'y') } });
       }
       width = Q.geo.round(width + 2 * border.width);
@@ -244,6 +247,8 @@
     });
     return strips;
   }
+
+  const borderStrips = (layout) => borderPlaces(layout).map(({ border, key, shape, pose }) => ({ border, key, shape, pose }));
 
   // ---------------------------------------------------------------- layout shapes
   // A layout shape (§7.6): a typed built-in that laid pieces are cut from, never in the library. Its id is its type and
@@ -267,6 +272,6 @@
     };
   }
 
-  Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlocks,
-    triangleKeys, triangles, sashing, borderWidth, inBorders, borderStrips, layoutShape };
+  Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlock, plainBlocks,
+    triangleKeys, triangles, sashingPlaces, sashing, borderWidth, inBorders, borderPlaces, borderStrips, layoutShape };
 })((globalThis.Q = globalThis.Q || {}));

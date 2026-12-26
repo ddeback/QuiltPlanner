@@ -3,7 +3,7 @@
 (function (Q) {
   'use strict';
 
-  const { CANVAS_SIDE, MAX_NEW_PIECES, fillsCentre, preview, changeWith, unchangedChange } = Q.editCore;
+  const { CANVAS_SIDE, MAX_NEW_PIECES, fillsCentre, prepare, changeWith, unchangedChange } = Q.editCore;
   const { MAX_BLOCKS } = Q.blockMath;
   const fits = (n) => Number.isFinite(n) && n >= CANVAS_SIDE.min && n <= CANVAS_SIDE.max;
   const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BLOCKS;
@@ -142,7 +142,9 @@
       const edit = step(next);
       if (!edit.ok) return edit;
       if (edit.unchanged) continue;
-      next = preview(next, edit);
+      const result = prepare(next, edit);
+      if (!result.ok) return result;
+      next = result.project;
       Object.assign(quilt, edit.quilt);
       added.push(...edit.added);
       if (edit.line) notes.push(edit.line);

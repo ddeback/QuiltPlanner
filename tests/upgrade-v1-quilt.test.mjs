@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
+import { DOMAIN_MODULES } from '../scripts/module-manifest.mjs';
 import * as upgrader from '../scripts/upgrade-v1-quilt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -60,11 +61,8 @@ const runtimeCtx = vm.createContext({
   URL,
   QUILT_STORE_OPTIONS: { indexedDB: null },
 });
-for (const rel of [
-  'js/geometry.js', 'js/cut-plan.js', 'js/record-checks.js', 'js/block-math.js',
-  'js/laying.js', 'js/layout.js', 'js/mixed-grids.js', 'js/layout-checks.js', 'js/quilt-checks.js',
-  'js/edit-core.js', 'js/borders.js', 'js/store.js',
-]) {
+for (const name of DOMAIN_MODULES) {
+  const rel = `js/${name}.js`;
   vm.runInContext(fs.readFileSync(path.join(repoRoot, rel), 'utf8'), runtimeCtx, { filename: rel });
 }
 function viewUpgraded(v2) {

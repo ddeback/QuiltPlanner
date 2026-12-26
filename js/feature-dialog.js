@@ -40,15 +40,16 @@
         Q.featureBlock.change(state, opts, Q.store.uid);
       $('details').textContent = '';
       $('fabric').parentElement.hidden = !change.frame;
-      if (!change.ok) {
+      const prepared = Q.editCore.prepare(state, change);
+      if (!prepared.ok) {
         view.innerHTML = Q.layoutDialog.picture(state);
-        return set(change);
+        return set(prepared);
       }
       const { width, height, frame, displaced } = change;
       $('details').textContent = 'Replaces ' + displaced.join(', ') + '.' +
         (frame ? ' Frame each side ' + F(frame.x) + ', top and bottom ' + F(frame.y) + '.' : '') +
         (grid.sashing && !grid.sashing.cornerstones ? ' Continuous strips become short strips and matching cornerstones.' : '');
-      view.innerHTML = compare(Q.editCore.preview(state, change));
+      view.innerHTML = compare(prepared.project);
       set(change, `${F(width)} × ${F(height)} finished · ${displaced.length} blocks replaced.`);
     }
     for (const name of ['design', 'row', 'column', 'across', 'down', 'fabric']) $(name).onchange = show;

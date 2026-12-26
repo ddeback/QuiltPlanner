@@ -41,6 +41,21 @@ Order reflects the value to a quilter reusing blocks, cutting fabric and assembl
 
 See [the multi-axis review](REVIEW.md) for four integration corrections, the 864-case production matrix and recommendations. Finish the block layout before adding a pieced border. The size finder and feature-block tool operate on a complete grid with plain borders. One feature rectangle is supported per grid.
 
+## Refactoring checklist
+
+Work follows [the review](REVIEW.md#recommended-order) in order, starting from `9d71a12`. Each step checks the 48″ sampler and Sawtooth Star at 100%, 125% and 150%, using ⅛″, ¼″, ⅜″ and ½″ seams in all three triangle modes.
+
+- [x] **1. Prepare edits once** for previews, samples and the store. Compare placements, cuts and fabric purchases after reopening.
+  - The same pure preparation now validates previews and writes. All 108 combinations passed, including both the original loose Sawtooth Star and a linked 3 × 3 version. The 72 original results matched the baseline.
+- [x] **2. Share physical layout slots** across the drawing, assembly, edge checks and fabric allocation. Account for every patch exactly once.
+  - Drawing, assembly, allocation and seam checks now share ordered positions and patch IDs. An independent outline check tests every placement. All 108 cases passed and the original samples produced 144 unchanged screen and print guides.
+- [x] **3. Separate production calculations and presentation.** Share the purchase summary, separate printable instructions and controls, and isolate recipe families with reference tests.
+  - The guide and previews share material quantities. Printable sewing instructions and recipe families have separate modules. All 108 cases and 144 screen and print comparisons passed. Reference tests cover triangle yield, directional fabric and template rounding.
+- [x] **4. Generate module inventories** from an ordered manifest and check dependency order, the offline cache and Pages output.
+  - The ordered manifest now drives all 70 application scripts, the cache, the browser test page and Node fixtures. All 108 cases and 144 screen and print comparisons passed. Six deliberate errors in a scratch copy were rejected and each generated list was restored exactly.
+- [x] **Final review.** Check quilt math, production output, storage, interactions, module boundaries and delivery.
+  - The independent review found undersized piano keys after a fractional resize and a misplaced file-format paragraph. Both are corrected. All 900 production cases, 1,890 Chromium module checks and 28 planning interactions at each of 1280 px and 390 px passed. See [the review](REVIEW.md#pre-push-review-of-the-four-refactors) for checks and limitations.
+
 ## Next and later
 
 - [ ] **6. Mixed blocks on point and offset rows** | Quilt | Extend | Large

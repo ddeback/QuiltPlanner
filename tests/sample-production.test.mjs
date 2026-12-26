@@ -1,19 +1,25 @@
 // Check each sample at three sizes, four seams and three cutting methods.
 // Geometry, strip capacity and purchases are derived independently from the
-// placed outlines. Write a CSV only when requested with --csv <path>.
+// placed outlines. Use --focus for the sampler and Sawtooth Star only.
+// Write a CSV only when requested with --csv <path>.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DOMAIN_MODULES, CUTTING_PAGE_MODULES } from './domain-modules.mjs';
+import { DOMAIN_MODULES, CUTTING_PAGE_MODULES } from '../scripts/module-manifest.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 for (const name of [...DOMAIN_MODULES, ...CUTTING_PAGE_MODULES]) await import('../js/' + name + '.js');
 const { Q } = globalThis;
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 2 || args[0] !== '--csv'))
-  throw new Error('Usage: node tests/sample-production.test.mjs [--csv path]');
+const focus = args.includes('--focus');
+if (focus) args.splice(args.indexOf('--focus'), 1);
+if (args.length && (args.length !== 2 || args[0] !== '--csv' || args[1].startsWith('--')))
+  throw new Error('Usage: node tests/sample-production.test.mjs [--focus] [--csv path]');
+const sampler = 'examples/Mixed-sampler-48.quilt';
+const star = 'samples/sawtooth-star.quilt', linkedStar = 'Linked Sawtooth Star';
+const roundTrips = [sampler, star, linkedStar];
 const s = Q.store.state;
 const files = dir => fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith('.quilt')).sort().map(f => dir + '/' + f);
 const samples = files('samples'), examples = files('examples');
@@ -23,11 +29,12 @@ for (const name of ['Mixed-sampler', 'Mixed-sampler-44', 'Mixed-sampler-48', 'Tu
 const totals = { designs: 0, scales: 0, matchedEdges: 0, guides: 0, checkedPatches: 0, cutRows: 0, sharedRows: 0, joinedRows: 0, stripBands: 0, reusedCuts: 0,
   straight: 0, looseTriangles: 0, sewnTriangles: 0, sewnGroups: 0, angledStrips: 0, templates: 0,
   fabricPurchases: 0, linkedPlans: 0, assemblyRows: 0, sashSlots: 0, borderLayers: 0,
-  finishing: 0, biasBinding: 0 };
+  finishing: 0, biasBinding: 0, roundTrips: 0 };
 const modes = ['cut','sew','sewAndTrim'], seams = [0.125,0.25,0.375,0.5], scales = [1,1.25,1.5];
 const perDesign = scales.length * seams.length * modes.length;
 // Exercise the editor's output after a real apply → save → reopen cycle.
 const variants = new Map([
+  [linkedStar, () => Q.blocks.changeBlocks(s, s.layout.centre.grids[0].id, { across: 3, down: 3 }, Q.store.uid)],
   ['Sampler with longer ends', () => {
     const option = Q.targetSize.options(s, { width: 48, height: 52 }).find(p => p.gap === 2);
     return Q.targetSize.change(s, option, {}, Q.store.uid);
@@ -44,7 +51,8 @@ for (const style of Object.keys(borderCounts)) {
       fabricId:cloth('Navy'), accentId:cloth('Cream'), cornerId:cloth('Mustard')}, Q.store.uid);
   });
 }
-const expected = (samples.length + examples.length + variants.size) * perDesign;
+const designs = focus ? roundTrips : [...samples, ...examples, ...variants.keys()];
+const expected = designs.length * perDesign;
 const notices = {}, failures = [], output = [];
 const EPS = 0.00011;
 const near = (x, y, what, eps = EPS) => assert(Math.abs(x - y) <= eps, what + ' expected ' + y + ', got ' + x);
@@ -113,6 +121,30 @@ function checkSeams(items, width, height) {
   totals.matchedEdges += edges.length - 4;
 }
 
+// Cross-check the layout inventory against the independently measured patch
+// outlines. The saved order and the assembly order may be entirely different.
+function checkSlots(pieces) {
+  const remaining = new Set(pieces.keys()), physical = Q.layout.slotsByPiece(s);
+  for (const p of s.layout.centre.pieces) assert(remaining.delete(p.id), 'unknown loose piece');
+  assert.equal(physical.size, remaining.size, 'one layout entry per non-loose patch');
+  for (const slot of new Set(physical.values())) {
+    const boxes = slot.ids.map(id => {
+      assert(remaining.delete(id), 'repeated or absent slot id ' + id);
+      const {piece, box} = pieces.get(id);
+      assert.equal(slot.kind, piece.block ? 'block' : piece.origin.kind);
+      if (piece.block) assert.equal(slot.blockId, piece.block.id);
+      else assert.equal(slot.fabricId, piece.fabricId);
+      return box;
+    });
+    const box = slot.box;
+    near(Math.min(...boxes.map(b => b.minX)), box.left, 'slot left');
+    near(Math.min(...boxes.map(b => b.minY)), box.top, 'slot top');
+    near(Math.max(...boxes.map(b => b.maxX)), box.left + box.w, 'slot right');
+    near(Math.max(...boxes.map(b => b.maxY)), box.top + box.h, 'slot bottom');
+  }
+  assert.equal(remaining.size, 0, 'unclaimed slot patches');
+}
+
 // Start with actual placed outlines, not cut sizes, recipe dimensions or printed labels.
 function patches() {
   const items = Q.quiltChecks.readable(s);
@@ -129,6 +161,7 @@ function patches() {
     return [piece.id, {...item, edges, area}];
   }));
   assert.equal(pieces.size, s.pieces.length, 'duplicate or missing patches');
+  checkSlots(pieces);
   const {width, height} = s.quilt;
   near(sum([...pieces.values()], item=>item.area), width * height, 'total area', (width+height)*EPS);
   checkSeams(items, width, height);
@@ -572,30 +605,99 @@ function checkAssembly(pieces,seam,guide) {
   totals.linkedPlans++;
 }
 
+function apply(change) {
+  const result = Q.quiltEdits.applyChange(change);
+  assert(result.applied, result.message);
+}
+
+function reopen(snapshot) {
+  Q.store.importProjectFile(snapshot);
+  assert(!Object.values(Q.store.lastRepairs()).some(Boolean), 'file needs repairs');
+  assert.deepEqual(JSON.parse(Q.store.exportProjectFile()), JSON.parse(snapshot), 'round trip');
+}
+
 function load(file,scale) {
   const variant = variants.get(file);
-  Q.store.importProjectFile(read(variant ? 'examples/Mixed-sampler-48.quilt' : file));
-  if (variant) {
-    const result = Q.quiltEdits.applyChange(variant());
-    assert(result.applied,result.message);
-    const snapshot = Q.store.exportProjectFile();
-    Q.store.importProjectFile(snapshot);
-    assert.deepEqual(JSON.parse(Q.store.exportProjectFile()), JSON.parse(snapshot), 'round trip');
-  }
+  if (file === linkedStar) {
+    const entry = Q.blockLibrary.samples().find(b => b.slug === 'sawtooth-star');
+    Q.store.importProjectFile(Q.store.exportProjectFile(Q.blockLibrary.stateOf(entry)));
+  } else Q.store.importProjectFile(read(variant ? sampler : file));
   assert(!Object.values(Q.store.lastRepairs()).some(Boolean),'file needs repairs');
+  if (variant) {
+    apply(variant());
+    reopen(Q.store.exportProjectFile());
+  }
   const {width,height}=s.quilt;
   const ids=s.pieces.map(p=>[p.id,p.fabricId,p.block?.id]);
+  // Keep the unedited placement as the independent reference at 100%.
+  // Resize from double size so the workflow still applies a real edit.
+  let before;
+  if (roundTrips.includes(file)) {
+    const source = scale === 1 ? Q.editCore.preview(s, Q.resizeDesign.resize(s, width * 2)) : s;
+    before = Q.store.exportProjectFile(source);
+  }
   if(scale!==1) {
-    const change=Q.resizeDesign.resize(s,width*scale);
-    assert(change.ok,change.message);
-    const result=Q.quiltEdits.applyChange(change);
-    assert(result.applied,result.message);
+    apply(Q.resizeDesign.resize(s,width*scale));
     assert.deepEqual(s.pieces.map(p=>[p.id,p.fabricId,p.block?.id]),ids,'resize changed patch identities');
   }
   near(s.quilt.width,width*scale,'scaled width'); near(s.quilt.height,height*scale,'scaled height');
   const items=patches();
   totals.scales++;
-  return items;
+  return { items, before, width: width * scale, pieces: s.pieces };
+}
+
+// Build each guide at the time the user sees it. Comparing the entire guide
+// includes every fabric's rows, strip sharing, amounts and purchase rounding.
+function production(project) {
+  const guide = Q.cuttingPage.build(project);
+  return { guide, allocations: Q.cutAllocation.build(project, guide), assembly: Q.assemblyPlan.build(project, guide) };
+}
+
+function guideFor({ before, width, pieces }, seam, mode) {
+  if (!before) {
+    s.quilt.seamAllowance = seam;
+    s.quilt.sewing = { triangles: mode };
+    return Q.cuttingPage.build(s);
+  }
+
+  Q.store.importProjectFile(before);
+  Q.store.setCuttingSettings({ seamAllowance: seam });
+  Q.store.setGuideState({ sewing: { triangles: mode } });
+  const change = Q.resizeDesign.resize(s, width);
+  assert(change.ok, change.message);
+  const preview = Q.editCore.preview(s, change);
+  assert.deepEqual(preview.pieces, pieces, 'preview placements');
+  const previewFile = JSON.parse(Q.store.exportProjectFile(preview));
+  const expected = production(preview);
+  apply(change);
+  assert.deepEqual(s.pieces, pieces, 'committed placements');
+  assert.deepEqual(production(s), expected, 'committed cutting, purchases and assembly');
+  const saved = Q.store.exportProjectFile();
+  assert.deepEqual(JSON.parse(saved), previewFile, 'saved preview');
+  reopen(saved);
+  assert.deepEqual(s.pieces, pieces, 'reopened placements');
+  const reopened = production(s);
+  assert.deepEqual(reopened, expected, 'reopened cutting, purchases and assembly');
+  totals.roundTrips++;
+  return reopened.guide;
+}
+
+// The shipped Star is loose patchwork. Its nine linked copies should add a
+// three-row assembly plan without changing any fabric's cuts or purchases.
+const starCases = new Map();
+function compareStars(file, scale, seam, mode, guide) {
+  const key = [scale, seam, mode].join('/');
+  const usage = guide.fabrics.map(f => ({
+    fabric: f.fabricId, inches: f.amount.usedInches, purchase: f.buy.toBuy,
+    rows: f.rows.map(r => [r.recipe.key, r.pieceIds.length, r.cuts, r.strips]),
+  }));
+  assert.equal(s.pieces.length, 9 * 17, 'nine 17-patch stars');
+  if (file === star) starCases.set(key, usage);
+  else {
+    assert.deepEqual(usage, starCases.get(key), 'linked and loose Sawtooth Star');
+    const [grid] = s.layout.centre.grids;
+    assert.deepEqual([grid.across, grid.down], [3, 3], 'linked star layout');
+  }
 }
 
 function fail(context,error) {
@@ -603,22 +705,23 @@ function fail(context,error) {
   const detail=context+' — '+message+' '+(error.stack?.split('\n')[1] || '').trim();
   failures.push(detail);
 }
-console.log(samples.length + ' samples and ' + examples.length + ' examples, plus ' + variants.size + ' edited layouts. ' + perDesign +
-  ' combinations each, at 40″ usable width with 10% waste.');
+const scope = focus ? '48″ sampler, loose and linked Sawtooth Star' :
+  samples.length + ' samples and ' + examples.length + ' examples, plus ' + variants.size + ' edited layouts';
+console.log(scope + '. ' + perDesign + ' combinations each, at 40″ usable width with 10% waste.');
 output.push('design,scale,seam_inches,triangle_mode,width,height,patches,cut_rows,top_yd,binding_yd,backing_40_yd,backing_106_yd,notices');
-for (const file of [...samples,...examples,...variants.keys()]) {
+for (const file of designs) {
   const yards=[];
   for (const scale of scales) {
-    let items;
-    try { items=load(file,scale); }
+    let design;
+    try { design=load(file,scale); }
     catch(error) { fail(file+' x'+scale,error); continue; }
     for(const seam of seams) for(const mode of modes) {
       try {
-        s.quilt.seamAllowance=seam;
-        s.quilt.sewing={triangles:mode};
-        const guide=Q.cuttingPage.build(s);
+        const {items} = design;
+        const guide=guideFor(design,seam,mode);
         checkGuide(guide,items,seam,mode);
         checkAssembly(items,seam,guide);
+        if (file === star || file === linkedStar) compareStars(file, scale, seam, mode, guide);
         checkFinishing(guide,items,seam);
         const {backing,binding}=guide.finishing;
         const top=sum(guide.fabrics,f=>f.amount.value);
@@ -638,4 +741,5 @@ console.log('Totals', totals);
 if (args.length) fs.writeFileSync(args[1], output.join('\n') + '\n');
 if (failures.length) throw new Error(failures.join('\n'));
 assert.equal(totals.guides, expected);
+assert.equal(totals.roundTrips, roundTrips.length * perDesign);
 console.log('PASS ' + totals.guides + '/' + expected);

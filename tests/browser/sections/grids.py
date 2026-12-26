@@ -29,6 +29,7 @@ OWN_PIECES_LINE = "In a grid. A drag moves them on their own; to move the grid, 
 PART_LINE = "In a grid. A drag moves this piece in every block; to move the grid, select the whole grid."
 PARTS_LINE = "In a grid. A drag moves these pieces in every block; to move the grid, select the whole grid."
 LOCKED_PART_LINE = "In a grid. To move the grid, select the whole grid."
+GRID_ACTIONS = ["Arrange blocks", "Select the whole grid"]
 # The Border section's line for strips of more than one border, which have no one Change.
 BORDERS_REACHED = "These strips stay where their borders lay them: to change a border, click Change border in the Quilt panel."
 UNLINKED = "Unlinked — Ctrl+Z to undo"
@@ -82,6 +83,7 @@ CONTROLS = """() => ({ rotate: document.querySelectorAll('#inspector [data-rot]'
   remove: !!document.querySelector('#s-del') })"""
 TOASTS_ARE = "(n) => window.toastsSeen.length === n"
 GRID_HEADING_FOCUSED = "() => document.activeElement === document.querySelector('#inspector .grid-section h4')"
+ARRANGE_FOCUSED = "() => document.activeElement === document.querySelector('#inspector .grid-section #s-arrange')"
 # True once every one of the given pieces is a cell's own piece, as Unlink leaves a freed block's.
 ALL_IN_CELLS = "(ids) => Q.store.state.pieces.filter((p) => ids.includes(p.id)).every((p) => p.origin.kind === 'cell')"
 MOVES = "(ids) => Q.quiltEdits.moveBy(Q.store.state, ids, 1, 0).ok"
@@ -163,11 +165,10 @@ def select_the_whole_grid_then_unlink(run):
     everything = run.wait_until(SELECTION_SIZE_IS, arg=49)
     whole_line = "The whole grid is selected. A drag moves it, with all it lays."
     said = run.wait_until(SECTION_LINE_IS, arg=["grid", whole_line])
-    focused = run.js(GRID_HEADING_FOCUSED)
+    focused = run.js(ARRANGE_FOCUSED)
     block = run.js(SECTION, "block")
-    run.check("grids: a plain block's panel offers Select the whole grid, which selects all 49 pieces; the focus goes to the "
-              "Grid heading and the Block section offers Unlink",
-              laid and offered and partial == {"line": LAID_LINE, "buttons": ["Select the whole grid"],
+    run.check("grids: Select the whole grid selects all 49 pieces, focus goes to Arrange blocks and the Block section offers Unlink",
+              laid and offered and partial == {"line": LAID_LINE, "buttons": GRID_ACTIONS,
                                                "change": ["Block 1: 5 linked blocks", "Change blocks…"]} and everything and said
               and focused and block is not None and block["buttons"] == ["Unlink"],
               partial=partial, block=block, focused=focused)
@@ -229,8 +230,8 @@ def freed_pieces_say_they_move_on_their_own(run):
     one = run.js(SECTION, "grid")
     moves = run.js(MOVES, block[:1])
     run.check("grids: pieces freed by Unlink read that a drag moves them on their own, with Select the whole grid, and they move",
-              laid and freed and held == {"line": OWN_PIECES_LINE, "buttons": ["Select the whole grid"], "change": None}
-              and one == {"line": OWN_PIECE_LINE, "buttons": ["Select the whole grid"], "change": None} and moves,
+              laid and freed and held == {"line": OWN_PIECES_LINE, "buttons": GRID_ACTIONS, "change": None}
+              and one == {"line": OWN_PIECE_LINE, "buttons": GRID_ACTIONS, "change": None} and moves,
               held=held, one=one, moves=moves)
     run.close_sheet()
 
@@ -278,13 +279,20 @@ def a_part_reads_that_a_drag_moves_it_in_every_block(run):
     run.js("() => Q.store.setLocked(true)")
     select(run, block[:1])
     locked_said = run.wait_until(SECTION_LINE_IS, arg=["grid", LOCKED_PART_LINE])
+    # With Arrange blocks hidden while locked, the heading receives focus
+    # when selecting the whole grid removes the last selection action.
+    locked = run.js(SECTION, "grid")
+    run.click("#s-select-grid", timeout=SHORT_WAIT)
+    whole = run.wait_until(SELECTION_SIZE_IS, arg=81)
+    focused = run.js(GRID_HEADING_FOCUSED)
     run.js("() => Q.store.setLocked(false)")
     run.check("grids: one part of a linked block reads that a drag moves it in every block, two read these pieces, and it "
               "moves; parts of two blocks read Laid in a grid and do not move; locked, the line only says to select the grid",
-              laid and one_said and one == {"line": PART_LINE, "buttons": ["Select the whole grid"], "change": ["Block 1: 9 linked blocks", "Change blocks…"]}
+              laid and one_said and one == {"line": PART_LINE, "buttons": GRID_ACTIONS, "change": ["Block 1: 9 linked blocks", "Change blocks…"]}
               and one_block["line"].startswith("One piece of Block 1, linked in 9 blocks. A change to it here (fabric, move,")
-              and one_moves and two_said and apart_said and not apart_moves and locked_said,
-              one=one, block_line=one_block["line"], moves=[one_moves, apart_moves])
+              and one_moves and two_said and apart_said and not apart_moves and locked_said
+              and locked["buttons"] == ["Select the whole grid"] and whole and focused,
+              one=one, block_line=one_block["line"], moves=[one_moves, apart_moves], locked=locked, whole=whole, focused=focused)
     run.close_sheet()
 
 

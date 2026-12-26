@@ -579,6 +579,41 @@
     }
   }
 
+  test('edits: prepare checks fabrics against the supplied quilt and leaves the open quilt alone', () => inStore(withF1(two()), () => {
+    const blue = fx.fabric('Blue', 'blue');
+    const state = two({ fabrics: [blue], pieces: [{ ...a, fabricId: blue.id }, b] });
+    const change = { ...Q.quiltEdits.removeFabric(state, blue.id), fabrics: [{ ...f1, extra: true }] };
+    const ready = untouched([state, change, S()], () => Q.editCore.prepare(state, change));
+    assert.deepEqual([ready.ok, ready.unchanged, ready.changesLibrary], [true, false, false]);
+    assert.deepEqual(ready.project.fabrics, [f1], 'the new fabric is normalized even though its id is taken in the open quilt');
+    assert.equal(ready.project.pieces[0].fabricId, null);
+    assert.deepEqual(Q.editCore.prepare(state, { ok: true, fabrics: [blue] }), { ok: false, message: 'Fabric id must be unique.' });
+    assert.deepEqual(Q.editCore.prepare(state, { ok: true, removedFabricIds: [blue.id] }),
+      { ok: false, message: 'A piece needs a fabric missing from the library.' });
+  }));
+  test('edits: prepare lays the remaining pieces with the replacement shape', () => {
+    const hst = fx.shape('hst', { size: 3 }), state = two({ shapes: [sq, hst], pieces: [a, fx.at(hst, 3, 0)] });
+    const change = { ...Q.quiltEdits.removeShape(state, hst.id), replacedShapes: [{ id: sq.id, ...square4 }] };
+    const ready = untouched(state, () => Q.editCore.prepare(state, change));
+    assert.deepEqual([ready.ok, ready.unchanged, ready.changesLibrary], [true, false, true]);
+    assert.deepEqual(ready.project.shapes, change.replacedShapes);
+    assert.deepEqual(ready.project.pieces.map((p) => p.id), [a.id]);
+    assert.deepEqual(ready.project.order, [a.id]);
+  });
+  test('edits: prepare updates the name and quilt fields, removes undefined fields and takes dimensions from the layout', () => {
+    const state = two(), change = { ...Q.quiltEdits.canvasSize(state, { width: 42 }), name: 'Sampler', quilt: { gridSize: 2, snapStep: undefined } };
+    const { project } = untouched(state, () => Q.editCore.prepare(state, change));
+    assert.equal(project.name, 'Sampler');
+    assert.deepEqual(project.quilt, { width: 42, height: 36, gridSize: 2 });
+  });
+  test('edits: prepare distinguishes an unchanged quilt from a rename alone', () => {
+    const state = two();
+    const ready = Q.editCore.prepare(state, { ok: true, name: state.name });
+    assert.deepEqual([ready.ok, ready.unchanged, ready.changesLibrary], [true, true, false]);
+    assert.deepEqual(ready.project, state);
+    assert.equal(Q.editCore.prepare(state, { ok: true, name: 'Sampler' }).unchanged, false);
+  });
+
   test("edits: moveBy on a loose piece writes the centre's piece", () => {
     const state = two();
     const c = untouched(state, () => Q.quiltEdits.moveBy(state, [a.id], 2, 0));

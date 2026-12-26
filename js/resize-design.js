@@ -100,7 +100,7 @@
   // centre, its loose pieces and its grids, these from the centre's corner. A centre scaled under its minimum side is
   // refused, and so are a definition past the side the open keeps a linked block to and a resize that would put a piece
   // out of reach, in Apply's words (Q.editCore.applyChange), so the dialog's line never promises any of them.
-  function resize(state, newWidth) {
+  function propose(state, newWidth) {
     if (!isSide(newWidth)) return refusal('New width: ' + sideRange());
     const factor = newWidth / state.quilt.width;
     if (Math.abs(factor - 1) <= SAME_WIDTH) return refusal('The quilt is already that wide');
@@ -118,21 +118,16 @@
     if (invalidTurns(blocks, layout.centre.grids)) {
       return refusal('Turned and on-point blocks must stay square. Choose a smaller width or unlink the grid first.');
     }
-    if (layout.borders.some((b) => b.pattern) && !Q.piecedBorders.valid(layout))
-      return refusal('The pieced border no longer fits at this size. Choose another size or remove the border first.');
-    const tree = { blocks, layout, order: state.order };
-    const outOfReach = Q.editCore.pieceRefusal(Q.layout.view(tree, state.shapes).pieces);
-    if (outOfReach) return refusal(outOfReach);
-    return Q.editCore.changeWith(state, { tree });
+    return Q.editCore.changeWith(state, { tree: { blocks, layout, order: state.order } });
+  }
+
+  function resize(state, newWidth) {
+    const change = propose(state, newWidth);
+    const result = Q.editCore.prepare(state, change);
+    return result.ok ? change : result;
   }
 
   const isOnRuler = (x) => Q.cutPlan.isMultiple(x, Q.cutPlan.eighthInch);
-
-  // The resized quilt as Apply would lay it, including its current sewing choices.
-  function resizedView(state, change) {
-    const seen = Q.layout.view(change.tree, state.shapes);
-    return { ...state, ...change.tree, quilt: { ...state.quilt, ...change.quilt, width: seen.width, height: seen.height }, shapes: seen.shapes, pieces: seen.pieces };
-  }
 
   // One cut counts once, however many fabrics it comes in.
   function distinctCuts(rows) {
@@ -142,13 +137,13 @@
   }
 
   function preview(state, newWidth) {
-    const change = resize(state, newWidth);
-    if (!change.ok) return change;
-    const resized = resizedView(state, change), settings = Q.cutPlan.settings(resized.quilt);
+    const result = Q.editCore.prepare(state, propose(state, newWidth));
+    if (!result.ok) return result;
+    const resized = result.project, settings = Q.cutPlan.settings(resized.quilt);
     const plan = Q.cutPlan.rows(resized, settings, Q.cutPlan.sewingOf(resized.quilt));
     const rows = plan.rows, cuts = distinctCuts(rows);
     const edgeFit = Q.edgeFit.checks(resized, settings, plan).map((check) => check.text).join(' ');
-    const { width, height } = Q.layout.quiltSize(change.tree.layout);
+    const { width, height } = resized.quilt;
     return {
       ok: true,
       width,

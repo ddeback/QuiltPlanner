@@ -39,85 +39,75 @@
     const incomplete = { note: 'Check for missing, unlinked or overlapping pieces. A row plan needs complete rectangular blocks throughout the centre.' };
     if (!base || grid.cells.length !== across * down || !Q.mixedGrids.validSpan(grid, state.blocks)) return incomplete;
     const { width, height } = base, gap = sashing?.width || 0;
-    if (!Q.editCore.fillsCentre(centre, grid, {
-      w: across * width + (across - 1) * gap, h: down * height + (down - 1) * gap,
-    })) return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
 
-    const counts = new Map(), rows = [], diagrams = [];
-    // Keep the drawing in the original layout coordinates, even if rounded
-    // cuts give this row a different unfinished measurement at the machine.
-    function addRow(label, items, height) {
-      rows.push({ label, items: items.map(({ ids, ...item }) => item) });
-      diagrams.push({ height, units: items.map((item) => item.ids) });
-    }
-    // Every visible centre patch must belong to exactly one cell or sashing slot.
-    const remaining = new Set(state.pieces.filter((p) => p.origin?.kind !== 'border').map((p) => p.id));
-    const slot = (key, kind) => {
-      const field = kind === 'cornerstone' ? 'cornerFabric' : 'fabric';
-      const fabricId = Q.layout.slotFabric(sashing, field, key);
-      return { kind, fabricId, name: fabric(fabricId), ids: [sashing.own[key].id] };
-    };
-    const strips = Q.laying.sashing(grid, width, height);
-    if (strips.some(({ key }) => !remaining.delete(sashing.own[key]?.id))) return incomplete;
-
-    // Rows and sections share the same proof that each whole block fits its
-    // allotted rectangle and that every visible patch is used exactly once.
-    function cellItem(index, expected = base) {
-      const cell = grid.cells[index];
+    // Read each visible patch once, whether the centre is sewn in straight
+    // rows or as sections. A gap, unlinked cell or duplicate id stops both.
+    const slots = Q.layout.gridSlots(grid, base), items = [], counts = new Map();
+    const patches = state.pieces.filter((p) => p.origin?.kind !== 'border');
+    const remaining = new Set(patches.map((p) => p.id));
+    if (remaining.size !== patches.length) return incomplete;
+    const bands = { uprights: 0, strips: 0, cornerstones: 0 };
+    const bounds = { w: 0, h: 0 };
+    for (const { kind, ids, box, index, role, fabricId, blockId } of slots) {
+      if (!ids.length || !ids.every((id) => remaining.delete(id))) return incomplete;
       let item, key;
-      if (cell?.plain && remaining.delete(cell.plain.id)) {
-        const id = Object.hasOwn(cell.plain, 'fabricId') ? cell.plain.fabricId : grid.plainFabric;
-        key = 'plain:' + id;
-        item = { kind: 'plain', fabricId: id, name: 'Plain block in ' + fabric(id), ids: [cell.plain.id] };
-      } else if (cell?.copy) {
-        const block = definitions.get(cell.block ?? grid.block);
-        if (!Q.mixedGrids.sameSize(block, expected)) return null;
-        const ids = block.parts.map((part) => cell.ids?.[part.id]);
-        if (!ids.every((id) => remaining.delete(id))) return null;
-        key = block.id;
-        if (!counts.has(key) && !fillsBlock(block, state.shapes)) return null;
+      if (kind === 'strip' || kind === 'cornerstone') {
+        if (role === 'upright') bands.uprights++;
+        else if (role === 'across') bands.strips++;
+        else if (role === 'cornerstone') bands.cornerstones++;
+        else return incomplete;
+        item = { kind, fabricId, name: fabric(fabricId) };
+      } else if (kind === 'plain') {
+        key = 'plain:' + fabricId;
+        item = { kind, fabricId, name: 'Plain block in ' + fabric(fabricId) };
+      } else if (kind === 'block') {
+        const block = definitions.get(blockId), cell = grid.cells[index];
+        if (!Q.mixedGrids.sameSize(block, { width: box.w, height: box.h }) ||
+            ids.length !== block.parts.length || block.parts.some((part) => !cell.ids?.[part.id])) return incomplete;
+        key = blockId;
+        if (!counts.has(key) && !fillsBlock(block, state.shapes)) return incomplete;
         const turn = Q.blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
-        if (turn === null) return null;
-        item = { kind: 'block', name: names.get(block.id), ids, ...pose(cell.copy, turn) };
-      } else return null;
+        if (turn === null) return incomplete;
+        item = { kind, name: names.get(blockId), ...pose(cell.copy, turn) };
+      } else return incomplete;
+      const { left, top, w, h } = box;
+      bounds.w = Math.max(bounds.w, left + w);
+      bounds.h = Math.max(bounds.h, top + h);
+      items.push({ left, top, w, h, ids, ...item });
+      if (key === undefined) continue;
       if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
       const count = counts.get(key);
       count.count++;
       if (item.mirror) count.mirrored++;
-      return item;
-    }
-    if (grid.span) {
-      const sections = Q.sectionAssembly.build(state, grid, base, seam, { cellItem, strips, slot, size, fabric });
-      return sections && !remaining.size ? { sections } : incomplete;
-    }
-    for (let r = 0; r < down; r++) {
-      const items = [];
-      for (let c = 0; c < across; c++) {
-        const item = cellItem(r * across + c);
-        if (!item) return incomplete;
-        if (sashing && c) items.push(slot(`u:r${r}:c${c - 1}`, 'strip'));
-        items.push(item);
-      }
-      addRow('Row ' + (r + 1), items, height);
-      if (!sashing || r + 1 === down) continue;
-      const band = [];
-      if (sashing.cornerstones) {
-        for (let c = 0; c < across; c++) {
-          if (c) band.push(slot(`k:r${r}:c${c - 1}`, 'cornerstone'));
-          band.push(slot(`a:r${r}:c${c}`, 'strip'));
-        }
-      } else band.push(slot(`a:r${r}`, 'strip'));
-      addRow('Sashing ' + (r + 1), band, gap);
     }
     if (remaining.size) return incomplete;
+    if (!Q.editCore.fillsCentre(centre, grid, bounds))
+      return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
+    const block = size(width, height, seam);
+    if (grid.span) {
+      const anchor = slots.find((slot) => slot.kind === 'block' && slot.index === grid.span.index);
+      const sections = anchor && Q.sectionAssembly.build(state, anchor, items, { seam, size, fabric, block, bands });
+      return sections ? { sections } : incomplete;
+    }
+
+    // Read rows from the same physical boxes as the diagrams. Keep the
+    // unrounded placements even when the as-cut measurements change.
+    const lines = Q.sectionAssembly.rowsOf({ left: 0, top: 0, width: centre.width, height: centre.height },
+      items, (w, h) => size(w, h, seam));
+    if (!lines) return incomplete;
+    const rows = [], diagrams = [];
+    let blockRow = 0, band = 0;
+    for (const line of lines) {
+      const frames = line.items.filter((item) => item.kind === 'block' || item.kind === 'plain')
+        .map(({ left, w }) => ({ left, w }));
+      const label = frames.length ? 'Row ' + (++blockRow) : 'Sashing ' + (++band);
+      rows.push({ label, items: line.items.map(({ ids, left, top, w, h, ...item }) => item) });
+      diagrams.push({ top: line.top, height: line.size.height, units: line.items.map((item) => item.ids), frames });
+    }
     return { grid: {
-      across, down, block: size(width, height, seam), row: size(centre.width, height, seam),
+      across, down, block, row: size(centre.width, height, seam),
       counts: [...counts.values()], rows, drawing: { width, gap, diagrams },
-      sashing: sashing && {
-        width: gap, uprights: (across - 1) * down, band: size(centre.width, gap, seam),
-        strips: (down - 1) * (sashing.cornerstones ? across : 1),
-        cornerstones: sashing.cornerstones ? (across - 1) * (down - 1) : 0,
-      },
+      sashing: sashing && { width: gap, band: size(centre.width, gap, seam), ...bands },
     } };
   }
 
@@ -159,6 +149,10 @@
       }
     }
     const cuts = Q.cutAllocation.borderCuts(layout, guide);
+    const strips = layout.borders.map(() => new Map());
+    for (const slot of Q.layout.borderSlots(layout)) {
+      if (!layout.borders[slot.border].pattern) strips[slot.border].set(slot.side, slot);
+    }
     let inner = centre;
     const borders = layout.borders.map((border, i) => {
       const { width, height } = Q.layout.quiltSize({ centre: inner, borders: [border] });
@@ -168,9 +162,10 @@
         inner = outer;
         return layer;
       }
-      const fabricIds = edges.map((side) => Q.layout.slotFabric(border, 'fabric', side));
+      const sides = edges.map((side) => strips[i].get(side));
+      const fabricIds = sides.map((slot) => slot.fabricId);
       const layer = { number: i + 1, width: border.width, ...(border.endWidth ? { endWidth: border.endWidth } : {}), mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
-        inner, outer, fabricIds, sides: fabricIds.map(fabric), cuts: edges.map((side) => cuts.get(border.own[side].id)) };
+        inner, outer, fabricIds, sides: fabricIds.map(fabric), cuts: sides.map((slot) => cuts.get(slot.id)) };
       inner = outer;
       return layer;
     });
@@ -230,17 +225,11 @@
     const { width, gap, diagrams } = grid.drawing;
     const left = Q.layout.toQuilt(state.layout.borders, 0), span = state.layout.centre.width;
     const insetTop = Q.layout.toQuilt(state.layout.borders, 0, 'y');
-    let top = insetTop;
-    const rows = diagrams.map(({ height, units }, i) => {
-      const frames = [];
-      if (grid.rows[i].items[0].kind !== 'strip') {
-        for (let c = 0; c < grid.across; c++) {
-          frames.push(html`<rect x="${left + c * (width + gap)}" y="${top}" width="${width}" height="${height}"/>`);
-        }
-      }
-      const row = draw(left, top, span, height, units, frames);
-      top += height;
-      return row;
+    const rows = diagrams.map(({ top, height, units, frames }) => {
+      const y = insetTop + top;
+      const outlines = frames.map((box) =>
+        html`<rect x="${left + box.left}" y="${y}" width="${box.w}" height="${height}"/>`);
+      return draw(left, y, span, height, units, outlines);
     });
     // A larger first block is a useful sewing key for repeated triangle
     // layouts only when every copy really does face the same way.

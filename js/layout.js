@@ -187,7 +187,7 @@
     }
     const pieces = [];
     for (const part of definition.parts) {
-      const id = cell.ids[part.id];
+      const id = cell.ids?.[part.id];
       if (typeof id !== 'string') continue;
       let shown = kept.byPart.get(part);
       if (!shown || shown.id !== id) {
@@ -216,49 +216,93 @@
   // Kept by the slot's own entry while what laid it, where, on which shape and in which fabric stay.
   const slotViews = new WeakMap();
 
-  function slotView(entry, origin, laid, fabricId) {
-    const shape = layoutShapeOf(laid.shape), kept = slotViews.get(entry);
+  function slotView({ entry, shape, pose, fabricId }, origin) {
+    const kept = slotViews.get(entry);
     if (kept && kept.node === origin.node && kept.slot === origin.slot && kept.shape === shape && kept.fabricId === fabricId &&
-      kept.fill === entry.fill && isSamePose(kept.shown, laid.pose)) {
+      kept.fill === entry.fill && isSamePose(kept.shown, pose)) {
       return kept;
     }
-    const shown = { origin, id: entry.id, shapeId: shape.id, ...laid.pose, fabricId, fill: entry.fill || {} };
+    const shown = { origin, id: entry.id, shapeId: shape.id, ...pose, fabricId, fill: entry.fill || {} };
     const made = { node: origin.node, slot: origin.slot, shape, fabricId, fill: entry.fill, shown };
     slotViews.set(entry, made);
     return made;
   }
 
-  const hasSlotId = (entry) => Boolean(entry) && typeof entry.id === 'string';
+  // A finished box follows the actual turned outline, including slanted
+  // setting triangles, mitred strips and the scaled centre of a diamond.
+  function patchBox(shape, pose) {
+    const { minX, minY, w, h } = Q.geo.bounds(Q.geo.pieceWorldPoints(pose, shape));
+    return { left: Q.geo.roundWithoutMinusZero(minX), top: Q.geo.roundWithoutMinusZero(minY), w: Q.geo.round(w), h: Q.geo.round(h) };
+  }
 
-  // Everything a grid lays, { pieces, slots }: its cells in laying order (each copy's parts, a cell's own pieces), then
-  // its plain blocks, setting triangles and sashing; slots holds those last, each { piece, shape }, cut from layout
-  // shapes. A slot with no id lays nothing.
-  function layGrid(grid, definition, definitions) {
-    const size = cellSizeOf(grid, definition), pieces = [], slots = [];
-    if (!size) return { pieces, slots };
-    const node = grid.id, places = Q.laying.cellPlaces(grid, size.w, size.h);
-    for (const place of places) {
-      const cell = grid.cells[place.index];
-      if (!cell) continue;
-      if (cell.copy && definition) pieces.push(...copyPieces(node, place, cell, cell.block ? definitions.get(cell.block) : definition));
-      else if (cell.pieces) for (const piece of cell.pieces) pieces.push(cellPieceView(node, place, piece));
+  // The entry also carries the print placement. A missing id leaves a
+  // measurable space that cannot be counted as a patch or drawn.
+  function patchSlot(laid, entry, fabricId, box = laid.box) {
+    const shape = layoutShapeOf(laid.shape), { key, pose } = laid, id = entry?.id;
+    return { key, entry, shape, pose, id, ids: typeof id === 'string' ? [id] : [], fabricId, box: box || patchBox(shape, pose) };
+  }
+
+  function cellSlot(grid, place) {
+    const { index, left, top, w, h } = place, cell = grid.cells?.[index];
+    const common = { gridId: grid.id, index, key: index }, box = { left, top, w, h };
+    // Retain the unturned place for settling the block's individual parts.
+    if (grid.arrangement === ON_POINT) {
+      const d = w * Math.SQRT2;
+      box.left += (w - d) / 2;
+      box.top += (h - d) / 2;
+      box.w = box.h = d;
     }
-    const lay = (entry, origin, laid, fabricId) => {
-      if (!hasSlotId(entry)) return;
-      const { shown, shape } = slotView(entry, origin, laid, fabricId);
-      pieces.push(shown);
-      slots.push({ piece: shown, shape });
-    };
-    for (const laid of Q.laying.plainBlocks(grid, places)) {
-      const { plain } = grid.cells[laid.key];
-      lay(plain, { node, kind: PLAIN, slot: laid.key, cell: laid.key }, laid, hasOwn(plain, 'fabricId') ? plain.fabricId : grid.plainFabric);
+    if (cell?.copy) {
+      return { ...common, kind: 'block', blockId: cell.block ?? grid.block, ids: Object.values(cell.ids || {}), place, box };
     }
-    for (const laid of Q.laying.triangles(grid, size.w * Math.SQRT2)) {
-      lay(grid.triangles.own[laid.key], { node, kind: TRIANGLE, slot: laid.key }, laid, slotFabric(grid.triangles, 'fabric', laid.key));
+    if (cell?.pieces) return { ...common, kind: CELL, ids: cell.pieces.map((p) => p.id), place, box };
+    if (cell?.plain) {
+      const fabricId = hasOwn(cell.plain, 'fabricId') ? cell.plain.fabricId : grid.plainFabric;
+      return { ...common, kind: PLAIN, ...patchSlot(Q.laying.plainBlock(place), cell.plain, fabricId, box) };
     }
-    for (const laid of Q.laying.sashing(grid, size.w, size.h)) {
+    return { ...common, kind: 'empty', ids: [], box };
+  }
+
+  // Physical order in the supplied grid frame, independent of stacking
+  // order. A feature occupies one slot, including any absorbed sashing.
+  function gridSlots(grid, definition) {
+    const size = cellSizeOf(grid, definition);
+    if (!size) return [];
+    const { w, h } = size, gridId = grid.id, slots = [];
+    for (const place of Q.laying.cellPlaces(grid, w, h)) {
+      if (!Q.laying.coveredBySpan(grid, place.index)) slots.push(cellSlot(grid, place));
+    }
+    for (const laid of Q.laying.triangles(grid, w * Math.SQRT2)) {
+      const fabricId = slotFabric(grid.triangles, 'fabric', laid.key);
+      const role = laid.shape.type === 'hst' ? 'corner' : 'side';
+      slots.push({ gridId, kind: TRIANGLE, role, ...patchSlot(laid, grid.triangles.own?.[laid.key], fabricId) });
+    }
+    for (const laid of Q.laying.sashingPlaces(grid, w, h)) {
       const field = laid.kind === CORNERSTONE ? CORNER_FABRIC : 'fabric';
-      lay(grid.sashing.own[laid.key], { node, kind: laid.kind, slot: laid.key }, laid, slotFabric(grid.sashing, field, laid.key));
+      const fabricId = slotFabric(grid.sashing, field, laid.key);
+      slots.push({ gridId, kind: laid.kind, role: laid.role, ...patchSlot(laid, grid.sashing.own?.[laid.key], fabricId) });
+    }
+    return slots.sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+  }
+
+  // The view and the guide consume the same positions. Only the view needs
+  // the actual copy parts. Drawing order is applied to their ids below.
+  function layGrid(grid, physical, definitions) {
+    const node = grid.id, pieces = [], slots = [];
+    for (const slot of physical) {
+      const { kind, index, key } = slot;
+      if (kind === 'block') {
+        const block = definitions.get(slot.blockId);
+        if (block) pieces.push(...copyPieces(node, slot.place, grid.cells[index], block));
+      } else if (kind === CELL) {
+        for (const piece of grid.cells[index].pieces) pieces.push(cellPieceView(node, slot.place, piece));
+      } else if (slot.ids.length) {
+        const origin = { node, kind, slot: key };
+        if (kind === PLAIN) origin.cell = index;
+        const { shown, shape } = slotView(slot, origin);
+        pieces.push(shown);
+        slots.push({ piece: shown, shape });
+      }
     }
     return { pieces, slots };
   }
@@ -267,15 +311,22 @@
   // widths (`frame`) stay.
   const gridLayings = new WeakMap();
 
-  function gridLaying(grid, definitions, borders, frame) {
+  function gridPlan(grid, definitions, borders, frame) {
     const definition = definitions.get(grid.block), kept = gridLayings.get(grid);
     // Recolouring a secondary design must also invalidate the whole mixed grid.
-    const mixed = kept ? kept.mixed : grid.cells.some((cell) => cell.block);
+    const mixed = kept ? kept.mixed : grid.cells?.some((cell) => cell?.block);
     const source = mixed ? definitions : definition;
-    if (kept && kept.frame === frame && kept.source === source) return kept.laying;
-    const laying = layGrid(gridInQuilt(borders, grid), definition, definitions);
-    gridLayings.set(grid, { source, frame, laying, mixed });
-    return laying;
+    if (kept && kept.frame === frame && kept.source === source) return kept;
+    const physical = gridSlots(gridInQuilt(borders, grid), definition);
+    const plan = { source, frame, physical, mixed };
+    gridLayings.set(grid, plan);
+    return plan;
+  }
+
+  function gridLaying(grid, definitions, borders, frame) {
+    const plan = gridPlan(grid, definitions, borders, frame);
+    if (!plan.laying) plan.laying = layGrid(grid, plan.physical, definitions);
+    return plan.laying;
   }
 
   // ---- what the borders lay
@@ -291,25 +342,56 @@
     return named ? Number(named[1]) : -1;
   }
 
-  // The borders' strips, { pieces, slots } as a grid's slots are, each border's strips on its node 'border:<i>' and in
-  // its fabric unless their slot has its own. Kept while the borders and the centre's size stay.
+  // Inside to outside, in the order of the strips or the units along
+  // each edge. Boxes are measured from the outer quilt corner.
   const borderLayings = new WeakMap();
 
-  function borderLaying({ centre, borders }) {
+  function borderSlots({ centre, borders }) {
+    if (!borders?.length || !centre) return [];
     const kept = borderLayings.get(borders);
-    if (kept && kept.width === centre.width && kept.height === centre.height) return kept.laying;
+    if (kept && kept.width === centre.width && kept.height === centre.height) return kept.physical;
+    const physical = Q.laying.borderPlaces({ centre, borders }).map((laid) => {
+      const { border, role, side, key } = laid, layer = borders[border];
+      return { kind: BORDER_KIND, border, role, side, ...patchSlot(laid, layer.own?.[key], slotFabric(layer, 'fabric', key)) };
+    });
+    borderLayings.set(borders, { width: centre.width, height: centre.height, physical });
+    return physical;
+  }
+
+  function borderLaying(layout) {
+    const physical = borderSlots(layout), kept = borderLayings.get(layout.borders);
+    if (kept.laying) return kept.laying;
     const pieces = [], slots = [];
-    for (const laid of Q.laying.borderStrips({ centre, borders })) {
-      const border = borders[laid.border], entry = border.own[laid.key];
-      if (!hasSlotId(entry)) continue;
-      const origin = { node: BORDER_NODE + laid.border, kind: BORDER_KIND, slot: laid.key };
-      const { shown, shape } = slotView(entry, origin, laid, slotFabric(border, 'fabric', laid.key));
+    for (const slot of physical) {
+      if (!slot.ids.length) continue;
+      const origin = { node: BORDER_NODE + slot.border, kind: BORDER_KIND, slot: slot.key };
+      const { shown, shape } = slotView(slot, origin);
       pieces.push(shown);
       slots.push({ piece: shown, shape });
     }
-    const laying = { pieces, slots };
-    borderLayings.set(borders, { width: centre.width, height: centre.height, laying });
-    return laying;
+    kept.laying = { pieces, slots };
+    return kept.laying;
+  }
+
+  // Each grid or border patch points to one physical slot in quilt
+  // coordinates. Loose centre pieces have no slots. Treat the map as
+  // read-only, just like the view. Changing block definitions can change
+  // the measurements even when the layout itself is unchanged.
+  const pieceSlots = new WeakMap();
+
+  function slotsByPiece({ layout, blocks }) {
+    if (!layout?.centre) return new Map();
+    const kept = pieceSlots.get(layout);
+    if (kept && kept.blocks === blocks) return kept.byId;
+    const byId = new Map(), borders = layout.borders || [];
+    const definitions = definitionMap(Array.isArray(blocks) ? blocks : []), frame = frameOf(borders);
+    for (const grid of layout.centre.grids || []) {
+      const { physical } = gridPlan(grid, definitions, borders, frame);
+      for (const slot of physical) for (const id of slot.ids) if (typeof id === 'string') byId.set(id, slot);
+    }
+    for (const slot of borderSlots(layout)) if (slot.ids.length) byId.set(slot.id, slot);
+    pieceSlots.set(layout, { blocks, byId });
+    return byId;
   }
 
   // ---- placing in drawing order
@@ -495,7 +577,7 @@
 
   // A laid slot's fabric: its own entry's when that entry has a fabricId key, null included; else the node's field.
   function slotFabric(node, field, slotKey) {
-    const entry = node.own[slotKey];
+    const entry = node.own?.[slotKey];
     return entry && hasOwn(entry, 'fabricId') ? entry.fabricId : node[field];
   }
 
@@ -640,7 +722,30 @@
     return count;
   }
 
+  // An edit inside a border can still give an exact fit but leave too many
+  // or too few units on a particular side. Check each key before committing.
+  function validBorders({ centre, borders }) {
+    let size = centre;
+    const seen = new Set();
+    for (const b of borders) {
+      if (Object.hasOwn(b, 'pattern')) {
+        if (b.mitred || b.diagonalJoin || b.endWidth !== undefined || !Q.geo.isPlainObject(b.own)) return false;
+        const args = [size.width, size.height, b.width, b.pattern];
+        const fit = Q.borderPattern.describe(...args);
+        if (!fit.ok || seen.size + fit.count > MAX_LAID_PIECES || fit.count !== Object.keys(b.own).length) return false;
+        for (const [key] of Q.borderPattern.entries(...args)) {
+          const id = b.own[key]?.id;
+          if (!Object.hasOwn(b.own, key) || !Q.recordChecks.isOwnId(id) || seen.has(id)) return false;
+          seen.add(id);
+        }
+      }
+      size = quiltSize({ centre: size, borders: [b] });
+    }
+    return true;
+  }
+
   Q.layout = {
+    validBorders,
     LAYOUT_PREFIX,
     MAX_LAID_PIECES,
     MAX_GRIDS,
@@ -656,6 +761,9 @@
     view,
     libraryOf,
     placesOf,
+    gridSlots,
+    borderSlots,
+    slotsByPiece,
     // The centre's frame: the view lays the centre inside the borders, and edits write view places back in the centre.
     bordersWidth,
     toQuilt,

@@ -701,7 +701,9 @@ WHOLE_QUILT = """() => { const s = document.querySelector('#inspector .whole-qui
 CHANGES_LISTED = "(n) => { const s = document.querySelector('#inspector .whole-quilt-section'); return !!s && s.querySelectorAll('.change-row').length === n; }"
 LOCK_NOTE_IS = "(shown) => !!document.querySelector('#inspector .locked-note') === shown"
 QUILT_HEADING = "() => { const h = document.querySelector('#inspector .insp-head h3'); return [h.textContent, h.getAttribute('tabindex')]; }"
-ADDS = ["Add a border", "Add sashing", "Resize the quilt"]
+BORDER_AND_SASHING = ["Add a border", "Piece a border", "Add sashing"]
+LOOSE_TOOLS = [*BORDER_AND_SASHING, "Resize the quilt"]
+GRID_TOOLS = ["Arrange blocks", *BORDER_AND_SASHING, "Add a feature block", "Find a finished size", "Resize the quilt"]
 SASHED_CHANGES = [["Sashing", "Change sashing…"], ["Block 1: 9 linked blocks", "Change blocks…"]]
 
 
@@ -714,9 +716,9 @@ def quilt_panel_lists_the_changes(run):
     locked = run.js(WHOLE_QUILT)
     run.js(SET_LOCKED, False)
     run.wait_until(LOCK_NOTE_IS, arg=False)
-    run.check("panel: with nothing selected the Quilt panel lists the sashing and the grid with their Change buttons, still "
-              "while the layout is locked, when only Add and Resize hide; its heading can take the focus",
-              laid and listed and unlocked == {"changes": SASHED_CHANGES, "others": ADDS}
+    run.check("panel: the linked grid lists placement, border, sashing, feature, size and resize tools. "
+              "Locking leaves both Change actions available and the heading can take focus",
+              laid and listed and unlocked == {"changes": SASHED_CHANGES, "others": GRID_TOOLS}
               and locked == {"changes": SASHED_CHANGES, "others": []} and heading == ["Quilt", "-1"],
               unlocked=unlocked, locked=locked, heading=heading)
 
@@ -728,8 +730,8 @@ def quilt_panel_of_loose_pieces_locked_has_no_whole_quilt_section(run):
     run.js(SET_LOCKED, False)
     run.wait_until(LOCK_NOTE_IS, arg=False)
     unlocked = run.js(WHOLE_QUILT)
-    run.check("panel: a quilt with nothing to change has no Whole quilt section while the layout is locked, and only Add and "
-              "Resize once unlocked", locked is None and unlocked == {"changes": [], "others": ADDS}, locked=locked, unlocked=unlocked)
+    run.check("panel: a blank quilt hides Whole quilt when locked and shows border, sashing and resize tools once unlocked",
+              locked is None and unlocked == {"changes": [], "others": LOOSE_TOOLS}, locked=locked, unlocked=unlocked)
 
 
 def run(run):

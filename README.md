@@ -354,6 +354,10 @@ js/builder.js             New/edit shape dialog (basic shapes + point-to-point d
 js/export.js              Canvas renderer, PNG/JPEG/PDF export, printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
+js/cut-measures.js        Ruler rounding, lengths, angles and tolerances
+js/cut-triangles.js       Starting squares and yields for sewn triangle units
+js/cut-templates.js       Template outlines, seam lines and grain
+js/cut-recipes.js         Shape and directional print recipes
 js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
 js/edge-fit.js            Unfinished edge lengths for the resize preview and cutting guide
 js/block-math.js          Pure block-grid geometry, cell/setting math, and block transform helpers
@@ -370,10 +374,14 @@ js/layout.js              The quilt stored as a tree: its size, piece ids and dr
 js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from
 js/layout-checks.js       Opening a saved tree: what refuses it, and the repairs that make the rest whole
 scripts/upgrade-v1-quilt.mjs  Standalone offline CLI/library converter from legacy Format 1 .quilt files to Format 2
+scripts/module-manifest.mjs   Ordered application and test modules
+scripts/sync-modules.mjs      Generate script tags and the offline script list
 scripts/check-module-dag.mjs  Static Tarjan SCC and topological <script> load-order gate for js/*.js
 js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
 js/cutting-svg.js         Cutting guide SVG builders: shape outlines, scaled strip diagrams, and sharing bands
+js/guide-materials.js     Material requirements, stock, purchases and finishing quantities
+js/sewing-instructions.js Printable sewing steps and shared terms
 js/cutting-templates.js   Printable full-size template pagination, seam/cut outlines, grain arrows, and calibration square
 js/assembly-plan.js       Block orientation, row sequence and unfinished measurements through each border
 js/cut-allocation.js      Map each fabric's combined cuts to the patches that use them

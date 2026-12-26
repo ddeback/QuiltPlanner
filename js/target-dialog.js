@@ -40,7 +40,12 @@
         borderFabricId: outer ? undefined : border.value || null, sashFabricId: grid.sashing ? undefined : sash.value || null,
       }, Q.store.uid);
       if (!change.ok) return set(change);
-      const next = Q.editCore.preview(state, change);
+      const prepared = Q.editCore.prepare(state, change);
+      if (!prepared.ok) {
+        view.innerHTML = Q.layoutDialog.picture(state);
+        return set(prepared);
+      }
+      const next = prepared.project;
       view.innerHTML = compare(next);
       $('summary').textContent = [description(p), p.removed && `Remove ${p.removed} blocks from the right or bottom.`,
         p.added && `Make ${p.added} more blocks.`, p.butted && 'Switch to butted corners.'].filter(Boolean).join(' ');

@@ -25,9 +25,7 @@
       if (!entry || entry.width !== size || entry.height !== size)
         throw new Error('The sampler needs a 12″ block from ' + slug + '.');
       const change = Q.quiltEdits.paste(state, entry.clipboard, { corner: [x * size, y * size] }, uid);
-      if (!change.ok) throw new Error(change.message);
-      const view = Q.layout.view(change.tree, state.shapes.concat(change.shapes));
-      state = { ...state, ...change.tree, pieces: view.pieces, shapes: view.shapes, fabrics: state.fabrics.concat(change.fabrics) };
+      state = Q.editCore.preview(state, change);
       return entry.name;
     }));
     const clipboard = Q.quiltEdits.clipboardOf(state, state.order);
@@ -41,9 +39,7 @@
     const uid = (prefix) => prefix + '_frame_' + (++serial);
     const fabric = (name) => base.fabrics.find((f) => f.name === name).id;
     function apply(change) {
-      if (!change.ok) throw new Error(change.message);
-      const { pieces, shapes, width, height } = Q.layout.view(change.tree, state.shapes);
-      state = { ...state, ...change.tree, shapes, pieces, quilt: { ...state.quilt, ...change.quilt, width, height } };
+      state = Q.editCore.preview(state, change);
     }
     if (withSashing) {
       apply(Q.borders.addSashing(state, { width: 2, cornerstones: true, fabricId: fabric('Cream'), cornerFabricId: fabric('Mustard') }, uid));

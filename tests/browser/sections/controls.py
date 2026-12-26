@@ -471,8 +471,10 @@ def dialogs_accessible_names(run, cdp):
       return { id: d.id, ref, text: heading ? heading.textContent.trim() : '' };
     })""")
     bad_static = [d for d in static_dialogs if not d["ref"] or not d["text"]]
-    run.check("controls: all 14 static dialogs have aria-labelledby pointing to a non-empty heading",
-              len(static_dialogs) == 14 and not bad_static, count=len(static_dialogs), bad=bad_static)
+    ids = {d["id"] for d in static_dialogs}
+    run.check("controls: every static dialog, including the layout and block designers, has a labelled heading",
+              {"draft-dialog", "layout-dialog"}.issubset(ids) and not bad_static,
+              count=len(static_dialogs), bad=bad_static)
 
     opened_names = {}
     try:

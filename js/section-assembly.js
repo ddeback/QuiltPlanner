@@ -34,11 +34,10 @@
     };
   }
 
-  // Read the layout's own physical slots. A row is valid only when every
-  // item begins at the previous item's edge and fills the height of the row.
+  // Grid slots stay in physical order even when filtered to one section.
+  // Each item must begin at its neighbour's edge and fill the row's height.
   function rowsOf(part, items, measure) {
     const rows = [];
-    items.sort((a, b) => near(a.top, b.top) ? a.left - b.left : a.top - b.top);
     let row, y = part.top;
     for (const item of items) {
       if (!row || !near(row.top, item.top)) {
@@ -59,11 +58,9 @@
     }) ? rows : null;
   }
 
-  function build(state, grid, base, seam, { cellItem, strips, slot, size, fabric }) {
-    const { index } = grid.span, anchor = grid.cells[index];
+  function build(state, anchor, items, { seam, size, fabric, block, bands }) {
     const measure = (w, h) => size(Q.geo.round(w), Q.geo.round(h), seam);
-    const places = Q.laying.cellPlaces(grid, base.width, base.height);
-    const { left, top, w, h } = places[index], { width, height } = state.layout.centre;
+    const { left, top, w, h } = anchor.box, { width, height } = state.layout.centre;
     const parts = [], joins = [];
     let joinedW = w, joinedH = h;
     function add(position, x, y, width, height) {
@@ -81,32 +78,21 @@
     add('top', 0, 0, width, top);
     add('bottom', 0, top + h, width, height - top - h);
 
-    function place(item, x, y, w, h) {
+    for (const item of items) {
+      const { left: x, top: y, w, h } = item;
       const part = parts.find((p) => x + w / 2 >= p.left && x + w / 2 < p.left + p.width &&
         y + h / 2 >= p.top && y + h / 2 < p.top + p.height);
-      if (!part || !item) return false;
-      part.items.push({ ...item, left: x, top: y, w, h });
-      return true;
-    }
-    for (const cell of places) {
-      if (Q.laying.coveredBySpan(grid, cell.index)) continue;
-      const item = cellItem(cell.index, { width: cell.w, height: cell.h });
-      if (!place(item, cell.left, cell.top, cell.w, cell.h)) return null;
-    }
-    for (const { key, kind, shape, pose } of strips) {
-      const { w = shape.params.size, h = shape.params.size } = shape.params;
-      const [width, height] = pose.rotation === 90 ? [h, w] : [w, h];
-      if (!place(slot(key, kind), pose.x - width / 2, pose.y - height / 2, width, height)) return null;
+      if (!part) return null;
+      part.items.push(item);
     }
     for (const part of parts) {
       part.rows = rowsOf(part, part.items, measure);
       if (!part.rows) return null;
       delete part.items;
     }
-    const definition = state.blocks.find((b) => b.id === (anchor.block || grid.block));
+    const definition = state.blocks.find((b) => b.id === anchor.blockId);
     const frame = frameOf(state, definition, measure, fabric);
-    const cornerstones = strips.filter((s) => s.kind === 'cornerstone').length;
-    return { parts, joins, frame, cornerstones, strips: strips.length - cornerstones, block: measure(base.width, base.height) };
+    return { parts, joins, frame, cornerstones: bands.cornerstones, strips: bands.uprights + bands.strips, block };
   }
 
   function mapHtml({ width, height }, parts) {
@@ -157,5 +143,5 @@
     </section>`;
   }
 
-  Q.sectionAssembly = { build, html: sectionHtml };
+  Q.sectionAssembly = { rowsOf, build, html: sectionHtml };
 })((globalThis.Q = globalThis.Q || {}));

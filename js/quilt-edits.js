@@ -16,138 +16,18 @@
   const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const isLaidId = (id) => typeof id === 'string';
 
-  // A change that changes nothing makes no commit, and one equal to the quilt as it is makes no undo step either:
-  // Q.store.commit skips an unchanged snapshot. A change that would put a piece or a shape out of reach, give a shape
-  // too many corners, or add pieces past Q.layout.MAX_LAID_PIECES is refused with a message before anything is
-  // written, each checked on the view of the tree and library the change makes. Both libraries and the tree are
-  // validated together before one commit; a change marked layout: false (fabric
-  // or print placement) is applied while the layout is locked. A change without a tree leaves the tree as it is.
+  // Recheck against the current project, including edits made since a
+  // preview opened. Write the prepared view without laying it out again.
   function applyChange(change) {
     const state = Q.store.state;
     if (state.locked && change.layout !== false) return { applied: false, reason: 'locked' };
-    if (!change.ok) return refused(change.message);
-    const tree = change.tree || treeOf(state);
-    if (tree.layout.borders.some((b) => b.pattern) && !Q.piecedBorders.valid(tree.layout))
-      return refused('The pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
-    if (tree.layout.centre.grids.some((g) => g.span && !Q.mixedGrids.validSpan(g, tree.blocks)))
-      return refused('That change would break a feature block. Unlink the grid first.');
-    if (Q.mixedGrids.storedCount(tree.layout.centre.grids) > Q.layout.MAX_GRIDS)
-      return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
-    // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
-    const stateLibrary = Q.layout.libraryOf(state.shapes);
-    const shapeError = shapeChangeRefusal(stateLibrary, change);
-    if (shapeError) return refused(shapeError);
-    const library = libraryAfter(stateLibrary, change);
-    const seen = Q.layout.view(tree, library);
-    const message = reachRefusal(change, tree, seen, state) || countRefusal(seen, state);
-    if (message) return refused(message);
-    if (changesNothing(change, tree, library === stateLibrary, state)) return { applied: true };
-    let fabrics;
-    try {
-      fabrics = Q.store.fabricsAfter(change);
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-      return refused(error.message);
+    const prepared = Q.editCore.prepare(state, change);
+    if (!prepared.ok) return refused(prepared.message);
+    if (!prepared.unchanged) {
+      Q.store.putPrepared(prepared.project);
+      Q.store.commit(prepared.changesLibrary ? 'shapes' : 'quilt');
     }
-    const changesLibrary = library !== stateLibrary;
-    if (changesLibrary || fabrics !== state.fabrics || change.added?.length) {
-      const missing = libraryRefusal(state, seen, fabrics);
-      if (missing) return refused(missing);
-    }
-    if (renames(change, state)) state.name = change.name;
-    setQuiltFields(state.quilt, change.quilt);
-    // The store lays the same view again from its memo: one writer of the tree and the fields drawn from it.
-    Q.store.putTree(tree, library, fabrics);
-    // The library redraws on 'shapes', as after deleting a shape.
-    Q.store.commit(changesLibrary ? 'shapes' : 'quilt');
     return { applied: true };
-  }
-
-  function shapeChangeRefusal(library, { shapes = [], replacedShapes = [], removedShapeIds = [] }) {
-    if (!shapes.length && !replacedShapes.length) return null;
-    const held = new Set(library.map((shape) => shape.id)), touched = new Set(removedShapeIds);
-    for (const [changes, replacing] of [[shapes, false], [replacedShapes, true]]) {
-      for (const shape of changes) {
-        if (!Q.recordChecks.isOwnId(shape?.id) || shape.id.startsWith(Q.layout.LAYOUT_PREFIX) || touched.has(shape.id) || held.has(shape.id) !== replacing)
-          return 'Each new shape needs a unique identifier.';
-        if (shape.type !== 'custom' && (!hasOwn(Q.geo.SHAPE_TYPES, shape.type) || !Q.geo.isPlainObject(shape.params)))
-          return 'That shape has an unknown type or missing sizes.';
-        if (!Array.isArray(shape.points) || shape.points.length < 3 || !shape.points.every((p) => Array.isArray(p) && p.length === 2))
-          return 'A shape has an unreadable outline.';
-        touched.add(shape.id);
-      }
-    }
-    return null;
-  }
-
-  // Damaged files can already contain missing references. Keep those pieces
-  // editable, but never introduce a new missing reference in a library edit.
-  function libraryRefusal(state, seen, fabrics) {
-    const hasMissing = (list, oldList, field) => {
-      const ids = new Set(list.map((record) => record.id));
-      const missing = seen.pieces.filter((p) => p[field] != null && !ids.has(p[field]));
-      if (!missing.length) return false;
-      const held = new Set(oldList.map((record) => record.id));
-      const before = new Map(state.pieces.map((p) => [p.id, p[field]]));
-      return missing.some((p) => held.has(p[field]) || before.get(p.id) !== p[field]);
-    };
-    if (hasMissing(seen.shapes, state.shapes, 'shapeId')) return 'A piece needs a shape missing from the library.';
-    if (hasMissing(fabrics, state.fabrics, 'fabricId')) return 'A piece needs a fabric missing from the library.';
-    return null;
-  }
-
-  const isStateTree = (tree, state) => tree.blocks === state.blocks && tree.layout === state.layout && tree.order === state.order;
-
-  // Out of reach, so the quilter cannot reach it: a shape's point past Q.geo.MAX_COORDINATE.
-  const isShapeInReach = (s) => !Array.isArray(s.points) || s.points.every((pt) => Q.geo.isCoordinate(pt[0]) && Q.geo.isCoordinate(pt[1]));
-  // More corners than an outline may hold: the next open would remove the shape.
-  const hasTooManyCorners = (s) => Array.isArray(s.points) && s.points.length > Q.geo.MAX_OUTLINE_POINTS;
-
-  // The message for a change that puts a piece or an outline out of reach, or gives a shape too many corners, or null,
-  // checked in that order: pieces, then a shape's points, then its corners. The pieces are those of `seen`, the view of
-  // the change's tree, walked only when the tree is a new one: a change that leaves the tree alone (a shape) does not
-  // walk them, and a drag makes a new tree, so every piece is checked.
-  function reachRefusal(change, tree, seen, state) {
-    const { shapes = [], replacedShapes = [] } = change;
-    const piecesMessage = isStateTree(tree, state) ? null : pieceRefusal(seen.pieces);
-    if (piecesMessage) return piecesMessage;
-    if (!shapes.every(isShapeInReach) || !replacedShapes.every(isShapeInReach)) return 'That shape is too big.';
-    const tooManyCorners = shapes.some(hasTooManyCorners) || replacedShapes.some(hasTooManyCorners);
-    return tooManyCorners ? 'That shape has too many corners.' : null;
-  }
-
-  // The change's quilt fields laid over the quilt; a field given as undefined is taken off.
-  function setQuiltFields(quilt, fields = {}) {
-    for (const [key, value] of Object.entries(fields)) {
-      if (value === undefined) delete quilt[key];
-      else quilt[key] = value;
-    }
-  }
-
-  // True when the change names the quilt, in its optional `name`, something other than what it is called now.
-  const renames = (change, state) => typeof change.name === 'string' && change.name !== state.name;
-
-  // True when applying the change would leave the quilt as it is: no fabrics added or removed, no name or quilt fields,
-  // the library as it is (keepsLibrary), and the tree the quilt already holds.
-  function changesNothing(change, tree, keepsLibrary, state) {
-    const { fabrics = [], removedFabricIds = [] } = change;
-    return (
-      fabrics.length === 0 &&
-      removedFabricIds.length === 0 &&
-      !renames(change, state) &&
-      Object.keys(change.quilt || {}).length === 0 &&
-      keepsLibrary &&
-      isStateTree(tree, state)
-    );
-  }
-
-  // The library with the removed shapes taken out, each replaced shape in its old place, and the added ones at the end;
-  // the same array when the change names no shape, so the view keeps its answer.
-  function libraryAfter(shapes, { shapes: added = [], removedShapeIds = [], replacedShapes = [] }) {
-    if (!added.length && !removedShapeIds.length && !replacedShapes.length) return shapes;
-    const removed = new Set(removedShapeIds);
-    const replacement = new Map(replacedShapes.map((s) => [s.id, s]));
-    return shapes.filter((s) => !removed.has(s.id)).map((s) => replacement.get(s.id) || s).concat(added);
   }
 
   const isSide = (side) => Number.isFinite(side) && side >= Q.editCore.CANVAS_SIDE.min && side <= Q.editCore.CANVAS_SIDE.max;
@@ -606,15 +486,11 @@
     for (const gridId of wholeGridIds(state, ids)) {
       const change = Q.blocks.unlinkGrid(current, gridId, uid);
       made.push(...change.shapes);
-      current = stateAfter(current, change);
+      const prepared = Q.editCore.prepare(current, change);
+      if (!prepared.ok) return prepared;
+      current = prepared.project;
     }
     return changeWith(state, { shapes: made, tree: Q.blocks.unlink(current, ids).tree });
-  }
-
-  // The state with the change's tree and its added shapes, and the view of them: what the next step of one edit reads.
-  function stateAfter(state, change) {
-    const seen = Q.layout.view(change.tree, Q.layout.libraryOf(state.shapes).concat(change.shapes));
-    return { ...state, ...change.tree, pieces: seen.pieces, shapes: seen.shapes };
   }
 
   // §9.4's words for a piece a layout lays, by its kind: what stays, then the Change that changes it. The side panel shows

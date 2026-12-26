@@ -11,24 +11,10 @@
       ${Q.blockPicker.picture({ width, height, state }, 'plan-view')}${buttons}</div>`;
   }
 
-  // Compare the purchases in the two complete guides, including any binding
-  // assigned to a top fabric. Alternative backing widths stay separate.
-  function purchases(guide) {
-    const rows = new Map(guide.fabrics.map((f) => [f.fabricId, [f.name, Q.cuttingViews.needed(f.amount)]]));
-    const extra = (name, value) => {
-      if (Number.isFinite(value)) rows.set('#' + name, [name, Q.cuttingViews.needed({ unit: 'yd', value })]);
-    };
-    const finish = guide.finishing;
-    if (guide.bindingFabricId === null) extra('Binding', finish?.binding?.yards);
-    extra('Standard backing', finish?.backing?.standard?.yards);
-    extra('Wide backing', finish?.backing?.wide?.yards);
-    return rows;
-  }
-
   function compare(state) {
-    const before = purchases(Q.cuttingPage.build(state));
+    const before = Q.guideMaterials.requirements(Q.cuttingPage.build(state));
     return (next, buttons) => {
-      const guide = Q.cuttingPage.build(next), after = purchases(guide);
+      const guide = Q.cuttingPage.build(next), after = Q.guideMaterials.requirements(guide);
       const rows = [...new Set([...before.keys(), ...after.keys()])].map((id) => {
         const a = before.get(id), b = after.get(id);
         return a?.[1] !== b?.[1] && html`<tr><th scope="row">${(b || a)[0]}</th><td>${a?.[1] || '—'}</td><td>${b?.[1] || '—'}</td></tr>`;

@@ -1,24 +1,20 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { DOMAIN_MODULES, CUTTING_PAGE_MODULES } from './domain-modules.mjs';
+import { DOMAIN_MODULES, CUTTING_PAGE_MODULES, EDITOR_MODULES, TEST_MODULES } from '../scripts/module-manifest.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
+execFileSync(process.execPath, [path.join(repoRoot, 'scripts/sync-modules.mjs'), '--check'], { stdio: 'inherit' });
 
 // A new test file should never silently sit outside the runnable suite.
 const testPage = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const listed = [...testPage.matchAll(/<script src="([^"]+\.test\.js)" data-suite="[a-z-]+"><\/script>/g)].map((m) => m[1]);
 assert.deepEqual(listed.sort(), fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort(),
   'Register every test file in exactly one suite in tests/index.html');
-
-const EDITOR_MODULES = [
-  'paste-preview',
-  'editor-stage',
-  'editor',
-];
 
 const EXPECTED_CUTTING_PAGE_EXPORTS = [
   'acceptOnHand',
@@ -112,13 +108,17 @@ function validateManifestIcons(manifest, coreSet, existsOnDisk) {
   assert.equal(purposes.has('maskable'), true, 'manifest.webmanifest must include a "maskable" icon entry');
 }
 
-// 1. Keep the headless inventory in the app's actual script order. These
-// three browser-only controls are loaded between pure modules.
+// Verify the actual test page preserves the application order, and that
+// test instrumentation is installed before any code could open the real store.
 const app = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
 const modules = Array.from(app.matchAll(/<script src="js\/([\w-]+)\.js/g), m => m[1]);
-const browserOnly = new Set(['colour-picker', 'storage-status', 'export']);
-assert.deepEqual(DOMAIN_MODULES, modules.slice(0, modules.indexOf('cutting-svg')).filter(n => !browserOnly.has(n)));
-assert.deepEqual(CUTTING_PAGE_MODULES, modules.slice(modules.indexOf('cutting-svg'), modules.indexOf('ui')));
+const tested = Array.from(testPage.matchAll(/<script src="\.\.\/js\/([\w-]+)\.js/g), m => m[1]);
+assert.deepEqual(tested, TEST_MODULES);
+assert.deepEqual(tested, modules.filter((name) => tested.includes(name)));
+for (const option of ['QUILT_GEOMETRY_OPTIONS', 'QUILT_STORE_OPTIONS']) {
+  const pos = testPage.indexOf('window.' + option + ' = ');
+  assert.ok(pos >= 0 && pos < testPage.indexOf('<script src="../js/'), option);
+}
 const ctx = vm.createContext({ console, structuredClone, setTimeout, clearTimeout });
 assert.equal(vm.runInContext('typeof window', ctx), 'undefined');
 assert.equal(vm.runInContext('typeof document', ctx), 'undefined');

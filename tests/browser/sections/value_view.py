@@ -275,6 +275,8 @@ def ring_keeps_its_colour(run):
 def guide_swatches_keep_colour(run):
     turn_on(run)
     open_guide(run)
+    # The asynchronously drawn picture moves the key. Sample after its dimensions settle.
+    run.page.locator("#cutting-page .cg-picture-slot img").evaluate("(image) => image.decode()")
     pointer_away(run)
     b = box(run, GUIDE_RED_SWATCH)
     on_screen = pixel(run, *middle(b)) if b else None
