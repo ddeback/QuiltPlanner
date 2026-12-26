@@ -27,6 +27,10 @@
     if (state.locked && change.layout !== false) return { applied: false, reason: 'locked' };
     if (!change.ok) return refused(change.message);
     const tree = change.tree || treeOf(state);
+    if (tree.layout.borders.some((b) => b.pattern) && !Q.piecedBorders.valid(tree.layout))
+      return refused('The pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
+    if (tree.layout.centre.grids.some((g) => g.span && !Q.mixedGrids.validSpan(g, tree.blocks)))
+      return refused('That change would break a feature block. Unlink the grid first.');
     if (Q.mixedGrids.storedCount(tree.layout.centre.grids) > Q.layout.MAX_GRIDS)
       return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
     // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
@@ -156,11 +160,11 @@
 
   // The centre's side for a typed whole-quilt side: the side less both sides' borders (design §9.2). Refused when that
   // leaves the centre under MIN_CENTRE_SIDE, saying how much the borders take.
-  function centreSide(layout, side, word) {
-    const borders = 2 * Q.layout.bordersWidth(layout.borders), centre = Q.geo.round(side - borders);
+  function centreSide(layout, side, axis) {
+    const borders = 2 * Q.layout.bordersWidth(layout.borders, axis), centre = Q.geo.round(side - borders);
     if (centre >= MIN_CENTRE_SIDE) return { centre };
     const f = Q.cutPlan.formatInches;
-    return { refusal: { ok: false, message: bordersTakeText(f(borders), f(borders + MIN_CENTRE_SIDE), word) } };
+    return { refusal: { ok: false, message: bordersTakeText(f(borders), f(borders + MIN_CENTRE_SIDE), axis === 'y' ? 'tall' : 'wide') } };
   }
 
   // Pure: the canvas alone changes size; pieces stay where they are. A size is the whole quilt's, borders and all, and
@@ -170,8 +174,8 @@
     const refusal = sideRefusal('Width', width) || sideRefusal('Height', height);
     if (refusal) return refusal;
     const { centre } = state.layout;
-    const across = width === undefined ? { centre: centre.width } : centreSide(state.layout, width, 'wide');
-    const down = height === undefined ? { centre: centre.height } : centreSide(state.layout, height, 'tall');
+    const across = width === undefined ? { centre: centre.width } : centreSide(state.layout, width, 'x');
+    const down = height === undefined ? { centre: centre.height } : centreSide(state.layout, height, 'y');
     if (across.refusal || down.refusal) return across.refusal || down.refusal;
     return changeWith(state, { tree: withCentre(state, { ...centre, width: across.centre, height: down.centre }) });
   }
@@ -292,18 +296,18 @@
   function groupCorner(state, box, { corner, at, afterIds = [], centre }) {
     // The transfer dialog already measures the upper-left corner inside the borders.
     if (corner) return corner;
-    const q = state.quilt, { borders } = state.layout, inCentre = (length) => Q.layout.toCentre(borders, length);
+    const q = state.quilt, { borders } = state.layout, inCentre = (length, axis) => Q.layout.toCentre(borders, length, undefined, axis);
     if (at) {
       const step = q.snapStep || 0.25;
-      return [inCentre(snapTo(at[0] - box.w / 2, step)), inCentre(snapTo(at[1] - box.h / 2, step))];
+      return [inCentre(snapTo(at[0] - box.w / 2, step)), inCentre(snapTo(at[1] - box.h / 2, step), 'y')];
     }
     const selected = state.pieces.filter(isOneOf(afterIds));
     const after = boxOf(state.shapes, selected, blockFrames(state, selected));
     const rightEdge = Q.layout.toQuilt(borders, state.layout.centre.width);
-    if (after) return after.maxX + box.w > rightEdge + RIGHT_EDGE_NOISE ? [0, inCentre(after.maxY)] : [inCentre(after.maxX), inCentre(after.minY)];
+    if (after) return after.maxX + box.w > rightEdge + RIGHT_EDGE_NOISE ? [0, inCentre(after.maxY, 'y')] : [inCentre(after.maxX), inCentre(after.minY, 'y')];
     if (state.pieces.every((piece) => piece.origin.kind === BORDER)) return [0, 0];
     const grid = q.gridSize || 1;
-    return [inCentre(snapTo(centre[0] - box.w / 2, grid)), inCentre(snapTo(centre[1] - box.h / 2, grid))];
+    return [inCentre(snapTo(centre[0] - box.w / 2, grid)), inCentre(snapTo(centre[1] - box.h / 2, grid), 'y')];
   }
 
   // The new pieces added where `place` says, drawn on top, their ids the change's `added` (design §9.1). `pieces` are
@@ -953,7 +957,7 @@
   function writtenLoose(layout, stored, edited) {
     const piece = withoutOrigin(edited), { borders } = layout;
     if (!borders.length) return piece;
-    return { ...piece, x: Q.layout.toCentre(borders, edited.x, stored.x), y: Q.layout.toCentre(borders, edited.y, stored.y) };
+    return { ...piece, x: Q.layout.toCentre(borders, edited.x, stored.x), y: Q.layout.toCentre(borders, edited.y, stored.y, 'y') };
   }
 
   // The borders as the edit leaves their strips: each restyled strip takes its fabric and print placement in its slot's

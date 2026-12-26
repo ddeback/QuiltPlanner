@@ -5,7 +5,7 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 | Group | What it checks |
 | --- | --- |
 | `static` | JavaScript syntax, dependency order, the test inventory, saved examples, project conversion, offline cache and release stamp |
-| `production` | Every sample and example quilt at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
+| `production` | Every sample and example quilt, plus seven edited and reopened layouts, at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
 | `modules` | Functional tests in Chromium over local HTTP. Install `playwright-core` and set `CHROME_PATH` if necessary. |
 | `ui` | Full application workflows at desktop and phone widths. Install Python Playwright and its Chromium browser. Set `PYTHON` to the interpreter in your environment. |
 | `all` | All four groups |

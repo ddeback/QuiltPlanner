@@ -27,6 +27,30 @@
   // ---------------------------------------------------------------- cells
   const sashingWidth = (grid) => (grid.sashing ? grid.sashing.width : 0);
 
+  // One linked block may occupy a rectangle starting at its top-left cell.
+  // Cells retain their original indexes for saved member ids and selections.
+  function spanFits(grid) {
+    if (!Q.geo.isPlainObject(grid.span)) return false;
+    const { index, across, down } = grid.span;
+    return Number.isInteger(index) && index >= 0 && Number.isInteger(across) && across > 0 &&
+      Number.isInteger(down) && down > 0 && (across > 1 || down > 1) &&
+      index % grid.across + across <= grid.across && Math.floor(index / grid.across) + down <= grid.down;
+  }
+
+  function spanSize(grid, cellW, cellH) {
+    const gap = sashingWidth(grid), { across, down } = grid.span;
+    return { w: cellW * across + gap * (across - 1), h: cellH * down + gap * (down - 1) };
+  }
+
+  function inSpan(grid, row, col) {
+    const { index, across, down } = grid.span;
+    const left = index % grid.across, top = Math.floor(index / grid.across);
+    return row >= top && row < top + down && col >= left && col < left + across;
+  }
+
+  const coveredBySpan = (grid, index) => Boolean(grid.span && grid.span.index !== index &&
+    inSpan(grid, Math.floor(index / grid.across), index % grid.across));
+
   // Row by row, across × down, the cells spread apart by the sashing.
   function rowPlaces(grid, cellW, cellH) {
     const gap = sashingWidth(grid), places = [];
@@ -35,6 +59,7 @@
         places.push({ index: places.length, row, col, left: grid.left + col * (cellW + gap), top: grid.top + row * (cellH + gap), w: cellW, h: cellH });
       }
     }
+    if (grid.span) Object.assign(places[grid.span.index], spanSize(grid, cellW, cellH));
     return places;
   }
 
@@ -86,13 +111,19 @@
   // The index of the cell the box ({ minX, minY, maxX, maxY }) lies in, among `places` (cellPlaces' answer), or null.
   function cellOfBox(grid, places, box) {
     if (grid.arrangement === ON_POINT || !places.length) return null;
-    const { w, h } = places[0], gap = sashingWidth(grid);
+    if (grid.span) {
+      const anchor = places[grid.span.index];
+      if (box.minX >= anchor.left - EDGE_SLACK && box.minY >= anchor.top - EDGE_SLACK &&
+          box.maxX <= anchor.left + anchor.w + EDGE_SLACK && box.maxY <= anchor.top + anchor.h + EDGE_SLACK)
+        return anchor.index;
+    }
+    const { w, h } = places[grid.span?.index === 0 ? 1 : 0], gap = sashingWidth(grid);
     const col = lineOf(box.minX + Math.min(EDGE_SLACK, w / 2) - grid.left, w, gap, grid.across);
     const row = lineOf(box.minY + Math.min(EDGE_SLACK, h / 2) - grid.top, h, gap, grid.down);
     if (col === null || row === null) return null;
     const place = places[row * grid.across + col];
     const crosses = box.maxX > place.left + place.w + EDGE_SLACK || box.maxY > place.top + place.h + EDGE_SLACK;
-    return crosses ? null : place.index;
+    return crosses || coveredBySpan(grid, place.index) ? null : place.index;
   }
 
   // ---------------------------------------------------------------- setting triangles
@@ -134,15 +165,24 @@
     const fullWidth = Q.geo.round(across * cellW + (across - 1) * width);
     const upright = [], acrossStrips = [], corners = [];
     for (let r = 0; r < down; r++) {
-      for (let c = 1; c < across; c++) upright.push(sashingStrip(`u:r${r}:c${c - 1}`, { left: gapLeft(c), top: blockTop(r), w: width, h: cellH }));
+      for (let c = 1; c < across; c++) {
+        if (grid.span && inSpan(grid, r, c - 1) && inSpan(grid, r, c)) continue;
+        upright.push(sashingStrip(`u:r${r}:c${c - 1}`, { left: gapLeft(c), top: blockTop(r), w: width, h: cellH }));
+      }
     }
     for (let r = 1; r < down; r++) {
       if (!cornerstones) acrossStrips.push(sashingStrip(`a:r${r - 1}`, { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
-      else for (let c = 0; c < across; c++) acrossStrips.push(sashingStrip(`a:r${r - 1}:c${c}`, { left: blockLeft(c), top: gapTop(r), w: cellW, h: width }));
+      else for (let c = 0; c < across; c++) {
+        if (grid.span && inSpan(grid, r - 1, c) && inSpan(grid, r, c)) continue;
+        acrossStrips.push(sashingStrip(`a:r${r - 1}:c${c}`, { left: blockLeft(c), top: gapTop(r), w: cellW, h: width }));
+      }
     }
     if (cornerstones) {
       for (let r = 1; r < down; r++) {
-        for (let c = 1; c < across; c++) corners.push(cornerstone(`k:r${r - 1}:c${c - 1}`, { left: gapLeft(c), top: gapTop(r), w: width, h: width }));
+        for (let c = 1; c < across; c++) {
+          if (grid.span && inSpan(grid, r - 1, c - 1) && inSpan(grid, r, c)) continue;
+          corners.push(cornerstone(`k:r${r - 1}:c${c - 1}`, { left: gapLeft(c), top: gapTop(r), w: width, h: width }));
+        }
       }
     }
     return [...upright, ...acrossStrips, ...corners];
@@ -151,13 +191,13 @@
   // ---------------------------------------------------------------- borders
   // One border's strips round a quilt width × height, from the border's own top left corner: the sides the height inside
   // them, then the top and bottom the full width. Add border's arithmetic.
-  function borderBoxes(width, height, border) {
-    const fullWidth = Q.geo.round(width + 2 * border);
+  function borderBoxes(width, height, { width: side, endWidth: end = side }) {
+    const fullWidth = Q.geo.round(width + 2 * side);
     return [
-      ['left', { left: 0, top: border, w: border, h: height }],
-      ['right', { left: border + width, top: border, w: border, h: height }],
-      ['top', { left: 0, top: 0, w: fullWidth, h: border }],
-      ['bottom', { left: 0, top: border + height, w: fullWidth, h: border }],
+      ['left', { left: 0, top: end, w: side, h: height }],
+      ['right', { left: side + width, top: end, w: side, h: height }],
+      ['top', { left: 0, top: 0, w: fullWidth, h: end }],
+      ['bottom', { left: 0, top: end + height, w: fullWidth, h: end }],
     ];
   }
 
@@ -179,25 +219,28 @@
   // Where a length measured inside these borders lies on the quilt: v0.7's Add border moved every piece already there in
   // by the new border's width, rounding its place each time, so a place is rounded once per border. Rounding the widths'
   // sum once would put some strips of odd widths 0.0001″ off where v0.7.1 laid them (§12.3: nothing moves).
-  const inBorders = (borders, length) => borders.reduce((at, border) => Q.geo.round(at + border.width), length);
+  const borderWidth = (border, axis) => axis === 'y' ? border.endWidth ?? border.width : border.width;
+  const inBorders = (borders, length, axis) => borders.reduce((at, border) => Q.geo.round(at + borderWidth(border, axis)), length);
 
-  // Every border's four strips, innermost border first, each { border, key, shape, pose }. A border goes round the
+  // Every border's strips or patches, innermost border first, each { border, key, shape, pose }. A border goes round the
   // centre and the borders inside it, and the borders outside it move it out by their widths. The size inside each
   // border is rounded as Add border rounded the quilt's.
   function borderStrips({ centre, borders }) {
     const strips = [];
     let width = centre.width, height = centre.height;
     borders.forEach((border, i) => {
-      const outside = borders.slice(i + 1), movedOut = (length) => inBorders(outside, length);
+      const outside = borders.slice(i + 1);
       const diagExtra = border.diagonalJoin === true ? { diagonalJoin: true } : {};
-      const entries = border.mitred === true
+      const entries = border.pattern ? Q.borderPattern.entries(width, height, border.width, border.pattern)
+        : border.mitred === true
         ? mitredBorderLaids(width, height, border.width)
-        : borderBoxes(width, height, border.width).map(([key, box]) => [key, laidRectangle(BORDER_WORD, box)]);
+        : borderBoxes(width, height, border).map(([key, box]) => [key, laidRectangle(BORDER_WORD, box)]);
       for (const [key, { shape, pose: laid }] of entries) {
-        strips.push({ border: i, key, shape: border.diagonalJoin === true ? { ...shape, ...diagExtra } : shape, pose: { ...laid, x: movedOut(laid.x), y: movedOut(laid.y) } });
+        strips.push({ border: i, key, shape: border.diagonalJoin === true ? { ...shape, ...diagExtra } : shape,
+          pose: { ...laid, x: inBorders(outside, laid.x), y: inBorders(outside, laid.y, 'y') } });
       }
       width = Q.geo.round(width + 2 * border.width);
-      height = Q.geo.round(height + 2 * border.width);
+      height = Q.geo.round(height + 2 * borderWidth(border, 'y'));
     });
     return strips;
   }
@@ -224,5 +267,6 @@
     };
   }
 
-  Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, copyPose, plainBlocks, triangleKeys, triangles, sashing, inBorders, borderStrips, layoutShape };
+  Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlocks,
+    triangleKeys, triangles, sashing, borderWidth, inBorders, borderStrips, layoutShape };
 })((globalThis.Q = globalThis.Q || {}));

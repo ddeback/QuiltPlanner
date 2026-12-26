@@ -212,7 +212,15 @@
   const isOverridden = (entry, fabricId) =>
     Boolean(entry) && ((hasOwn(entry, 'fabricId') && entry.fabricId !== fabricId) || Boolean(entry.fill && Object.keys(entry.fill).length));
 
+  function preview(state, change) {
+    const library = Q.layout.libraryOf(state.shapes).concat(change.shapes || []);
+    const { pieces, shapes, width, height } = Q.layout.view(change.tree, library);
+    return { ...state, ...change.tree, pieces, shapes, fabrics: state.fabrics.concat(change.fabrics || []),
+      quilt: { ...state.quilt, ...change.quilt, width, height } };
+  }
+
   Q.editCore = {
+    preview,
     CANVAS_SIDE,
     MIN_CENTRE_SIDE,
     MAX_NEW_PIECES,

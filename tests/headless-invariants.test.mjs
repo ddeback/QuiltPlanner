@@ -112,8 +112,13 @@ function validateManifestIcons(manifest, coreSet, existsOnDisk) {
   assert.equal(purposes.has('maskable'), true, 'manifest.webmanifest must include a "maskable" icon entry');
 }
 
-// 1. All 26 browser-independent domain & persistence modules load cleanly with typeof window === 'undefined'
-assert.equal(DOMAIN_MODULES.length, 27);
+// 1. Keep the headless inventory in the app's actual script order. These
+// three browser-only controls are loaded between pure modules.
+const app = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+const modules = Array.from(app.matchAll(/<script src="js\/([\w-]+)\.js/g), m => m[1]);
+const browserOnly = new Set(['colour-picker', 'storage-status', 'export']);
+assert.deepEqual(DOMAIN_MODULES, modules.slice(0, modules.indexOf('cutting-svg')).filter(n => !browserOnly.has(n)));
+assert.deepEqual(CUTTING_PAGE_MODULES, modules.slice(modules.indexOf('cutting-svg'), modules.indexOf('ui')));
 const ctx = vm.createContext({ console, structuredClone, setTimeout, clearTimeout });
 assert.equal(vm.runInContext('typeof window', ctx), 'undefined');
 assert.equal(vm.runInContext('typeof document', ctx), 'undefined');

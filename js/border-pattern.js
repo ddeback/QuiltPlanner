@@ -1,0 +1,106 @@
+/* A pieced border has four square corner blocks. Work in a strip running
+ * left to right along the top, then turn it round the other three edges.
+ * Each entry is a cuttable layout shape in the border's own frame. */
+(function (Q) {
+  'use strict';
+
+  const styles = {
+    sawtooth: { pitch: 1, parts: 2 },
+    geese: { pitch: 2, parts: 3 },
+    checkerboard: { pitch: 0.5, parts: 2 },
+    keys: { pitch: 0.5, parts: 1 },
+    diamond: { pitch: 1, parts: 5 },
+  };
+  const directions = ['clockwise', 'counterclockwise'];
+  const limit = 5000;
+  const F = Q.cutPlan.formatTarget;
+
+  // Work out counts and fit without making any shapes. An incomplete repeat
+  // cannot be silently stretched, clipped or rounded to a full unit.
+  function describe(width, height, unit, pattern) {
+    if (typeof pattern?.style !== 'string' || !Object.hasOwn(styles, pattern.style) || !directions.includes(pattern.direction))
+      return { ok: false, message: 'Choose a border pattern and direction.' };
+    if (![width, height, unit].every((v) => Number.isFinite(v) && v > 0))
+      return { ok: false, message: 'Choose positive measurements for the centre and border.' };
+    const style = styles[pattern.style], pitch = style.pitch * unit;
+    const notes = [];
+    function fit(length, edges) {
+      const n = Math.round(length / pitch);
+      if (n > 0 && Math.abs(length - n * pitch) <= 1e-9) return n;
+      const whole = Math.floor(length / pitch), rest = length - whole * pitch;
+      notes.push(edges + ' have ' + F(rest) + ' left over. Add ' + F(pitch - rest) + ' for another full unit.');
+      return whole;
+    }
+    const across = fit(width, 'Top and bottom'), down = fit(height, 'Left and right sides');
+    const count = 4 + 2 * (across + down) * style.parts;
+    const facts = { across, down, pitch, count };
+    if (count > limit) return { ...facts, ok: false, message: 'Use larger units to keep the border within 5,000 patches.' };
+    if (notes.length) return { ...facts, ok: false, message: notes.join(' ') };
+    return { ...facts, ok: true };
+  }
+
+  function entries(width, height, unit, pattern) {
+    const fit = describe(width, height, unit, pattern);
+    if (!fit.ok) return [];
+    const { across, down, pitch } = fit, reverse = pattern.direction === 'counterclockwise';
+    const fullW = width + 2 * unit, fullH = height + 2 * unit, half = unit / 2;
+    const patches = [];
+    function add(key, role, type, params, x, y, rotation, scale = 1) {
+      const shape = { type, params, word: 'Border' };
+      const pose = { x: Q.geo.round(x), y: Q.geo.round(y), rotation: Q.geo.normAngle(rotation), flipX: 1, flipY: 1, scale };
+      patches.push([key, { shape, pose, role }]);
+    }
+
+    // Positive u runs clockwise along the edge. Positive v goes inward.
+    function edge(name, length, turn, position) {
+      for (let i = 0; i < length; i++) {
+        let part = 0;
+        const patch = (role, type, params, u, v, angle = 0, scale = 1) => {
+          const [x, y] = position(unit + i * pitch + u, v);
+          add(name + ':' + i + ':' + part++, role, type, params, x, y, turn + angle, scale);
+        };
+        const alternate = (i % 2 === 0) !== reverse;
+        switch (pattern.style) {
+          case 'sawtooth':
+            patch('primary', 'hst', { size: unit }, half, half, reverse ? 90 : 0);
+            patch('secondary', 'hst', { size: unit }, half, half, reverse ? 270 : 180);
+            break;
+          case 'geese':
+            // One quarter-square triangle and two wings make a 2:1 goose.
+            patch('primary', 'qst', { size: 2 * unit }, unit, half, reverse ? 180 : 0);
+            patch('secondary', 'hst', { size: unit }, half, half, reverse ? 0 : 270);
+            patch('secondary', 'hst', { size: unit }, unit + half, half, reverse ? 90 : 180);
+            break;
+          case 'checkerboard':
+            patch(alternate ? 'primary' : 'secondary', 'square', { size: half }, half / 2, half / 2);
+            patch(alternate ? 'secondary' : 'primary', 'square', { size: half }, half / 2, unit - half / 2);
+            break;
+          case 'keys':
+            patch(alternate ? 'primary' : 'secondary', 'rectangle', { w: unit, h: half }, half / 2, half, 90);
+            break;
+          case 'diamond':
+            // Keep the irrational side in the pose. Rounding the outline of
+            // every diamond would accumulate gaps along a long border.
+            patch('primary', 'square', { size: unit }, half, half, reverse ? -45 : 45, Math.SQRT1_2);
+            for (const angle of [0, 90, 180, 270]) {
+              const u = angle === 0 || angle === 270 ? half / 2 : unit - half / 2;
+              const v = angle < 180 ? half / 2 : unit - half / 2;
+              patch('secondary', 'hst', { size: half }, u, v, angle);
+            }
+            break;
+        }
+      }
+    }
+    edge('top', across, 0, (u, v) => [u, v]);
+    edge('right', down, 90, (u, v) => [fullW - v, u]);
+    edge('bottom', across, 180, (u, v) => [fullW - u, fullH - v]);
+    edge('left', down, 270, (u, v) => [v, fullH - u]);
+    for (const [key, x, y] of [['topLeft', half, half], ['topRight', fullW - half, half],
+      ['bottomRight', fullW - half, fullH - half], ['bottomLeft', half, fullH - half]]) {
+      add(key, 'corner', 'square', { size: unit }, x, y, 0);
+    }
+    return patches;
+  }
+
+  Q.borderPattern = { describe, entries };
+})((globalThis.Q = globalThis.Q || {}));

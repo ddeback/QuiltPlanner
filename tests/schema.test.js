@@ -338,6 +338,30 @@
     }
   });
 
+  test('schema: including corners and direction in a pieced border makes a round-trippable design', () => {
+    const s = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const [main, accent, corner] = s.fabrics;
+    const edit = Q.piecedBorders.change(s, { width: 4, style: 'sawtooth', direction: 'clockwise',
+      fabricId: main.id, accentId: accent.id, cornerId: corner.id, replace: true }, Q.store.uid);
+    assert.ok(edit.ok, edit.message);
+    const file = JSON.parse(Q.store.exportProjectFile(Q.editCore.preview(s, edit)));
+    assert.deepEqual(errorsOf(file), []);
+    const [b] = file.layout.borders;
+    b.mitred = true;
+    assert.ok(errorsOf(file).length > 0);
+    delete b.mitred;
+    function rejected() {
+      try { Q.store.readProjectFile(file); } catch (error) { return /pieced border/.test(error.message); }
+      return false;
+    }
+    b.pattern.direction = 'left';
+    assert.ok(errorsOf(file).length > 0);
+    assert.ok(rejected());
+    b.pattern.direction = 'clockwise';
+    b.width = 3;
+    assert.ok(rejected());
+  });
+
   // The file the app saves after opening this one.
   function savedAfterOpening(file) {
     Q.store.importProjectFile(JSON.stringify(file));

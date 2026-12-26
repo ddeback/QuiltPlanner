@@ -1241,3 +1241,95 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 .modal-body { flex: 1 1 auto; }
 @media (max-width: 760px) { .colour-btn { height: 40px; } }
 .colour-picker .cp-slider input { height: 14px !important; padding: 0 !important; border: 0 !important; }
+
+/* A layout preview keeps the controls and the finished quilt together. */
+#layout-dialog { width: min(860px, calc(100vw - 24px)); }
+#layout-dialog .modal-body { display: grid; grid-template-columns: minmax(190px, 2fr) minmax(0, 3fr); gap: 20px; align-items: start; }
+#plan-controls { display: grid; gap: 12px; min-width: 0; }
+#plan-controls .hint { margin: 0; }
+#plan-controls select { max-width: 100%; }
+#plan-controls .link-btn { justify-self: start; }
+#plan-status { font-size: 13px; flex: 1; }
+#plan-status.plan-error { color: var(--accent); font-weight: 600; }
+#plan-view { display: grid; justify-items: center; min-width: 0; gap: 12px; }
+.plan-image { position: relative; width: min(100%, calc(52vh * var(--ratio))); aspect-ratio: var(--ratio); background: var(--panel-2); }
+.plan-image .bl-picture { width: 100%; height: 100%; display: block; stroke: #2a272340; stroke-width: .45px; }
+.plan-cell { position: absolute; background: transparent; border: 1px solid #38302e55; cursor: pointer; padding: 0; border-radius: 0; }
+.plan-cell:hover, .plan-cell:focus-visible { outline: 2px solid var(--select); outline-offset: -2px; z-index: 1; }
+.plan-cell[aria-pressed=true] { box-shadow: inset 0 0 0 2px white, inset 0 0 0 5px var(--select), inset 0 0 0 6px white; }
+@media (max-width: 760px) {
+  #layout-dialog { width: 100%; }
+  #layout-dialog .modal-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  #plan-status { flex-basis: 100%; }
+  #plan-controls { gap: 9px; }
+}
+
+#draft-dialog { width: min(890px, 100vw - 24px); }
+#draft-dialog .modal-body { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(0, 3fr); gap: 22px; }
+.draft-options, .draft-drawing { display: grid; gap: 11px; align-content: start; min-width: 0; }
+.draft-options .hint, .draft-drawing .hint { margin: 0; }
+.draft-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.draft-pair select, .draft-options select, .draft-options input { max-width: 100%; }
+.draft-options .row { flex-wrap: wrap; }
+#draft-board { display: grid; justify-items: center; }
+#draft-status { font-size: 13px; flex: 1; }
+.plan-error { color: var(--accent); font-weight: 600; }
+@media (max-width: 760px) {
+  #draft-dialog { width: 100%; }
+  #draft-dialog .modal-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .draft-options { gap: 7px; }
+  #draft-status { flex-basis: 100%; }
+}
+
+/* Rows of units inside a block. Keep the letters readable on plain paper. */
+.as-unit-rows { list-style: none; padding: 0; margin: .5em 0; break-before: avoid; }
+.as-unit-rows li {
+  display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: .65em;
+  align-items: center; padding: .3em 0; line-height: 1.25; break-inside: avoid;
+}
+.as-unit-strip { display: block; width: min(100%, var(--units) * 3.2rem); height: auto; outline: .7px solid #302d29; }
+.as-unit-strip path { stroke: #302d29; stroke-width: .7px; vector-effect: non-scaling-stroke; }
+.as-unit-strip text {
+  dominant-baseline: central; text-anchor: middle; font-weight: 600;
+  fill: #202020; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; stroke-linejoin: round;
+}
+@media screen and (max-width: 540px) {
+  .as-unit-wide li { grid-template-columns: minmax(0, 1fr); gap: .25em; }
+  .as-unit-wide br { display: none; }
+  .as-unit-wide strong { margin-right: .7em; }
+}
+@media print {
+  .as-unit-rows li { padding: .6mm 0; }
+  .as-unit-strip { width: min(100%, var(--units) * 12mm); }
+}
+
+.plan-amounts { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.plan-amounts :is(td, th) { border-bottom: 1px solid var(--line); padding: 5px; text-align: right; }
+.plan-amounts th:first-child { text-align: left; overflow-wrap: anywhere; }
+.plan-amounts tbody th { font-weight: 500; }
+#plan-controls .plan-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+#plan-controls input { min-width: 0; }
+
+/* A section diagram and its individual row checks stay together on paper. */
+.as-section-key, .as-section-work {
+  display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap: 1em; align-items: start;
+  break-inside: avoid;
+}
+.as-section-work { margin: .65em 0; }
+.as-section-map, .as-section-work .as-diagram {
+  display: block; width: 100%; max-height: 13rem; justify-self: start;
+}
+.as-section-work .as-diagram { max-width: calc(13rem * var(--section-ratio)); }
+.as-section-map rect { stroke: #302d29; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.as-section-map text { fill: #282524; font-weight: bold; dominant-baseline: central; text-anchor: middle; }
+.as-section-work p:first-child, .as-section-key p:first-child { margin-top: 0; }
+.as-sections li { break-inside: avoid; }
+@media screen and (max-width: 600px) {
+  .as-section-key, .as-section-work { grid-template-columns: minmax(0, 1fr); gap: .6em; }
+  .as-section-map, .as-section-work .as-diagram { width: min(100%, 16rem); justify-self: center; }
+}
+@media print {
+  .as-section-work .as-diagram, .as-section-map { max-height: 43mm; }
+  .as-section-work .as-diagram { max-width: calc(43mm * var(--section-ratio)); }
+  .as-section-work p { break-inside: avoid; }
+}

@@ -9,14 +9,41 @@
     plain: 'plain blocks', triangle: 'setting triangles', border: 'borders',
   };
 
+  // Roles follow positions in a repeat. A quilter may use one fabric for
+  // several roles, or recolour a single patch. Reuse the mapping across the
+  // individual cutting lines, the requirements key and the assembly plan.
+  const byLayout = new WeakMap();
+  function patternUses(layout) {
+    if (!layout?.borders.some((b) => b.pattern)) return null;
+    if (byLayout.has(layout)) return byLayout.get(layout);
+    const result = new Map();
+    let inner = layout.centre;
+    layout.borders.forEach((border, i) => {
+      if (border.pattern) {
+        const roles = { primary: 'main', secondary: 'contrast', corner: 'corner squares' };
+        const groups = new Map(Object.entries(roles).map(([role, label]) => [role, {
+          kind: 'border', number: i + 1, role, label, name: 'border ' + (i + 1) + ' ' + label,
+        }]));
+        for (const [key, { role }] of Q.borderPattern.entries(inner.width, inner.height, border.width, border.pattern)) {
+          const entry = border.own[key];
+          if (entry) result.set(entry.id, groups.get(role));
+        }
+      }
+      inner = Q.layout.quiltSize({ centre: inner, borders: [border] });
+    });
+    byLayout.set(layout, result);
+    return result;
+  }
+
   // A mixed grid can hold several definitions. The placed patch carries the actual link.
   function destinations(state) {
     const blocks = new Map(), other = new Map();
     for (const [blockId, name] of Q.blockMath.blockNames(state.blocks || [])) {
       blocks.set(blockId, { kind: 'block', blockId, name });
     }
-    const byPiece = new Map();
+    const byPiece = new Map(patternUses(state.layout));
     for (const piece of state.pieces) {
+      if (byPiece.has(piece.id)) continue;
       const link = piece.block && blocks.get(piece.block.id);
       if (link) {
         byPiece.set(piece.id, link);
@@ -43,7 +70,8 @@
       for (const row of fabric.rows) {
         for (const id of row.pieceIds) {
           const use = byPiece.get(id);
-          if (use.kind === 'border') roles.add(state.layout.borders.length > 1 ? use.name.replace('border', 'Border') : 'Border');
+          if (use.kind === 'border') roles.add(state.layout.borders.length > 1 ? use.name.replace('border', 'Border')
+            : use.role ? 'Border ' + use.label : 'Border');
           else roles.add(labels[use.kind] || 'Patchwork');
         }
       }
@@ -67,6 +95,7 @@
     if (!state.layout?.borders.length || row.recipe?.kind !== 'rect') return [];
     const uses = [];
     state.layout.borders.forEach((layer, index) => {
+      if (layer.pattern) return;
       const matches = (side) => row.pieceIds.includes(layer.own[side].id);
       const [uprights, crosswise] = edgePairs.map((pair) => pair.filter(matches));
       const count = uprights.length + crosswise.length;
@@ -83,10 +112,20 @@
   }
 
   function borderLabel(row, state) {
-    return borderUses(row, state).map(({ number, count, position, advice }) => {
+    const labels = borderUses(row, state).map(({ number, count, position, advice }) => {
       const label = count === row.pieceIds.length ? 'Border ' : (count * row.count / row.pieceIds.length) + ' for border ';
       return label + number + ' · ' + position + '. ' + advice;
-    }).join(' ');
+    });
+    const pattern = patternUses(state.layout);
+    if (pattern) {
+      const counts = new Map();
+      for (const id of row.pieceIds) if (pattern.has(id)) increment(counts, pattern.get(id), 1);
+      for (const [use, count] of counts) {
+        const n = count * Q.cutPlan.settings(state.quilt).copies;
+        labels.push(patches(n) + ' for ' + use.name + '.');
+      }
+    }
+    return labels.join(' ');
   }
 
   // Guide order can change with the sewing method, the palette or strip
@@ -94,11 +133,14 @@
   function borderCuts(layout, guide) {
     const cuts = new Map();
     if (!guide || !layout.borders.length) return cuts;
-    const ids = new Set(layout.borders.flatMap((layer) => edgePairs.flat().map((side) => layer.own[side].id)));
+    const ids = new Set(layout.borders.flatMap((layer) => Object.values(layer.own).map((entry) => entry.id)));
     for (const fabric of guide.fabrics) {
       fabric.rows.forEach((row, index) => {
+        if (!row.pieceIds.length) return;
+        const cut = { ref: reference(fabric, index), width: row.recipe.cutW, height: row.recipe.cutH,
+          ...(row.sewn && { sewn: row.sewn.set }) };
         for (const id of row.pieceIds) {
-          if (ids.has(id)) cuts.set(id, { ref: reference(fabric, index), width: row.recipe.cutW, height: row.recipe.cutH });
+          if (ids.has(id)) cuts.set(id, cut);
         }
       });
     }
@@ -208,5 +250,5 @@
     </div>`);
   }
 
-  Q.cutAllocation = { build, html, requirements, reference, borderLabel, borderCuts };
+  Q.cutAllocation = { build, html, requirements, reference, borderLabel, borderCuts, patternUses };
 })((globalThis.Q = globalThis.Q || {}));

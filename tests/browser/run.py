@@ -35,7 +35,7 @@ SHIPPED = ["index.html", "manifest.webmanifest", "sw.js", "css", "js", "icons"]
 # Suites are shortcuts for explicit sections. Discovery still includes new
 # sections in "all" even before a suite has been chosen for them.
 SUITES = {
-    "design": ("block_library", "blocks", "change_layout", "grids", "mixed_grid", "sample"),
+    "design": ("block_library", "blocks", "change_layout", "grids", "mixed_grid", "plan", "sample"),
     "editor": ("builder", "canvas", "editing", "fabric", "panel", "shapes"),
     "cutting": ("guide_buy", "guide_output", "guide_packet", "guide_sew"),
     "interface": ("controls", "notice", "value_view"),

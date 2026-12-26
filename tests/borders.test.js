@@ -133,6 +133,117 @@
     const [side] = applied(state, c).shapes.filter((shape) => shape.layout);
     assert.deepEqual([side.name, side.params], ['Border 48×1.125', { w: 48, h: 1.125 }]);
   });
+
+  test('borders: separate widths tile a 24 × 36 centre and produce two pairs of cuts through save and open', () => {
+    const { state } = blocks();
+    const change = Q.borders.addBorder(state, { width: 2, endWidth: 5, fabricId: 'f1' }, ids());
+    const framed = fx.applied(state, change), data = JSON.parse(Q.store.exportProjectFile(framed));
+    assert.deepEqual([data.version, data.layout.borders[0].endWidth], [2, 5]);
+    const reopened = fx.viewFile(data);
+    assert.deepEqual(reopened.layout, framed.layout);
+    assert.deepEqual(reopened.pieces, framed.pieces);
+    assert.deepEqual([reopened.quilt.width, reopened.quilt.height], [28, 46]);
+    const strips = reopened.pieces.filter((p) => p.origin.kind === 'border');
+    assert.pointsNear(strips.map((p) => edges(box(reopened, p))),
+      [[0, 2, 5, 41], [26, 28, 5, 41], [0, 28, 0, 5], [0, 28, 41, 46]]);
+    assert.deepEqual(clean(reopened), []);
+    for (const seam of [0.25, 0.375]) {
+      const guide = Q.cuttingPage.build({ ...reopened, quilt: { ...reopened.quilt, seamAllowance: seam } });
+      const cuts = Q.cutAllocation.borderCuts(reopened.layout, guide);
+      const sizes = strips.map((p) => [cuts.get(p.id).width, cuts.get(p.id).height]);
+      assert.deepEqual(sizes, [[36, 2], [36, 2], [28, 5], [28, 5]].map((pair) => pair.map((n) => n + 2 * seam)));
+    }
+  });
+
+  test('borders: nested frames keep loose pieces and sashed grids aligned when changing or unlinking ends', () => {
+    const { state } = blocks(), uid = ids();
+    const inner = fx.applied(state, Q.borders.addBorder(state, { width: 2, endWidth: 5 }, uid));
+    const sashed = fx.applied(inner, ask(inner));
+    assert.deepEqual([sashed.quilt.width, sashed.quilt.height], [30, 50]);
+    assert.deepEqual(sashed.pieces.slice(0, 6).map(spot), [[8, 11], [22, 11], [8, 25], [22, 25], [8, 39], [22, 39]]);
+    const outer = fx.applied(sashed, Q.borders.addBorder(sashed, { width: 4, endWidth: 1 }, uid));
+    const changed = fx.applied(outer, Q.borders.changeBorder(outer, 1, { endWidth: 3 }));
+    assert.equal(changed.layout.borders[1].own, outer.layout.borders[1].own);
+    assert.deepEqual([changed.quilt.width, changed.quilt.height], [38, 56]);
+    assert.deepEqual([spot(outer.pieces[0]), spot(changed.pieces[0])], [[12, 12], [12, 14]]);
+    const freed = fx.applied(changed, Q.borders.unlinkBorder(changed, 0, uid));
+    const positions = (s) => s.pieces.map((p) => [p.id, ...edges(box(s, p))]);
+    assert.deepEqual(positions(freed), positions(changed));
+    assert.deepEqual([freed.layout.centre.grids[0].left, freed.layout.centre.grids[0].top], [2, 5]);
+    assert.deepEqual(freed.layout.borders, [changed.layout.borders[1]]);
+    assert.deepEqual(clean(freed), []);
+    const removed = fx.applied(changed, Q.borders.removeBorder(changed, 0));
+    assert.deepEqual([removed.quilt.width, removed.quilt.height, spot(removed.pieces[0])], [34, 46, [10, 9]]);
+  });
+
+  test('borders: changing just the ends shifts every sampler block and sashing strip vertically on the quilt', () => {
+    const sampler = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const taller = fx.applied(sampler, Q.borders.changeBorder(sampler, 0, { endWidth: 7 }));
+    assert.equal(taller.layout.centre, sampler.layout.centre);
+    assert.deepEqual([taller.quilt.width, taller.quilt.height], [48, 54]);
+    const inside = (s) => s.pieces.filter((p) => p.origin.kind !== 'border');
+    assert.deepEqual(inside(taller), inside(sampler).map((p) => ({ ...p, y: p.y + 3 })));
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(taller)));
+    assert.deepEqual(reopened.pieces, taller.pieces);
+    assert.deepEqual(reopened.layout, taller.layout);
+    assert.deepEqual(clean(reopened), []);
+  });
+
+  test('borders: paste, move, duplicate and sizing use the correct horizontal and vertical offsets', () => {
+    const { state, sq } = plain(), uid = ids();
+    const framed = fx.applied(state, Q.borders.addBorder(state, { width: 4, endWidth: 2 }, uid));
+    const added = fx.applied(framed, Q.quiltEdits.addPiece(framed, sq.id, { at: [10.5, 12.5] }, uid));
+    assert.deepEqual(spot(added.layout.centre.pieces[1]), [6.5, 10.5]);
+    const moved = fx.applied(added, Q.quiltEdits.moveBy(added, [added.order[0]], 1, 3));
+    const copied = fx.applied(moved, Q.quiltEdits.duplicate(moved, [moved.order[0]], uid));
+    assert.deepEqual(copied.layout.centre.pieces.map(spot), [[2.5, 4.5], [6.5, 10.5], [5.5, 4.5]]);
+    assert.deepEqual(Q.blockLayouts.nextSpace(framed, 12, 12), [3, 0]);
+    const resized = fx.applied(framed, Q.resizeDesign.resize(framed, 88)), [border] = resized.layout.borders;
+    assert.deepEqual([border.width, border.endWidth, resized.quilt.height, spot(resized.pieces[0])], [8, 4, 104, [11, 7]]);
+    const canvas = Q.quiltEdits.canvasSize(framed, { width: 20, height: 14 }).tree.layout.centre;
+    assert.deepEqual([canvas.width, canvas.height], [12, 10]);
+    assert.ok(!Q.quiltEdits.canvasSize(framed, { height: 4.5 }).ok);
+    assert.ok(Q.quiltEdits.canvasSize(framed, { height: 5 }).ok);
+  });
+
+  test('borders: preserve a separate end width on side-only edits and require equal widths for mitres', () => {
+    const { state } = plain();
+    state.quilt.snapStep = 1;
+    const add = (endWidth, mitred) => Q.borders.addBorder(state, { width: 2, endWidth, mitred }, ids());
+    const change = add(3.125), framed = fx.applied(state, change);
+    assert.deepEqual(change.quilt, { snapStep: 0.125 });
+    const edit = (answers) => Q.borders.changeBorder(framed, 0, answers);
+    for (const endWidth of [0.25, 25, '5', null, NaN, Infinity]) {
+      assert.ok(!add(endWidth).ok);
+      assert.ok(!edit({ endWidth }).ok);
+    }
+    assert.ok(!add(4, true).ok);
+    assert.ok(!edit({ mitred: true }).ok);
+    assert.ok(edit({ endWidth: 3.125 }).unchanged);
+    assert.deepEqual(sizeOf(edit({ width: 4 })), { width: 44, height: 54.25 });
+    assert.equal(edit({ fabricId: null }).tree.layout.borders[0].endWidth, 3.125);
+    const equal = fx.applied(framed, edit({ endWidth: 2, mitred: true }));
+    assert.ok(!('endWidth' in equal.layout.borders[0]));
+    assert.deepEqual(sizeOf(Q.borders.changeBorder(equal, 0, { width: 4 })), { width: 44, height: 56 });
+  });
+
+  test('borders: opening repairs invalid ends and caps the two axes independently', () => {
+    const { state } = plain();
+    const framed = fx.applied(state, Q.borders.addBorder(state, { width: 3, endWidth: 6 }, ids()));
+    const read = (overrides) => {
+      const data = JSON.parse(Q.store.exportProjectFile(framed));
+      Object.assign(data.layout.borders[0], overrides);
+      return Q.store.readProjectFile(data);
+    };
+    for (const invalid of [{ endWidth: 0 }, { endWidth: 500 }, { mitred: true }]) {
+      const { opened, repairs } = read(invalid);
+      assert.equal(repairs.bordersRemoved, 1);
+      assert.equal(opened.tree.layout.borders.length, 0);
+    }
+    const { opened, repairs } = read({ endWidth: 490 });
+    assert.equal(repairs.sidesReduced, 1);
+    assert.deepEqual(Q.layout.quiltSize(opened.tree.layout), { width: 42, height: 1000 });
+  });
   test('borders: a width outside ½″ to 24″ is refused; an unknown fabric means no fabric yet', () => {
     const { state } = plain();
     for (const width of [0, 0.25, 24.5, NaN, Infinity, '4', null])

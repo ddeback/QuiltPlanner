@@ -153,9 +153,14 @@
     const list = changes.length
       ? html`<ul class="change-list">${changes.map((change) => html`<li>${changeRowHtml(change, `q-${change.tool}-${change.node}`)}</li>`)}</ul>`
       : '';
+    const grid = !locked && Q.targetSize.grid(joined || S());
     const tools = locked ? '' : html`
+        ${Q.arrangeBlocks.gridsOf(S()).length > 0 && html`<button class="btn block" id="q-arrange">Arrange blocks</button>`}
         <button class="btn block" id="q-border" data-tool="border">Add a border</button>
+        ${S().fabrics.length >= 2 && html`<button class="btn block" id="q-pieced">Piece a border</button>`}
         <button class="btn block" id="q-sashing" data-tool="sashing">Add sashing</button>
+        ${grid && grid.cells.length > 1 && grid.cells.every((c) => c.copy) && html`<button class="btn block" id="q-feature">Add a feature block</button>`}
+        ${grid && html`<button class="btn block" id="q-target">Find a finished size</button>`}
         <button class="btn block" id="q-resize" data-tool="resize">Resize the quilt</button>`;
     return html`<section class="insp-section whole-quilt-section">
         <h4>Whole quilt</h4>
@@ -180,6 +185,10 @@
   }
 
   function bindQuilt() {
+    $('#q-pieced')?.addEventListener('click', Q.borderDialog.open);
+    $('#q-feature')?.addEventListener('click', Q.featureDialog.open);
+    $('#q-target')?.addEventListener('click', Q.targetDialog.open);
+    $('#q-arrange')?.addEventListener('click', () => Q.arrangeBlocks.open());
     $('#q-paste')?.addEventListener('click', editor.paste);
     $('#q-join')?.addEventListener('click', () => {
       const joined = Q.mixedGrids.combine(S());
@@ -506,9 +515,11 @@
     const touched = gridsTouched(sel);
     if (!touched.length) return null;
     const ids = sel.map((piece) => piece.id), change = Q.quiltTools.selectionChange(S(), ids), whole = Q.quiltEdits.wholeGridIds(S(), ids);
-    if (touched.some((id) => !whole.has(id))) return { line: partOfGridsLine(sel, touched), buttons: [selectGridButton(touched.length)], change };
+    const actions = Q.arrangeBlocks.gridsOf(S()).some((g) => touched.includes(g.id))
+      ? [{ id: 's-arrange', label: 'Arrange blocks', isLayoutEdit: true }] : [];
+    if (touched.some((id) => !whole.has(id))) return { line: partOfGridsLine(sel, touched), buttons: [...actions, selectGridButton(touched.length)], change };
     const drags = S().locked ? '' : touched.length === 1 ? ' A drag moves it, with all it lays.' : ' A drag moves them, with all they lay.';
-    return { line: (touched.length === 1 ? 'The whole grid is selected.' : `${touched.length} whole grids are selected.`) + drags, buttons: [], change };
+    return { line: (touched.length === 1 ? 'The whole grid is selected.' : `${touched.length} whole grids are selected.`) + drags, buttons: actions, change };
   }
 
   // ---------------------------------------------------------------- the side panel's Border section
@@ -604,6 +615,7 @@
       const { definition, placed } = e.currentTarget.dataset;
       editor.setSelection(linkedPieceIds((link) => link.id === definition && link.placed === placed));
     });
+    on('s-arrange', 'click', () => Q.arrangeBlocks.open(null, sel[0]));
     on('s-select-grid', 'click', () => {
       const grids = new Set(gridsTouched(sel));
       editor.setSelection(ids.concat(S().pieces.filter((piece) => grids.has(piece.origin.node) && !editor.selection.has(piece.id)).map((piece) => piece.id)));

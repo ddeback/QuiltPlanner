@@ -1656,6 +1656,18 @@
           "propertyNames": { "pattern": "^(0|[1-9][0-9]*)$" },
           "additionalProperties": { "$ref": "#/$defs/Identifier" }
         },
+        "span": {
+          "type": "object",
+          "description": "One larger linked member filling a rectangle including its internal sashing. The index points to its top-left cell in row order, starting at zero.",
+          "required": ["index", "across", "down"],
+          "additionalProperties": false,
+          "properties": {
+            "index": { "type": "integer", "minimum": 0, "maximum": 9999 },
+            "across": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "down": { "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          "not": { "properties": { "across": { "const": 1 }, "down": { "const": 1 } } }
+        },
         "cellWidth": {
           "$ref": "#/$defs/CuttableLength",
           "maximum": 1000
@@ -1780,6 +1792,18 @@
           ]
         }
       },
+      "allOf": [
+        {
+          "if": { "required": ["span"] },
+          "then": {
+            "required": ["members", "block"],
+            "properties": {
+              "arrangement": { "enum": ["straight", "turned"] },
+              "sashing": { "properties": { "cornerstones": { "const": true } } }
+            }
+          }
+        }
+      ],
       "oneOf": [
         {
           "required": [
@@ -1923,18 +1947,40 @@
     },
     "Border": {
       "type": "object",
-      "description": "One border, its four strips laid round what is inside it: by default butted (left and right first, then top and bottom the full width), or mitred at 45° corners when `mitred` is true.",
+      "description": "Plain strips with butted or mitred corners, or repeating pieced units with separate corner squares.",
       "required": [
         "width",
         "fabric",
         "own"
       ],
       "additionalProperties": false,
+      "if": { "required": ["pattern"] },
+      "then": {
+        "not": { "anyOf": [{ "required": ["mitred"] }, { "required": ["diagonalJoin"] }, { "required": ["endWidth"] }] },
+        "properties": {
+          "own": {
+            "type": "object",
+            "required": ["topLeft", "topRight", "bottomLeft", "bottomRight"],
+            "propertyNames": { "pattern": "^(topLeft|topRight|bottomLeft|bottomRight|(left|right|top|bottom):[0-9]+:[0-9]+)$" },
+            "additionalProperties": { "$ref": "#/$defs/SlotEntry" }
+          }
+        }
+      },
+      "else": { "properties": { "own": { "$ref": "#/$defs/BorderSlots" } } },
+      "not": {
+        "required": ["mitred", "endWidth"],
+        "properties": { "mitred": { "const": true } }
+      },
       "properties": {
         "width": {
           "$ref": "#/$defs/CuttableLength",
           "exclusiveMaximum": 500,
-          "description": "The border's width in inches (the dialogs take 0.5 to 24; Resize scales a border past that). Twice the borders' widths must leave the centre room within the quilt's 1000 side: a border of 500 or more is dropped on open."
+          "description": "Finished width of the side strips in inches. The ends have this width too unless endWidth is present. Each pair of strips must leave room for the centre within the quilt’s 1000-inch limit."
+        },
+        "endWidth": {
+          "$ref": "#/$defs/CuttableLength",
+          "exclusiveMaximum": 500,
+          "description": "Finished width of the top and bottom strips in inches. Omitted for equal widths and required to be absent for 45° mitres."
         },
         "fabric": {
           "oneOf": [
@@ -1956,9 +2002,16 @@
           "default": false,
           "description": "When true, strips longer than usable fabric width are joined with 45° diagonal seams (losing one cut strip width per join) instead of straight 90° seams. Omitted when false."
         },
-        "own": {
-          "$ref": "#/$defs/BorderSlots"
-        }
+        "pattern": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style", "direction"],
+          "properties": {
+            "style": { "enum": ["sawtooth", "geese", "checkerboard", "keys", "diamond"] },
+            "direction": { "enum": ["clockwise", "counterclockwise"] }
+          }
+        },
+        "own": { "type": "object" }
       }
     },
     "Layout": {

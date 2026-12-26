@@ -37,7 +37,7 @@
     const names = Q.blockMath.blockNames(state.blocks);
     const base = definitions.get(grid.block);
     const incomplete = { note: 'Check for missing, unlinked or overlapping pieces. A row plan needs complete rectangular blocks throughout the centre.' };
-    if (!base || grid.cells.length !== across * down) return incomplete;
+    if (!base || grid.cells.length !== across * down || !Q.mixedGrids.validSpan(grid, state.blocks)) return incomplete;
     const { width, height } = base, gap = sashing?.width || 0;
     if (!Q.editCore.fillsCentre(centre, grid, {
       w: across * width + (across - 1) * gap, h: down * height + (down - 1) * gap,
@@ -57,31 +57,44 @@
       const fabricId = Q.layout.slotFabric(sashing, field, key);
       return { kind, fabricId, name: fabric(fabricId), ids: [sashing.own[key].id] };
     };
-    if (sashing && Q.laying.sashing(grid, width, height).some(({ key }) => !remaining.delete(sashing.own[key]?.id))) return incomplete;
+    const strips = Q.laying.sashing(grid, width, height);
+    if (strips.some(({ key }) => !remaining.delete(sashing.own[key]?.id))) return incomplete;
+
+    // Rows and sections share the same proof that each whole block fits its
+    // allotted rectangle and that every visible patch is used exactly once.
+    function cellItem(index, expected = base) {
+      const cell = grid.cells[index];
+      let item, key;
+      if (cell?.plain && remaining.delete(cell.plain.id)) {
+        const id = Object.hasOwn(cell.plain, 'fabricId') ? cell.plain.fabricId : grid.plainFabric;
+        key = 'plain:' + id;
+        item = { kind: 'plain', fabricId: id, name: 'Plain block in ' + fabric(id), ids: [cell.plain.id] };
+      } else if (cell?.copy) {
+        const block = definitions.get(cell.block ?? grid.block);
+        if (!Q.mixedGrids.sameSize(block, expected)) return null;
+        const ids = block.parts.map((part) => cell.ids?.[part.id]);
+        if (!ids.every((id) => remaining.delete(id))) return null;
+        key = block.id;
+        if (!counts.has(key) && !fillsBlock(block, state.shapes)) return null;
+        const turn = Q.blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
+        if (turn === null) return null;
+        item = { kind: 'block', name: names.get(block.id), ids, ...pose(cell.copy, turn) };
+      } else return null;
+      if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
+      const count = counts.get(key);
+      count.count++;
+      if (item.mirror) count.mirrored++;
+      return item;
+    }
+    if (grid.span) {
+      const sections = Q.sectionAssembly.build(state, grid, base, seam, { cellItem, strips, slot, size, fabric });
+      return sections && !remaining.size ? { sections } : incomplete;
+    }
     for (let r = 0; r < down; r++) {
       const items = [];
       for (let c = 0; c < across; c++) {
-        const cell = grid.cells[r * across + c];
-        let item, key;
-        if (cell?.plain && remaining.delete(cell.plain.id)) {
-          const id = Object.hasOwn(cell.plain, 'fabricId') ? cell.plain.fabricId : grid.plainFabric;
-          key = 'plain:' + id;
-          item = { kind: 'plain', fabricId: id, name: 'Plain block in ' + fabric(id), ids: [cell.plain.id] };
-        } else if (cell?.copy) {
-          const block = definitions.get(cell.block ?? grid.block);
-          if (!Q.mixedGrids.sameSize(block, base)) return incomplete;
-          const ids = block.parts.map((part) => cell.ids?.[part.id]);
-          if (!ids.every((id) => remaining.delete(id))) return incomplete;
-          key = block.id;
-          if (!counts.has(key) && !fillsBlock(block, state.shapes)) return incomplete;
-          const turn = Q.blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
-          if (turn === null) return incomplete;
-          item = { kind: 'block', name: names.get(block.id), ids, ...pose(cell.copy, turn) };
-        } else return incomplete;
-        if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
-        const count = counts.get(key);
-        count.count++;
-        if (item.mirror) count.mirrored++;
+        const item = cellItem(r * across + c);
+        if (!item) return incomplete;
         if (sashing && c) items.push(slot(`u:r${r}:c${c - 1}`, 'strip'));
         items.push(item);
       }
@@ -128,7 +141,7 @@
     const settings = Q.cutPlan.settings(state.quilt), { seam, width: fabricWidth } = settings;
     const fabric = fabricLabels(state.fabrics, guide);
     const combined = layout.centre.grids.length > 1 && Q.mixedGrids.combine(state);
-    const { grid = null, note = '' } = blockRows(combined || state, fabric, seam);
+    const { grid = null, sections, note = '' } = blockRows(combined || state, fabric, seam);
     const checks = guide?.checks ?? Q.edgeFit.checks(state, settings,
       Q.cutPlan.rows(state, settings, Q.cutPlan.sewingOf(state.quilt)));
     const sizing = Q.edgeFit.sizing(checks);
@@ -150,13 +163,18 @@
     const borders = layout.borders.map((border, i) => {
       const { width, height } = Q.layout.quiltSize({ centre: inner, borders: [border] });
       const outer = size(width, height, seam);
+      if (border.pattern) {
+        const layer = Q.borderAssembly.build(state, i, inner, outer, { size, seam, cuts, fabric });
+        inner = outer;
+        return layer;
+      }
       const fabricIds = edges.map((side) => Q.layout.slotFabric(border, 'fabric', side));
-      const layer = { number: i + 1, width: border.width, mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
+      const layer = { number: i + 1, width: border.width, ...(border.endWidth ? { endWidth: border.endWidth } : {}), mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
         inner, outer, fabricIds, sides: fabricIds.map(fabric), cuts: edges.map((side) => cuts.get(border.own[side].id)) };
       inner = outer;
       return layer;
     });
-    return { seam, fabricWidth, centre, grid, borders, note, ...(sizing ? { sizing } : {}) };
+    return { seam, fabricWidth, centre, grid, borders, note, ...(sections && { sections }), ...(sizing ? { sizing } : {}) };
   }
 
   const dimensions = (w, h) => F(w) + ' × ' + F(h);
@@ -185,11 +203,9 @@
   // Group paths by fill so a large repeat doesn't need a DOM node per patch.
   // Printed fabrics show through from the same picture as the fabric key.
   // The outlines and solid colours are independent of that image loading.
-  function diagramsHtml(state, grid, picture) {
+  function diagramRenderer(state, picture) {
     const placed = Q.cuttingSvg.placedPieces(state);
-    const { width, gap, diagrams } = grid.drawing;
-    const left = Q.layout.toQuilt(state.layout.borders, 0), span = state.layout.centre.width;
-    const draw = (top, w, h, units, frames = []) => {
+    const draw = (left, top, w, h, units, frames = []) => {
       const paths = new Map();
       for (const ids of units) for (const id of ids) {
         const { piece, shape, fabric } = placed.get(id);
@@ -206,7 +222,15 @@
         ${frames}
       </svg>`;
     };
-    let top = left;
+    return { placed, draw };
+  }
+
+  function diagramsHtml(state, grid, picture) {
+    const { placed, draw } = diagramRenderer(state, picture);
+    const { width, gap, diagrams } = grid.drawing;
+    const left = Q.layout.toQuilt(state.layout.borders, 0), span = state.layout.centre.width;
+    const insetTop = Q.layout.toQuilt(state.layout.borders, 0, 'y');
+    let top = insetTop;
     const rows = diagrams.map(({ height, units }, i) => {
       const frames = [];
       if (grid.rows[i].items[0].kind !== 'strip') {
@@ -214,7 +238,7 @@
           frames.push(html`<rect x="${left + c * (width + gap)}" y="${top}" width="${width}" height="${height}"/>`);
         }
       }
-      const row = draw(top, span, height, units, frames);
+      const row = draw(left, top, span, height, units, frames);
       top += height;
       return row;
     });
@@ -223,7 +247,7 @@
     const first = diagrams[0].units[0], count = grid.counts[0].count;
     const repeat = grid.counts.length === 1 && count > 1 && grid.rows.every((row) =>
       row.items.every((item) => !item.turn && !item.mirror)) && first.some((id) => placed.get(id).shape.type === 'hst');
-    const detail = repeat && html`<figure class="as-detail">${draw(left, width, diagrams[0].height, [first])}
+    const detail = repeat && html`<figure class="as-detail">${draw(left, insetTop, width, diagrams[0].height, [first])}
       <figcaption><strong>One block · top edge up</strong><br>Match each diagonal and fabric position.
         Keep all ${count} blocks facing this way.</figcaption></figure>`;
     return { rows, detail, ratio: span / Math.max(diagrams[0].height, gap) };
@@ -263,10 +287,10 @@
     return a.ref === b.ref ? label(a, pair) + ' each' : label(a, edges[start]) + ' / ' + label(b, edges[start + 1]);
   }
 
-  function borderHtml({ number, width, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts }) {
+  function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts }) {
     const oneFabric = fabricIds.every((id) => id === fabricIds[0]);
     return html`<div class="as-border">
-      <h3>Border ${number} · ${F(width)} finished · ${mitred ? 'Mitred' : 'Butted'} corners${oneFabric && ' · ' + sides[0]}</h3>
+      <h3>Border ${number} · ${F(width)}${endWidth && ' sides, ' + F(endWidth) + ' ends'} finished · ${mitred ? 'Mitred' : 'Butted'} corners${oneFabric && ' · ' + sides[0]}</h3>
       ${!oneFabric && html`<p>${['Left', 'Right', 'Top', 'Bottom'].map((side, i) => side + ' in ' + sides[i]).join(' · ')}</p>`}
       ${diagonalJoin && html`<p>Use diagonal joins where strips need piecing.</p>`}
       ${mitred ? html`<p><strong>${pairLabel(cuts, 0)}</strong><br><strong>${pairLabel(cuts, 2)}</strong></p>
@@ -281,17 +305,21 @@
   function planHtml(state, guide, picture = '') {
     const plan = build(state, guide);
     if (!plan) return '';
-    const { seam, grid, centre, note, borders, sizing } = plan;
+    const { seam, grid, sections, centre, note, borders, sizing } = plan;
+    const draw = (sections || borders.some((b) => b.pattern)) && diagramRenderer(state, picture).draw;
     return String(html`<section class="as-plan">
       <h2>ASSEMBLY PLAN</h2>
       <p>For one quilt top with ${F(seam)} seams. Unfinished sizes include the seam allowance on each outer edge.</p>
       ${sizing && html`<p class="as-note"><strong>Check the size before cutting.</strong> ${sizing.text}
         ${sizing.asCut ? 'The checkpoints below use the listed cuts.' :
           'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
-      ${grid ? rowsHtml(plan, diagramsHtml(state, grid, picture)) : html`<p class="as-note">${note}</p>`}
-      ${(grid || borders.length > 0) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
+      ${(grid || sections) && Q.draftAssembly.html(state, guide, seam)}
+      ${sections && Q.sectionAssembly.html(state, sections, { draw, rowText, unfinished })}
+      ${grid && rowsHtml(plan, diagramsHtml(state, grid, picture))}
+      ${note && html`<p class="as-note">${note}</p>`}
+      ${(grid || sections || borders.length > 0) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
       ${borders.length > 0 && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}
-      ${borders.map(borderHtml)}
+      ${borders.map((layer) => layer.pattern ? Q.borderAssembly.html(layer, { draw, unfinished, checkpoint }) : borderHtml(layer))}
     </section>`);
   }
 

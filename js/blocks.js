@@ -676,6 +676,7 @@
     const grid = state.layout.centre.grids.find((g) => g.id === gridId);
     const definition = grid && definitionsOf(state).find((d) => d.id === grid.block);
     if (!definition) return refusal(NOT_BLOCKS);
+    if (grid.span) return refusal('A feature block fixes the rows and columns. Unlink the grid to move pieces individually.');
     const counted = countsRefusal(answers.across, answers.down);
     if (counted) return refusal(counted);
     const next = arrangementOf(answers), isRebuilt = (next === ON_POINT) !== (grid.arrangement === ON_POINT);
@@ -737,7 +738,9 @@
       const { node, cell: index } = piece.origin, key = node + ':' + index;
       if (!copies.has(key)) {
         const grid = gridById.get(node), cell = grid.cells[index], definition = definitions.get(cell.block || grid.block);
-        if (!placesByGrid.has(grid)) placesByGrid.set(grid, Q.layout.placesInQuilt(layout, grid, definition));
+        // Cell spacing always comes from the base grid. A feature block
+        // already includes the adjoining cells and the intervening sashing.
+        if (!placesByGrid.has(grid)) placesByGrid.set(grid, Q.layout.placesInQuilt(layout, grid, definitions.get(grid.block)));
         const place = placesByGrid.get(grid)[index];
         const isWhole = definition.parts.every((part) => !isLaidId(cell.ids[part.id]) || isGiven(cell.ids[part.id]));
         copies.set(key, { grid, index, cell, definition, place, placement: Q.laying.copyPose(definition, place, cell), touched: new Map(), isWhole });

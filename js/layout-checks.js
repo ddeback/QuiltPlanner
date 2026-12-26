@@ -33,12 +33,12 @@
   // file holds. The fields each record of the tree holds, but a definition's and a piece's, which Q.store keeps for the
   // v1 upgrade's tree too:
   const fieldsOf = (record, known) => Q.recordChecks.knownFieldsOf(record, known);
-  const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'members', 'plainFabric', 'triangles', 'sashing']);
+  const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'members', 'span', 'plainFabric', 'triangles', 'sashing']);
   const CELL_FIELDS = Object.freeze({ copy: Object.freeze(['copy', 'ids']), plain: Object.freeze(['plain']), pieces: Object.freeze(['pieces']) });
   const TURN_FIELDS = Object.freeze(['rotation', 'flipX', 'flipY']);
   const SASHING_FIELDS = Object.freeze(['width', 'fabric', 'cornerstones', 'cornerFabric', 'own']);
   const TRIANGLES_FIELDS = Object.freeze(['fabric', 'own']);
-  const BORDER_FIELDS = Object.freeze(['width', 'fabric', 'mitred', 'diagonalJoin', 'own']);
+  const BORDER_FIELDS = Object.freeze(['width', 'endWidth', 'pattern', 'fabric', 'mitred', 'diagonalJoin', 'own']);
   const SLOT_FIELDS = Object.freeze(['id', 'fabricId', 'fill']);
 
   const blockNameOf = (definition) => (Q.blockMath.isBlockName(definition.name) ? definition.name : null);
@@ -91,7 +91,7 @@
   // laid and no id is made first.
   function refusalOf(raw, libraryShapes) {
     if (Number(raw.version) > VERSION || listOf(libraryShapes).some(isNewerShape)) return NEWER;
-    if (Q.layout.unbackedCount(raw) > Q.layout.MAX_LAID_PIECES) return TOO_MANY;
+    if (Q.layout.unbackedCount(raw, true) > Q.layout.MAX_LAID_PIECES) return TOO_MANY;
     return null;
   }
 
@@ -183,10 +183,17 @@
   // Row 5: a border is kept when its width reads as a number that can be cut (Q.recordChecks.isCuttable), then the first
   // MAX_BORDERS, the outer ones dropped. Its fabric is an id or none.
   function readBorders(given, repairs) {
-    const isBorder = (border) => isPlainObject(border) && Q.recordChecks.isCuttable(Number(border.width));
+    function isBorder(border) {
+      if (!isPlainObject(border) || !Q.recordChecks.isCuttable(Number(border.width))) return false;
+      if (!hasOwn(border, 'endWidth')) return true;
+      const endWidth = Number(border.endWidth);
+      return Q.recordChecks.isCuttable(endWidth) && (border.mitred !== true || endWidth === Number(border.width));
+    }
     const borders = listOf(given).filter(isBorder).slice(0, Q.layout.MAX_BORDERS)
       .map((border) => ({
         width: Number(border.width),
+        ...(hasOwn(border, 'endWidth') && Number(border.endWidth) !== Number(border.width) ? { endWidth: Number(border.endWidth) } : {}),
+        ...(hasOwn(border, 'pattern') ? { pattern: fieldsOf(recordOf(border.pattern), ['style', 'direction']) } : {}),
         fabric: fabricOr(border.fabric),
         ...(border.mitred === true ? { mitred: true } : {}),
         ...(border.diagonalJoin === true ? { diagonalJoin: true } : {}),
@@ -196,21 +203,40 @@
     return borders;
   }
 
+  // A damaged repeat must never silently turn into four plain strips. Check
+  // dimensions and the cumulative slot budget before generating any patches.
+  function checkPatterns({ centre, borders }) {
+    let { width, height } = centre, count = 0;
+    for (const border of borders) {
+      if (border.pattern) {
+        const plan = Q.borderPattern.describe(width, height, border.width, border.pattern);
+        if (!plan.ok || border.mitred || border.diagonalJoin || border.endWidth)
+          return 'A pieced border does not fit this quilt. Check the saved border and centre dimensions.';
+        count += plan.count;
+        if (count > Q.layout.MAX_LAID_PIECES) return TOO_MANY;
+      }
+      ({ width, height } = Q.layout.quiltSize({ centre: { width, height }, borders: [border] }));
+    }
+    return null;
+  }
+
   // Row 6: the centre's sides read as v1 reads a quilt's (one that cannot be cut is the default quilt's, uncounted), and
   // the whole quilt's side kept to MAX_STORED_SIDE. The centre is reduced first, counted as v1 counts a side; outer
   // borders go only when they leave it no room. Its loose pieces are repaired as v1 repairs a piece.
   function readCentre(centre, given, repairs) {
     let borders = given;
-    while (borders.length && 2 * Q.layout.bordersWidth(borders) >= Q.recordChecks.MAX_STORED_SIDE) {
+    const room = (axis) => Q.geo.round(Q.recordChecks.MAX_STORED_SIDE - 2 * Q.layout.bordersWidth(borders, axis));
+    while (borders.length && (room('x') <= 0 || room('y') <= 0)) {
       borders = borders.slice(0, -1);
       repairs.bordersRemoved += 1;
     }
-    const room = Q.geo.round(Q.recordChecks.MAX_STORED_SIDE - 2 * Q.layout.bordersWidth(borders)), fallback = Q.recordChecks.defaultQuilt();
+    const fallback = Q.recordChecks.defaultQuilt();
     const sideIn = (key) => {
       const side = Q.recordChecks.cuttableOr(centre[key], fallback[key]);
-      if (side <= room) return side;
+      const limit = room(key === 'height' ? 'y' : 'x');
+      if (side <= limit) return side;
       repairs.sidesReduced += 1;
-      return room;
+      return limit;
     };
     const pieces = listOf(centre.pieces).map((piece) => storedPiece(piece, repairs));
     return { centre: { width: sideIn('width'), height: sideIn('height'), pieces, grids: listOf(centre.grids) }, borders };
@@ -279,8 +305,8 @@
   // blocks' fabric.
   function readGridFields(grid, definition, id) {
     const arrangement = arrangementOf(grid, definition), isOnPoint = arrangement === ON_POINT;
-    const { cellWidth, cellHeight, ...fields } = fieldsOf(grid, GRID_FIELDS);
-    return {
+    const { cellWidth, cellHeight, span, ...fields } = fieldsOf(grid, GRID_FIELDS);
+    const read = {
       ...fields,
       ...(definition ? {} : cellSidesOf(grid)),
       id,
@@ -293,6 +319,11 @@
       triangles: isOnPoint ? trianglesOf(grid.triangles) : null,
       sashing: isOnPoint ? null : sashingOf(grid.sashing),
     };
+    if (span && Q.laying.spanFits({ ...read, span })) {
+      const { index, across, down } = span;
+      read.span = { index, across, down };
+    }
+    return read;
   }
 
   // A block grid naming a definition kept at row 4, or a pieced grid with both cell sides.
@@ -507,9 +538,10 @@
     return cell;
   }
 
-  function gridWithIds(grid, definition, claim) {
+  function gridWithIds(grid, context, claim) {
+    const definition = context.definitionOf(grid);
     const { w, h } = cellSizeOf(grid, definition);
-    const cells = grid.cells.map((cell) => cellWithIds(cell, definition, claim));
+    const cells = grid.cells.map((cell) => cellWithIds(cell, cell.block ? context.definitionOf(cell) : definition, claim));
     const triangles = grid.triangles && { ...grid.triangles, own: ownWithIds(grid.triangles.own, Q.laying.triangles(grid, w * Math.SQRT2).map(keyOf), claim) };
     const sashing = grid.sashing && { ...grid.sashing, own: ownWithIds(grid.sashing.own, Q.laying.sashing(grid, w, h).map(keyOf), claim) };
     return { ...grid, cells, triangles, sashing };
@@ -521,7 +553,7 @@
   function withUniqueIds(centre, borders, context) {
     const { claim, claimed } = idClaimer(idsHeld(centre, borders));
     const pieces = centre.pieces.map((piece) => withId(piece, claim(piece.id)));
-    const grids = centre.grids.map((grid) => gridWithIds(grid, context.definitionOf(grid), claim));
+    const grids = centre.grids.map((grid) => gridWithIds(grid, context, claim));
     const borderKeys = borders.map(() => []);
     Q.laying.borderStrips({ centre, borders }).forEach((strip) => borderKeys[strip.border].push(strip.key));
     const bordersWithIds = borders.map((border, i) => ({ ...border, own: ownWithIds(border.own, borderKeys[i], claim) }));
@@ -560,14 +592,22 @@
     const definitions = readDefinitions(read);
     const layout = recordOf(raw.layout);
     const fitted = readCentre(recordOf(layout.centre), readBorders(layout.borders, repairs), repairs);
+    const invalid = checkPatterns(fitted);
+    if (invalid) return { error: new Error(invalid) };
     const context = gridContext(raw.blocks, definitions, repairs);
     const grids = readGrids(fitted.centre.grids, context)
       .map((grid) => ({ ...grid, cells: readCells(grid, context.definitionOf(grid), repairs) }))
       .map((grid) => placeGrid(grid, context.definitionOf(grid), context))
       .filter(Boolean);
-    const { centre, borders, ids } = withUniqueIds({ ...fitted.centre, grids }, fitted.borders, context);
-    const tree = { blocks: definitionsInUse(definitions, grids), layout: { centre, borders }, order: readOrder(raw.order, ids) };
-    return { tree: Q.mixedGrids.restore(tree), shapes, fabrics };
+    // Restore spans before repairing missing slot ids. There are no strips
+    // inside a confirmed span, so the reader must not invent ids for them.
+    const blocks = definitionsInUse(definitions, grids);
+    const joined = Q.mixedGrids.restore({ blocks, layout: { centre: { ...fitted.centre, grids }, borders: fitted.borders } });
+    if (grids.some((g) => g.span) && Q.layout.unbackedCount(joined) > Q.layout.MAX_LAID_PIECES)
+      return { error: new Error(TOO_MANY) };
+    const { centre, borders, ids } = withUniqueIds(joined.layout.centre, fitted.borders, context);
+    const tree = { blocks, layout: { centre, borders }, order: readOrder(raw.order, ids) };
+    return { tree, shapes, fabrics };
   }
 
   // A v2 file or stored record read for opening: { ok: true, tree, shapes, fabrics }, or { ok: false, error } when §11.1
@@ -579,6 +619,7 @@
     const refusal = refusalOf(file, libraryShapes);
     if (refusal) return { ok: false, error: new Error(refusal) };
     const read = readRows(file, libraryShapes, repairs);
+    if (read?.error) return { ok: false, error: read.error };
     return read ? { ok: true, ...read } : { ok: false, error: new Error(Q.recordChecks.UNREADABLE_ID) };
   }
 

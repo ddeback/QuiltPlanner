@@ -1,0 +1,174 @@
+/* Cell edits must survive the normal Format 2 save/open path, including when
+ * a new design replaces the last copy of a grid's original default. */
+(function () {
+  'use strict';
+
+  const { editable, swap, place, fillEmpty, checkerboard, replaceLinked } = Q.gridEdits;
+  const { fromFile, fromSelection, stateOf, toFile } = Q.blockLibrary;
+  const { uid, exportProjectFile } = Q.store;
+  const { applyBlockEdit: apply } = fx;
+  const grid = (s) => s.layout.centre.grids[0];
+  const ids = (s, index) => Object.values(grid(s).cells[index].ids);
+  const design = (s, index) => grid(s).cells[index].block || grid(s).block;
+  const reopen = (s) => fx.viewFile(JSON.parse(exportProjectFile(s)));
+  const refused = (change, text) => assert.ok(!change.ok && change.message.includes(text), change.message);
+  const turn = { rotation: 90, flipX: -1, flipY: 1 };
+
+  function checkFile(s) {
+    const result = reopen(s);
+    assert.deepEqual(result.layout, s.layout);
+    assert.deepEqual(result.pieces, s.pieces);
+    assert.deepEqual(result.order, s.order);
+    assert.equal(new Set(s.order).size, s.pieces.length);
+    assert.deepEqual(result.blocks, s.blocks);
+  }
+
+  // Different one-block files can use the same ids for unrelated records.
+  function solid(name, size = 12) {
+    const shape = fx.shape('square', { size }, 'sq'), fabric = fx.fabric(name, 'cloth');
+    const block = fx.v2(fx.state({ shapes: [shape], fabrics: [fabric], pieces: [fx.at(shape, 0, 0, { fabricId: fabric.id })] }));
+    return fromSelection(block, block.order, name);
+  }
+
+  function repeat(entry, across, down, options = {}) {
+    const state = stateOf(entry);
+    return apply(state, Q.blocks.changeBlocks(state, grid(state).id, { across, down, ...options }, uid));
+  }
+
+  test('grid edits: moving into a hole carries ids, print, turn and mirror without disturbing the other copies', () => {
+    const entry = solid('Blue');
+    entry.copy = turn;
+    const start = repeat(entry, 3, 1);
+    const printed = apply(start, Q.quiltEdits.setFill(start, ids(start, 0), { zoom: 2, rotation: 45 }));
+    const partial = apply(printed, Q.quiltEdits.removePieces(printed, ids(printed, 1)));
+    const before = exportProjectFile(partial), g = grid(partial);
+    const change = swap(partial, g.id, 0, 1), moved = apply(partial, change);
+    assert.equal(change.count, 1);
+    assert.equal(moved.order, partial.order);
+    assert.equal(grid(moved).cells[1], g.cells[0]);
+    assert.deepEqual(grid(moved).cells[0], {});
+    assert.equal(grid(moved).cells[2], g.cells[2]);
+    assert.deepEqual(grid(moved).cells[1].copy, turn);
+    assert.deepEqual(moved.pieces[0].fill, { zoom: 2, rotation: 45 });
+    assert.ok(place(moved, g.id, 1, g.block, uid).unchanged);
+    assert.equal(exportProjectFile(partial), before);
+    checkFile(moved);
+  });
+
+  test('grid edits: saved and imported blocks keep drawing order and share a definition on repeat placement', () => {
+    const start = repeat(solid('Blue'), 3, 1), g = grid(start);
+    const entry = Q.squareCubes.blocks()[0];
+    entry.clipboard.pieces.reverse();
+    const [saved] = fromFile(toFile({ ...entry, copy: turn }));
+    const first = place(start, g.id, 1, saved, uid), one = apply(start, first);
+    const [imported] = fromFile(exportProjectFile(one)).filter((e) => e.name === saved.name);
+    const second = place(one, g.id, 2, imported, uid), two = apply(one, second);
+    assert.equal(first.blockId, second.blockId);
+    assert.deepEqual([two.blocks.length, second.shapes.length, second.fabrics.length], [2, 0, 0]);
+    assert.equal(grid(two).block, first.blockId);
+    assert.equal(design(two, 0), g.block);
+    for (const index of [1, 2]) {
+      assert.deepEqual(grid(two).cells[index].copy, turn);
+      const pieces = two.pieces.filter((p) => p.origin.cell === index);
+      assert.deepEqual(pieces.map((p) => p.block.part), saved.clipboard.pieces.map((p) => p.block.part));
+      assert.ok(Q.blockMath.isIntact(two.blocks[1], pieces));
+    }
+    assert.ok(place(two, g.id, 1, imported, uid).unchanged);
+    const last = apply(two, place(two, g.id, 0, imported, uid));
+    assert.deepEqual(last.blocks.map((b) => b.id), [first.blockId]);
+    assert.ok(!Q.mixedGrids.mixed(grid(last)));
+    checkFile(last);
+  });
+
+  test('grid edits: fill only holes, keep plain and unlinked cells, refuse overwriting independent pieces', () => {
+    const start = repeat(solid('Blue'), 3, 2, { layout: 'alternate' });
+    const freed = apply(start, Q.quiltEdits.unlinkPieces(start, ids(start, 2), uid));
+    const partial = apply(freed, Q.quiltEdits.removePieces(freed, ids(freed, 4)));
+    const g = grid(partial), entry = solid('Red');
+    const change = fillEmpty(partial, g.id, entry, uid), filled = apply(partial, change);
+    assert.equal(change.count, 1);
+    for (const i of [0, 1, 2, 3, 5]) assert.deepEqual(grid(filled).cells[i], g.cells[i]);
+    assert.equal(design(filled, 4), change.blockId);
+    refused(fillEmpty(filled, g.id, entry, uid), 'no empty');
+    refused(place(filled, g.id, 2, entry, uid), 'unlinked');
+    refused(swap(filled, g.id, 0, 2), 'unlinked');
+    refused(checkerboard(filled, g.id, g.block, entry, uid), 'unlinked');
+    const replaced = apply(filled, place(filled, g.id, 1, entry, uid));
+    assert.ok(!replaced.order.includes(g.cells[1].plain.id));
+    checkFile(replaced);
+  });
+
+  test('grid edits: two library designs with colliding ids alternate correctly on even-width rows', () => {
+    const start = repeat(solid('Blue'), 4, 2), g = grid(start);
+    const a = solid('A'), b = solid('B');
+    a.copy = turn;
+    b.clipboard.fabrics[0].boughtAs = 'fatQuarter';
+    const before = JSON.stringify([start, a, b]);
+    const change = checkerboard(start, g.id, a, b, uid);
+    const board = apply(start, change), [first, second] = board.blocks;
+    assert.deepEqual([change.count, change.shapes.length, change.fabrics.length, board.blocks.length], [8, 0, 2, 2]);
+    assert.deepEqual(board.fabrics.map((f) => f.name), ['Blue', 'A', 'B']);
+    assert.deepEqual([first.parts[0].fabricId, second.parts[0].fabricId], board.fabrics.slice(1).map((f) => f.id));
+    assert.equal(board.fabrics[2].boughtAs, 'fatQuarter');
+    assert.deepEqual(grid(board).cells.map((c) => c.block || grid(board).block),
+      [first.id, second.id, first.id, second.id, second.id, first.id, second.id, first.id]);
+    assert.deepEqual(grid(board).cells.map((c) => c.copy.rotation), [90, 0, 90, 0, 0, 90, 0, 90]);
+    assert.ok(checkerboard(board, g.id, first.id, second.id, uid).unchanged);
+    assert.equal(JSON.stringify([start, a, b]), before);
+    checkFile(board);
+  });
+
+  test('grid edits: replace linked designs in different grids at their original poses, preserving independent cells', () => {
+    const start = repeat(solid('Blue'), 2, 2, { layout: 'turned' });
+    const freed = apply(start, Q.quiltEdits.unlinkPieces(start, ids(start, 1), uid));
+    const copy = Q.quiltEdits.clipboardOf(freed, ids(freed, 3));
+    const pair = apply(freed, Q.quiltEdits.paste(freed, copy, { corner: [24, 0] }, uid));
+    const oldId = grid(pair).block, before = exportProjectFile(pair);
+    const change = replaceLinked(pair, oldId, solid('Gold'), uid), after = apply(pair, change);
+    assert.equal(change.count, 4);
+    assert.deepEqual(after.blocks.map((b) => b.id), [change.blockId]);
+    assert.equal(after.layout.centre.grids.length, 2);
+    const poses = (s) => s.layout.centre.grids.flatMap((g) => g.cells.map((c) => c.copy));
+    assert.deepEqual(poses(after), poses(pair));
+    assert.deepEqual(grid(after).cells[1], grid(pair).cells[1]);
+    assert.equal(exportProjectFile(pair), before);
+    refused(replaceLinked(after, oldId, solid('A'), uid), 'no linked copies');
+    checkFile(after);
+  });
+
+  test('grid edits: linked updates keep on-point turns and setting triangles, direct mixing excludes on-point grids', () => {
+    const start = repeat(solid('Blue'), 2, 2, { setting: 'onPoint' }), g = grid(start);
+    assert.ok(!editable(g));
+    refused(place(start, g.id, 0, solid('Gold'), uid), 'straight');
+    const next = apply(start, replaceLinked(start, g.block, solid('Gold'), uid));
+    assert.deepEqual(grid(next).triangles, g.triangles);
+    assert.ok(grid(next).cells.every((c) => c.copy.rotation === 45));
+    checkFile(next);
+  });
+
+  test('grid edits: stale coordinates, partial imports and inconsistent sizes leave the original intact', () => {
+    const start = repeat(solid('Blue'), 2, 2), g = grid(start), before = exportProjectFile(start);
+    const a = solid('A'), b = solid('B', 10), broken = solid('Missing');
+    broken.clipboard.fabrics.length = 0;
+    for (const index of [-1, 0.5, 4, '0']) refused(swap(start, g.id, 0, index), 'cell');
+    refused(place(start, 'wrong', 0, a, uid), 'cell');
+    refused(place(start, g.id, 0, 'wrong', uid), 'still in this quilt');
+    refused(checkerboard(start, g.id, a, a, uid), 'two different');
+    refused(checkerboard(start, g.id, a, b, uid), '12″');
+    refused(place(start, g.id, 0, broken, uid), 'missing');
+    refused(replaceLinked(start, g.block, b, uid), '12″');
+    const partial = Q.squareCubes.blocks()[0];
+    partial.clipboard.pieces.pop();
+    refused(place(start, g.id, 0, partial, uid), 'complete');
+    assert.equal(exportProjectFile(start), before);
+  });
+
+  test('grid edits: cap both saved mixed-grid members and large batches of new pieces', () => {
+    const large = repeat(solid('Blue'), 32, 32), g = grid(large);
+    refused(checkerboard(large, g.id, g.block, solid('Red'), uid), 'save');
+    const entry = Q.squareCubes.blocks()[0];
+    let issued = 0;
+    refused(replaceLinked(large, g.block, entry, (kind) => kind + '_' + (++issued)), 'fewer blocks');
+    assert.ok(issued < 10, 'checked before allocating ids for over 60,000 patches');
+  });
+})();

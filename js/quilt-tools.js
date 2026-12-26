@@ -75,10 +75,11 @@
   // 44″ × 56″." when the layout makes the quilt another size: a grid that spreads inside the quilt, or a fabric
   // changed, leaves its size alone, and the line then says nothing of it. The cut is Q.cutPlan.cutSize, the rule the
   // cutting guide cuts them by, so the line and the guide agree.
-  function cutText(state, what, width, layout) {
-    const cut = Q.cutPlan.cutSize(width, Q.cutPlan.settings(state.quilt).seam);
+  function cutText(state, what, width, layout, endWidth = width) {
+    const wide = (w) => Q.cutPlan.formatInches(Q.cutPlan.cutSize(w, Q.cutPlan.settings(state.quilt).seam));
+    const strips = width === endWidth ? `${what} ${wide(width)} wide` : `side strips ${wide(width)} wide and end strips ${wide(endWidth)} wide`;
     const { width: quiltWidth, height, isResized } = sizeAfter(state, layout);
-    return `Cut ${what} ${Q.cutPlan.formatInches(cut)} wide.${isResized ? ` The quilt becomes ${sizeText(quiltWidth, height)}.` : ''}`;
+    return `Cut ${strips}.${isResized ? ` The quilt becomes ${sizeText(quiltWidth, height)}.` : ''}`;
   }
 
   // Apply's count of the pieces the view would hold runs here too, so the line never promises a border Apply refuses. The
@@ -89,12 +90,12 @@
     if (width === null) return refusalLine(TYPE_A_SIZE);
     const mitred = options && options.mitred === true;
     const diagonalJoin = options && options.diagonalJoin === true;
-    const change = Q.borders.addBorder(state, { width, fabricId: null, mitred, diagonalJoin }, lineUid);
+    const change = Q.borders.addBorder(state, { width, endWidth: options?.endWidth, fabricId: null, mitred, diagonalJoin }, lineUid);
     if (!change.ok) return refusalLine(change.message, change.pieceIds);
     const tooMany = Q.editCore.pieceCountRefusal(state.pieces.length + change.added.length, state);
     if (tooMany) return refusalLine(tooMany);
     const what = mitred ? 'mitred strips' : 'strips';
-    return plainLine(anotherBorderText(state) + cutText(state, what, width, change.tree.layout) + piecesGapText(state));
+    return plainLine(anotherBorderText(state) + cutText(state, what, width, change.tree.layout, options?.endWidth) + piecesGapText(state));
   }
 
   function rulerText({ sizes, offRuler, width }) {
@@ -248,9 +249,16 @@
   // width, or null when it cannot be read. A node gone from the quilt has no width to keep.
   const widthAnswer = (node, typed) => (node && typed === widthText(node) ? undefined : parseInches(typed));
 
+  function endAnswer(border, form) {
+    if (form.endWidth === undefined) return undefined;
+    if (!form.endWidth.trim()) return widthAnswer(border, form.width) ?? border?.width;
+    return widthAnswer(border?.endWidth && { width: border.endWidth }, form.endWidth);
+  }
+
   // The Change border dialog's answers, read for Q.borders.changeBorder.
   const changeBorderAnswers = (state, index, form) => ({
     width: widthAnswer(state.layout.borders[index], form.width),
+    endWidth: endAnswer(state.layout.borders[index], form),
     fabricId: listAnswer(form.fabricId),
     ...(form.mitred === undefined ? {} : { mitred: form.mitred === true }),
     ...(form.diagonalJoin === undefined ? {} : { diagonalJoin: form.diagonalJoin === true }),
@@ -264,7 +272,7 @@
     return changeLine(state, change, () => {
       const { layout } = change.tree, border = layout.borders[index];
       const what = border.mitred ? 'mitred strips' : 'strips';
-      return cutText(state, what, border.width, layout);
+      return cutText(state, what, border.width, layout, border.endWidth);
     });
   }
 
@@ -469,8 +477,10 @@
   }
 
   const diagBoxChecked = () => { const box = el('border-diagonal-join'); return Boolean(box && box.checked); };
+  const newEnd = () => el('border-end-width').value.trim() ? parseInches(el('border-end-width').value) : undefined;
   const borderForm = () => ({
     width: el('border-width').value,
+    endWidth: el('border-end-width').value,
     fabricId: el('border-fabric').value,
     mitred: el('border-mitred').checked,
     diagonalJoin: diagBoxChecked(),
@@ -517,15 +527,16 @@
       words: { title: 'Add a border', go: 'Add border' },
       start(state) {
         el('border-width').value = '3';
+        el('border-end-width').value = '';
         el('border-mitred').checked = false;
         if (el('border-diagonal-join')) el('border-diagonal-join').checked = false;
         refreshBorderHint();
         fillFabricChoices(el('border-fabric'), state.fabrics);
         el('border-actions').hidden = true;
       },
-      line: (state) => borderLine(state, el('border-width').value, { mitred: el('border-mitred').checked, diagonalJoin: diagBoxChecked() }),
+      line: (state) => borderLine(state, el('border-width').value, { endWidth: newEnd(), mitred: el('border-mitred').checked, diagonalJoin: diagBoxChecked() }),
       change: (state) => Q.borders.addBorder(state,
-        { width: parseInches(el('border-width').value), fabricId: el('border-fabric').value || null, mitred: el('border-mitred').checked, diagonalJoin: diagBoxChecked() }, Q.store.uid),
+        { width: parseInches(el('border-width').value), endWidth: newEnd(), fabricId: el('border-fabric').value || null, mitred: el('border-mitred').checked, diagonalJoin: diagBoxChecked() }, Q.store.uid),
     },
     // A Change dialog's node is kept in ui.node while it is open; Change border works on its border's index.
     changeBorder: {
@@ -536,6 +547,7 @@
         const border = state.layout.borders[Q.layout.borderIndexOf(node)];
         ui.node = node;
         el('border-width').value = widthText(border);
+        el('border-end-width').value = border.endWidth ? widthText({ width: border.endWidth }) : '';
         el('border-mitred').checked = border.mitred === true;
         if (el('border-diagonal-join')) el('border-diagonal-join').checked = border.diagonalJoin === true;
         refreshBorderHint();

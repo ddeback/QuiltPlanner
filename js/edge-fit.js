@@ -203,13 +203,15 @@
   }
 
   function sizeDrift(state, units, pieces, seam) {
-    const inset = (state.layout?.borders || []).reduce((sum, b) => sum + b.width, 0);
+    const borders = state.layout?.borders || [];
+    const left = borders.reduce((sum, b) => sum + b.width, 0);
+    const top = borders.reduce((sum, b) => sum + (b.endWidth ?? b.width), 0);
     const { width, height } = state.layout?.centre || state.quilt;
-    const centre = inset ? units.filter((u) => pieces.get(u.ids[0]).origin?.kind !== 'border') : units;
-    const row = outsideRun(centre, true, inset, false, inset, width, seam) ||
-      outsideRun(centre, true, inset + height, true, inset, width, seam);
-    const column = outsideRun(centre, false, inset, false, inset, height, seam) ||
-      outsideRun(centre, false, inset + width, true, inset, height, seam);
+    const centre = borders.length ? units.filter((u) => pieces.get(u.ids[0]).origin?.kind !== 'border') : units;
+    const row = outsideRun(centre, true, top, false, left, width, seam) ||
+      outsideRun(centre, true, top + height, true, left, width, seam);
+    const column = outsideRun(centre, false, left, false, top, height, seam) ||
+      outsideRun(centre, false, left + width, true, top, height, seam);
     if (!row && !column) return trimCheck(state, centre, pieces, seam);
     const spans = [row, column].filter(Boolean);
     const pieceIds = [...new Set(spans.flatMap((r) => r.edges.flatMap((e) => e.unit.ids)))];
@@ -217,7 +219,7 @@
     const asCut = uniformCuts(state, units, seam);
     const describe = (r) => {
       const side = r.across ? (r.far ? 'bottom' : 'top') : (r.far ? 'right' : 'left');
-      return 'The ' + side + ' edge' + (inset ? ' of the centre' : '') + ' joins ' + r.edges.length +
+      return 'The ' + side + ' edge' + (borders.length ? ' of the centre' : '') + ' joins ' + r.edges.length +
         ' pieces to measure ' + exact(r.sewn) + ' unfinished (target ' + exact(r.target) + ').';
     };
     const advice = asCut
@@ -226,6 +228,39 @@
       : 'Make a test block and check the sewn edges before cutting the remaining pieces. Resize if the cuts do not fit.';
     const text = 'Rounded cuts change the sewn size. ' + spans.map(describe).join(' ') + ' ' + advice;
     return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds, asCut };
+  }
+
+  // A border can meet unassembled triangles. Even without a measurable
+  // neighbour, each complete run must fit between its two corner squares.
+  function borderDrift(units, pieces, seam) {
+    const runs = new Map();
+    for (const unit of units) {
+      const origin = pieces.get(unit.ids[0]).origin;
+      if (origin?.kind !== 'border') continue;
+      const side = /^(top|bottom|left|right):/.exec(origin.slot)?.[1];
+      if (!side) continue;
+      const key = origin.node + ':' + side;
+      if (!runs.has(key)) runs.set(key, { side, items: [] });
+      runs.get(key).items.push(unit);
+    }
+    const issues = [];
+    for (const { side, items } of runs.values()) {
+      const across = side === 'top' || side === 'bottom', far = side === 'bottom' || side === 'right';
+      const values = (key) => items.map((u) => u.box[key]);
+      const start = Math.min(...values(across ? 'minX' : 'minY'));
+      const end = Math.max(...values(across ? 'maxX' : 'maxY'));
+      const edge = (far ? Math.max : Math.min)(...values((far ? 'max' : 'min') + (across ? 'Y' : 'X')));
+      const result = outsideRun(items, across, edge, far, start, end - start, seam);
+      if (result) issues.push({ side, ...result });
+    }
+    if (!issues.length) return null;
+    const pieceIds = [...new Set(issues.flatMap((r) => r.edges.flatMap((e) => e.unit.ids)))];
+    const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
+    const { side, sewn, target } = issues[0];
+    const text = 'Before trimming, the ' + side + ' border run measures ' + exact(sewn) +
+      ' unfinished between the corners. The target is ' + exact(target) +
+      '. Trim each patch to the cutting list target before joining the border.';
+    return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
   }
 
   function checks(state, settings, cut) {
@@ -238,6 +273,8 @@
     const mismatches = [horizontal, repeated ? null : vertical].filter(Boolean).map((fit) => check(fit, pieces));
     // When adjoining runs disagree, resolve those first. There is no
     // consistent sewn dimension to report for the complete top yet.
+    const border = borderDrift(units, pieces, settings.seam);
+    if (border) mismatches.unshift(border);
     if (mismatches.length) return mismatches;
     const drift = sizeDrift(state, units, pieces, settings.seam);
     return drift ? [drift] : [];

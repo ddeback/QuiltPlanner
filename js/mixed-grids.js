@@ -1,4 +1,5 @@
-/* A straight grid can hold different linked designs of the same finished size.
+/* A straight grid can hold different linked designs of the same finished size
+ * and one larger design spanning a rectangle of cells.
  * Its block supplies the cell size and default design. Only copies of another
  * design need a cell.block. The original shapes, part ids and poses stay intact. */
 (function (Q) {
@@ -12,6 +13,25 @@
   const storedCount = (grids) => grids.reduce((n, g) => n + 1 + g.cells.filter((c) => c.block).length, 0);
   const withGrids = (layout, grids) => ({ ...layout, centre: { ...layout.centre, grids } });
 
+  // The parent always names the original cell size, even if every remaining
+  // copy is a member. A stale span must never hide another block or strip.
+  function validSpan(grid, blocks) {
+    if (!grid.span) return true;
+    if (!Q.laying.spanFits(grid) || !['straight', 'turned'].includes(grid.arrangement) ||
+        grid.cells.length !== grid.across * grid.down || grid.triangles || (grid.sashing && !grid.sashing.cornerstones)) return false;
+    const anchor = grid.cells[grid.span.index], size = blocks.find((b) => b.id === grid.block);
+    const feature = blocks.find((b) => b.id === anchor?.block);
+    if (!size?.parts.length || !feature?.parts.length || !anchor.copy ||
+        Q.blockMath.coveringTurn(grid.arrangement, feature, anchor.copy.rotation) === null) return false;
+    const { w, h } = Q.laying.spanSize(grid, size.width, size.height);
+    if (!sameSize(feature, { width: w, height: h })) return false;
+    if (grid.cells.some((c, i) => Q.laying.coveredBySpan(grid, i) && Object.keys(c).length)) return false;
+    if (!grid.sashing) return true;
+    const slots = Q.laying.sashing(grid, size.width, size.height), { own } = grid.sashing;
+    return Q.geo.isPlainObject(own) && slots.length === Object.keys(own).length &&
+      slots.every(({ key }) => Q.geo.isIdentifier(own[key]?.id));
+  }
+
   // Only join a complete rectangle of aligned, adjacent copies. An empty
   // space, overlap or off-grid block must never be silently filled or moved.
   function combine(state) {
@@ -19,7 +39,7 @@
     if (grids.length < 2) return null;
     const byId = new Map(state.blocks.map((d) => [d.id, d]));
     const size = byId.get(grids[0].block);
-    if (!size || grids.some((g) => g.sashing || !['straight', 'turned'].includes(g.arrangement) ||
+    if (!size || grids.some((g) => g.span || g.sashing || !['straight', 'turned'].includes(g.arrangement) ||
       !sameSize(size, byId.get(g.block)) || g.cells.some((c) => !c.copy))) return null;
     const left = Math.min(...grids.map((g) => g.left)), top = Math.min(...grids.map((g) => g.top));
     const slots = new Map(), counts = new Map();
@@ -115,8 +135,8 @@
     const originals = tree.layout.centre.grids;
     const explicit = originals.some((g) => 'members' in g);
     const recovered = explicit ? new Map() : recoveredMembers(originals);
-    if (!explicit && !recovered.size) return tree;
-    const grids = originals.map(({ members, ...grid }) => grid);
+    if (!explicit && !recovered.size && !originals.some((g) => g.span)) return tree;
+    const grids = originals.map(({ members, span, ...grid }) => grid);
     const seen = new Set(), combined = new Map();
     const nodes = new Map(grids.map((g) => [g.id, g]));
     const byId = new Map(tree.blocks.map((d) => [d.id, d]));
@@ -126,24 +146,40 @@
       const g = nodes.get(original.id), size = byId.get(g?.block);
       if (!size || g.arrangement === 'onPoint' || g.triangles || seen.has(g.id) || combined.has(g.id)) continue;
       const places = Q.layout.placesOf(g, size), cells = g.cells.slice(), taken = new Set();
+      let feature;
       for (const [key, id] of Object.entries(members)) {
         const child = nodes.get(id), p = places[key];
         if (!Object.hasOwn(places, key) || !p || String(p.index) !== key || Object.keys(cells[key]).length || !child || child === g ||
           (id !== memberId(g.id, key) && !serialMember.test(id)) ||
           seen.has(id) || taken.has(id) || combined.has(id) || child.arrangement !== 'straight' ||
           child.sashing || child.cells.length !== 1 || !child.cells[0].copy ||
-          !sameSize(size, byId.get(child.block)) || p.left !== child.left || p.top !== child.top) continue;
+          p.left !== child.left || p.top !== child.top) continue;
+        if (!sameSize(size, byId.get(child.block))) {
+          if (explicit && original.span?.index === p.index) feature = child;
+          continue;
+        }
         cells[key] = child.block === g.block ? child.cells[0] : { ...child.cells[0], block: child.block };
         taken.add(id);
       }
+      // Validate the feature last, after other members have claimed their
+      // cells. An occupied covered cell invalidates the span, never the copy.
+      const restored = { ...g, cells };
+      if (feature) {
+        const { index } = original.span;
+        cells[index] = { ...feature.cells[0], block: feature.block };
+        if (validSpan({ ...restored, span: original.span }, tree.blocks)) {
+          restored.span = original.span;
+          taken.add(feature.id);
+        } else cells[index] = {};
+      }
       if (taken.size) {
         for (const id of taken) seen.add(id);
-        combined.set(g.id, { ...g, cells });
+        combined.set(g.id, restored);
       }
     }
     const restored = grids.filter((g) => !seen.has(g.id)).map((g) => combined.get(g.id) || g);
     return { ...tree, layout: withGrids(tree.layout, restored) };
   }
 
-  Q.mixedGrids = { combine, mixed, sameSize, storedCount, stored, restore };
+  Q.mixedGrids = { combine, mixed, sameSize, storedCount, stored, restore, validSpan };
 })((globalThis.Q = globalThis.Q || {}));

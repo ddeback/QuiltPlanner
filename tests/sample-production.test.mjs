@@ -26,7 +26,25 @@ const totals = { designs: 0, scales: 0, matchedEdges: 0, guides: 0, checkedPatch
   finishing: 0, biasBinding: 0 };
 const modes = ['cut','sew','sewAndTrim'], seams = [0.125,0.25,0.375,0.5], scales = [1,1.25,1.5];
 const perDesign = scales.length * seams.length * modes.length;
-const expected = (samples.length + examples.length) * perDesign;
+// Exercise the editor's output after a real apply → save → reopen cycle.
+const variants = new Map([
+  ['Sampler with longer ends', () => {
+    const option = Q.targetSize.options(s, { width: 48, height: 52 }).find(p => p.gap === 2);
+    return Q.targetSize.change(s, option, {}, Q.store.uid);
+  }],
+  ['Sampler with feature block', () => Q.featureBlock.change(s, {
+    index: 0, across: 2, down: 2, entry: Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'),
+  }, Q.store.uid)],
+]);
+const borderCounts = {sawtooth:84, geese:64, checkerboard:164, keys:84, diamond:204};
+for (const style of Object.keys(borderCounts)) {
+  variants.set('Sampler with ' + style + ' border', () => {
+    const cloth = name => s.fabrics.find(f => f.name === name).id;
+    return Q.piecedBorders.change(s, {width:4, replace:true, style, direction:'clockwise',
+      fabricId:cloth('Navy'), accentId:cloth('Cream'), cornerId:cloth('Mustard')}, Q.store.uid);
+  });
+}
+const expected = (samples.length + examples.length + variants.size) * perDesign;
 const notices = {}, failures = [], output = [];
 const EPS = 0.00011;
 const near = (x, y, what, eps = EPS) => assert(Math.abs(x - y) <= eps, what + ' expected ' + y + ', got ' + x);
@@ -128,7 +146,15 @@ function triangleCut(side, quarter, seam, margin) {
 function checkPatch(row, item, seam, mode) {
   const {shape, edges, area} = item, r = row.recipe;
   const first = edges[0], last = edges.at(-1);
-  if (['rectangle','square'].includes(shape.type)) {
+  if (row.sewn?.set === 'corners') {
+    // A diamond and four triangles are sewn from one full background
+    // square and four half-width corner squares, without diagonal precuts.
+    const base = row.sewn.part === 'base';
+    assert.equal(shape.type, base ? 'square' : 'hst');
+    const finished = base ? first * Math.SQRT2 : first;
+    near(r.finished[0], finished, 'stitch-and-flip starting square');
+    assertSize(r, up(snap(finished) + 2 * seam));
+  } else if (['rectangle','square'].includes(shape.type)) {
     assert.equal(r.kind, 'rect');
     assert(!row.sewn);
     assertSize(r, up(snap(first)+2*seam), up(snap(last)+2*seam));
@@ -263,6 +289,7 @@ const kinds = {
   threeFabricHourglasses: {batch:4, shared:[2,2], other:[1,1]},
   hourglasses: {batch:2, square:[1,2]},
   geese: {batch:4, goose:[1,1], side:[4,2]},
+  corners: {batch:1, base:[1,1], corner:[4,4]},
 };
 function checkGroups(groups, seam, mode) {
   const needed = new Map();
@@ -270,8 +297,21 @@ function checkGroups(groups, seam, mode) {
     const rule = kinds[g.set], times = Math.ceil(g.needed/rule.batch);
     const made = times * rule.batch;
     assert.deepEqual([g.sewings,g.made,g.spare], [times,made,made-g.needed], 'sewn batch count');
-    assert.equal(g.trimmed,mode === 'sewAndTrim');
     const large = g.finished[0];
+    if (g.set === 'corners') {
+      assert.equal(g.way,'stitchAndFlip');
+      assert.deepEqual(g.cutArgs, {corners:4, leg:large/2});
+      assert.equal(g.trimTo,null);
+      for (const [which,p] of Object.entries(g.parts)) {
+        const side = which === 'base' ? large : large / 2;
+        const [starts] = rule[which];
+        assert.equal(p.count,starts);
+        assertSize(p, up(side+2*seam));
+        needed.set([p.fabricId,g.set,which,side].join('/'), times*starts);
+      }
+      continue;
+    }
+    assert.equal(g.trimmed,mode === 'sewAndTrim');
     const small = g.set === 'geese' ? large/2 : large;
     assert.deepEqual(g.trimTo,[large+2*seam,small+2*seam]);
     for (const [which,p] of Object.entries(g.parts)) {
@@ -395,7 +435,7 @@ function checkFinishing(plan,pieces,seam) {
 function checkAssembly(pieces,seam,guide) {
   const a = Q.assemblyPlan.build(s,guide);
   if(!s.blocks.length && !s.layout.borders.length) return assert.equal(a,null);
-  assert(a?.grid,a?.note||'missing linked rows');
+  assert(a?.grid || a?.sections,a?.note||'missing linked rows or sections');
   assert.equal(a.seam,seam);
   const measure = (dim,w,h) => {
     near(dim.width,w,'finished width');
@@ -404,7 +444,7 @@ function checkAssembly(pieces,seam,guide) {
     near(dim.unfinishedHeight,h+2*seam,'unfinished height');
   };
   const {centre,borders,grid}=a, {width,height}=s.layout.centre;
-  const offset=sum(s.layout.borders,b=>b.width);
+  const offset=sum(s.layout.borders,b=>b.width), top=sum(s.layout.borders,b=>b.endWidth ?? b.width);
   const fabric=byId(s.fabrics), defs=byId(s.blocks);
   measure(centre,width,height);
   const blocks=new Map(), items=[];
@@ -431,62 +471,100 @@ function checkAssembly(pieces,seam,guide) {
     const minX=Math.min(...copy.map(x=>x.box.minX)), minY=Math.min(...copy.map(x=>x.box.minY));
     const w=Math.max(...copy.map(x=>x.box.maxX))-minX,h=Math.max(...copy.map(x=>x.box.maxY))-minY;
     near(w,def.width,'placed block width'); near(h,def.height,'placed block height');
-    measure(grid.block,w,h);
+    if (grid) measure(grid.block,w,h);
     items.push({minX,minY,w,h,info:{kind:'block',name:def.name,mirror:'',turn:0}});
     names.push(def.name);
   }
-  assert.deepEqual(new Map(grid.counts.map(c=>[c.name,c.count])),keyCounts(names));
-  assert.equal(blocks.size,grid.across*grid.down);
-  const lines = new Map();
-  for (const item of items) {
-    const y=Math.round(item.minY*1000);
-    if(!lines.has(y)) lines.set(y,[]);
-    lines.get(y).push(item);
-  }
-  const rows=sorted(lines.keys()).map(key=>lines.get(key).sort((a,b)=>a.minX-b.minX));
-  assert.equal(grid.rows.length,rows.length);
-  let y=offset, blockRow=0, band=0;
-  for (const [i,line] of rows.entries()) {
-    let x=offset;
-    const hasBlocks=line.some(t=>t.info.kind==='block');
-    const label=hasBlocks?'Row '+(++blockRow):'Sashing '+(++band);
-    assert.deepEqual(grid.rows[i],{label,items:line.map(t=>t.info)},'order of '+label);
-    const height=line[0].h;
-    for(const t of line) {
-      near(t.minX,x,'left edge in '+label);
-      near(t.minY,y,'top edge in '+label);
-      near(t.h,height,'common height in '+label);
-      if(t.info.kind!=='block')near(Math.min(t.w,t.h),grid.sashing.width,'sashing width');
-      x+=t.w;
+  if (a.sections) {
+    assert.equal(blocks.size,6);
+    assert.deepEqual([upright+sash,stone],[8,3]);
+    const unit = width / 40, {parts, joins} = a.sections;
+    assert.deepEqual(parts.map(p=>p.letter),['A','B','C']);
+    assert.equal(joins.length,2);
+    measure(parts[0],26*unit,26*unit);
+    measure(parts[1],14*unit,26*unit);
+    measure(parts[2],40*unit,14*unit);
+    measure(joins[0].size,40*unit,26*unit);
+    measure(joins[1].size,40*unit,40*unit);
+    const sizes = [...blocks.values()].map(copy=>defs.get(copy[0].piece.block.id).width);
+    assert.deepEqual(sorted(sizes),[12,12,12,12,12,26].map(n=>n*width/40));
+  } else {
+    assert.deepEqual(new Map(grid.counts.map(c=>[c.name,c.count])),keyCounts(names));
+    assert.equal(blocks.size,grid.across*grid.down);
+    const lines = new Map();
+    for (const item of items) {
+      const y=Math.round(item.minY*1000);
+      if(!lines.has(y)) lines.set(y,[]);
+      lines.get(y).push(item);
     }
-    near(x-offset,width,'row width');
-    if(hasBlocks) assert.equal(line.filter(t=>t.info.kind==='block').length,grid.across);
-    measure(hasBlocks?grid.row:grid.sashing.band,width,height);
-    y+=height;
-    totals.assemblyRows++;
+    const rows=sorted(lines.keys()).map(key=>lines.get(key).sort((a,b)=>a.minX-b.minX));
+    assert.equal(grid.rows.length,rows.length);
+    let y=top, blockRow=0, band=0;
+    for (const [i,line] of rows.entries()) {
+      let x=offset;
+      const hasBlocks=line.some(t=>t.info.kind==='block');
+      const label=hasBlocks?'Row '+(++blockRow):'Sashing '+(++band);
+      assert.deepEqual(grid.rows[i],{label,items:line.map(t=>t.info)},'order of '+label);
+      const height=line[0].h;
+      for(const t of line) {
+        near(t.minX,x,'left edge in '+label);
+        near(t.minY,y,'top edge in '+label);
+        near(t.h,height,'common height in '+label);
+        if(t.info.kind!=='block')near(Math.min(t.w,t.h),grid.sashing.width,'sashing width');
+        x+=t.w;
+      }
+      near(x-offset,width,'row width');
+      if(hasBlocks) assert.equal(line.filter(t=>t.info.kind==='block').length,grid.across);
+      measure(hasBlocks?grid.row:grid.sashing.band,width,height);
+      y+=height;
+      totals.assemblyRows++;
+    }
+    near(y-top,height,'height of sewn rows');
+    assert.equal(blockRow,grid.down);
+    if(sash+upright+stone) {
+      const b=grid.sashing;
+      assert.deepEqual([b.uprights,b.strips,b.cornerstones],[upright,sash,stone]);
+    } else assert(!grid.sashing);
   }
-  near(y-offset,height,'height of sewn rows');
-  assert.equal(blockRow,grid.down);
-  if(sash+upright+stone) {
-    const b=grid.sashing;
-    assert.deepEqual([b.uprights,b.strips,b.cornerstones],[upright,sash,stone]);
-  } else assert(!grid.sashing);
   assert.equal(borders.length,s.layout.borders.length);
   let iw=width, ih=height;
   for(const [i,b] of borders.entries()) {
     const source=s.layout.borders[i];
-    assert.deepEqual([b.width,b.mitred,b.diagonalJoin],[source.width,!!source.mitred,!!source.diagonalJoin]);
+    assert.equal(b.width,source.width);
+    if (source.pattern) {
+      assert.deepEqual(b.pattern,source.pattern);
+      assert(!b.mitred && !b.diagonalJoin, 'pieced border cannot use plain strip joins');
+    } else assert.deepEqual([b.mitred,b.diagonalJoin],[!!source.mitred,!!source.diagonalJoin]);
     measure(b.inner,iw,ih);
     const strips=[...pieces.values()].filter(t=>t.piece.origin.node==='border:'+i);
+    if (source.pattern) {
+      const count = borderCounts[source.pattern.style];
+      assert.equal(strips.length,count);
+      const pitch = {sawtooth:4, geese:8, checkerboard:2, keys:2, diamond:4}[source.pattern.style];
+      assert.deepEqual([b.across,b.down,b.units],[40/pitch,40/pitch,160/pitch]);
+      assert.equal(sum(b.groups,g=>g.count),count);
+      measure(b.unit,pitch*iw/40,source.width);
+      measure(b.side,source.width,ih);
+      measure(b.afterSides,iw+2*source.width,ih);
+      measure(b.end,iw,source.width);
+      measure(b.fullEnd,iw+2*source.width,source.width);
+      assert.equal(strips.filter(t=>t.piece.fabricId===s.fabrics.find(f=>f.name==='Mustard').id).length,4);
+      for (const edge of ['left','right','top','bottom'])
+        assert.equal(strips.filter(t=>t.piece.origin.slot.startsWith(edge+':')).length,(count-4)/4);
+      iw+=2*source.width; ih+=2*source.width;
+      measure(b.outer,iw,ih);
+      totals.borderLayers++;
+      continue;
+    }
     assert.equal(strips.length,4);
     for(const [j,slot] of ['left','right','top','bottom'].entries()) {
       const {box,piece}=strips.find(t=>t.piece.origin.slot===slot);
       assert.equal(b.fabricIds[j],piece.fabricId);
       assert.equal(b.sides[j],fabric.get(piece.fabricId).name);
       near(box.w,j<2?source.width:iw+2*source.width,'border width '+slot);
-      near(box.h,j<2?ih:source.width,'border height '+slot);
+      near(box.h,j<2?ih:(source.endWidth ?? source.width),'border height '+slot);
     }
-    iw+=2*source.width; ih+=2*source.width;
+    iw+=2*source.width; ih+=2*(source.endWidth ?? source.width);
     measure(b.outer,iw,ih);
     totals.borderLayers++;
   }
@@ -495,7 +573,15 @@ function checkAssembly(pieces,seam,guide) {
 }
 
 function load(file,scale) {
-  Q.store.importProjectFile(read(file));
+  const variant = variants.get(file);
+  Q.store.importProjectFile(read(variant ? 'examples/Mixed-sampler-48.quilt' : file));
+  if (variant) {
+    const result = Q.quiltEdits.applyChange(variant());
+    assert(result.applied,result.message);
+    const snapshot = Q.store.exportProjectFile();
+    Q.store.importProjectFile(snapshot);
+    assert.deepEqual(JSON.parse(Q.store.exportProjectFile()), JSON.parse(snapshot), 'round trip');
+  }
   assert(!Object.values(Q.store.lastRepairs()).some(Boolean),'file needs repairs');
   const {width,height}=s.quilt;
   const ids=s.pieces.map(p=>[p.id,p.fabricId,p.block?.id]);
@@ -517,10 +603,10 @@ function fail(context,error) {
   const detail=context+' — '+message+' '+(error.stack?.split('\n')[1] || '').trim();
   failures.push(detail);
 }
-console.log(samples.length + ' samples and ' + examples.length + ' examples. ' + perDesign +
+console.log(samples.length + ' samples and ' + examples.length + ' examples, plus ' + variants.size + ' edited layouts. ' + perDesign +
   ' combinations each, at 40″ usable width with 10% waste.');
 output.push('design,scale,seam_inches,triangle_mode,width,height,patches,cut_rows,top_yd,binding_yd,backing_40_yd,backing_106_yd,notices');
-for (const file of [...samples,...examples]) {
+for (const file of [...samples,...examples,...variants.keys()]) {
   const yards=[];
   for (const scale of scales) {
     let items;

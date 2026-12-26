@@ -1,0 +1,122 @@
+/* Solve from finished dimensions, preview using ordinary edits, commit once. */
+(function () {
+  'use strict';
+
+  const { options, change, grid } = Q.targetSize;
+  const { preview } = Q.editCore;
+  const { uid, exportProjectFile } = Q.store;
+  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const size = (s) => [s.quilt.width, s.quilt.height];
+  const apply = (s, spec, fabrics = {}) => {
+    const edit = change(s, spec, fabrics, uid);
+    assert.ok(edit.ok, edit.message);
+    const next = preview(s, edit);
+    assert.deepEqual(size(next), [spec.targetWidth, spec.targetHeight]);
+    return next;
+  };
+
+  test('target size: keep nine 12″ blocks and rank current sashing and plain borders first', () => {
+    const s = sampler(), original = exportProjectFile(s);
+    const specs = options(s, { width: 48, height: 48 });
+    assert.deepEqual(specs.slice(0, 2).map((p) => [p.gap, p.width, p.endWidth]), [[2, 4, 4], [0, 6, 6]]);
+    assert.ok(specs.every((p) => p.across === 3 && p.down === 3 && !p.added && !p.removed));
+    assert.ok(change(s, specs[0], {}, uid).unchanged);
+    const next = apply(s, specs[1]);
+    assert.equal(grid(next).sashing, null);
+    assert.equal(next.layout.centre.width, 36);
+    assert.deepEqual(next.layout.borders[0].own, s.layout.borders[0].own);
+    assert.deepEqual(grid(next).cells, grid(s).cells);
+    assert.deepEqual(next.blocks, s.blocks);
+    assert.equal(exportProjectFile(s), original);
+  });
+
+  test('target size: join adjacent grids, add fabrics and use separate end widths on eighth-inch marks', () => {
+    const s = fx.sampler(), original = exportProjectFile(s);
+    const specs = options(s, { width: 48.25, height: 52.75 });
+    assert.deepEqual(specs.slice(0, 2).map((p) => [p.gap, p.width, p.endWidth]), [[0, 6.125, 8.375], [2, 4.125, 6.375]]);
+    const borderFabricId = fx.cloth(s, 'Navy'), sashFabricId = fx.cloth(s, 'Cream');
+    const next = apply(s, specs[1], { borderFabricId, sashFabricId });
+    assert.deepEqual([next.layout.centre.grids.length, next.layout.borders[0].fabric, grid(next).sashing.fabric], [1, borderFabricId, sashFabricId]);
+    assert.equal(next.quilt.snapStep, 0.125);
+    assert.deepEqual(next.blocks, s.blocks);
+    assert.equal(exportProjectFile(s), original);
+    const saved = fx.viewFile(JSON.parse(exportProjectFile(next)));
+    assert.deepEqual(saved.layout, next.layout);
+  });
+
+  test('target size: changing counts is opt-in and keeps each surviving copy in its row and column', () => {
+    const s = sampler();
+    assert.deepEqual(options(s, { width: 24, height: 36 }), []);
+    const [smaller] = options(s, { width: 24, height: 36, keepBlocks: false });
+    assert.deepEqual([smaller.across, smaller.down, smaller.removed, smaller.added, smaller.width], [2, 3, 3, 0, 0]);
+    const cut = apply(s, smaller);
+    assert.deepEqual(cut.layout.borders, []);
+    assert.deepEqual(grid(cut).cells, [0, 1, 3, 4, 6, 7].map((i) => grid(s).cells[i]));
+    const more = options(s, { width: 48, height: 60, keepBlocks: false }).find((p) => p.down === 4 && p.gap === 2);
+    assert.deepEqual([more.added, more.removed], [3, 0]);
+    const grown = apply(s, more);
+    assert.deepEqual(grid(grown).cells.slice(0, 9), grid(s).cells);
+    assert.ok(grid(grown).cells.slice(9).every((c) => c.copy && !c.block));
+    assert.equal(new Set(grown.order).size, grown.pieces.length);
+  });
+
+  test('target size: preserve inner borders, strip overrides, cornerstones and print placement', () => {
+    const base = sampler(), file = JSON.parse(exportProjectFile(base));
+    const { sashing } = file.layout.centre.grids[0];
+    sashing.own['u:r0:c0'].fabricId = fx.cloth(base, 'Mustard');
+    const source = fx.viewFile(file);
+    const layer = Q.borders.addBorder(source, { width: 2, mitred: true, fabricId: fx.cloth(base, 'Cream') }, uid);
+    const saved = JSON.parse(exportProjectFile(preview(source, layer)));
+    saved.layout.borders[1].own.left.fill = { rotation: 30 };
+    const s = fx.viewFile(saved);
+    const spec = options(s, { width: 53, height: 55 }).find((p) => p.gap === 1.5);
+    assert.deepEqual([spec.width, spec.endWidth, spec.butted], [3, 4, true]);
+    const next = apply(s, spec);
+    assert.deepEqual(next.layout.borders[0], s.layout.borders[0]);
+    assert.deepEqual(next.layout.borders[1].own, s.layout.borders[1].own);
+    assert.ok(!next.layout.borders[1].mitred);
+    assert.deepEqual(grid(next).sashing.own, grid(s).sashing.own);
+    assert.equal(grid(next).sashing.cornerFabric, grid(s).sashing.cornerFabric);
+  });
+
+  test('target size: shrink the frame first near the canvas limit and reject invalid or stale proposals', () => {
+    const single = Q.blockLibrary.stateOf(Q.squareCubes.blocks()[0]);
+    const long = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 30, down: 1 }, uid));
+    const framed = preview(long, Q.borders.addBorder(long, { width: 20 }, uid));
+    const spec = options(framed, { width: 400, height: 24, keepBlocks: false }).find((p) => p.across === 31 && p.gap === 0);
+    assert.ok(spec);
+    assert.equal(grid(apply(framed, spec)).across, 31);
+    for (const width of [0, 48.1, NaN, Infinity, 401]) assert.deepEqual(options(single, { width, height: 48 }), []);
+    assert.ok(!change(single, spec, {}, uid).ok);
+    assert.ok(!change(single, { ...spec, down: 100 }, {}, uid).ok);
+    const partial = preview(framed, Q.quiltEdits.removePieces(framed, Object.values(grid(framed).cells[0].ids)));
+    assert.equal(grid(partial), null);
+    assert.deepEqual(options(partial, { width: 400, height: 52 }), []);
+  });
+
+  test('target size: find a three-quarter inch sash when no preset fits four sewn blocks', () => {
+    const single = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(b => b.slug === 'nine-patch'));
+    const state = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 2, down: 2 }, uid));
+    const [fit] = options(state, { width: 24.75, height: 24.75 });
+    assert.deepEqual([fit.across, fit.down, fit.gap, fit.width], [2, 2, 0.75, 0]);
+    assert.deepEqual(size(apply(state, fit)), [24.75, 24.75]);
+  });
+
+  test('target size: one undo restores the original grid, border, sashing and drawing order', async () => {
+    const { state } = Q.store;
+    Q.store.importProjectFile(exportProjectFile(sampler()));
+    try {
+      const before = exportProjectFile(state);
+      const [spec] = options(state, { width: 24, height: 36, keepBlocks: false });
+      const edit = change(state, spec, {}, uid);
+      assert.equal(exportProjectFile(state), before);
+      assert.deepEqual(Q.quiltEdits.applyChange(edit), { applied: true });
+      assert.deepEqual(size(state), [24, 36]);
+      assert.deepEqual(Q.store.undo(), { applied: true });
+      assert.equal(exportProjectFile(state), before);
+      assert.equal(Q.store.canUndo(), false);
+    } finally {
+      await Q.store.saveNow();
+    }
+  });
+})();

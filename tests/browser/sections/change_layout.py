@@ -412,10 +412,10 @@ def border_added_then_changed_in_width_and_fabric_and_undone_step_by_step(run):
     run.check("change_layout: Add border says \"Add a border\" and has no Remove or Unlink; Change border… in the Quilt panel "
               "opens it titled for changing, filled in, and a 3″ width makes the quilt 33″",
               laid and adding["title"] == "Add a border" and adding["go"] == "Add border"
-              and adding["usable"] == ["border-width", "border-fabric", "border-mitred", "border-diagonal-join"] and said and added["borders"] == [{"width": 2, "fabric": "cream"}]
+              and adding["usable"] == ["border-width", "border-end-width", "border-fabric", "border-mitred", "border-diagonal-join"] and said and added["borders"] == [{"width": 2, "fabric": "cream"}]
               and added["size"] == [31, 31] and opened and changing["title"] == "Change border" and changing["go"] == "Apply"
               and changing["line"] == "No change yet" and changing["goDisabled"] and not changing["refused"]
-              and changing["usable"] == ["border-width", "border-fabric", "border-mitred", "border-diagonal-join", "border-remove", "border-unlink"]
+              and changing["usable"] == ["border-width", "border-end-width", "border-fabric", "border-mitred", "border-diagonal-join", "border-remove", "border-unlink"]
               and changing["focus"] == "border-width" and shown == ["2″", {"value": "cream", "text": "Cream"}] and said_wider
               and wider["borders"] == [{"width": 3, "fabric": "cream"}] and wider["size"] == [33, 33],
               adding=adding, changing=changing, shown=shown, added={k: added[k] for k in ("borders", "size")},

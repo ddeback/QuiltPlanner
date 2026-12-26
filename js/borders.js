@@ -16,6 +16,8 @@
 
   const SASHING_WIDTH_REFUSAL = 'Sashing width: ½″ to 24″';
   const BORDER_WIDTH_REFUSAL = 'Border width: ½″ to 24″';
+  const END_WIDTH_REFUSAL = 'Top and bottom widths must be between ½″ and 24″.';
+  const MITRE_REFUSAL = 'Use equal side and end widths for 45° mitred corners.';
 
   const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
@@ -32,6 +34,11 @@
     const isMultiple = Q.cutPlan.isMultiple;
     if (!(typeof step === 'number' && step > 0) || isMultiple(width, step)) return null;
     return SNAP_STEPS.find((s) => s <= step && isMultiple(width, s)) ?? null;
+  }
+
+  function borderSnapStep(step, width, endWidth) {
+    const sideStep = loweredSnapStep(step, width);
+    return loweredSnapStep(sideStep ?? step, endWidth) ?? sideStep;
   }
 
   // items: Q.quiltChecks.readable's, so this refusal and the quilt check agree on which pieces are outside.
@@ -52,33 +59,41 @@
     return borders.length < max ? null : { ok: false, message: `That would make ${borders.length + 1} borders: the most a quilt can hold is ${max}` };
   }
 
-  // A new border goes round the quilt as it is (design §9.2): appended to the borders, outermost, in the fabric chosen.
-  // Its four strips are its slots (Q.laying.borderStrips: the sides first, then the top and bottom), each with a new id,
-  // on top of the drawing order; the view lays them on layout shapes, so the library gains none. The centre and
-  // everything in it stay as the tree stores them. A width off the snap step lowers the step, as v0.7 did. The width is
-  // stored rounded (storedWidth).
-  function addBorder(state, { width: typed, fabricId, mitred = false, diagonalJoin = false }, uid) {
+  // Plain and pieced borders share the same size limits, snap steps and
+  // clearance checks. Do these before generating any patches or ids.
+  function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, mitred = false, diagonalJoin = false }) {
     const limit = bordersRefusal(state.layout.borders);
     if (limit) return limit;
     if (!isWidth(typed)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
-    const old = state.quilt, width = storedWidth(typed), isMitred = mitred === true, isDiag = diagonalJoin === true;
-    const newW = Q.geo.round(old.width + 2 * width), newH = Q.geo.round(old.height + 2 * width);
+    if (!isWidth(end)) return { ok: false, message: END_WIDTH_REFUSAL };
+    const old = state.quilt, width = storedWidth(typed), endWidth = storedWidth(end);
+    if (mitred === true && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
+    const newW = Q.geo.round(old.width + 2 * width), newH = Q.geo.round(old.height + 2 * endWidth);
     const refusal = tooBig(newW, newH) || outsideRefusal(Q.quiltChecks.readable(state), old);
     if (refusal) return refusal;
 
-    const { centre } = state.layout;
-    const keys = Q.laying.borderStrips({ centre, borders: [{ width, ...(isMitred ? { mitred: true } : {}), ...(isDiag ? { diagonalJoin: true } : {}) }] }).map((strip) => strip.key);
-    const added = keys.map(() => Q.layout.freshId(state, uid));
-    const border = {
+    const settings = {
       width,
+      ...(endWidth !== width ? { endWidth } : {}),
       fabric: knownFabric(state, fabricId),
-      ...(isMitred ? { mitred: true } : {}),
-      ...(isDiag ? { diagonalJoin: true } : {}),
-      own: Object.fromEntries(keys.map((key, i) => [key, { id: added[i] }])),
+      ...(mitred === true ? { mitred: true } : {}),
+      ...(diagonalJoin === true ? { diagonalJoin: true } : {}),
     };
-    const snapStep = loweredSnapStep(old.snapStep, width);
+    const snapStep = borderSnapStep(old.snapStep, width, endWidth);
+    return { ok: true, settings, quilt: snapStep === null ? {} : { snapStep } };
+  }
+
+  // A new border's four strips go on top of the drawing order. The centre
+  // and its contents stay in their own frame.
+  function addBorder(state, answers, uid) {
+    const prepared = prepareBorder(state, answers);
+    if (!prepared.ok) return prepared;
+    const { settings, quilt } = prepared;
+    const keys = Q.laying.borderStrips({ centre: state.layout.centre, borders: [settings] }).map((strip) => strip.key);
+    const added = keys.map(() => Q.layout.freshId(state, uid));
+    const border = { ...settings, own: Object.fromEntries(keys.map((key, i) => [key, { id: added[i] }])) };
     return Q.editCore.changeWith(state, {
-      quilt: snapStep === null ? {} : { snapStep },
+      quilt,
       tree: { blocks: state.blocks, layout: { ...state.layout, borders: state.layout.borders.concat(border) }, order: state.order.concat(added) },
       added,
     });
@@ -114,7 +129,7 @@
     state = Q.mixedGrids.combine(state) || state;
     const { centre } = state.layout, [grid] = centre.grids;
     if (!grid) return { across: cols, down: rows, w: centre.width / cols, h: centre.height / rows };
-    const [place] = Q.layout.placesOf(grid, definitionOf(state, grid));
+    const [place] = Q.layout.placesOf({ ...grid, span: null }, definitionOf(state, grid));
     return { across: grid.across, down: grid.down, w: place.w, h: place.h };
   }
 
@@ -124,7 +139,10 @@
 
   // The refusal of a centre whose grids Add sashing cannot go on, or null (design §9.2). The Add sashing dialog opens
   // Change sashing on a grid with sashing instead, so only a caller of the model meets that refusal.
+  const spanRefusal = { ok: false, message: 'Sashing holds the feature block in place. Keep the width and cornerstones or unlink the grid.' };
+
   function gridRefusal(grids) {
+    if (grids.some((g) => g.span)) return spanRefusal;
     if (grids.length > 1) return { ok: false, message: 'Align equal-size blocks edge to edge in complete rows before adding sashing.' };
     const [grid] = grids;
     if (grid && grid.arrangement === ON_POINT)
@@ -175,7 +193,7 @@
     for (const piece of state.pieces.filter(Q.blockMath.isLoose)) {
       const box = boxOf.get(piece);
       const cell = box ? Q.laying.cellOfBox(grid, places, box)
-        : line(Q.layout.toCentre(state.layout.borders, piece.y), h, down) * across + line(Q.layout.toCentre(state.layout.borders, piece.x), w, across);
+        : line(Q.layout.toCentre(state.layout.borders, piece.y, undefined, 'y'), h, down) * across + line(Q.layout.toCentre(state.layout.borders, piece.x), w, across);
       if (cell === null) crossing.push(piece.id);
       else held[cell].push(stored.get(piece.id));
     }
@@ -240,7 +258,7 @@
   // takes them; else { refusal } saying why not.
   function sashedGridOf(state, gridId) {
     const grid = state.layout.centre.grids.find((g) => g.id === gridId);
-    const [place] = grid ? Q.layout.placesOf(grid, definitionOf(state, grid)) : [];
+    const [place] = grid ? Q.layout.placesOf({ ...grid, span: null }, definitionOf(state, grid)) : [];
     if (!place) return { refusal: { ok: false, message: GRID_GONE } };
     if (!grid.sashing) return { refusal: { ok: false, message: NO_SASHING } };
     return { grid, cells: { across: grid.across, down: grid.down, w: place.w, h: place.h } };
@@ -315,6 +333,7 @@
     const width = isNewWidth ? answers.width : was.width;
     const cornerstones = answers.cornerstones === undefined ? was.cornerstones : Boolean(answers.cornerstones);
 
+    if (grid.span && (isNewWidth || !cornerstones)) return spanRefusal;
     const laid = Q.laying.sashing({ ...grid, sashing: { width, cornerstones } }, cells.w, cells.h);
     const answered = { [STRIP]: answers.fabricId !== undefined, [CORNERSTONE]: cornerstones && answers.cornerFabricId !== undefined };
     const fabrics = {
@@ -361,6 +380,7 @@
   function removeSashing(state, gridId) {
     const found = sashedGridOf(state, gridId);
     if (found.refusal) return found.refusal;
+    if (found.grid.span) return spanRefusal;
     const { grid } = found, { centre } = state.layout, gone = new Set(Object.values(grid.sashing.own).map((entry) => entry.id));
     const tidy = Q.editCore.withoutEmptyNodes(state.blocks, centre.grids.map((g) => (g === grid ? { ...grid, sashing: null } : g)));
     for (const id of tidy.gone) gone.add(id);
@@ -377,21 +397,28 @@
   // A border is named by its index in the borders, innermost 0, as its strips' node names it (Q.layout.borderIndexOf).
   const BORDER_GONE = 'That border is no longer in the quilt';
 
-  // Changes a border as the Change border dialog's answers say: { width, fabricId }. A width left undefined stays; a
+  // An unspecified end width follows the side width unless this border already has a separate end width. A
   // fabric left undefined keeps each strip's own, null is Choose later, and a fabric the quilt holds goes to every strip
   // whatever it had, the line first counting those that had their own (§9.3). The strips keep their ids, so it mints
   // none and takes no uid, and the centre and the drawing order stay. The change carries `line`, `pieceIds` (none) and,
   // when it changes nothing, `unchanged`, as Change sashing's does; a fabric alone carries layout: false, so it applies
   // on a locked quilt. Only a new width keeps to ½″ to 24″: Resize scales a border past that range. A width is stored as
   // Add border stores it (storedWidth), so one typed again that rounds to the width there changes nothing.
-  function changeBorder(state, index, { width: answeredWidth, fabricId, mitred: answeredMitred, diagonalJoin: answeredDiagonalJoin }) {
+  function changeBorder(state, index, { width: answeredWidth, endWidth: answeredEnd, fabricId, mitred: answeredMitred, diagonalJoin: answeredDiagonalJoin }) {
     const { borders } = state.layout, was = borders[index];
     if (!was) return { ok: false, message: BORDER_GONE };
+    if (was.pattern) return { ok: false, message: 'Use Pieced border to replace this pattern, or remove or unlink it first.' };
     const isTyped = answeredWidth !== undefined && answeredWidth !== was.width;
     if (isTyped && !isWidth(answeredWidth)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
-    const width = isTyped ? storedWidth(answeredWidth) : was.width, isNewWidth = width !== was.width;
+    const oldEnd = was.endWidth ?? was.width;
+    const isEndTyped = answeredEnd !== undefined && answeredEnd !== oldEnd;
+    if (isEndTyped && !isWidth(answeredEnd)) return { ok: false, message: END_WIDTH_REFUSAL };
+    const width = isTyped ? storedWidth(answeredWidth) : was.width;
+    const endWidth = answeredEnd === undefined ? was.endWidth ?? width : isEndTyped ? storedWidth(answeredEnd) : oldEnd;
+    const isNewWidth = width !== was.width || endWidth !== oldEnd;
     const wasMitred = was.mitred === true;
     const nextMitred = answeredMitred === undefined ? wasMitred : answeredMitred === true;
+    if (nextMitred && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
     const isNewMitre = nextMitred !== wasMitred;
     const wasDiag = was.diagonalJoin === true;
     const nextDiag = answeredDiagonalJoin === undefined ? wasDiag : answeredDiagonalJoin === true;
@@ -403,6 +430,7 @@
 
     const updatedBorder = {
       width,
+      ...(endWidth !== width ? { endWidth } : {}),
       fabric,
       ...(nextMitred ? { mitred: true } : {}),
       ...(nextDiag ? { diagonalJoin: true } : {}),
@@ -412,7 +440,7 @@
     const sizeRefused = isNewWidth ? quiltTooBig(layout) : null;
     if (sizeRefused) return sizeRefused;
     const strips = Object.keys(was.own).map((key) => ({ key, kind: STRIP }));
-    const snapStep = isNewWidth ? loweredSnapStep(state.quilt.snapStep, width) : null;
+    const snapStep = isNewWidth ? borderSnapStep(state.quilt.snapStep, width, endWidth) : null;
     const isLayoutEdit = isNewWidth || isNewMitre || isNewDiag;
     return Q.editCore.changeWith(state, {
       quilt: snapStep === null ? {} : { snapStep },
@@ -464,7 +492,7 @@
   function unlinkBorder(state, index, uid) {
     const { centre, borders } = state.layout;
     if (!borders[index]) return Q.editCore.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
-    const inner = borders.slice(0, index + 1), movedIn = (length) => Q.layout.toQuilt(inner, length);
+    const inner = borders.slice(0, index + 1);
     // Each inner strip's pose as the inner borders lay it round the centre: in the frame of the centre they make.
     const slotOf = (node, key) => node + ' ' + key;
     const laid = Q.laying.borderStrips({ centre, borders: inner });
@@ -478,7 +506,7 @@
     const size = Q.layout.quiltSize({ centre, borders: inner });
     const grown = {
       ...centre, width: size.width, height: size.height,
-      pieces: centre.pieces.map((piece) => ({ ...piece, x: movedIn(piece.x), y: movedIn(piece.y) })).concat(freed),
+      pieces: centre.pieces.map((piece) => ({ ...piece, x: Q.layout.toQuilt(inner, piece.x), y: Q.layout.toQuilt(inner, piece.y, 'y') })).concat(freed),
       grids: centre.grids.map((grid) => Q.layout.gridInQuilt(inner, grid)),
     };
     return Q.editCore.changeWith(state, {
@@ -524,6 +552,7 @@
   }
 
   Q.borders = {
+    prepareBorder,
     addBorder,
     changeBorder,
     removeBorder,

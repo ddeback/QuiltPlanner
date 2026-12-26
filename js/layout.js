@@ -25,32 +25,33 @@
   // The quilt's width and height are never stored: each border wraps the centre and the borders inside it, the size
   // rounded once per border as Add border rounded it.
   function quiltSize({ centre, borders }) {
-    const wrapped = (side) => borders.reduce((inside, border) => Q.geo.round(inside + 2 * border.width), side);
-    return { width: wrapped(centre.width), height: wrapped(centre.height) };
+    const wrapped = (side, axis) => borders.reduce((inside, border) => Q.geo.round(inside + 2 * Q.laying.borderWidth(border, axis)), side);
+    return { width: wrapped(centre.width, 'x'), height: wrapped(centre.height, 'y') };
   }
 
   // ---------------------------------------------------------------- the centre's frame
   // The tree keeps the centre's loose pieces and grids measured from the centre's own corner; the view lays them inside
   // the borders. toQuilt and toCentre are the one conversion between the two: nothing else adds or takes away the
   // borders' widths from a place. bordersWidth is what the borders take on one side, of a layout's or of the ones a
-  // resize would give it.
-  const bordersWidth = (borders) => borders.reduce((sum, border) => sum + border.width, 0);
+  // resize would give it. Pass 'y' for the top and bottom strips, which may
+  // have a different finished width from the sides of a butted border.
+  const bordersWidth = (borders, axis) => borders.reduce((sum, border) => sum + Q.laying.borderWidth(border, axis), 0);
 
   // Where a centre length shows on the quilt: rounded once per border, as the borders' strips are laid.
-  const toQuilt = (borders, length) => Q.laying.inBorders(borders, length);
+  const toQuilt = Q.laying.inBorders;
 
   // Where a quilt length is stored in the centre. A place the edit left (`was` shows at `length`) keeps its stored value,
   // unrounded, so an unmoved piece never drifts by the rounding.
-  function toCentre(borders, length, was) {
-    if (was !== undefined && toQuilt(borders, was) === length) return was;
-    return borders.length ? Q.geo.round(length - bordersWidth(borders)) : length;
+  function toCentre(borders, length, was, axis) {
+    if (was !== undefined && toQuilt(borders, was, axis) === length) return was;
+    return borders.length ? Q.geo.round(length - bordersWidth(borders, axis)) : length;
   }
 
-  const inCentre = (layout, length) => toCentre(layout.borders, length);
+  const inCentre = (layout, length, axis) => toCentre(layout.borders, length, undefined, axis);
 
   // View pieces measured in the centre, as new objects; the same array when there is no border.
   const piecesInCentre = (layout, pieces) => (layout.borders.length
-    ? pieces.map((piece) => ({ ...piece, x: inCentre(layout, piece.x), y: inCentre(layout, piece.y) }))
+    ? pieces.map((piece) => ({ ...piece, x: inCentre(layout, piece.x), y: inCentre(layout, piece.y, 'y') }))
     : pieces);
 
   // The readable items (Q.quiltChecks.readable's, measured on the quilt) of the centre's loose pieces among `items`, as
@@ -61,7 +62,7 @@
     const loose = items.filter(({ piece }) => Q.blockMath.isLoose(piece));
     if (!layout.borders.length) return loose;
     return loose.map(({ piece, box }) => {
-      const dx = inCentre(layout, piece.x) - piece.x, dy = inCentre(layout, piece.y) - piece.y;
+      const dx = inCentre(layout, piece.x) - piece.x, dy = inCentre(layout, piece.y, 'y') - piece.y;
       return { piece, box: { ...box, minX: box.minX + dx, maxX: box.maxX + dx, minY: box.minY + dy, maxY: box.maxY + dy } };
     });
   }
@@ -72,7 +73,7 @@
 
   // The grid at the place the view lays it: inside the borders. The grid itself with none.
   const gridInQuilt = (borders, grid) => (borders.length
-    ? { ...grid, left: toQuilt(borders, grid.left), top: toQuilt(borders, grid.top) }
+    ? { ...grid, left: toQuilt(borders, grid.left), top: toQuilt(borders, grid.top, 'y') }
     : grid);
 
   // The places of a grid's cells where the view lays them (placesOf, inside the borders), for edits that read its view
@@ -106,13 +107,14 @@
   function framedPieceView(piece, borders, frame) {
     const kept = framedPieceViews.get(piece);
     if (kept && kept.frame === frame) return kept.shown;
-    const shown = { origin: LOOSE_ORIGIN, ...piece, x: toQuilt(borders, piece.x), y: toQuilt(borders, piece.y) };
+    const shown = { origin: LOOSE_ORIGIN, ...piece, x: toQuilt(borders, piece.x), y: toQuilt(borders, piece.y, 'y') };
     framedPieceViews.set(piece, { frame, shown });
     return shown;
   }
 
   // The borders' widths as one key: the view's place for everything inside them follows from it alone.
-  const frameOf = (borders) => borders.map((border) => border.width + (border.mitred ? 'm' : '') + (border.diagonalJoin ? 'd' : '')).join(' ');
+  const frameOf = (borders) => borders.map((border) =>
+    border.width + '/' + Q.laying.borderWidth(border, 'y') + (border.mitred ? 'm' : '') + (border.diagonalJoin ? 'd' : '')).join(' ');
 
   // ---- what a grid lays
   const PIECED = 'pieced';
@@ -156,7 +158,8 @@
     return shape;
   }
 
-  const isSamePose = (a, b) => a.x === b.x && a.y === b.y && a.rotation === b.rotation && a.flipX === b.flipX && a.flipY === b.flipY;
+  const isSamePose = (a, b) => a.x === b.x && a.y === b.y && a.rotation === b.rotation &&
+    a.flipX === b.flipX && a.flipY === b.flipY && a.scale === b.scale;
 
   // A part of a copy as its piece: the origin and the link first, as for a loose piece, then the part laid at the
   // copy's placement, in the part's fabric and print placement.
@@ -595,25 +598,45 @@
     return count;
   }
 
-  function unbackedInGrid(grid, definitions) {
+  function unbackedInGrid(grid, definitions, stored) {
     const across = countOf(grid.across), down = countOf(grid.down);
     const definition = definitions.get(grid.block);
     let count = Math.max(0, placesCount(across, down, grid.arrangement) - listOf(grid.cells).length);
-    for (const cell of recordsOf(grid.cells)) count += unbackedInCell(cell, definition);
+    for (const cell of recordsOf(grid.cells)) {
+      // Stored members live in separate grids. Ignore stray cell.block fields
+      // until the reader has verified and reconstructed the links.
+      count += unbackedInCell(cell, !stored && cell.block ? definitions.get(cell.block) : definition);
+    }
     if (isPlainObject(grid.triangles)) count += unbackedSlots(trianglesCount(across, down), grid.triangles);
-    if (isPlainObject(grid.sashing)) count += unbackedSlots(sashingCount(across, down, Boolean(grid.sashing.cornerstones)), grid.sashing);
+    if (isPlainObject(grid.sashing)) {
+      let slots = sashingCount(across, down, Boolean(grid.sashing.cornerstones));
+      // A stored span is provisional. Check the actual slots again after
+      // restoring its member, before creating ids for any missing strips.
+      if (grid.sashing.cornerstones === true && grid.span && across <= Q.blockMath.MAX_BLOCKS && down <= Q.blockMath.MAX_BLOCKS &&
+          Q.laying.spanFits(grid) && (!stored || isPlainObject(grid.members) && isIdentifier(grid.members[grid.span.index]))) {
+        slots -= sashingCount(grid.span.across, grid.span.down, true);
+      }
+      count += unbackedSlots(slots, grid.sashing);
+    }
     return count;
   }
 
   // The ids and cells the open would make without a stored backing id, counted without laying the tree.
-  function unbackedCount(tree) {
+  function unbackedCount(tree, stored = false) {
     const { blocks, layout } = isPlainObject(tree) ? tree : {};
     const { centre, borders } = isPlainObject(layout) ? layout : {};
     const { grids } = isPlainObject(centre) ? centre : {};
     const definitions = definitionsById(blocks);
     let count = 0;
-    for (const grid of recordsOf(grids)) count += unbackedInGrid(grid, definitions);
-    for (const border of recordsOf(borders)) count += unbackedSlots(BORDER_STRIPS, border);
+    for (const grid of recordsOf(grids)) count += unbackedInGrid(grid, definitions, stored);
+    let width = Number(centre?.width), height = Number(centre?.height);
+    for (const border of recordsOf(borders)) {
+      const unit = Number(border.width);
+      const pattern = border.pattern && Q.borderPattern.describe(width, height, unit, border.pattern);
+      count += unbackedSlots(pattern?.ok ? pattern.count : BORDER_STRIPS, border);
+      width = Q.geo.round(width + 2 * unit);
+      height = Q.geo.round(height + 2 * Number(border.endWidth ?? unit));
+    }
     return count;
   }
 

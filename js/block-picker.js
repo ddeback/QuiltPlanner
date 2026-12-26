@@ -24,6 +24,7 @@
     }
     const paths = state.pieces.map((p, i) => {
       const shape = shapes.get(p.shapeId), f = fabrics.get(p.fabricId);
+      if (!shape?.points?.length) return '';
       let fill = f ? f.color : '#ded8cc';
       if (f?.kind === 'image') {
         const w = f.widthIn * (p.fill?.zoom || 1), h = w * f.imgH / f.imgW;
@@ -102,6 +103,8 @@
       ${sewingInfo(entry)}`;
     $('bl-place').textContent = entry.rows ? 'Place sampler' : 'Place block';
     $('bl-place').hidden = draft;
+    $('bl-arrange').hidden = draft || !!entry.rows || Q.store.state.locked ||
+      !Q.store.state.layout.centre.grids.some(Q.gridEdits.editable);
     $('bl-place').disabled = Q.store.state.locked;
     $('bl-lock').hidden = draft || !Q.store.state.locked;
     $('bl-title').value = entry.name;
@@ -150,10 +153,8 @@
       'Select a design to see its cuts and fabric needs. Sizes are finished.');
   }
 
-  async function saved(focusId) {
-    const request = ++generation;
+  async function savedEntries() {
     const rows = await Q.savedBlocks.list();
-    if (request !== generation) return;
     const entries = [], failed = [];
     for (const row of rows.reverse()) {
       try {
@@ -161,6 +162,13 @@
         entries.push({ ...entry, id: row.id });
       } catch { failed.push(row.name); }
     }
+    return { entries, failed };
+  }
+
+  async function saved(focusId) {
+    const request = ++generation;
+    const { entries, failed } = await savedEntries();
+    if (request !== generation) return;
     browse('saved', entries, entries.length ? 'Saved in this browser. Download a .quilt file to keep a backup.' :
       'Select the pieces of a block on the quilt and choose Save as block. You can also save a sample or import from a .quilt file.',
     Math.max(0, entries.findIndex((e) => e.id === focusId)));
@@ -250,6 +258,7 @@
       $('bl-cards').querySelector('[aria-pressed=true]')?.focus();
     });
     action('bl-place', place);
+    action('bl-arrange', () => options.arrange(selected, null, () => { dialog.close(); afterPlace(); Q.editor.fit(); }));
     action('bl-save', save);
     action('bl-remove', remove);
     function download({ name, text }) {
@@ -274,5 +283,5 @@
     });
   }
 
-  Q.blockPicker = { init, saveSelection };
+  Q.blockPicker = { init, saveSelection, picture, saved, savedEntries };
 })((globalThis.Q = globalThis.Q || {}));

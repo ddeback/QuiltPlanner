@@ -57,15 +57,15 @@
   // polygons, and its controls let the quilter override this suggestion.
   function nextSpace(state, width, height) {
     const { centre, borders } = state.layout;
-    const offset = Q.layout.toQuilt(borders, 0);
+    const x = Q.layout.toQuilt(borders, 0), y = Q.layout.toQuilt(borders, 0, 'y');
     const boxes = Q.quiltChecks.readable(state).map((item) => item.box);
     // Even the empty edges of a linked design belong to its cell.
     for (const { box } of Q.quiltEdits.blockFrames(state)) boxes.push(box);
     boxes.sort((a, b) => a.minX - b.minX);
     if (!boxes.length) return [0, 0];
-    const eps = 0.0001, right = offset + centre.width, bottom = offset + centre.height;
-    for (let top = offset; top + height <= bottom + eps;) {
-      let left = offset, next = Infinity;
+    const eps = 0.0001, right = x + centre.width, bottom = y + centre.height;
+    for (let top = y; top + height <= bottom + eps;) {
+      let left = x, next = Infinity;
       for (const box of boxes) {
         if (box.minX >= left + width - eps) break;
         if (box.maxX <= left + eps || box.maxY <= top + eps || box.minY >= top + height - eps) continue;
@@ -73,7 +73,7 @@
         next = Math.min(next, box.maxY);
         if (left + width > right + eps) break;
       }
-      if (left + width <= right + eps) return [Q.geo.round(left - offset), Q.geo.round(top - offset)];
+      if (left + width <= right + eps) return [Q.geo.round(left - x), Q.geo.round(top - y)];
       top = next;
     }
     return [centre.width, 0];

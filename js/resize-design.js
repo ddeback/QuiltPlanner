@@ -75,10 +75,13 @@
   // The borders scaled, each width rounded, and the centre the size those leave of the quilt's (design §9.2): scaling
   // each border and the centre on its own would round the whole a hair off the size typed (v0.7.1 made 399.9997″ of 400″).
   function resizedLayout({ centre, borders }, factor, width, height) {
-    const resizedBorders = borders.map((border) => ({ ...border, width: Math.max(NARROWEST_BORDER, Q.geo.round(border.width * factor)) }));
-    const bordersWidth = 2 * Q.layout.bordersWidth(resizedBorders);
-    const inside = (side) => Q.geo.round(side - bordersWidth);
-    return { centre: resizedCentre(centre, factor, inside(width), inside(height)), borders: resizedBorders };
+    const scaled = (value) => Math.max(NARROWEST_BORDER, Q.geo.round(value * factor));
+    const resizedBorders = borders.map(({ width: side, endWidth: end = side, ...other }) => {
+      const width = scaled(side), endWidth = scaled(end);
+      return { width, ...(endWidth !== width ? { endWidth } : {}), ...other };
+    });
+    const inside = (side, axis) => Q.geo.round(side - 2 * Q.layout.bordersWidth(resizedBorders, axis));
+    return { centre: resizedCentre(centre, factor, inside(width, 'x'), inside(height, 'y')), borders: resizedBorders };
   }
 
   // The refusal of a resize that leaves the centre a side under Q.editCore.MIN_CENTRE_SIDE inside the borders, as a
@@ -89,7 +92,8 @@
     if (Math.min(centre.width, centre.height) >= min) return null;
     const was = state.layout.centre, side = state.quilt.width * min / Math.min(was.width, was.height);
     const f = Q.cutPlan.formatInches, eighths = Math.ceil(Q.geo.round(side * 8));
-    return refusal(Q.editCore.bordersTakeText(f(2 * Q.layout.bordersWidth(layout.borders)), f(eighths / 8), 'wide', 'would take'));
+    const axis = centre.height < centre.width ? 'y' : 'x';
+    return refusal(Q.editCore.bordersTakeText(f(2 * Q.layout.bordersWidth(layout.borders, axis)), f(eighths / 8), 'wide', 'would take'));
   }
 
   // The quilt scaled so it comes out the width typed, in one pass (design §9.2): the definitions, the borders, the
@@ -114,6 +118,8 @@
     if (invalidTurns(blocks, layout.centre.grids)) {
       return refusal('Turned and on-point blocks must stay square. Choose a smaller width or unlink the grid first.');
     }
+    if (layout.borders.some((b) => b.pattern) && !Q.piecedBorders.valid(layout))
+      return refusal('The pieced border no longer fits at this size. Choose another size or remove the border first.');
     const tree = { blocks, layout, order: state.order };
     const outOfReach = Q.editCore.pieceRefusal(Q.layout.view(tree, state.shapes).pieces);
     if (outOfReach) return refusal(outOfReach);

@@ -68,7 +68,7 @@ The browser's own saved copy of the open quilt is a separate record, not a `.qui
 **Worked out, never stored** (a tool that draws or counts the quilt does the same sums):
 
 - the flat list of pieces, each with its `x`, `y`, `rotation`, flips and `scale` on the quilt;
-- the quilt's width and height: the centre's, plus twice each border's width, rounded to `0.0001″` border by border;
+- the quilt's width and height, calculated by adding twice each border's side width to the centre width and twice its end width to the centre height, rounding to `0.0001″` after each border.
 - the place of every cell, copy, plain block, sashing strip, cornerstone, setting triangle and border strip, from the counts, sizes, and the grid's Setting and Layout;
 - the **layout shapes** those strips, plain blocks and triangles are cut from (see [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes)). They are never in `shapes`.
 
@@ -79,11 +79,11 @@ The browser's own saved copy of the open quilt is a separate record, not a `.qui
 - **Units:** Inches throughout. Quilt Designer rounds coordinates and generated shape vertices to 4 decimal places (`0.0001″`).
 - **A length that can be cut:** a block's side, a pieced grid's cell side, a sashing's or border's width and the centre's width and height must be at least `0.00005″`, the shortest length that rounds to above `0` at `0.0001″`. A shorter one would cut a piece of no size, and the open repairs it (see [Validation, repair and compatibility](#validation-repair-and-compatibility)).
 - **Frames.** Each part of the tree has its own origin `(0, 0)` at a **top-left corner**, with `+x` to the right and `+y` down:
-  - **The quilt:** the outer corner of the outermost border, or of the centre when there is no border. The quilt is `centre.width + 2 × (sum of the borders' widths)` wide, and the same added to `centre.height` high.
-  - **The centre:** its own top-left corner. In quilt coordinates it lies at `(b, b)`, with `b` the sum of the borders' widths. Loose pieces of the centre and the `left` and `top` of its grids are in this frame.
+  - **The quilt** starts at the top-left corner of the outermost border, or the centre when there are no borders. Let `s` be the sum of the border side widths and `e` the sum of their end widths. The quilt measures `(centre.width + 2s) × (centre.height + 2e)`.
+  - **The centre** starts at `(s, e)` in quilt coordinates. Measure its loose pieces and the `left` and `top` of its grids from this corner.
   - **A cell of a grid:** the top-left corner of the cell's block box (unturned). A cell's loose pieces are in this frame.
   - **A block definition:** the block's top-left corner. A part's `x` and `y` are in this frame.
-  - **A border:** its own outer top-left corner, where its strips are worked out (see [Borders](#borders)). In quilt coordinates it lies at `(o, o)`, with `o` the sum of the widths of the borders outside it.
+  - **A border** starts at its own outer top-left corner (see [Borders](#borders)). Its quilt coordinates are the sums of the side and end widths of the borders outside it.
 - **Outside the centre:** Pieces may sit outside `[0, width] × [0, height]` of the quilt (the cutting guide warns about them and grows the quilt box to include them for backing, binding, and batting).
 - **Shape axes:** Each shape's `points` live in shape-local inches, normalised so its bounding box starts at `(0, 0)` (`minX = 0`, `minY = 0`).
 - **Angles:** Degrees **clockwise**. Quilt Designer normalises edited piece angles to `[0, 360)` rounded to 3 decimal places, though any finite angle (such as `-90`) is accepted on open. A shape's `angle` size is a corner of the shape, not a turn.
@@ -369,6 +369,7 @@ A stored grid is either a **block grid** with one definition, or a **pieced grid
 | `across`, `down` | integer, `1`–`100` | The blocks across and down. |
 | `cells` | array of cells | One per place, in laying order (see below). |
 | `members` | optional object | For a [mixed grid](#mixed-grids), maps empty cell indexes to other grid IDs in the same centre. |
+| `span` | optional object | For a [feature block](#feature-blocks), identifies the top-left cell and the number of spaces it covers across and down. |
 | `plainFabric` | `Identifier \| null` | A block grid: the fabric of the plain blocks. Always `null` on a pieced grid. |
 | `triangles` | object `\| null` | An on-point grid: its setting triangles (`{ "fabric", "own" }`). `null` means none (they were deleted), and is the only value for any other grid. |
 | `sashing` | object `\| null` | Sashing between the cells (`{ "width", "fabric", "cornerstones", "cornerFabric", "own" }`). `null` for none. An on-point grid has none. |
@@ -421,11 +422,21 @@ The saved file stays at `version: 2`. Each stored block grid still uses exactly 
 
 In the [48″ sampler](examples/Mixed-sampler-48.quilt), the parent holds two Churn Dash copies in cells 0 and 8. The mapping `"1": "grd_member_1_grd_sampler_24"` places Sawtooth Star at `(14, 0)` in the centre, one 12″ block plus 2″ of sashing from the left. The 4″ border is outside this frame. The parent and seven member grids count as eight of the 500 stored grids allowed per quilt.
 
-The reader validates the grids before restoring the group. It accepts a member only for an empty cell on a block grid with a straight setting, with equal block dimensions and an exact match for the top-left position. A missing, moved, resized or already claimed member leaves that link unused. Valid independent grids remain in the quilt.
+The reader validates the grids before restoring the group. A member must start at the exact position of an empty cell in a straight setting. Its dimensions must match that cell or its declared feature span. A missing, moved, resized or already claimed member leaves that link unused. Valid independent grids remain in the quilt.
 
 An older Format 2 reader can ignore `members` and draw the same patches, linked copies and sashing from the individual grids. Change the sashing in the updated app. Older versions move only the parent grid and can overlap the other designs.
 
 When possible the writer names members `grd_member_<index>_<parentID>`. If a legacy save stripped all the maps, the reader can recover these links after checking the parent, empty cell, position and dimensions. It skips ambiguous locations. If the ID would exceed the format limit or is already taken, the writer uses a unique `grd_member_<serial>` ID instead. Those IDs require the explicit map for grouping. Other grids stay independent.
+
+### Feature blocks
+
+A straight or turned grid can hold one larger linked block. For example, `"span": {"index": 0, "across": 2, "down": 2}` covers the top-left four spaces. The index starts at zero in row order. The rectangle must fit inside the grid and cover at least two cells.
+
+Keep the original grid dimensions, default block and cell count. In the file, each covered cell is `{}`. The top-left index must have an explicit `members` entry for the larger block. Leave the other covered indexes out of `members`. The larger member's finished width equals the combined widths of its cells plus their internal gaps. Apply the same calculation vertically. Two 12″ cells separated by 2″ therefore require a 26″ finished block.
+
+Sashing on a grid with a feature block uses cornerstones. Omit the strips and cornerstones strictly inside the rectangle from `sashing.own`. A 2 × 2 span removes two upright strips, two crosswise strips and one cornerstone. Retain the original slot keys around the rectangle. The reader checks the member, dimensions, covered cells and remaining slots before accepting the span. An invalid span leaves the larger member independent and restores regular sashing.
+
+**Compatibility.** Earlier readers may add sashing through the feature block. Use a version that supports spans when cutting or saving a quilt with a feature block.
 
 ### Sashing
 
@@ -433,7 +444,9 @@ When possible the writer names members `grd_member_<index>_<parentID>`. If a leg
 
 | Field | Type | Notes |
 |---|---|---|
-| `width` | `number` (`>= 0.00005`, `<= 1000`) | The strips' width, in inches. The dialogs take `½″`–`24″`; a stored width may be any width that [can be cut](#coordinates-units-and-transforms) up to `1000`, because Resize scales it. |
+| `width` | `number` (`>= 0.00005`, `<= 1000`) | The strips' width, in inches. A pieced layer uses `sawtooth`, `geese`, `checkerboard`, `keys` or `diamond`, with direction `clockwise` or `counterclockwise`. Both inside lengths must hold a whole number of repeats. Corner squares use keys `topLeft`, `topRight`, `bottomLeft` and `bottomRight`. The other keys have the form `side:unit:part` with zero-based indexes. Each patch has its own id and can override the layer fabric. Older readers cannot reproduce these borders. Open, cut and save these designs using this version or newer.
+
+The dialogs take `½″`–`24″`; a stored width may be any width that [can be cut](#coordinates-units-and-transforms) up to `1000`, because Resize scales it. |
 | `fabric` | `Identifier \| null` | The strips' fabric. |
 | `cornerstones` | `boolean` | Whether a square lies where two strips cross. |
 | `cornerFabric` | `Identifier \| null` | The cornerstones' fabric. |
@@ -462,22 +475,26 @@ Each centre is rounded to `0.0001″`. There are `2 × (across − 1) + 2 × (do
 
 | Field | Type | Notes |
 |---|---|---|
-| `width` | `number` (`>= 0.00005`, `< 500`) | The border's width, in inches; it [can be cut](#coordinates-units-and-transforms). The dialogs take `½″`–`24″`; a stored width may lie outside that range, because Resize scales it. Twice the borders' widths must leave the centre room within the quilt's `1000″` side. |
+| `width` | `number` (`>= 0.00005`, `< 500`) | Finished width of the left and right strips in inches. It also sets the top and bottom widths unless `endWidth` is present. |
+| `endWidth` | optional `number` (`>= 0.00005`, `< 500`) | Finished width of each top and bottom strip. Omit for equal widths. Only butted corners allow this field. |
 | `fabric` | `Identifier \| null` | The border's fabric. |
 | `mitred` | `boolean` (optional) | When `true`, the four strips meet at 45° mitred corners (`trapezoid` layout shapes cut with mitre length allowance); omitted when `false` (butted corners). |
 | `diagonalJoin` | `boolean` (optional) | When `true`, strips longer than usable fabric width are joined with 45° diagonal seams (losing one cut strip width per join) instead of straight 90° seams; omitted when `false`. |
-| `own` | object | Exactly four entries, one per strip: `left`, `right`, `top`, `bottom` (see [Laid pieces and slots](#laid-pieces-and-slots)). |
+| `pattern` | optional object | A pieced border stores a `style` and a `direction`. Omit `endWidth`, `mitred` and `diagonalJoin` for these layers. |
+| `own` | object | Plain borders have exactly four entries, one per strip: `left`, `right`, `top`, `bottom` (see [Laid pieces and slots](#laid-pieces-and-slots)). |
 
-Each border is four strips round what is inside it. With `W × H` the size inside the border and `w` its width (`fullW = round(W + 2w)`, `fullH = round(H + 2w)`):
+The dialogs take `½″`–`24″` for each width. Resize can scale either outside this range. Both strip pairs must leave room for the centre within the quilt's `1000″` limit on each side.
+
+Each border surrounds a rectangle of size `W × H`. Let `w` be the side width and `e` the end width, defaulting to `w`. The outside dimensions are `fullW = round(W + 2w)` and `fullH = round(H + 2e)`.
 
 - **Butted corners (default, `mitred` omitted):** the `left` and `right` strips are as high as what is inside them, and the `top` and `bottom` strips span the full width, corners included. Their boxes in the border's own frame are:
 
 | Strip | Box (left, top, width × height) |
 |---|---|
-| `left` | `(0, w)`, `w × H` |
-| `right` | `(w + W, w)`, `w × H` |
-| `top` | `(0, 0)`, `(W + 2w) × w` |
-| `bottom` | `(0, w + H)`, `(W + 2w) × w` |
+| `left` | `(0, e)`, `w × H` |
+| `right` | `(w + W, e)`, `w × H` |
+| `top` | `(0, 0)`, `fullW × e` |
+| `bottom` | `(0, e + H)`, `fullW × e` |
 
 Each butted strip lies centred on its box, laid as a `rectangle` turned `90°` when its box is taller than wide, as the `left` and `right` strips usually are.
 
@@ -490,7 +507,9 @@ Each butted strip lies centred on its box, laid as a `rectangle` turned `90°` w
 | `top` | `{ "top": W, "bottom": W + 2w, "h": w }` | `(round(fullW / 2), round(w / 2))` | `180°` |
 | `bottom` | `{ "top": W, "bottom": W + 2w, "h": w }` | `(round(fullW / 2), round(w + H + w / 2))` | `0°` |
 
-(See [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes).) For both corner styles, a border's inside size is the centre's plus twice the width of each border inside it, rounded to `0.0001″` border by border, and its frame lies at `(o, o)` on the quilt, `o` the widths of the borders outside it, added one by one and rounded the same way.
+For both corner styles, round each size and position to `0.0001″` after adding each border. See [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes).
+
+**Compatibility.** Earlier Format 2 readers ignore `endWidth` and assume equal widths. Open quilts with unequal widths in a version that supports this field before checking measurements, cutting or saving changes.
 
 ### Laid pieces and slots
 
@@ -581,7 +600,7 @@ When opening a `.quilt` file, Quilt Designer checks the file before replacing th
 | 2 | **Fabrics.** As in version 1: a fabric that cannot be shown (a picture that cannot be read, or a `kind` other than `color` and `image`) becomes a grey solid (`#bdbdbd`) keeping its `id` and `name`; a repeated `id` is removed. | v1's repairs. | pictures missing (now grey); fabrics removed |
 | 3 | **Parts.** A part is read as a piece is. | A part that cannot be read as a piece, whose `id` is `__proto__`, `constructor`, `prototype` or already used in its definition, or whose shape is not in `shapes`, is dropped on its own; the others are repaired as a loose piece is. | "3 pieces removed from Star" |
 | 4 | **Definitions.** `id` valid and first of its `id`; `name` valid; `width` and `height` that [can be cut](#coordinates-units-and-transforms) and at most `1000`; 1 to 5,000 parts; at most 500 definitions (the first 500 entries are read). | A definition that fails is dropped. It is not counted itself: the grids that name it are (step 7), under its name when that is a valid one. | — |
-| 5 | **Borders.** A `width` that can be cut; at most 20. | A border that fails is dropped, and the borders beyond the first 20, outermost first. A `fabric` that is not an `id` is `null`; `own` that is not an object is empty; any `mitred` value other than strictly `true` is stripped silently. | "1 border removed" |
+| 5 | **Borders.** Each specified width must be cuttable. Mitres need equal widths. At most 20 borders. | Drop invalid borders and any beyond the first 20. Omit an equal `endWidth` on save. An invalid `fabric` becomes `null` and an invalid `own` becomes empty. Only strictly `true` keeps the `mitred` flag. | "1 border removed" |
 | 6 | **Centre.** `width` and `height` that can be cut (a missing one, or one that does not read as a number that can be cut, is `36`, uncounted); the whole quilt's side at most `1000`. | The centre is reduced first, as version 1 reduces a quilt's side, and counted so; outer borders are dropped only when they leave the centre no room. | quilt sides reduced to 1,000″; borders removed |
 | 7 | **Grids.** At most 500 usable grids; unique `id`s; `across` and `down` whole numbers `1`–`100`; `arrangement` one of the five; a block grid names a definition kept at step 4; a pieced grid has both cell sides that can be cut and at most `1000`; `sashing` and fabric fields valid. | A field that cannot be used takes its default: a missing or bad `left`, `top` is `0`, a bad count `1`, an `arrangement` that is not one of the four block arrangements `straight` (a pieced grid's is always `pieced`), an `onPoint` grid of a block that is not square `straight`, a fabric `null`, a bad `sashing` none. A pieced grid's `plainFabric` is `null`, and a block grid's `cellWidth` and `cellHeight` are dropped. `sashing` is kept only when its `width` can be cut and is at most `1000`; an on-point grid keeps no `sashing` and any other grid no `triangles`. A missing, repeated or `"centre"` grid `id` gets a new one, uncounted. A grid that names no definition, or has no usable cell size, is **removed**. | "Star grid removed (9 blocks)", "2 Star grids removed (18 blocks)", by block name; "Block grid removed (4 blocks)" for a pieced grid, or a grid whose `block` names no definition with a valid name |
 | 8 | **Cells.** As many as the layout and counts give, each one of the four kinds, fitting its grid; a copy's turn valid (see above). | A missing cell is empty, an extra one dropped, a cell that does not fit its grid (not an object, two kinds, a copy in a pieced grid, a copy turned so it no longer covers its cell, a plain block in an on-point or pieced grid) is emptied. | "4 blocks removed", when any held a copy |
