@@ -42,6 +42,7 @@ const CORE = [
   'js/cutting-templates.js',
   'js/cutting-views.js',
   'js/cutting-page.js',
+  'js/cutting-charts.js',
   'js/ui.js',
   'js/editor-stage.js',
   'js/editor.js',

@@ -12,6 +12,54 @@ is included in the cutting rows, printed instructions and shopping list. When ch
 methods, recheck **BUY** even if **NEEDED** stays the same. Whole strips have to fit on
 one full-width length on hand or the new length.
 
+## Cutting charts
+
+Open **Cutting guide → Cutting charts** in any quilt. Pick the unit, find its **finished**
+size in the left column and read across. **Unfinished** is the size after pressing, before
+joining the unit to its neighbors. The starting cuts already include the seam allowance.
+Use either the standard cut or the oversized cut for each batch. Square oversized units
+down to the unfinished size.
+
+The charts start with your quilt’s seam and methods. A star marks matching finished
+sizes recognized by the guide. On-point marks come from linked grids with setting
+triangles. You can still use the chart for loose pieces. **Print chart** prints just
+the open table. Changing the chart has no effect on saved settings, cutting rows or
+yardage. Make changes to the actual quilt in the cutting guide.
+
+| Unit | Finished size in the chart | Starting pieces per batch |
+| --- | --- | --- |
+| Half-square triangles | 1″ to 8″ | One square per fabric makes 1, 2, 4 or 8 units depending on the method |
+| Flying geese | Width 1″ to 10″, plus 11″ to 14″ for stitch and flip | One goose square and four sky squares make four geese. One rectangle and two sky squares make one goose |
+| Hourglass squares | 1″ to 12″ | One square per fabric makes two units. For three fabrics use two shared squares and one each of the others to make four units |
+| On-point setting triangles | Selected block sizes from 1½″ to 20″ | One corner square makes two corners. One side square makes four sides |
+
+For geese, read width first. **Cut oversized for trimming** changes both starting
+sizes in the four-at-a-time chart. Stitch and flip uses a rectangle the size of the
+unfinished goose. For on-point settings, cut the corner square on one diagonal and
+the side square on both diagonals. Keep straight grain along the outside of the quilt.
+
+### How the reference sizes compare
+
+Julie Baird’s tables use ¼″ seams. The app computes all cuts with the guide’s rules
+so you can also use ⅛″, ⅜″ and ½″ seams. The charts work offline after the app has
+been cached. Follow the source links online to see the original techniques.
+
+- With a ¼″ seam, the four-at-a-time HST table uses the standard and +¼″ cuts.
+  For [eight at a time](https://www.generations-quilt-patterns.com/support-files/half-square-triangle-t4-8.pdf)
+  the oversized starting square is ¼″ smaller than the first oversized option in that chart.
+  For two at a time the guide uses [Amy Smart’s 1″ allowance](https://www.diaryofaquilter.com/half-square-triangle-short-cuts-and/)
+  for trimming. [One at a time](https://www.generations-quilt-patterns.com/half-square-triangles.html)
+  uses the unfinished size, with an optional oversize allowance in QuiltPlanner.
+- The [hourglass chart](https://www.generations-quilt-patterns.com/support-files/qst-rotary-cutting-chart-t1.pdf)
+  gives standard and +¼″ cuts and the distance from each edge to the center.
+- For [standard geese](https://www.generations-quilt-patterns.com/support-files/flying-geese-3-no-waste.pdf)
+  and [stitch and flip](https://www.generations-quilt-patterns.com/support-files/flying-geese-2-connector-corners.pdf),
+  the guide agrees with the shared reference sizes. For [oversized geese](https://www.generations-quilt-patterns.com/support-files/flying-geese-4-at-a-time.pdf),
+  the guide uses the same large square and sky squares ¼″ smaller than Baird’s.
+- The [on-point reference](https://www.generations-quilt-patterns.com/setting-triangles.html)
+  rounds setting squares differently. The chart in the app uses the same sizes as the
+  block layout and cutting plan. Square up the whole top after joining.
+
 ## Churn Dash
 
 This sample needs 36 half-square triangle units, each finishing at 4″.

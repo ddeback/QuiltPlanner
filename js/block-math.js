@@ -191,8 +191,15 @@
     };
   }
 
+  // Finished measures for the edge pieces, shared by layout and the cutting chart.
+  function settingTriangleSizes(blockWidth) {
+    const side = blockWidth * Math.SQRT2;
+    return { side, corner: side / 2 };
+  }
+
   function onPointLaying(box, { across, down }) {
-    const d = box.w * Math.SQRT2, width = across * d, height = down * d, inset = d / 4;
+    const sizes = settingTriangleSizes(box.w);
+    const d = sizes.side, width = across * d, height = down * d, inset = d / 4;
     const block = (x, y) => ({ placement: { x, y, rotation: ON_POINT_TURN, flipX: 1, flipY: 1 } });
     const cells = [];
     for (let row = 0; row < down; row++) {
@@ -200,7 +207,7 @@
       if (row + 1 < down) for (let i = 1; i < across; i++) cells.push(block(i * d, (row + 1) * d));
     }
     const side = (x, y, rotation) => ({ kind: SIDE_TRIANGLE, size: d, x, y, rotation });
-    const corner = (x, y, rotation) => ({ kind: CORNER_TRIANGLE, size: d / 2, x, y, rotation });
+    const corner = (x, y, rotation) => ({ kind: CORNER_TRIANGLE, size: sizes.corner, x, y, rotation });
     const along = (count, at) => Array.from({ length: count - 1 }, (_, k) => at((k + 1) * d));
     const triangles = [
       ...along(across, (x) => side(x, inset, 0)),
@@ -308,6 +315,7 @@
     isIntact,
     placedBlocks,
     blockTurnOf,
+    settingTriangleSizes,
     onPointLaying,
     coveringTurn,
     coveringGrid,

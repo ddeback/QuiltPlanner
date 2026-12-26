@@ -346,6 +346,7 @@
   <dialog id="cutting-dialog" class="modal modal-xl" aria-labelledby="cutting-dialog-title">
     <header class="modal-head">
       <h2 id="cutting-dialog-title">Cutting guide</h2>
+      <button class="btn sm" id="cg-charts" aria-haspopup="dialog"><svg><use href="#i-grid"/></svg>Cutting charts</button>
       <button class="link-btn" id="cg-words">What the words mean</button>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
@@ -426,6 +427,24 @@
         <div></div>
       </details>
       <div id="cutting-page" tabindex="-1"></div>
+    </div>
+  </dialog>
+
+  <dialog id="chart-dialog" class="modal" aria-labelledby="chart-title">
+    <header class="modal-head">
+      <h2 id="chart-title">Cutting charts</h2>
+      <button class="btn sm" id="chart-print"><svg><use href="#i-print"/></svg>Print chart</button>
+      <button class="icon-btn" data-close aria-label="Close cutting charts"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body">
+      <div class="chart-options">
+        <label class="field"><span>Unit</span><select id="chart-unit" autofocus></select></label>
+        <label class="field"><span>Method</span><select id="chart-method"></select></label>
+        <label class="field chart-seam"><span>Seam</span><select id="chart-seam"></select></label>
+        <label class="chart-oversize" hidden><input type="checkbox" id="chart-oversize"> Cut oversized for trimming</label>
+      </div>
+      <p class="chart-help">Chart choices leave your quilt and yardage unchanged.</p>
+      <div id="chart-page"></div>
     </div>
   </dialog>
 
@@ -713,6 +732,7 @@
   <script src="js/cutting-templates.js?v=dev"></script>
   <script src="js/cutting-views.js?v=dev"></script>
   <script src="js/cutting-page.js?v=dev"></script>
+  <script src="js/cutting-charts.js?v=dev"></script>
   <script src="js/ui.js?v=dev"></script>
   <script src="js/editor-stage.js?v=dev"></script>
   <script src="js/editor.js?v=dev"></script>

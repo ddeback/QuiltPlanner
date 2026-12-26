@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Printable cutting charts for half-square triangles, flying geese, hourglasses and on-point setting triangles. The charts work offline and mark matching finished sizes in the quilt.
+
 ## [0.7.8] - 2026-12-22
 
 ### Added

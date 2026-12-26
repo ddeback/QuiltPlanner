@@ -445,11 +445,14 @@
     window.print();
   }
 
-  // Ctrl+P while the guide is open prints the guide, not the hidden picture-print area. What Print or Print templates has
-  // put in the print area stays: their own window.print() sends this too.
+  // Ctrl+P follows the top dialog. Preserve anything prepared by an explicit print button.
   function onBeforePrint() {
     if (!ui.dialog.open || holdsPrintKind(ui.printArea)) return;
     try {
+      if (ui.chartDialog?.open) {
+        fillPrintArea(ui.printArea, ui.pageStyle, ui.chartPage.innerHTML);
+        return;
+      }
       saveFocusedBoxes();
       fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(ui.picture));
     } catch (err) {
@@ -548,6 +551,52 @@
     document.getElementById('help-words').scrollIntoView({ block: 'start' });
   }
 
+  // Charts start with the quilt's choices. Edits stay in this dialog, outside the
+  // settings form and the guide's cutting rows, and never write to the store.
+  function initCharts($) {
+    const unit = $('chart-unit'), method = $('chart-method'), seam = $('chart-seam'), oversize = $('chart-oversize');
+    const { units, methods, quiltSizes, chartHtml } = Q.cuttingCharts;
+    unit.replaceChildren(...Object.entries(units).map(([value, label]) => new Option(label, value)));
+    seam.innerHTML = Q.cuttingPage.settingOptionsHtml('seamAllowance');
+    let matches;
+
+    function draw() {
+      oversize.closest('label').hidden = unit.value !== 'geese' || method.value !== 'fourAtATime';
+      ui.chartPage.innerHTML = chartHtml({
+        unit: unit.value, method: method.value, seam: Number(seam.value),
+        oversize: oversize.checked, matches: matches[unit.value],
+      });
+    }
+
+    function chooseUnit() {
+      const options = methods(unit.value);
+      method.closest('label').hidden = !options.length;
+      method.replaceChildren(...options.map(({ value, label }) => new Option(label, value)));
+      if (options.length) {
+        const choice = Q.cutPlan.sewingOf(Q.store.state.quilt);
+        method.value = unit.value === 'geese' ? choice.flyingGeese : choice.triangleSquares;
+      }
+      draw();
+    }
+
+    $('cg-charts').addEventListener('click', () => {
+      const state = Q.store.state;
+      matches = quiltSizes(state);
+      unit.value = Object.keys(units).find((key) => matches[key].size) || 'triangleSquares';
+      seam.value = String(Q.cutPlan.settings(state.quilt).seam);
+      oversize.checked = Q.cutPlan.sewingOf(state.quilt).triangles === 'sewAndTrim';
+      chooseUnit();
+      ui.chartDialog.showModal();
+      ui.chartDialog.querySelector('.modal-body').scrollTop = 0;
+    });
+    unit.addEventListener('change', chooseUnit);
+    for (const input of [method, seam, oversize]) input.addEventListener('change', draw);
+    $('chart-print').addEventListener('click', () => {
+      onBeforePrint();
+      window.print();
+    });
+  }
+
   // The sewing lists the page has, each found by its kind: the test page's mock dialog has none.
   function sewingListsOf() {
     return SEWING_LISTS.flatMap(({ kind, isShown }) => {
@@ -568,6 +617,7 @@
       bindingList: $('cg-binding-fabric'),
       bindingGrainList: $('cg-binding-grain'),
       sewingLists: sewingListsOf(), methods: $('cg-methods'),
+      chartDialog: $('chart-dialog'), chartPage: $('chart-page'),
       guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
       // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
       // next redraw puts the focus on the first tick box (after Clear ticks).
@@ -576,6 +626,7 @@
     };
     for (const list of document.querySelectorAll('#cutting-settings select[data-setting]')) list.innerHTML = Q.cuttingPage.settingOptionsHtml(list.dataset.setting);
     $('btn-cutting').addEventListener('click', openGuide);
+    if (ui.chartDialog) initCharts($);
     ui.dialog.addEventListener('close', () => {
       dropRedraws();
       ui.opening++;

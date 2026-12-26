@@ -123,6 +123,10 @@ files you save.
     rectangles each fabric pair takes and how many extra units each method makes. Only the
     selected method contributes to the shopping list. Four-at-a-time triangle squares have
     bias edges that can stretch.
+  - **[Cutting charts](CUTTING_METHODS.md#cutting-charts)** opens printable size tables for
+    half-square triangles, flying geese, hourglass units and on-point setting triangles.
+    Look up a finished size or follow the stars marking sizes found in your quilt.
+    Try a different seam or method here without changing the plan or yardage.
   - **Have and buy**: type what you already have of each fabric under *Have* (`1½`, `1 1/2` or
     `0.75` yd, or a number of fat quarters or precut pieces); *Buy* says what is still to get, or
     that you have enough and how much is left over, and a *To buy* list follows the table. Yards
@@ -280,6 +284,7 @@ js/cutting-svg.js         Cutting guide SVG builders: shape outlines, scaled str
 js/cutting-templates.js   Printable full-size template pagination, seam/cut outlines, grain arrows, and calibration square
 js/cutting-views.js       Cutting guide HTML/text views: supplies, fabric tables, sew-first rows, and finishing sections
 js/cutting-page.js        Cutting guide facade: orchestrates the guide's rows, wording, inspector cut/amount lines, and settings
+js/cutting-charts.js      Printable reference tables using the guide's cuts and block layout measurements
 js/cutting-guide.js       Cutting guide: the dialog, its settings boxes, the quilt picture and printing
 js/borders.js             Borders and sashing: works out the changes that add, change, remove or unlink a border or sashing
 js/resize-design.js       Resize: works out the change to a new quilt width, and previews the sizes it makes

@@ -724,6 +724,48 @@ body.locked .piece { cursor: pointer; }
 #cg-methods th[scope="row"] { font-weight: 500; width: 34%; }
 #cg-methods .cg-selected { background: var(--panel); color: var(--accent); }
 #cg-methods small { font-weight: 600; }
+
+/* Reference tables use the same markup on screen and on paper. */
+@media (min-width: 761px) {
+  #chart-dialog { width: min(740px, calc(100vw - 32px)); }
+}
+#chart-print { margin-left: auto; }
+#chart-dialog .icon-btn { margin-left: 0; }
+.chart-options { display: flex; align-items: end; gap: 10px 12px; flex-wrap: wrap; }
+.chart-options .field { flex: 1 1 215px; }
+.chart-options .chart-seam { flex: 0 0 78px; }
+.chart-oversize { display: flex; align-items: center; gap: 6px; }
+#chart-oversize { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.chart-help { margin: 10px 0 16px; font-size: 12.5px; color: var(--muted); }
+.cut-chart h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.cut-chart p { margin: 4px 0; font-size: 13.5px; }
+.cut-chart table { margin: 12px 0; width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.cut-chart th, .cut-chart td { padding: 6px 10px; text-align: center; border-bottom: 1px solid var(--line); }
+.cut-chart th { font-weight: 600; }
+.cut-chart thead th { position: sticky; top: -18px; background: var(--accent-soft); color: var(--accent-hover); font-size: 13px; }
+.cut-chart tbody tr:nth-child(even) { background: var(--panel-2); }
+.cut-chart tbody tr.chart-match { color: var(--accent-hover); background: var(--accent-soft); font-weight: 600; }
+.cut-chart tbody tr:hover { background: var(--line); }
+.cut-chart sup { line-height: 0; }
+.cut-chart .chart-key { color: var(--accent); font-size: 13px; font-weight: 600; margin-top: 10px; }
+.cut-chart .chart-source { font-size: 12.5px; color: var(--muted); }
+.cut-chart a { color: var(--accent); }
+@media screen and (max-width: 600px) {
+  #cg-words { order: 1; flex-basis: 100%; text-align: left; }
+  #cg-charts { margin-left: auto; }
+  .chart-options .field:not(.chart-seam) { flex-basis: 240px; }
+  .chart-options .field:first-child { flex-basis: 100%; }
+  .chart-options select { height: 38px; }
+  .cut-chart table { font-size: 13px; }
+  .cut-chart th, .cut-chart td { padding: 7px 3px; }
+  .cut-chart thead th { top: -14px; font-size: 12px; }
+}
+@media screen and (max-width: 365px) {
+  #cutting-dialog .modal-head, #chart-dialog .modal-head { padding-inline: 10px; column-gap: 6px; }
+  #cg-charts svg { display: none; }
+  #chart-dialog .modal-body { padding-inline: 10px; }
+  .cut-chart thead th { font-size: 11.5px; padding-inline: 2px; }
+}
 #cutting-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: var(--page-width); margin: 0 auto 16px; }
 #cutting-settings .field.inline { gap: 6px; }
 .cg-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -835,6 +877,13 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area.cutting-guide h1 { font: 600 15pt/1.2 var(--font); margin: 0 0 1mm; }
   #print-area.cutting-guide .cg-head h1 small { font-size: 10.5pt; color: var(--print-muted); }
   #print-area.cutting-guide p { font: 10pt/1.35 var(--font); color: var(--print-ink); margin: 0; }
+  #print-area .cut-chart h3 { font-size: 14pt; }
+  #print-area .cut-chart p { margin: 1.5mm 0; }
+  #print-area .cut-chart table { margin: 3mm 0; font-size: 10.5pt; }
+  #print-area .cut-chart tr { break-inside: avoid; color: var(--print-ink); background: none; }
+  #print-area .cut-chart th, #print-area .cut-chart td { padding: 1mm 2mm; border-color: var(--print-rule); }
+  #print-area .cut-chart thead th { position: static; font-size: 10pt; color: var(--print-ink); background: none; }
+  #print-area .cut-chart a { color: inherit; }
   #print-area.cutting-guide .cg-page { display: block; max-width: none; font-size: 10.5pt; }
   #print-area.cutting-guide .cg-page > * + * { margin-top: 5mm; }
   #print-area.cutting-guide .cg-picture { flex-direction: row; break-inside: avoid; gap: 6mm; }

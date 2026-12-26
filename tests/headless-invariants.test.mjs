@@ -35,6 +35,7 @@ const CUTTING_PAGE_MODULES = [
   'cutting-templates',
   'cutting-views',
   'cutting-page',
+  'cutting-charts',
 ];
 
 const EDITOR_MODULES = [
