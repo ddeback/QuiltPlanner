@@ -90,10 +90,14 @@ function missing(source) {
   return null;
 }
 
+function resolveShapes(state, source, uid) {
+  return resolveRecords(source.shapes, layout.libraryOf(state.shapes), 'shp', uid);
+}
+
 function resolve(state, source, uid) {
   const absent = missing(source);
   if (absent) return { ok: false, message: 'Cannot paste. The copied selection is missing a ' + absent + '.' };
-  const shapes = resolveRecords(source.shapes, layout.libraryOf(state.shapes), 'shp', uid);
+  const shapes = resolveShapes(state, source, uid);
   const fabrics = resolveRecords(source.fabrics, state.fabrics, 'fab', uid);
   const remap = (p) => ({
     ...p, shapeId: p.outline ? p.shapeId : shapes.ids.get(p.shapeId),
@@ -111,4 +115,4 @@ function resolve(state, source, uid) {
   return { ok: true, pieces, shapes: shapes.made, fabrics: fabrics.made, blocks: blocks.made };
 }
 
-export const patchLibrary = { capture, missing, resolve, sameRecord, solids };
+export const patchLibrary = { capture, missing, resolve, resolveShapes, sameRecord, solids };

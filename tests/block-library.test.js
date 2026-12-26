@@ -142,6 +142,18 @@
     assert.equal(Q.store.exportProjectFile(), before);
   });
 
+  test('Tumbling Cubes: the sample carries its example settings separately from the downloaded block', () => {
+    const [entry] = structuredClone(Q.squareCubes.blocks());
+    assert.equal(entry.example.label, 'Download 36″ quilt');
+    assert.equal(entry.example.title, 'Tumbling Cubes · HST 36in');
+    assert.ok(entry.example.note.includes('Two at a time'));
+    assert.equal(fromFile(toFile(entry))[0].example, undefined);
+    entry.example.grid = { across: 2, down: 1 };
+    const state = Q.blockLibrary.repeatExample(entry);
+    assert.deepEqual([state.quilt.width, state.quilt.height, state.pieces.length], [24, 12, 120]);
+    assert.deepEqual(state.quilt.sewing, entry.example.sewing);
+  });
+
   test('Tumbling Cubes: the repeat shows light tops and staggered denim and navy faces', () => {
     // Sample each inch above its centre so no probe falls on a diagonal seam.
     const triangles = ['NNDD', 'NCCD', 'CCCC', 'DCCN', 'DDNN', 'DDNN',

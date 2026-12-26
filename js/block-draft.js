@@ -189,7 +189,7 @@ function updateLinked(state, blockId, input, uid) {
   const draft = build({ ...input, fabrics: state.fabrics });
   if (input.size !== before.size) return { ok: false, message: 'Keep the original size to update linked copies, or save a variation.' };
   if (input.across !== before.across || input.cells.some((unit, i) => unit.type !== before.cells[i].type))
-    return gridEdits.replaceLinked(state, blockId, asEntry(draft), uid);
+    return gridEdits.rebuildLinked(state, source, copies.targets, asEntry(draft).clipboard, uid);
 
   const edits = new Map();
   draft.layout.centre.pieces.forEach(({ x, y, rotation, flipX, flipY, fabricId, fill }, i) => {

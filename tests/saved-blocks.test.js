@@ -22,7 +22,7 @@
     assert.ok(error instanceof Error && error.message.includes(phrase), error?.message);
   }
 
-  test('saved blocks: independent copies with the same name survive reopening and removing one', async () => {
+  async function withScratch(check) {
     const scratch = 'quilt-designer-tests-blocks-' + Math.random();
     const factory = {
       open(name, version) {
@@ -30,40 +30,66 @@
         return indexedDB.open(scratch, version);
       },
     };
+    const reset = () => new Promise((resolve, reject) => {
+      const deletion = indexedDB.deleteDatabase(scratch);
+      deletion.onblocked = () => reject(new Error('The block library left a connection open.'));
+      deletion.onsuccess = resolve;
+      deletion.onerror = () => reject(deletion.error);
+    });
+    try {
+      await withFactory(factory, () => check(reset));
+    } finally {
+      await reset();
+    }
+  }
+
+  test('saved blocks: independent copies with the same name survive reopening and removing one', async () => {
     const file = JSON.stringify(fx.v2File(fx.nine()));
     const printed = JSON.stringify({ ...JSON.parse(file), name: 'Printed' });
     const before = Q.store.exportProjectFile();
-    try {
-      await withFactory(factory, async () => {
-        assert.deepEqual(await list(), []);
-        const first = await add('Nine Patch', file);
-        const second = await add('Nine Patch', printed);
-        assert.ok(first > 0 && second > first);
-        const saved = await list();
-        assert.deepEqual(saved, [
-          { id: first, name: 'Nine Patch', text: file },
-          { id: second, name: 'Nine Patch', text: printed },
-        ]);
-        saved[1].name = 'Changed outside the library';
-        await remove(first);
-        assert.deepEqual(await list(), [{ id: second, name: 'Nine Patch', text: printed }]);
-        assert.equal(Q.store.exportProjectFile(), before);
-      });
-    } finally {
-      await new Promise((resolve, reject) => {
-        const deletion = indexedDB.deleteDatabase(scratch);
-        deletion.onblocked = () => reject(new Error('The block library left a connection open.'));
-        deletion.onsuccess = resolve;
-        deletion.onerror = () => reject(deletion.error);
-      });
-    }
+    await withScratch(async () => {
+      assert.deepEqual(await list(), []);
+      const first = await add('Nine Patch', file);
+      const second = await add('Nine Patch', printed);
+      assert.ok(first > 0 && second > first);
+      const saved = await list();
+      assert.deepEqual(saved, [
+        { id: first, name: 'Nine Patch', text: file },
+        { id: second, name: 'Nine Patch', text: printed },
+      ]);
+      saved[1].name = 'Changed outside the library';
+      assert.equal(await remove(saved[1]), false);
+      assert.equal(await remove(saved[0]), true);
+      assert.deepEqual(await list(), [{ id: second, name: 'Nine Patch', text: printed }]);
+      assert.equal(Q.store.exportProjectFile(), before);
+    });
+  });
+
+  test('saved blocks: a stale confirmation cannot remove a new block with the same key and name', async () => {
+    await withScratch(async (reset) => {
+      const name = 'My block';
+      await add(name, JSON.stringify(Q.sampleQuiltFiles.files.pinwheel));
+      const [shown] = await list();
+      await reset();
+      const text = JSON.stringify(Q.sampleQuiltFiles.files['ohio-star']);
+      assert.equal(await add(name, text), shown.id);
+      assert.equal(await remove(shown), false);
+      const current = await list();
+      assert.deepEqual(current, [{ id: shown.id, name, text }]);
+      const results = await Promise.all([remove(current[0]), remove(current[0])]);
+      assert.equal(results.filter(Boolean).length, 1, 'only one transaction can delete the matching row');
+      assert.deepEqual(await list(), []);
+    });
   });
 
   test.each('saved blocks reject invalid input before opening storage', [
     { label: 'blank name', operation: () => add('   ', '{}'), message: 'name' },
     { label: 'empty file', operation: () => add('Star', ''), message: 'empty' },
-    { label: 'text key', operation: () => remove('1'), message: 'Select' },
-    { label: 'zero key', operation: () => remove(0), message: 'Select' },
+    { label: 'bare key', operation: () => remove(1), message: 'Select' },
+    { label: 'missing text', operation: () => remove({ id: 1, name: 'Star' }), message: 'Select' },
+    { label: 'missing name', operation: () => remove({ id: 1, text: '{}' }), message: 'Select' },
+    { label: 'text key', operation: () => remove({ id: '1', name: 'Star', text: '{}' }), message: 'Select' },
+    { label: 'zero key', operation: () => remove({ id: 0, name: 'Star', text: '{}' }), message: 'Select' },
   ], async ({ operation, message }) => {
     let opens = 0;
     const factory = { open() { opens++; throw new Error('Unexpected open'); } };

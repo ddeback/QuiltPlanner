@@ -4,11 +4,14 @@
 import { blockMath } from './block-math.js';
 import { blocks } from './blocks.js';
 import { borders as bordersApi } from './borders.js';
+import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
 import { geo } from './geometry.js';
 import { gridEdits } from './grid-edits.js';
 import { layout } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
+import { productionCuts } from './production-cuts.js';
+import { recordChecks } from './record-checks.js';
 
 const { CANVAS_SIDE, MAX_NEW_PIECES, fillsCentre, prepare, changeWith, unchangedChange } = editCore;
 const { MAX_BLOCKS } = blockMath;
@@ -72,10 +75,7 @@ function axis(current, target, gap, key, keepBlocks) {
   return answers;
 }
 
-function options(state, { width: targetWidth, height: targetHeight, keepBlocks = true }) {
-  if (!fits(targetWidth) || !fits(targetHeight)) return [];
-  const current = source(state);
-  if (!current) return [];
+function ranked(current, { width: targetWidth, height: targetHeight, keepBlocks = true }) {
   const { grid, outer } = current;
   const allowed = capacity(current), results = [];
   // Prioritise familiar strips, then include every width the sash editor accepts on the ruler.
@@ -103,16 +103,57 @@ function options(state, { width: targetWidth, height: targetHeight, keepBlocks =
     rank.get(a.gap) - rank.get(b.gap) || Math.abs(a.width - a.endWidth) - Math.abs(b.width - b.endWidth));
   const first = results.findIndex(changes);
   if (first > 3) results.splice(3, 0, results.splice(first, 1)[0]);
-  return results.slice(0, 24);
+  return results;
+}
+
+// A uniform top can be sewn directly from rounded cuts. Removing the last
+// border can change whether trim targets apply. Ask the same calculation
+// as the guide before promising an exact fit or changing a sewn block.
+function sizeProblem(project) {
+  if (project.layout.borders.length) return '';
+  const { asCut } = productionCuts.analyze(project);
+  if (!asCut) return '';
+  const F = cutPlan.formatTarget;
+  return 'No exact fit. The listed cuts finish at ' + F(asCut.width) + ' × ' + F(asCut.height) +
+    '. Check the sewn block size in the cutting guide before choosing a new layout.';
+}
+
+function find(state, target) {
+  const current = source(state);
+  if (!current || !fits(target.width) || !fits(target.height)) return { choices: [] };
+  const problem = sizeProblem(current.state);
+  if (problem) return { choices: [], message: problem };
+
+  const choices = [];
+  let message;
+  for (const spec of ranked(current, target)) {
+    if (!spec.width && !current.inside.length) {
+      const candidate = propose(current, spec, {}, recordChecks.uid);
+      if (!candidate.ok) {
+        message ??= candidate.message;
+        continue;
+      }
+    }
+    choices.push(spec);
+    if (choices.length === 24) break;
+  }
+  return { choices, message: choices.length ? undefined : message };
+}
+
+const options = (state, target) => find(state, target).choices;
+
+function change(state, spec, fabrics, uid) {
+  const current = source(state);
+  if (!current) return refused('Use a complete linked grid filling the centre, with plain borders.');
+  const problem = sizeProblem(current.state);
+  return problem ? refused(problem) : propose(current, spec, fabrics, uid);
 }
 
 // Shrink existing strips before expanding the grid and widen them last.
 // Even a quilt near the canvas limit can trade a wide border for more
 // blocks. Every stage is a detached preview and only the final tree commits.
-function change(state, spec, { borderFabricId, sashFabricId } = {}, uid) {
-  const current = source(state);
-  if (!current) return refused('Use a complete linked grid filling the centre, with plain borders.');
-  const { grid, outer } = current;
+function propose(current, spec, { borderFabricId, sashFabricId } = {}, uid) {
+  const { state, grid, outer } = current;
   const { across, down, gap, width, endWidth = width, targetWidth, targetHeight } = spec || {};
   if (!isCount(across) || !isCount(down) || (gap && across === 1 && down === 1) ||
       !(gap === 0 || gap === current.gap || stripWidth(gap)) ||
@@ -159,8 +200,10 @@ function change(state, spec, { borderFabricId, sashFabricId } = {}, uid) {
   if ((targetWidth !== undefined && !close(next.quilt.width, targetWidth)) ||
       (targetHeight !== undefined && !close(next.quilt.height, targetHeight)))
     return refused('The grid has changed. Choose a new size option.');
-  if (next === current.state) return unchangedChange(state);
+  if (next === state) return unchangedChange(state);
+  const problem = sizeProblem(next);
+  if (problem) return refused(problem);
   return changeWith(state, { tree: editCore.treeOf(next), added, quilt, line: notes.join(' ') });
 }
 
-export const targetSize = { grid: (state) => source(state)?.grid || null, options, change };
+export const targetSize = { grid: (state) => source(state)?.grid || null, find, options, change };

@@ -18,23 +18,15 @@ const { LIMITS } = blockMath;
 
 // A frame is real patchwork. Its sides go on first, then the two ends.
 // The four ids let the sewing plan identify the strips inside the block.
-function addFrame(parts, order, { width, height }, { x, y }, fabricId, maker) {
-  function strip(side, cx, cy, w, h) {
+function addFrame(parts, order, size, frame, fabricId, maker) {
+  for (const { side, x, y, w, h } of blockMath.frameStrips(size, frame)) {
     const params = { w: Math.max(w, h), h: Math.min(w, h) };
     const shape = maker.shapeFor('rectangle', params, () =>
       'Frame ' + cutPlan.formatTarget(params.w) + ' × ' + cutPlan.formatTarget(params.h));
-    const id = 'frame_' + side;
-    parts.push({ id, shapeId: shape.id, x: geo.round(cx), y: geo.round(cy), rotation: h > w ? 90 : 0,
+    const id = blockMath.frameId(side);
+    parts.push({ id, shapeId: shape.id, x: geo.round(x), y: geo.round(y), rotation: h > w ? 90 : 0,
       flipX: 1, flipY: 1, scale: 1, fabricId });
     order.push(id);
-  }
-  if (x) {
-    strip('left', x / 2, height / 2, x, height - 2 * y);
-    strip('right', width - x / 2, height / 2, x, height - 2 * y);
-  }
-  if (y) {
-    strip('top', width / 2, y / 2, width, y);
-    strip('bottom', width / 2, height - y / 2, width, y);
   }
 }
 
@@ -53,23 +45,16 @@ function fitted(state, library, size, inset, frameFabricId, uid) {
   // frame cannot turn with it, so put that pose on the core alone.
   const bake = blockMath.coveringTurn('straight', size, copy.rotation) === null;
   const [core] = blockMath.scaledDefinitions([block], scale);
-  const order = design.order.slice();
+  const nested = frame && blockMath.nestedFrameIds(core.parts, bake ? copy : undefined);
+  const partId = (id) => nested?.get(id) ?? id;
+  const order = design.order.map(partId);
   const parts = core.parts.map((p) => {
     const pose = bake ? blockMath.lay(core, p, { ...copy, x: width / 2, y: height / 2 }) :
       { x: geo.round(p.x + x), y: geo.round(p.y + y) };
-    return { ...p, ...pose };
+    return { ...p, ...pose, id: partId(p.id) };
   });
   if (bake) copy = { rotation: 0, flipX: 1, flipY: 1 };
-  if (frame) {
-    // A previously framed block may itself have been saved to My blocks.
-    for (const part of parts) {
-      if (!part.id.startsWith('frame_')) continue;
-      const id = freshRecordId('p', parts, uid);
-      order[order.indexOf(part.id)] = id;
-      part.id = id;
-    }
-    addFrame(parts, order, size, frame, editCore.knownFabric(state, frameFabricId), maker);
-  }
+  if (frame) addFrame(parts, order, size, frame, editCore.knownFabric(state, frameFabricId), maker);
   if (parts.length > LIMITS.parts || parts.some((p) => p.scale > geo.MAX_PIECE_SCALE))
     return refused('This design needs too many patches or too large a scale. Choose a simpler or larger block.');
   const feature = { ...block, ...size, parts, id: freshRecordId('blk', state.blocks, uid) };

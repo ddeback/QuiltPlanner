@@ -6,23 +6,40 @@ release's page."""
 
 import pathlib
 import shutil
+import subprocess
 import tempfile
 import time
 
 import pages_server
-from common import BOOTED
+
 
 NAME = "offline"
 PHONE = False
 
-# Two deploys, stamped as .github/workflows/pages.yml stamps them from a commit's sha and date.
-RELEASES = {"A": ("aaaa1111c0ffee00000000000000000000000000", "1 Dec 2026"),
-            "B": ("bbbb2222c0ffee00000000000000000000000000", "7 Dec 2026")}
+# Keep the displayed version independent of the commit used for caching.
+REPO = pathlib.Path(__file__).resolve().parents[3]
+VERSION = (REPO / 'VERSION').read_text().strip()
+RELEASES = {"A": ("aaaa1111", f"{VERSION} · 1 Dec 2026"),
+            "B": ("bbbb2222", f"{VERSION} · 7 Dec 2026")}
+
+BOOTED = "() => !document.body.inert && !!document.querySelector('.save-banner')"
+
+
+def open_release(run, context, url):
+    return run.open_app(context, url, ready=BOOTED)
+
 
 CONTROLLED = "() => !!navigator.serviceWorker.controller"
 CHANGED = "() => window.__controllerChanged === true"
-WHICH = """() => ({ html: document.querySelector('meta[name="release"]').content, script: window.__release })"""
-PAGE_RELEASE = {f"{sha[:7]} · {date}": name for name, (sha, date) in RELEASES.items()}
+WHICH = """() => {
+  const imports = name => performance.getEntriesByType('resource')
+    .map(r => new URL(r.name)).filter(url => url.pathname.endsWith('/js/' + name + '.js'))
+    .map(url => url.searchParams.get('v'));
+  return { html: document.querySelector('meta[name="release"]').content,
+           script: window.__release ?? imports('app')[0], recipes: imports('cut-recipes') };
+}"""
+PAGE_RELEASE = {label: name for name, (_, label) in RELEASES.items()}
+SCRIPT_RELEASE = {stamp: name for name, (stamp, _) in RELEASES.items()}
 FAILED_LOAD = "Failed to load resource: net::ERR_FAILED"
 DEV_APP_JS_HOLDS = """async (marker) => {  // the worker's runtime copy of the stamped script, polled for up to 5 s
   for (let i = 0; i < 50; i++) {
@@ -50,9 +67,11 @@ DELETE_THEN_FETCH = """async ({ cache, url }) => {
 }"""
 # The state the newest worker settles in: 'activated', or 'redundant' when its install failed. register() joins the
 # app's own registration, or tries the install again when that one failed.
-INSTALL_OUTCOME = """async () => {
-  const r = await navigator.serviceWorker.register('sw.js');
-  const w = r.installing || r.waiting || r.active;
+INSTALL_OUTCOME = """async (update) => {
+  const r = update ? await navigator.serviceWorker.ready : await navigator.serviceWorker.register('sw.js');
+  if (update) await r.update();
+  const w = r.installing || r.waiting || (!update && r.active);
+  if (!w) return 'no update';
   const deadline = Date.now() + 15000;
   while (w.state !== 'activated' && w.state !== 'redundant' && Date.now() < deadline)
     await new Promise((later) => setTimeout(later, 100));
@@ -64,23 +83,10 @@ FETCH_MISSING = """() => fetch('icons/missing.png').then(
 
 
 def stamp_release(app_dir, into, name):
-    """Stamp a deploy and mark the code that runs in the entry point and a nested import."""
-    sha, date = RELEASES[name]
-    version, release = sha[:8], f"{sha[:7]} · {date}"
-    shutil.copytree(app_dir, into)  # the copy run.py made, sw.js included
-    index, sw, app = into / "index.html", into / "sw.js", into / "js" / "app.js"
-    html = index.read_text(encoding="utf-8").replace("?v=dev", f"?v={version}")
-    html = html.replace('name="release" content="dev"', f'name="release" content="{release}"', 1)
-    index.write_text(html, encoding="utf-8")
-    sw.write_text(sw.read_text(encoding="utf-8").replace("quilt-planner-dev", f"quilt-planner-{version}", 1),
-                  encoding="utf-8")
-    app.write_text(app.read_text(encoding="utf-8") + f"\nwindow.__release = '{name}';\n", encoding="utf-8")
-    if 'type="module"' in html:
-        with (into / "js" / "cut-recipes.js").open("a", encoding="utf-8") as script:
-            script.write(f"\n(window.__recipes ??= []).push(['{name}', new URL(import.meta.url).searchParams.get('v')]);\n")
-    # The deploy's own check that every stamp was written.
-    if "?v=dev" in html or "quilt-planner-dev" in sw.read_text(encoding="utf-8") or f'content="{release}"' not in html:
-        raise AssertionError(f"release {name} was not stamped")
+    """Use the actual deploy helper on uninstrumented application files."""
+    stamp, label = RELEASES[name]
+    shutil.copytree(app_dir, into)
+    subprocess.run(["node", str(REPO / "scripts/stamp-release.mjs"), str(into), stamp, label], check=True)
     return into
 
 
@@ -98,9 +104,9 @@ def set_dev_marker(folder, marker):
 
 
 def releases_seen(run):
-    """The release of the open page (its release tag) and of the script that ran (its marker)."""
+    """Compare the visible version and date to the module URL requested by the browser."""
     seen = run.js(WHICH)
-    return {"page": PAGE_RELEASE.get(seen["html"], seen["html"]), "script": seen["script"]}
+    return {"page": PAGE_RELEASE.get(seen["html"], seen["html"]), "script": SCRIPT_RELEASE.get(seen["script"], seen["script"])}
 
 
 def served(server, path):
@@ -111,15 +117,19 @@ def served(server, path):
 def no_mixed_releases(run, context, server):
     """A visit to A installs A's worker; B is deployed while A's files are still fresh in the HTTP cache, and B's
     worker installs. Offline, a new tab must get B's page and B's script."""
-    page = run.open_app(context, server.url)
+    page = open_release(run, context, server.url)
     run.wait_until(CONTROLLED)
     server.release = "B"
     run.js("""() => { window.__controllerChanged = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => { window.__controllerChanged = true; });
       return navigator.serviceWorker.getRegistration().then((r) => r.update()); }""")
     run.wait_until(CHANGED, 15000)  # B's worker installed, activated (old caches gone) and claimed this page
-    sw_after = run.js("() => ({ status: Q.swStatus.get(), toast: document.querySelector('#toast').textContent, expected: Q.swStatus.UPDATE_READY_TOAST })")
-    run.check("offline: a live release update sets Q.swStatus to update-ready without redundant error and shows the reload toast",
+    sw_after = run.js("""async () => {
+        const {swStatus} = await import('./js/ui.js');
+        return {status: swStatus.get(), toast: document.querySelector('#toast').textContent,
+                expected: swStatus.UPDATE_READY_TOAST};
+    }""")
+    run.check("offline: a live release update signals update-ready without redundant error and shows the reload toast",
               sw_after["status"].get("state") == "update-ready"
               and sw_after["status"].get("updateReady") is True
               and sw_after["status"].get("error") is None
@@ -127,15 +137,14 @@ def no_mixed_releases(run, context, server):
               sw_after=sw_after)
     page.close()
     context.set_offline(True)
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     which = run.js(WHICH)
-    run.check("offline: after an update, an offline tab runs the new release's page and script together",
-              which == {"html": "bbbb222 · 7 Dec 2026", "script": "B"}, which=which,
-              app_js_from_network=served(server, "/js/app.js"))
-    if run.js("() => !!document.querySelector('script[type=module]')"):
-        recipes = run.js("() => window.__recipes")
-        run.check("offline: the nested cut recipes module runs once with the new release's stamp",
-                  recipes == [["B", RELEASES["B"][0][:8]]], recipes=recipes)
+    stamp, label = RELEASES["B"]
+    run.check("offline: the unmodified app boots without the test namespace after an offline upgrade",
+              which["html"] == label and which["script"] == stamp and run.js("() => !window.Q"),
+              which=which, app_js_from_network=served(server, "/js/app.js"))
+    run.check("offline: the nested cut recipes module loads once with the new release's stamp",
+              which["recipes"] == [stamp], recipes=which["recipes"])
 
 
 def missing_file(run):
@@ -158,7 +167,7 @@ def slow_network(run, context, server):
         started = time.monotonic()
         run.page.reload(wait_until="commit", timeout=60000)
         page_seconds = round(time.monotonic() - started, 2)
-        # Uncached, the page and its 22 files arrive in 6 s waves, six at a time: allow for all of them.
+        # Uncached assets arrive in waves, so wait for the editor to be usable.
         run.page.wait_for_function(BOOTED, timeout=60000)
         seconds = round(time.monotonic() - started, 2)
     finally:
@@ -170,7 +179,7 @@ def slow_network(run, context, server):
 def install_worker(run, server):
     """Visit once in a clean context and close the first tab after the worker takes control."""
     context = run.new_context(service_workers="allow")
-    page = run.open_app(context, server.url)
+    page = open_release(run, context, server.url)
     run.wait_until(CONTROLLED)
     page.close()
     return context
@@ -180,9 +189,9 @@ def fresh_install_offline(run, server):
     """Review focus 4: a single visit is enough for the app to open offline in a new tab."""
     context = install_worker(run, server)
     context.set_offline(True)
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     which = run.js(WHICH)
-    run.check("offline: after one visit the app opens offline in a new tab", which["script"] == "B", which=which)
+    run.check("offline: after one visit the app opens offline in a new tab", which["script"] == RELEASES["B"][0], which=which)
     sample_quilt_offline(run)
 
 
@@ -197,8 +206,8 @@ def sample_quilt_offline(run):
     run.wait_until("() => document.querySelector('#sample-dialog').open")
     cards = run.js("() => document.querySelectorAll('#sample-dialog .sample-card').length")
     run.page.click("#sample-dialog .sample-card")
-    run.wait_until("() => Q.store.state.pieces.length > 0")
-    laid = run.js("() => ({ pieces: Q.store.state.pieces.length, open: !!document.querySelector('dialog[open]') })")
+    run.wait_until("() => !!document.querySelector('#stage .piece')")
+    laid = run.js("() => ({ pieces: document.querySelectorAll('#stage .piece').length, open: !!document.querySelector('dialog[open]') })")
     run.check(name, cards == 13 and laid["pieces"] > 0 and not laid["open"], cards=cards, laid=laid)
 
 
@@ -215,7 +224,7 @@ def open_with_delays(run, context, server, path_delays):
     server.path_delays = path_delays
     try:
         started = time.monotonic()
-        run.open_app(context, server.url)
+        open_release(run, context, server.url)
         seconds = round(time.monotonic() - started, 2)
     finally:
         server.path_delays = {}
@@ -234,9 +243,9 @@ def slow_paths_under_old_worker(run, server):
 
 def online_visit_then_offline(run, server):
     context = context_under_a(run, server)
-    run.open_app(context, server.url).close()  # an online visit after B's deploy
+    open_release(run, context, server.url).close()  # an online visit after B's deploy
     context.set_offline(True)
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     seen = releases_seen(run)
     run.check("offline: after an online visit under the old worker, an offline tab runs one release",
               seen["page"] == seen["script"], seen=seen)
@@ -259,11 +268,11 @@ def unstamped_copy_stays_current(run, server, dev_dir):
     server.release, server.worker_release = "dev", None
     context = install_worker(run, server)
     set_dev_marker(dev_dir, "dev2")
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     stored = run.js(DEV_APP_JS_HOLDS, "dev2")
     run.page.close()
     context.set_offline(True)
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     seen = releases_seen(run)
     run.check("offline: an unstamped copy opens offline with the script last loaded online",
               seen == {"page": "dev", "script": "dev2"}, seen=seen, runtime_copy_stored=stored)
@@ -281,7 +290,7 @@ def unreadable_cache_online(run, server):
     server.release, server.worker_release, server.worker_suffix = "B", None, BREAK_CACHES
     try:
         context = run.new_context(service_workers="allow")
-        page = run.open_app(context, server.url)
+        page = open_release(run, context, server.url)
         run.wait_until(CONTROLLED)
         page.close()
         booted = boots(run, context, server.url)
@@ -299,9 +308,9 @@ def deleted_cache_stays_deleted(run, server):
     """A lookup still in flight after the next release's activate must not make the cache it deleted again."""
     server.release, server.worker_release = "B", None
     context = run.new_context(service_workers="allow")
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     run.wait_until(CONTROLLED)
-    version = RELEASES["B"][0][:8]
+    version = RELEASES["B"][0]
     cache = f"quilt-planner-{version}"
     result = run.js(DELETE_THEN_FETCH, {"cache": cache, "url": f"js/app.js?v={version}"})
     run.check("offline: a stamped file fetched after its cache is deleted does not make the cache again",
@@ -313,12 +322,12 @@ def refuses_other_releases_page(run, server):
     files belong to another release. Once B is served, B installs and an offline tab runs B."""
     server.release, server.worker_release = "A", "B"
     context = run.new_context(service_workers="allow")
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     refused = run.js(INSTALL_OUTCOME)
     controlled_after_refusal = run.js(CONTROLLED)
     run.page.close()
     server.release, server.worker_release = "B", None
-    run.open_app(context, server.url)
+    open_release(run, context, server.url)
     installed = run.js(INSTALL_OUTCOME)
     run.wait_until(CONTROLLED)
     run.page.close()
@@ -331,10 +340,47 @@ def refuses_other_releases_page(run, server):
               controlled_after_refusal=controlled_after_refusal, installed=installed, booted=booted, seen=seen)
 
 
+def refuses_stale_script(run, server):
+    """One stale HTTP 200 must leave the working release available through a clean retry."""
+    server.release, server.worker_release = "A", None
+    context = run.new_context(service_workers="allow")
+    open_release(run, context, server.url)
+    run.wait_until(CONTROLLED)
+    server.release = "stale"
+    # Deliver the bad response last, so aborting the batch needn't cancel other requests.
+    path = "/js/shape-labels.js"
+    server.path_delays = {path: 250}
+    try:
+        refused = run.js(INSTALL_OUTCOME, True)
+    finally:
+        server.path_delays = {}
+    caches = run.js("() => caches.keys()")
+    context.set_offline(True)
+    open_release(run, context, server.url)
+    seen = releases_seen(run)
+    answers = served(server, path)
+    run.check("offline: a stale module with HTTP 200 rejects the update and keeps A working offline",
+              f"stale 200 {path}?v={RELEASES['B'][0]}" in answers and refused == "redundant"
+              and caches == ["quilt-planner-" + RELEASES["A"][0]] and seen == {"page": "A", "script": "A"},
+              refused=refused, answers=answers, caches=caches, seen=seen)
+    context.set_offline(False)
+    server.release = "B"
+    installed = run.js(INSTALL_OUTCOME, True)
+    context.set_offline(True)
+    open_release(run, context, server.url)
+    seen = releases_seen(run)
+    run.check("offline: a clean retry installs B and reopens offline",
+              installed == "activated" and seen == {"page": "B", "script": "B"}, installed=installed, seen=seen)
+
+
 def run(run):
     with tempfile.TemporaryDirectory() as tmp:
         releases = {name: stamp_release(run.app_dir, pathlib.Path(tmp) / name, name) for name in RELEASES}
         releases["dev"] = unstamped_copy(run.app_dir, pathlib.Path(tmp) / "dev")
+        # Replace just one asset after stamping. The page-only case already
+        # uses identical scripts and styles in both builds.
+        releases["stale"] = shutil.copytree(releases["B"], pathlib.Path(tmp) / "stale")
+        (releases["stale"] / "js" / "shape-labels.js").write_text("export const obsolete = true;")
         with pages_server.serve(releases) as server:
             print(f"server log: {server.log_path}")
             context = run.new_context(service_workers="allow")
@@ -349,3 +395,4 @@ def run(run):
             unreadable_cache_online(run, server)
             deleted_cache_stays_deleted(run, server)
             refuses_other_releases_page(run, server)
+            refuses_stale_script(run, server)

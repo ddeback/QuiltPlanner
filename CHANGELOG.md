@@ -7,7 +7,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+**Before updating**, download unsaved work in older tabs and close them. The browser upgrades the project database in place. Older tabs can still download a quilt file but can no longer autosave after the upgrade. The .quilt file format stays at version 2.
+
 ### Added
+
+- Place and swap linked blocks, fill cells and arrange a checkerboard. Draft squares, half-square triangles and hourglasses, then save a variation or update the linked copies.
+- Find a finished size by adjusting sashing, border widths or block counts. Preview fabric changes before applying a layout.
+- Place a larger feature block across several grid cells and sew the quilt in sections. A framed block inside a second frame now gives the verified strip sequence from the inside out.
+- Build pieced borders and follow their repeat diagrams in the assembly guide.
 
 - Jump to shopping, cutting and assembly on phones. The cutting counter stays visible while scrolling.
 - Follow row diagrams in the guide and on paper. Tumbling Cubes includes a larger block diagram for matching the diagonals.
@@ -26,11 +35,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- The app uses native JavaScript modules. The editor, printed guide and shopping list share the production calculation. The [system map](ARCHITECTURE.md#system-map) groups modules by quilting task.
+- The offline installer verifies every script and stylesheet before replacing the working release.
 - Grouped browser tests by task and shared the setup for repeated cases. The sample production suite cross-checks cuts, strips, purchases, assembly and finishing across sizes and seams.
 - Retired the all-square pixel interpretation from the block library and example downloads. Saved quilts remain editable. The traditional diamond sample and the half-square triangle example remain available.
 
 ### Fixed
 
+- A stale tab can no longer overwrite a newer autosave. A blocked upgrade holds writes until reload, and a stale removal confirmation cannot delete a different saved block.
+- Changing a draft to match another design preserves the two independent sets of linked copies.
+- Section joins and centre measurements use the same sewn dimensions as the cutting list. The size finder rejects layouts that would sew to a different size.
 - Show exact strip repetitions and partial last strips. Reserve shared ends by cutting label and give each subcut once.
 - Limit Clear ticks to the current cutting rows and allow Undo clear while the guide stays open, until the next tick change.
 - Separate top, backing and binding allowances. Show the binding cuts before adding the squaring allowance.
@@ -485,7 +499,8 @@ The first numbered version.
 
 - Opening a `.quilt` file can no longer run script.
 
-[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.8...HEAD
+[Unreleased]: https://github.com/ddeback/QuiltPlanner/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.8...v0.8.0
 [0.7.8]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/ddeback/QuiltPlanner/compare/v0.7.5...v0.7.6

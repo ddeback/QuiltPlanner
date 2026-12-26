@@ -6,6 +6,7 @@
  * everything tries the network first, and each answer becomes the offline copy. */
 const CACHE = 'quilt-planner-dev'; // the deploy workflow stamps the release here
 const CACHE_PREFIX = 'quilt-planner-';
+const INTEGRITY = null; // Filled by scripts/stamp-release.mjs for Pages.
 // The deploy writes the same release into the cache name and into every '?v=' stamp in index.html.
 const RELEASE = CACHE.slice(CACHE_PREFIX.length);
 // A network answer slower than this gives way to the cached copy, when there is one.
@@ -105,21 +106,34 @@ const CORE = [
   'icons/apple-touch-icon.png',
 ];
 
-self.addEventListener('install', (e) => {
-  // 'reload' skips the browser's HTTP cache, which GitHub Pages lets keep files for 10 minutes:
-  // a new release must not cache the previous release's files.
-  // A cached response supplies import.meta.url. Fetch each module under the
-  // same stamped URL the page imports, including transitive dependencies.
-  const fresh = CORE.map((url) => new Request(
-    /\.(js|css)$/.test(url) ? `${url}?v=${RELEASE}` : url, { cache: 'reload' }
-  ));
-  e.waitUntil(
-    caches
-      .open(CACHE)
-      .then((c) => c.addAll(fresh).then(() => refuseAnotherReleasesPage(c)))
-      .then(() => self.skipWaiting())
-  );
-});
+// The cached response supplies import.meta.url. Keep the same URL as the
+// page and check every script and stylesheet against this worker's build.
+// A stale HTTP 200 fails the entire addAll, leaving the old worker active.
+function installRequest(url) {
+  const options = { cache: 'reload' };
+  if (!/\.(js|css)$/.test(url)) return new Request(url, options);
+  if (RELEASE !== 'dev') {
+    if (!INTEGRITY?.[url]) throw new Error('Missing release integrity for ' + url);
+    options.integrity = INTEGRITY[url];
+  }
+  return new Request(`${url}?v=${RELEASE}`, options);
+}
+
+async function install() {
+  const fresh = CORE.map(installRequest);
+  const existing = await caches.has(CACHE);
+  const cache = await caches.open(CACHE);
+  try {
+    await cache.addAll(fresh);
+    await refuseAnotherReleasesPage(cache);
+  } catch (error) {
+    if (!existing) await caches.delete(CACHE);
+    throw error;
+  }
+  await self.skipWaiting();
+}
+
+self.addEventListener('install', (e) => e.waitUntil(install()));
 
 // A deploy still spreading can hand a new worker the previous release's page. Installed, that page
 // would be every offline load, and this worker refuses its '?v=' files. So the install fails instead,
@@ -130,9 +144,7 @@ function refuseAnotherReleasesPage(cache) {
   const pages = ['./', 'index.html'].map((url) => cache.match(url).then((res) => res.text()));
   return Promise.all(pages).then((texts) => {
     if (texts.every(isThisReleasesPage)) return undefined;
-    return caches.delete(CACHE).then(() => {
-      throw new Error(`the page cached for ${RELEASE} is another release's`);
-    });
+    throw new Error(`the page cached for ${RELEASE} is another release's`);
   });
 }
 

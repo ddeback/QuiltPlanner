@@ -109,9 +109,9 @@ function rowsHtml(grid, diagrams) {
 function mapHtml({ width, height }, parts) {
   const colors = ['#d6e6e2', '#f2dfbd', '#cddaed', '#ead3cb', '#e4dced'];
   return html`<svg class="as-section-map" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">
-      ${parts.map((p, i) => html`<rect x="${p.left}" y="${p.top}" width="${p.width}" height="${p.height}" fill="${colors[i]}"/>
+      ${parts.map(({ drawing: p, letter }, i) => html`<rect x="${p.left}" y="${p.top}" width="${p.width}" height="${p.height}" fill="${colors[i]}"/>
         <text x="${p.left + p.width / 2}" y="${p.top + p.height / 2}"
-          font-size="${Math.min(p.width / 2, p.height / 2, Math.max(width, height) / 9)}">${p.letter}</text>`)}
+          font-size="${Math.min(p.width / 2, p.height / 2, Math.max(width, height) / 9)}">${letter}</text>`)}
     </svg>`;
 }
 
@@ -119,21 +119,26 @@ function frameHtml(frame) {
   const frameStep = (pair, edges) => pair && html`<p>Sew the ${edges} frame strips
       (${pair.names[0] === pair.names[1] ? pair.names[0] : pair.names.join(' and ')}, ${unfinished(pair.strip)} each).
       Check for ${unfinished(pair.after)} unfinished.</p>`;
-  return html`<p>Piece the inner block to ${unfinished(frame.core)} unfinished.</p>
-      ${frameStep(frame.sides, 'left and right')}${frameStep(frame.ends, 'top and bottom')}`;
+  const layers = [...(frame.inner || []), frame];
+  return html`<p>Piece the inner block to ${unfinished(layers[0].core)} unfinished.</p>
+      ${layers.map((layer) => {
+        const sides = frameStep(layer.sides, 'left and right'), ends = frameStep(layer.ends, 'top and bottom');
+        return layer.endsFirst ? [ends, sides] : [sides, ends];
+      })}`;
 }
 
 function sectionHtml(state, sections, draw) {
   const { centre, borders } = state.layout;
   const { parts, joins, frame, block, strips, cornerstones } = sections;
   function article(part) {
-    const x = layoutApi.toQuilt(borders, part.left), y = layoutApi.toQuilt(borders, part.top, 'y');
+    const { left, top, width, height } = part.drawing;
+    const x = layoutApi.toQuilt(borders, left), y = layoutApi.toQuilt(borders, top, 'y');
     const units = part.rows.flatMap((row) => row.items.map((item) => item.ids));
     const feature = part.position === 'feature';
     return html`<article class="as-section">
         <h3>Section ${part.letter} · ${feature ? rowText(part.rows[0].items) : part.position} · ${unfinished(part)} unfinished</h3>
-        <div class="as-section-work" style="--section-ratio:${part.width / part.height}">
-          ${draw(x, y, part.width, part.height, units)}
+        <div class="as-section-work" style="--section-ratio:${width / height}">
+          ${draw(x, y, width, height, units)}
           <div>${feature && frame && frameHtml(frame)}
           ${!feature && part.rows.map((row, i) => html`<p><strong>Row ${i + 1}</strong> · ${rowText(row.items)}.
             Check for ${unfinished(row.size)}.
@@ -256,7 +261,7 @@ function planHtml(state, guide, picture = '') {
       <h2>ASSEMBLY PLAN</h2>
       <p>For one quilt top with ${F(seam)} seams. Unfinished sizes include the seam allowance on each outer edge.</p>
       ${sizing && html`<p class="as-note"><strong>Check the size before cutting.</strong> ${sizing.text}
-        ${guide?.asCut ? 'The checkpoints below use the listed cuts.' :
+        ${plan.asCut ? 'The checkpoints below use the listed cuts.' :
         'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
       ${(grid || sections) && draftAssembly.html(state, guide, seam)}
       ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">

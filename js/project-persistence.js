@@ -5,7 +5,9 @@ import { recordChecks } from './record-checks.js';
 function create(storeOptions, snapshot, onStatus) {
   const { uid } = recordChecks;
   const DB_NAME = storeOptions.dbName || 'quilt-designer';
-  const DB_VERSION = 2;
+  // Versions 1 and 2 wrote without checking a revision. Keep the stores and
+  // records intact, but make those tabs' next open fail with VersionError.
+  const DB_VERSION = 3;
   class StorageUnavailable extends Error {}
   class SaveConflict extends Error {}
   const errorText = (err) => (err && err.message) || String(err);
@@ -28,10 +30,11 @@ function create(storeOptions, snapshot, onStatus) {
           if (!d.objectStoreNames.contains('fabrics')) d.createObjectStore('fabrics', { keyPath: 'id' });
         };
         req.onblocked = () => {
-          // Let startup report unavailable storage even if an older tab
-          // keeps the upgrade blocked. Release a late connection.
+          // Startup continues in memory. If the other tab closes later,
+          // leave its database alone until the user retries the upgrade.
+          req.onupgradeneeded = () => req.transaction.abort();
           req.onsuccess = () => req.result.close();
-          reject(new Error('Close other Quilt Designer tabs and reload to finish updating browser storage.'));
+          reject(new DOMException('Close other Quilt Designer tabs and reload to finish updating browser storage.', 'BlockedError'));
         };
         req.onsuccess = () => {
           const d = req.result;
@@ -128,28 +131,27 @@ function create(storeOptions, snapshot, onStatus) {
     if (changed) onStatus();
   }
 
-  function saveFailed(err) {
-    if (err instanceof SaveConflict) {
-      writesHeld = true;
-      setSaveStatus({ ok: false, reason: 'conflict', message: err.message });
-      return;
+  const needsReload = (reason) => reason === 'conflict' || reason === 'blocked';
+
+  function reportFailure(err, fallback) {
+    let reason = fallback;
+    if (err instanceof SaveConflict) reason = 'conflict';
+    if (err instanceof StorageUnavailable) {
+      reason = err.cause?.name === 'BlockedError' ? 'blocked' : 'unavailable';
     }
-    let reason = 'error';
-    if (err instanceof StorageUnavailable) reason = 'unavailable';
-    else if (err && err.name === 'QuotaExceededError') reason = 'quota';
+    if (needsReload(reason)) writesHeld = true;
     setSaveStatus({ ok: false, reason, message: errorText(err) });
   }
 
   function holdWrites(err) {
     writesHeld = true;
-    const reason = err instanceof StorageUnavailable ? 'unavailable' : 'unread';
-    setSaveStatus({ ok: false, reason, message: errorText(err) });
+    reportFailure(err, 'unread');
   }
 
   function resumeWrites() {
-    // New/Open can replace an unreadable quilt. Only reloading can accept
-    // another tab's newer version as the starting point for edits.
-    if (status.reason !== 'conflict') writesHeld = false;
+    // New/Open can replace an unreadable quilt. After a conflict or blocked
+    // upgrade, read the other tab's version before allowing any replacement.
+    if (!needsReload(status.reason)) writesHeld = false;
   }
 
   function write(storeNames, fn) {
@@ -170,7 +172,7 @@ function create(storeOptions, snapshot, onStatus) {
       },
       (err) => {
         if (storeNames.includes('fabrics')) rewriteLibrary = true;
-        saveFailed(err);
+        reportFailure(err, err?.name === 'QuotaExceededError' ? 'quota' : 'error');
         return false;
       }
     );

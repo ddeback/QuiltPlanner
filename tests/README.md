@@ -16,7 +16,10 @@ Use a named export and a relative import such as `import { layout } from './layo
 Register the module by purpose in [the manifest](../scripts/module-manifest.mjs). Run
 `node scripts/sync-modules.mjs` and commit the generated changes to `index.html`, `sw.js`
 and `tests/module-fixtures.js`. The classic browser test files get a test-only namespace.
-The UI runner adds the equivalent exports to its temporary copy. Production uses direct imports.
+The UI runner adds the equivalent exports only to its temporary interactive copy. The offline
+suite stages a second copy with the [Pages helper](../scripts/stamp-release.mjs) and checks
+real module URLs without injecting the test namespace. It tests a rejected update containing
+a stale script, recovery and offline startup. Running that suite requires Node on the path.
 
 Run `npm ci` then `npm run check:types` for the typed JavaScript measurements.
 Run `node scripts/check-module-dag.mjs` to catch missing imports, cycles and accidental
@@ -55,6 +58,6 @@ python3 tests/browser/run.py mixed_grid block_library --width 390
 
 The module suites are `geometry`, `design`, `cutting`, `editor`, and `storage`. Each test file appears once in `tests/index.html`. Put shared setup in the fixture scripts and use `test.each(name, rows, fn)` for repeated scenarios. Give each row its own `label` so all cases run and failures are identifiable. An unknown suite, empty case table, duplicate test name, or script load error fails the run.
 
-The Python UI runner serves the app from a subdirectory on loopback HTTP, as on GitHub Pages. It accepts `design`, `editor`, `cutting`, `interface`, `storage` and individual sections. Overlapping selections run once. Use `all` for automatic phone exclusions. This runner needs Git history for the older project format.
+The Python UI runner serves the app from a subdirectory on loopback HTTP, as on GitHub Pages. It accepts `design`, `editor`, `cutting`, `interface`, `storage` and individual sections. Overlapping selections run once. Use `all` for automatic phone exclusions. The storage tests need Git history for `3d425a1` (database version 1) and `70b398f` (version 2). Both upgrades must preserve saved work while preventing a stale tab from overwriting it.
 
 The existing unfiltered `node scripts/run-browser-tests.mjs tests/index.html` includes timing benchmarks. The legacy Python page driver in `tests/run.sh` is also available. For historical project comparisons see [the fixture guide](gate/README.md). The optional local release helper test still requires the maintainer’s release script.

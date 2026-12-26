@@ -288,7 +288,8 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
   is stored and whether the browser has promised to keep it.
 - **Working in two tabs** — If another tab saves first, autosave pauses in this tab to protect
   the newer quilt and its fabrics. Use *Save* to download your local changes before reloading.
-  Reload older tabs after updating the app so every tab can detect a conflict.
+  After the 0.8.0 storage upgrade, older versions cannot autosave. Download unsaved work
+  from those tabs before closing them. If the upgrade was blocked, reload the new tab to retry.
 - **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
   computer. Earlier Format 2 files open here. Older Format 2 apps can show the linked designs
   in a mixed grid as separate grids. Keep your original file when using an older app, since saving
@@ -330,10 +331,12 @@ for offline use. Local testing over HTTP exercises the same browser behavior.
   Run `node scripts/check-module-dag.mjs` to verify imports and check for dependency cycles.
 - Use `npm ci` and `npm run check:types` to check the measurement rules. TypeScript is a development tool.
 - Run `bash tests/check.sh static production modules` before editing a release. The
-  [review](REVIEW.md#architecture-review) lists the sample quilts and edge cases these checks cover.
+  [review](REVIEW.md#application-wide-verification) lists the sample quilts and edge cases these checks cover.
 
 <details>
 <summary><strong>Project layout</strong></summary>
+
+See the [system map](ARCHITECTURE.md#system-map) for dependencies and the [module directory](ARCHITECTURE.md#modules-by-domain-aspect) for source files grouped by quilting task.
 
 ```
 index.html                App shell and dialogs
@@ -343,81 +346,13 @@ css/styles.css            All styling
 icons/                    App icons
 samples/                  The sample quilts as .quilt files, and index.json: their order and card lines
 examples/                 Four library projects with cutting lists, layouts and sewing instructions
-js/markup.js              Escapes values written into HTML and SVG markup
-js/shape-labels.js        Human-readable names and dimension labels for built-in and custom shapes
-js/geometry.js            Matrices, shape generators, piece transforms, and 2D vector helpers
-js/samples.js             Sample prints
-js/record-checks.js       Pure project/shape/fabric/piece validators, repairs, and default libraries
-js/store.js               Active quilt, revision checks, publishing edits and notifications
-js/project-history.js     Snapshots, layout lock rules, undo and redo
-js/project-files.js       Format 2 files and browser records
-js/project-persistence.js IndexedDB transactions, pending writes and conflict protection
-js/fabric-assets.js       Image decoding and temporary browser URLs
-js/storage-status.js      Save-failure banner, asks the browser to keep data, storage use
-js/ui.js                  Shared UI primitives: notices, toasts, confirm dialogs, tooltips, swatches, and SW update status
-js/editor-stage.js        SVG canvas stage: viewport pan/zoom, value-view filter, pattern fill sync, and selection overlays
-js/editor.js              Quilt canvas controller: selection, pointer/touch gestures, snapping, clipboard, and transforms
-js/paste-preview.js       Cross-quilt placement dialog, proposed quilt outline and overlap warnings
-js/builder.js             New/edit shape dialog (basic shapes + point-to-point drawing)
-js/print-area.js          Shared print preparation, orientation and cleanup
-js/export.js              Canvas renderer, PNG/JPEG/PDF export and quilt picture printing
-js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
-js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
-js/measurements.js        Finished, unfinished, cut and trim dimensions in inches
-js/cut-measures.js        Outline lengths, angles and tolerances
-js/production-cuts.js     Shared cut, fit and stock calculations
-js/production.js          One production result for a quilt and its settings
-js/cut-triangles.js       Starting squares and yields for sewn triangle units
-js/cut-templates.js       Template outlines, seam lines and grain
-js/cut-recipes.js         Shape and directional print recipes
-js/cut-plan.js            Cutting plan: cut sizes, strip counts and the cutting settings
-js/edge-fit.js            Unfinished edge lengths for the resize preview and cutting guide
-js/block-math.js          Pure block-grid geometry, cell/setting math, and block transform helpers
-js/edit-core.js           Shared layout, block, border, resize, and piece-edit domain helpers
-js/patch-library.js       Copied shapes, fabrics and block definitions, plus shared solid-colour lookup
-js/block-library.js       Detached blocks from a selection, sample or .quilt file
-js/block-layouts.js       Mixed sampler and suggested placement inside the quilt borders
-js/mixed-grids.js         Grid defaults, joins, referenced definitions and Format 2 member grids
-js/grid-edits.js          Place, swap, fill and replace linked cells
-js/block-draft.js         Decode units, preserve local patch IDs and prepare library entries
-js/block-studio.js        Draft controls, preview, undo and save actions
-js/square-cubes.js        Whole-square and half-square triangle repeats and example quilts
-js/saved-blocks.js        Browser storage for My blocks, independent of quilt autosave
-js/block-picker.js        Block library previews, cutting lists, downloads and placement
-js/blocks.js              Linked blocks: definitions, Repeat, Change blocks and Unlink
-js/layout.js              The quilt stored as a tree: its size, piece ids and drawing order, and the view every reader draws from
-js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from
-js/layout-checks.js       Opening a saved tree: what refuses it, and the repairs that make the rest whole
+js/                       Application modules grouped by quilting task in the architecture guide
 scripts/upgrade-v1-quilt.mjs  Standalone offline CLI/library converter from legacy Format 1 .quilt files to Format 2
 scripts/module-manifest.mjs   Module groups for tests and architecture checks
+scripts/stamp-release.mjs     Stamp the staged site and record script and stylesheet integrity
 scripts/sync-modules.mjs      Generate the release import map, test exports and offline file list
 scripts/sync-samples.mjs      Validate sample projects and generate the offline picker data
 scripts/check-module-dag.mjs  Link native modules and check for cycles and forbidden dependencies
-js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
-js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
-js/cutting-svg.js         Cutting guide SVG builders: shape outlines, scaled strip diagrams, and sharing bands
-js/guide-materials.js     Material requirements, stock, purchases and finishing quantities
-js/sewing-instructions.js Printable sewing steps and shared terms
-js/guide-fields.js        Shared labels, placed outlines and strip band measurements
-js/template-plan.js       Grain arrows, printability, template outlines and page packing
-js/cutting-templates.js   Printable full-size template markup and calibration square
-js/assembly-views.js      Assembly instructions and diagrams
-js/allocation-views.js    Allocation tables and subcut instructions
-js/assembly-plan.js       Block orientation, row sequence and unfinished measurements through each border
-js/cut-allocation.js      Map each fabric's combined cuts to the patches that use them
-js/cutting-views.js       Cutting guide HTML/text views: supplies, fabric tables, sew-first rows, and finishing sections
-js/cutting-page.js        Public guide controls, progress, stock inputs and rendering
-js/cutting-charts.js      Printable reference tables using the guide's cuts and block layout measurements
-js/cutting-guide.js       Cutting guide: the dialog, its settings boxes, the quilt picture and printing
-js/borders.js             Borders and sashing: works out the changes that add, change, remove or unlink a border or sashing
-js/resize-design.js       Resize: works out the change to a new quilt width, and previews the sizes it makes
-js/quilt-edits.js         Works out and applies changes to pieces (fabric, print placement), shapes and canvas size
-js/quilt-tools.js         Whole-quilt dialogs (border, sashing, resize, Repeat) and the Change dialogs that reopen them: read the typed sizes and hand over the change
-js/sample-quilt-files.js  The sample quilts' data, made from samples/ (do not edit)
-js/sample-quilts.js       Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture
-js/sample-picker.js       Sample quilt picker: the dialog, its cards, laying the chosen sample
-js/inspector.js           Side-panel inspector: quilt settings, whole-quilt Change list, piece fields, and print placement
-js/app.js                 UI wiring: libraries, dialogs, toolbar, keyboard shortcuts, and boot
 ```
 
 The picker uses `js/sample-quilt-files.js` so the built-in quilts are available offline.
@@ -431,7 +366,8 @@ with `--check` before collecting the application.
 
 Serve `index.html`, `manifest.webmanifest`, `sw.js`, `css/`, `js/` and `icons/` over HTTPS.
 The host must serve `.js` files with a JavaScript MIME type. The Pages workflow gives all
-imports from one deployment the same version stamp. When Chrome reports an update, allow
+imports from one deployment the same commit stamp. The offline installer verifies each script
+and stylesheet against the build before switching releases. When Chrome reports an update, allow
 pending saves to finish and reload the app while online.
 
 The Quilt panel ends with a version line. On the GitHub Pages site it gives the version number and

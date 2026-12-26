@@ -22,7 +22,9 @@ PY
 # make_workspace NAME: a checkout like the runner's, with the app collected into _site.
 make_workspace() {
   local w="$tmp/$1"
-  mkdir -p "$w/_site"
+  mkdir -p "$w/_site" "$w/scripts"
+  cp "$root/scripts/stamp-release.mjs" "$w/scripts/"
+  cp -R "$root/js" "$root/css" "$w/_site/"
   cp "$root/index.html" "$root/sw.js" "$w/_site/"
   echo 2.3.4 >"$w/VERSION"
   printf '# Changelog\n\n## [Unreleased]\n\n## [2.3.4] - 2026-12-07\n' >"$w/CHANGELOG.md"
@@ -59,6 +61,16 @@ check "the offline cache is named for the release" count "'quilt-planner-abc1234
 # closing quote makes it an exact match: a longer stamp such as the whole sha must fail.
 check "every file link carries the cache name's release" \
   count '?v=abc1234f"' "$w/_site/index.html" "$(grep -oF -- '?v=dev"' "$root/index.html" | wc -l)"
+
+check "the worker verifies every script and stylesheet against the deployed bytes" python3 - "$w/_site" <<'PYTHON'
+import base64, hashlib, json, pathlib, sys
+site = pathlib.Path(sys.argv[1])
+worker = (site / 'sw.js').read_text()
+hashes, _ = json.JSONDecoder().raw_decode(worker.split('const INTEGRITY = ')[1])
+files = [*site.glob('js/*.js'), *site.glob('css/*.css')]
+assert hashes == {p.relative_to(site).as_posix(): 'sha384-' + base64.b64encode(
+    hashlib.sha384(p.read_bytes()).digest()).decode() for p in files}
+PYTHON
 
 refused() { ! run_stamp "$w"; }
 

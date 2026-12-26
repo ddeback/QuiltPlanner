@@ -35,14 +35,14 @@ function open() {
   const { set, view } = layoutDialog.open('Find a finished size', controls, 'Apply size');
   const fit = $('fit'), sash = $('sash'), border = $('border');
   const compare = layoutDialog.compare(state);
-  let choices;
+  let choices, message;
   function show() {
     const p = choices[fit.selectedIndex];
     sash.parentElement.hidden = !p?.gap || !!grid.sashing;
     border.parentElement.hidden = !p?.width || !!outer;
     $('summary').textContent = '';
     view.replaceChildren();
-    if (!p) return set(null, 'No exact fit. Try a different size or allow rows and columns to change.', true);
+    if (!p) return set(null, message || 'No exact fit. Try a different size or allow rows and columns to change.', true);
     const change = targetSize.change(state, p, {
       borderFabricId: outer ? undefined : border.value || null, sashFabricId: grid.sashing ? undefined : sash.value || null,
     }, store.uid);
@@ -61,7 +61,9 @@ function open() {
   }
   function refresh() {
     const read = (name) => quiltTools.parseInches($(name).value);
-    choices = targetSize.options(state, { width: read('width'), height: read('height'), keepBlocks: $('keep').checked });
+    ({ choices, message } = targetSize.find(state, {
+      width: read('width'), height: read('height'), keepBlocks: $('keep').checked,
+    }));
     fit.innerHTML = html`${choices.map((p, i) => html`<option value="${i}">${description(p)}</option>`)}`;
     fit.disabled = !choices.length;
     show();

@@ -236,12 +236,12 @@ class Run:
         self.record["console"].append(line)
         print(f"CONSOLE {line}")
 
-    def open_app(self, context=None, url=None):
+    def open_app(self, context=None, url=None, *, ready=BOOTED):
         """Opens the app (default: the locally served copy in the run's context) in a new page, waits for it to boot,
         and makes it the page the other methods use. Returns the page."""
         self.page = (context or self.context).new_page()
         self.page.goto(url or self.app_url)
-        self.page.wait_for_function(BOOTED)
+        self.page.wait_for_function(ready)
         return self.page
 
     def save_and_reopen(self):

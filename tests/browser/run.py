@@ -65,15 +65,11 @@ def copy_app(source, into):
     for name in SHIPPED:
         src = source / name
         (shutil.copytree if src.is_dir() else shutil.copy2)(src, into / name)
-    # Historical --app builds already expose Q. For modules, give the browser
-    # checks the same objects the app uses, only in this temporary copy.
-    if '<script type="module"' in (into / "index.html").read_text(encoding="utf-8"):
-        expose_test_modules(into / "js" / "app.js")
     return into
 
 
 def expose_test_modules(app):
-    """Inline the test exports so offline checks need no extra file in the worker's cache."""
+    """Expose the app objects only in the interactive test copy."""
     imports, fields = [], []
     for i, module in enumerate(sorted(app.parent.glob("*.js"))):
         if module == app:
@@ -163,9 +159,14 @@ def main():
     # Serve a subdirectory like GitHub Pages. The storage upgrade test can
     # open the old release on this origin without sharing a browser profile.
     with tempfile.TemporaryDirectory() as tmp, pages_server.serve({"current": tmp}) as server:
-        app_dir = pathlib.Path(tmp) / "app"
+        # Keep an untouched site for upgrade and offline checks. Only the
+        # interactive test copy needs the shared test namespace.
+        app_dir = pathlib.Path(tmp) / "shipped"
         app_dir.mkdir()
         copy_app(args.app.resolve(), app_dir)
+        interactive = shutil.copytree(app_dir, pathlib.Path(tmp) / "app")
+        if '<script type="module"' in (interactive / "index.html").read_text(encoding="utf-8"):
+            expose_test_modules(interactive / "js" / "app.js")
         app_url = server.url + "app/index.html"
         if jobs <= 1 or len(names) <= 1:
             with sync_playwright() as p:

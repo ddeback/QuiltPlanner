@@ -125,8 +125,9 @@ function fromFile(text) {
   });
 }
 
-// Turn the first Irish Chain diamond upright before selecting the block.
-// Undo the sample's four-decimal rounding on its 2-inch patch grid.
+// Only the on-point sample needs this transform. Turn the first Irish Chain
+// diamond upright and undo file rounding on its 2-inch patch grid here,
+// keeping imported blocks and ordinary placements at their stored precision.
 function upright(piece, side) {
   const half = side / Math.SQRT2;
   const [x, y] = geo.rotateAround([piece.x, piece.y], [half, half], -45);
@@ -145,5 +146,18 @@ function samples(data) {
   });
 }
 
+// A repeated example uses one editable grid. Its layout and sewing settings
+// come from the sample, independent of the currently open quilt.
+function repeatExample(entry) {
+  const state = stateOf(entry), { grid, sewing } = entry.example;
+  let serial = 0;
+  const change = blocks.changeBlocks(state, state.layout.centre.grids[0].id,
+    grid, (prefix) => prefix + '_demo_' + (++serial));
+  if (!change.ok) throw new Error(change.message);
+  const { width, height, pieces, shapes } = layout.view(change.tree, state.shapes);
+  const quilt = { ...state.quilt, width, height, sewing: { ...sewing } };
+  return { ...state, ...change.tree, quilt, pieces, shapes };
+}
+
 const toFile = (entry) => store.exportProjectFile(stateOf(entry));
-export const blockLibrary = { samples, fromFile, fromSelection, stateOf, toFile };
+export const blockLibrary = { samples, fromFile, fromSelection, stateOf, toFile, repeatExample };

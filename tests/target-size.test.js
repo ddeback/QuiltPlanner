@@ -102,6 +102,30 @@
     assert.deepEqual(size(apply(state, fit)), [24.75, 24.75]);
   });
 
+  test('target size: removing the last border must still give the requested sewn size', () => {
+    const block = Q.blockDraft.entry({
+      name: 'Grid', size: 12, across: 2,
+      cells: Array.from({ length: 4 }, (_, i) => ({ type: 'square', rotation: 0, primary: i % 2 ? 'a' : 'b' })),
+      fabrics: [{ id: 'a', kind: 'color', name: 'Ink', color: '#123456' },
+                { id: 'b', kind: 'color', name: 'Rose', color: '#ff0000' }]
+    });
+    const single = Q.blockLibrary.stateOf(block);
+    const four = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 2, down: 2 }, uid));
+    const resized = preview(four, Q.resizeDesign.resize(four, 24.25));
+    const framed = preview(resized, Q.borders.addBorder(resized, { width: 2, fabricId: resized.fabrics[0].id }, uid));
+    const spec = { across: 2, down: 2, gap: 0, width: 0, targetWidth: 24.25, targetHeight: 24.25 };
+    for (const seamAllowance of [0.125, 0.25, 0.375, 0.5]) {
+      const s = { ...framed, quilt: { ...framed.quilt, seamAllowance } };
+      const { choices, message } = Q.targetSize.find(s, { width: 24.25, height: 24.25 });
+      assert.deepEqual(choices, []);
+      assert.ok(message.includes('24½″ × 24½″'));
+      const edit = change(s, spec, {}, uid);
+      assert.ok(!edit.ok && edit.message === message);
+      const fit = options(s, { width: 26.25, height: 26.25 }).find((p) => p.width === 1 && !p.gap);
+      assert.deepEqual(size(apply(s, fit)), [26.25, 26.25]);
+    }
+  });
+
   test('target size: one undo restores the original grid, border, sashing and drawing order', async () => {
     const { state } = Q.store;
     Q.store.importProjectFile(exportProjectFile(sampler()));

@@ -48,15 +48,31 @@ async function run(mode, action) {
 }
 
 const list = () => run('readonly', (blocks) => blocks.getAll());
-// Different blocks may have the same name. Only the generated key identifies a saved copy.
+// Different blocks may have the same name.
 async function add(name, text) {
   if (typeof name !== 'string' || !name.trim()) throw new Error('Give the block a name before saving it.');
   if (typeof text !== 'string' || !text.trim()) throw new Error('The block file is empty.');
   return run('readwrite', (blocks) => blocks.add({ name, text }));
 }
-async function remove(id) {
-  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Select a saved block to remove.');
-  await run('readwrite', (blocks) => blocks.delete(id));
+
+// Recreating the database can give a different block the same key. Compare
+// the snapshot shown to the user and delete it in one write transaction.
+async function remove(row) {
+  const { id, name, text } = row || {};
+  if (!Number.isSafeInteger(id) || id < 1 || typeof name !== 'string' || typeof text !== 'string')
+    throw new Error('Select a saved block to remove.');
+  let removed = false;
+  await run('readwrite', (blocks) => {
+    const request = blocks.get(id);
+    request.onsuccess = () => {
+      const current = request.result;
+      if (current?.id !== id || current.name !== name || current.text !== text) return;
+      blocks.delete(id);
+      removed = true;
+    };
+    return request;
+  });
+  return removed;
 }
 
 export const savedBlocks = { list, add, remove };

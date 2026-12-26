@@ -106,8 +106,7 @@ function note(entry, preview, guide) {
         <p>Check each block at ${F(grid.block.unfinishedWidth)} unfinished. Sew the blocks and rows together with ${F(seam)} seams for a ${F(centre.unfinishedWidth)} unfinished top.</p>
       </details>`;
   }
-  if (entry.slug === 'tumbling-hst') return 'Use plain squares and half-square triangles. Choose Sew first → Two at a time for the method in the 36″ example. Keep all blocks facing the same way.';
-  return '';
+  return entry.example?.note || '';
 }
 
 function show(entry, focus = false) {
@@ -128,10 +127,10 @@ function show(entry, focus = false) {
   $('bl-name-field').hidden = !draft;
   $('bl-save').hidden = saved || Boolean(entry.rows);
   $('bl-remove').hidden = !saved;
-  const cube = entry.slug === 'tumbling-hst';
-  $('bl-example').hidden = !cube;
+  $('bl-example').hidden = !entry.example;
+  $('bl-example').textContent = entry.example?.label || '';
   $('bl-framed').hidden = !entry.rows;
-  $('bl-download').textContent = cube ? 'Download ' + F(entry.width) + ' block' : 'Download .quilt';
+  $('bl-download').textContent = entry.example ? 'Download ' + F(entry.width) + ' block' : 'Download .quilt';
   detail.hidden = false;
   dialog.classList.toggle('bl-show-detail', focus || draft);
   detail.scrollTop = 0;
@@ -176,20 +175,21 @@ async function savedEntries() {
   for (const row of rows.reverse()) {
     try {
       const [entry] = blockLibrary.fromFile(row.text);
-      entries.push({ ...entry, id: row.id });
+      entries.push({ ...entry, id: row.id, savedRow: row });
     } catch { failed.push(row.name); }
   }
   return { entries, failed };
 }
 
-async function saved(focusId) {
+async function saved(focusId, notice = '') {
   const request = ++generation;
   const { entries, failed } = await savedEntries();
   if (request !== generation) return;
   browse('saved', entries, entries.length ? 'Saved in this browser. Download a .quilt file to keep a backup.' :
     'Select the pieces of a block on the quilt and choose Save as block. You can also save a sample or import from a .quilt file.',
   Math.max(0, entries.findIndex((e) => e.id === focusId)));
-  if (failed.length) status('Could not read saved blocks: ' + failed.join(', '), true);
+  const warning = failed.length ? 'Could not read saved blocks: ' + failed.join(', ') : '';
+  if (notice || warning) status([notice, warning].filter(Boolean).join(' '), true);
 }
 
 async function importFile() {
@@ -223,12 +223,14 @@ async function save() {
 }
 
 async function remove() {
-  const { id, name } = selected;
-  if (await ui.confirm('Remove “' + name + '” from My blocks? Blocks already in quilts will stay there.', 'Remove', true)) {
-    const request = ++generation;
-    await savedBlocks.remove(id);
-    if (request === generation) await saved();
-  }
+  const entry = selected, shown = generation;
+  if (!entry?.savedRow) return;
+  if (!await ui.confirm('Remove “' + entry.name + '” from My blocks? Blocks already in quilts will stay there.', 'Remove', true)) return;
+  if (!dialog.open || shown !== generation || selected !== entry) return;
+  const request = ++generation;
+  const removed = await savedBlocks.remove(entry.savedRow);
+  if (request === generation) await saved(undefined, removed ? '' :
+    'My blocks changed. Nothing was removed. The list has been refreshed.');
 }
 
 function place() {
@@ -287,8 +289,9 @@ function init(options) {
     download({ name: state.name, text: store.exportProjectFile(state) });
   });
   action('bl-example', () => {
-    const state = squareCubes.example(selected);
-    download({ name: state.name + ' 36in', text: store.exportProjectFile(state) });
+    if (!selected?.example) return;
+    const state = blockLibrary.repeatExample(selected);
+    download({ name: selected.example.title, text: store.exportProjectFile(state) });
   });
   dialog.addEventListener('close', () => {
     if (dialog.open) return;

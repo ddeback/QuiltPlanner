@@ -658,11 +658,11 @@ RENAME_AND_SAVE = """async (name) => {
 QUILT = """() => ({ name: Q.store.state.name, fabrics: Q.store.state.fabrics.map((f) => f.id),
   banner: document.querySelector('.save-banner').hidden ? '' : document.querySelector('.save-banner').textContent })"""
 
-# What a later release would do from another tab: open the database at version 3. Resolves with the request's events,
+# What a later release would do from another tab: open the database at version 4. Resolves with the request's events,
 # or notes that it was still waiting after 3 s (blocked by a connection that stayed open).
-OPEN_VERSION_3 = """() => new Promise((done) => {
+OPEN_VERSION_4 = """() => new Promise((done) => {
   const events = [];
-  const req = indexedDB.open('quilt-designer', 3);
+  const req = indexedDB.open('quilt-designer', 4);
   req.onblocked = () => events.push('blocked');
   req.onsuccess = () => { events.push('success'); req.result.close(); done(events); };
   req.onerror = () => { events.push('error ' + req.error); done(events); };
@@ -689,19 +689,25 @@ def cleared_site_data(run):
 
 
 def upgrade_from_another_tab(run):
-    # Last, in its own context: once the database is at version 3, the app's own version-2 open fails there.
+    # Last, in its own context. The app's version-3 open will fail here after the upgrade.
     context = run.new_context()
     run.open_app(context)
     run.js(RENAME_AND_SAVE, "Open in the old tab")
     other = context.new_page()
     other.goto(urljoin(run.app_url, "manifest.webmanifest"))
-    events = other.evaluate(OPEN_VERSION_3)
-    run.check("storage_reconnect: another tab's version-3 open is not blocked by the app", events == ["success"],
+    events = other.evaluate(OPEN_VERSION_4)
+    run.check("storage_reconnect: another tab's version-4 open is not blocked by the app", events == ["success"],
               events=events)
+    if events == ["success"]:
+        failed = run.js(RENAME_AND_SAVE, "Changed after upgrade")
+        record = other.evaluate(READ_RECORD)
+        run.check("storage_reconnect: the version-3 tab cannot save over a later database",
+                  failed.get("reason") == "unavailable" and record["name"] == "Open in the old tab",
+                  failed=failed, record=record)
 
 
-# The release before file format 2, whose tab can still be open when this version upgrades the database.
-OLD_RELEASE = "3d425a1"
+FORMAT_ONE_RELEASE = "3d425a1"  # v0.7.1, database version 1
+PRE_REVISION_RELEASE = "70b398f"  # v0.7.8, database version 2
 REPO = Path(__file__).resolve().parents[3]
 
 # The saved record's version and name, read past the store at whatever version the database is.
@@ -715,22 +721,21 @@ READ_RECORD = """() => new Promise((done, fail) => {
 })"""
 
 
-def old_release_copy(run):
-    """The shipped files of OLD_RELEASE, unpacked from git into a new temp folder. Returns its index.html's URL."""
-    archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", OLD_RELEASE],
+def old_release_copy(run, release):
+    """Serve a historical release on the app's origin so the two tabs share browser storage."""
+    archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", release],
                              check=True, capture_output=True).stdout
-    folder = run.app_dir.parent / "old"
+    folder = run.app_dir.parent / f"old-{release}"
     folder.mkdir()
     with tarfile.open(fileobj=BytesIO(archive)) as tar:
         tar.extractall(folder, filter="data")
-    return urljoin(run.app_url, "../old/index.html")
+    return urljoin(run.app_url, f"../{folder.name}/index.html")
 
 
 def old_tab_left_open(run):
-    """A v0.7.1 tab saves a Format 1 record; this version opens the database at version 2, holds writes so it never
-    overwrites the Format 1 record, and the old tab's next save fails cleanly on the upgraded database version."""
+    """Upgrading the database from 1 to 3 keeps a v0.7.1 record unread until the user confirms its replacement."""
     context = run.new_context()
-    old = run.open_app(context, old_release_copy(run))
+    old = run.open_app(context, old_release_copy(run, FORMAT_ONE_RELEASE))
     saved_old = old.evaluate(RENAME_AND_SAVE, "Saved by v0.7.1")
     before = old.evaluate(READ_RECORD)
     new = run.open_app(context)
@@ -772,7 +777,70 @@ def old_tab_left_open(run):
               after_confirm_status=after_confirm_status, after_confirm_record=after_confirm_record)
 
 
-# Hold the first connection to an existing version-2 database until the test
+IMPORT_AND_SAVE = """async (text) => {
+  Q.store.importProjectFile(text);
+  return Q.store.saveNow();
+}"""
+
+# Read both stores in the same transaction so a stale palette write is visible even if the quilt name is correct.
+READ_AUTOSAVE = "async () => {" + OPEN_DATABASE + """
+  const db = await openDatabase(), t = db.transaction(['kv', 'fabrics'], 'readonly');
+  const kv = t.objectStore('kv'), project = kv.get('project'), revision = kv.get('revision');
+  const fabrics = t.objectStore('fabrics').getAll();
+  await finished(t);
+  db.close();
+  return { database: db.version, project: project.result, revision: revision.result ?? null, fabrics: fabrics.result };
+}"""
+
+
+def upgrade_without_revision(run):
+    """The last release without revision checks saved Format 2 quilts in database version 2."""
+    context = run.new_context()
+    old = run.open_app(context, old_release_copy(run, PRE_REVISION_RELEASE))
+    saved = old.evaluate(IMPORT_AND_SAVE, quilt_file("Saved by v0.7.8"))
+    before = old.evaluate(READ_AUTOSAVE)
+    # An extra connection ignores versionchange. The real app connection closes as usual.
+    old.evaluate("async () => {" + OPEN_DATABASE + "window.blocker = await openDatabase(); }")
+    new = run.open_app(context)
+    blocked = new.evaluate("() => Q.store.saveStatus()")
+    banner = new.evaluate(QUILT)["banner"]
+    old.evaluate("() => window.blocker.close()")
+    # Once the blocker closes the pending upgrade could run late. Neither New nor Open may resume writes.
+    created = new.evaluate("async () => { Q.store.newProject(false); return Q.store.saveNow(); }")
+    opened = new.evaluate(IMPORT_AND_SAVE, quilt_file("Only in memory"))
+    held = old.evaluate(READ_AUTOSAVE)
+    run.check("storage_reconnect: a blocked upgrade explains recovery and keeps New and Open in memory until reload",
+              saved == {"ok": True} and before["database"] == 2 and before["revision"] is None
+              and blocked.get("reason") == "blocked" and "other Quilt Designer tabs" in banner and "reload" in banner
+              and created == opened == blocked and held == before,
+              blocked=blocked, banner=banner, created=created, opened=opened, database=held["database"])
+
+    # Reconnect the old tab so the retry also has to close an active version-2 writer.
+    old.evaluate(RENAME_AND_SAVE, "Ready to upgrade")
+    latest = old.evaluate(READ_AUTOSAVE)
+    new.reload()
+    new.wait_for_function(BOOTED)
+    upgraded = new.evaluate(READ_AUTOSAVE)
+    shown = new.evaluate(QUILT)
+    run.check("storage_reconnect: reload upgrades v0.7.8 in place with the last saved quilt and palette intact",
+              upgraded == {**latest, "database": 3} and shown == {"name": "Ready to upgrade", "fabrics": ["c1"], "banner": ""}
+              and upgraded["fabrics"] == [COLOUR_FABRIC] and upgraded["project"]["order"] == ["p1"],
+              shown=shown, upgraded=upgraded)
+
+    fabric = {**COLOUR_FABRIC, "id": "new", "color": "#abcdef"}
+    saved = new.evaluate(IMPORT_AND_SAVE, quilt_file("New tab", fabric=fabric))
+    current = new.evaluate(READ_AUTOSAVE)
+    failed = old.evaluate(IMPORT_AND_SAVE, quilt_file("Stale tab"))
+    after = new.evaluate(READ_AUTOSAVE)
+    run.check("storage_reconnect: the v0.7.8 tab can export its changes but cannot overwrite either store",
+              saved == {"ok": True} and current["revision"] and current["project"]["name"] == "New tab"
+              and current["fabrics"] == [fabric] and failed.get("reason") == "unavailable" and after == current
+              and old.locator(".save-banner button").is_visible()
+              and old.evaluate("() => JSON.parse(Q.store.exportProjectFile()).name") == "Stale tab",
+              saved=saved, failed=failed, after=after)
+
+
+# Hold the first connection to an existing database until the test
 # has tried to name the quilt. The original IDB request still reads real data.
 HOLD_STARTUP = """{
   window.QUILT_STORE_OPTIONS = { indexedDB: { open(...args) {
@@ -789,7 +857,7 @@ HOLD_STARTUP = """{
 
 def delayed_startup(run):
     sampler = (REPO / "examples" / "Mixed-sampler-48.quilt").read_text()
-    run.js("async (text) => { Q.store.importProjectFile(text); await Q.store.saveNow(); }", sampler)
+    run.js(IMPORT_AND_SAVE, sampler)
     # Before revision tracking, a stored quilt and a brand new DB had the same missing token.
     run.js("async () => {" + OPEN_DATABASE + """
       const db = await openDatabase(), t = db.transaction('kv', 'readwrite');
@@ -819,6 +887,7 @@ def run_storage_reconnect(run):
     delayed_startup(run)
     cleared_site_data(run)
     old_tab_left_open(run)
+    upgrade_without_revision(run)
     upgrade_from_another_tab(run)
 
 

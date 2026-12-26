@@ -56,6 +56,7 @@
     { label: 'unavailable', message: /private/i },
     { label: 'quota', message: /full/i },
     { label: 'conflict', message: /another tab.*autosave is paused.*save a quilt file before reloading/i },
+    { label: 'blocked', message: /blocking a storage update.*autosave is paused.*save a quilt file.*clos.*tabs.*reload/i },
     { label: 'error', message: /saving failed/i },
     { label: 'unread', message: "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again." },
   ], async ({ label: reason, message }) => {

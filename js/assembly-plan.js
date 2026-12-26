@@ -33,7 +33,17 @@ function pose(copy, turn) {
   return { mirror: x ? 'left to right' : y ? 'top to bottom' : '', turn };
 }
 
-function blockRows(state, fabric, seam, names) {
+// Only a verified uniform repeat can change the checkpoints. Count its
+// whole patches in the drawing before adding the two exposed allowances.
+// A frame is pieced in the definition's axes before turning the block.
+function centreMeasure(centre, sewn, seam) {
+  if (!sewn) return (w, h) => size(w, h, seam);
+  const width = (w) => Math.round(w * sewn.across / centre.width) * (sewn.width / sewn.across);
+  const height = (h) => Math.round(h * sewn.down / centre.height) * (sewn.height / sewn.down);
+  return (w, h, turned) => turned ? size(height(w), width(h), seam) : size(width(w), height(h), seam);
+}
+
+function blockRows(state, fabric, measure, names) {
   const { centre } = state.layout, [grid] = centre.grids;
   if (!grid) return { note: 'The centre has no linked rows. Check the layout and piece the centre before adding borders.' };
   if (centre.grids.length !== 1 || centre.pieces.length || grid.arrangement === 'pieced')
@@ -51,6 +61,7 @@ function blockRows(state, fabric, seam, names) {
   // Read each visible patch once, whether the centre is sewn in straight
   // rows or as sections. A gap, unlinked cell or duplicate id stops both.
   const slots = layoutApi.gridSlots(grid, base), items = [], counts = new Map();
+  const turned = new Set();
   const patches = state.pieces.filter((p) => p.origin?.kind !== 'border');
   const remaining = new Set(patches.map((p) => p.id));
   if (remaining.size !== patches.length) return incomplete;
@@ -76,6 +87,7 @@ function blockRows(state, fabric, seam, names) {
       if (!counts.has(key) && !fillsBlock(block, state.shapes)) return incomplete;
       const turn = blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
       if (turn === null) return incomplete;
+      if (turn % 180) turned.add(blockId);
       item = { kind, name: names.get(blockId), ...pose(cell.copy, turn) };
     } else return incomplete;
     const { left, top, w, h } = box;
@@ -91,14 +103,14 @@ function blockRows(state, fabric, seam, names) {
   if (remaining.size) return incomplete;
   if (!layoutApi.fillsCentre(centre, grid, bounds))
     return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
-  const block = size(width, height, seam);
+  const block = measure(width, height);
   // A saved feature keeps its frame when used as an ordinary block. Measure
   // each design once after verifying its coverage and every linked copy.
   const framed = new Map(), shapes = new Map(state.shapes.map(s => [s.id, s]));
-  const measure = (w, h) => size(geo.round(w), geo.round(h), seam);
+  const sectionSize = (w, h, turn) => measure(geo.round(w), geo.round(h), turn);
   for (const [id, count] of counts) {
     const definition = definitions.get(id);
-    const frame = definition && sectionAssembly.frameOf(shapes, definition, measure, fabric);
+    const frame = definition && sectionAssembly.frameOf(shapes, definition, (w, h) => sectionSize(w, h, turned.has(id)), fabric);
     if (frame) framed.set(id, { ...count, frame });
   }
   if (grid.span) {
@@ -106,14 +118,13 @@ function blockRows(state, fabric, seam, names) {
     if (!anchor) return incomplete;
     const frame = framed.get(anchor.blockId)?.frame || null;
     framed.delete(anchor.blockId); // The feature has its own illustrated step.
-    const sections = sectionAssembly.build(state, anchor, items, { seam, size, frame, block, bands });
+    const sections = sectionAssembly.build(state, anchor, items, { measure: sectionSize, frame, block, bands });
     return sections ? { sections, framed } : incomplete;
   }
 
   // Read rows from the same physical boxes as the diagrams. Keep the
   // unrounded placements even when the as-cut measurements change.
-  const lines = sectionAssembly.rowsOf({ left: 0, top: 0, width: centre.width, height: centre.height },
-    items, (w, h) => size(w, h, seam));
+  const lines = sectionAssembly.rowsOf({ left: 0, top: 0, width: centre.width, height: centre.height }, items, measure);
   if (!lines) return incomplete;
   const rows = [], diagrams = [], continuous = new Map();
   let blockRow = 0, band = 0;
@@ -123,12 +134,12 @@ function blockRows(state, fabric, seam, names) {
     const label = frames.length ? 'Row ' + (++blockRow) : 'Sashing ' + (++band);
     if (!frames.length && line.items.length === 1) continuous.set(line.items[0].ids[0], label);
     rows.push({ label, items: line.items.map(({ ids, left, top, w, h, ...item }) => item) });
-    diagrams.push({ top: line.top, height: line.size.height, units: line.items.map((item) => item.ids), frames });
+    diagrams.push({ top: line.top, height: line.items[0].h, units: line.items.map((item) => item.ids), frames });
   }
   return { continuous, framed, grid: {
-    across, down, block, row: size(centre.width, height, seam),
+    across, down, block, row: measure(centre.width, height),
     counts: [...counts.values()], rows, drawing: { width, gap, diagrams },
-    sashing: sashing && { width: gap, band: size(centre.width, gap, seam), ...bands },
+    sashing: sashing && { width: measure(gap, height).width, band: measure(centre.width, gap), ...bands },
   } };
 }
 
@@ -168,26 +179,15 @@ function build(state, guide) {
   // A temporary join can prune unused defaults. Keep the original design
   // numbers so duplicate names still agree with the cutting list.
   const names = blockMath.blockNames(state.blocks);
-  const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, seam, names);
   const result = guide || productionCuts.stock(state, settings);
+  const measure = centreMeasure(layout.centre, result.asCut, seam);
+  const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, measure, names);
   if (continuous?.size) {
     const fabrics = guide ? guide.fabrics : [{ rows: result.planned }];
     grid.sashing.joins = sashingJoins(continuous, fabrics);
   }
   const sizing = edgeFit.sizing(result.checks);
-  const sewn = result.asCut;
-  const centre = sewn ? size(sewn.width, sewn.height, seam) : size(layout.centre.width, layout.centre.height, seam);
-  // A verified uniform repeat has whole patches in every block. Use the
-  // finished repeat dimensions, then add two outer seam allowances once.
-  if (grid && sewn) {
-    const x = sewn.width / layout.centre.width, y = sewn.height / layout.centre.height;
-    grid.block = size(grid.block.width * x, grid.block.height * y, seam);
-    grid.row = size(sewn.width, grid.block.height, seam);
-    if (grid.sashing) {
-      grid.sashing.width *= x;
-      grid.sashing.band = size(sewn.width, grid.sashing.band.height * y, seam);
-    }
-  }
+  const centre = measure(layout.centre.width, layout.centre.height);
   const cuts = cutAllocation.borderCuts(layout, guide);
   const strips = layout.borders.map(() => new Map());
   for (const slot of layoutApi.borderSlots(layout)) {
@@ -210,7 +210,7 @@ function build(state, guide) {
     inner = outer;
     return layer;
   });
-  return { seam, centre, grid, borders, note, ...(sections && { sections }),
+  return { seam, centre, grid, borders, note, ...(result.asCut && { asCut: true }), ...(sections && { sections }),
     ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
 }
 

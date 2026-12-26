@@ -169,8 +169,7 @@ function init(stageEl) {
     }
   });
 
-  store.subscribe((reason) => {
-    if (['selection', 'cutting', 'cut-progress', 'save-status'].includes(reason)) return;
+  store.onDesignChange((reason) => {
     const held = new Map(S().pieces.map((p) => [p.id, p]));
     // Dropped before anything is drawn (fit() may draw the overlay, and render() below always does), and not drawn
     // back: render() draws the quilt as it now is. A drag the notice left alone keeps showing its preview.

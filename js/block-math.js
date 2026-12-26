@@ -107,6 +107,59 @@ const groupKey = (link) => link.id + '|' + link.placed;
 const partIndex = (definition) => new Map(definition.parts.map((part, i) => [part.id, i]));
 const partsById = (definition) => new Map(definition.parts.map((part) => [part.id, part]));
 
+// Keep the original four ids on the outside. A saved block nested inside
+// another frame moves its existing strips one layer inward. Other parts,
+// including unrelated names starting with "frame_", keep their own ids.
+const frameSides = ['top', 'right', 'bottom', 'left'];
+const frameId = (side, depth = 0) => 'frame_' + side + (depth ? '_' + depth : '');
+
+function frameLayers(parts) {
+  const byId = new Map(parts.map((part) => [part.id, part])), layers = [];
+  for (let depth = 0; ; depth++) {
+    const layer = {};
+    for (const side of frameSides) {
+      const part = byId.get(frameId(side, depth));
+      if (part) layer[side] = part;
+    }
+    if (!Object.keys(layer).length) return layers;
+    layers.push(layer);
+  }
+}
+
+// When a quarter turn is baked into a rectangular feature, the old
+// frame's left/right strips can become the new top/bottom strips.
+function nestedFrameIds(parts, copy = {}) {
+  const ids = new Map();
+  const turn = Math.round(angleOf(copy) / 90);
+  frameLayers(parts).forEach((layer, depth) => {
+    frameSides.forEach((side, i) => {
+      if (!layer[side]) return;
+      const flip = i % 2 ? copy.flipX : copy.flipY;
+      const placed = frameSides[(i + turn + (flip === -1 ? 2 : 0)) % 4];
+      ids.set(layer[side].id, frameId(placed, depth + 1));
+    });
+  });
+  return ids;
+}
+
+// Ordinary frames span the full width at the ends. A turned inner frame
+// can instead span the full height at the sides. Use these same boxes
+// when making a frame and when checking that the strips still fit.
+function frameStrips({ width, height }, { x, y }, endsFirst = false) {
+  const strips = [];
+  if (x) {
+    const h = endsFirst ? height : height - 2 * y;
+    strips.push({ side: 'left', x: x / 2, y: height / 2, w: x, h },
+      { side: 'right', x: width - x / 2, y: height / 2, w: x, h });
+  }
+  if (y) {
+    const w = endsFirst ? width - 2 * x : width;
+    strips.push({ side: 'top', x: width / 2, y: y / 2, w, h: y },
+      { side: 'bottom', x: width / 2, y: height - y / 2, w, h: y });
+  }
+  return strips;
+}
+
 function partsOfEachPiece(definition, pieces) {
   if (pieces.length !== definition.parts.length) return null;
   const index = partIndex(definition), taken = new Set(), partOfPiece = [];
@@ -317,6 +370,10 @@ export const blockMath = {
   isNameShortEnough,
   isBlockName,
   blockNames,
+  frameId,
+  frameLayers,
+  nestedFrameIds,
+  frameStrips,
   areAnglesNear,
   definitionsOf,
   definitionFrom,

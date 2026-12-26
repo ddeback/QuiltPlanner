@@ -25,6 +25,9 @@ function bannerText(status) {
   if (status.reason === 'conflict') {
     return 'Another tab saved a different version. Autosave is paused here. Save a quilt file before reloading to see the saved version.';
   }
+  if (status.reason === 'blocked') {
+    return 'Another tab is blocking a storage update. Autosave is paused here. Save a quilt file before closing the other Quilt Designer tabs and reloading this page.';
+  }
   if (status.reason === 'unread') {
     return "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again.";
   }
@@ -37,7 +40,7 @@ function renderBanner(el, status, onSave) {
   if (!text) return;
   el.textContent = '';
   const msg = document.createElement('span');
-  msg.textContent = status.reason === 'conflict' ? text : `${text} Save a quilt file to keep a copy.`;
+  msg.textContent = status.reason === 'conflict' || status.reason === 'blocked' ? text : `${text} Save a quilt file to keep a copy.`;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'btn primary';

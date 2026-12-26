@@ -15,6 +15,20 @@
     return Q.editCore.preview(state, edit);
   }
 
+  function squares(across) {
+    const fabrics = [fx.fabric('Ink', 'ink')];
+    const cells = fx.many(across ** 2, () => ({ type: 'square', rotation: 0, primary: 'ink' }));
+    return Q.blockDraft.entry({ name: 'Squares', size: 12, across, cells, fabrics });
+  }
+
+  function grid(count, divisions = 2) {
+    const state = Q.blockLibrary.stateOf(squares(divisions));
+    return fx.applyBlockEdit(state, Q.blocks.changeBlocks(state, state.layout.centre.grids[0].id,
+      { across: count, down: count }, Q.store.uid));
+  }
+
+  const reopened = (state) => fx.viewFile(JSON.parse(Q.store.exportProjectFile(state)));
+
   // Every placed centre patch must fit its own diagram, including the strips
   // and cornerstones beside the feature. Count each exactly once.
   function checkParts(state, sections) {
@@ -22,21 +36,121 @@
     const pieces = new Map(Q.quiltChecks.readable(state).filter(({ piece }) => piece.origin.kind !== 'border')
       .map(({ piece, box }) => [piece.id, box]));
     for (const part of sections.parts) {
-      const left = part.left + inset('x'), top = part.top + inset('y');
+      const { drawing } = part;
+      const left = drawing.left + inset('x'), top = drawing.top + inset('y');
       let area = 0;
       for (const row of part.rows) for (const item of row.items) {
         for (const id of item.ids) {
           const box = pieces.get(id);
           assert.ok(box && pieces.delete(id), 'missing or repeated patch ' + id);
-          assert.ok(box.minX >= left - 0.0005 && box.maxX <= left + part.width + 0.0005 &&
-            box.minY >= top - 0.0005 && box.maxY <= top + part.height + 0.0005, 'outside ' + part.letter);
+          assert.ok(box.minX >= left - 0.0005 && box.maxX <= left + drawing.width + 0.0005 &&
+            box.minY >= top - 0.0005 && box.maxY <= top + drawing.height + 0.0005, 'outside ' + part.letter);
         }
         area += item.w * item.h;
       }
-      assert.near(area, part.width * part.height);
+      assert.near(area, drawing.width * drawing.height);
     }
     assert.equal(pieces.size, 0);
   }
+
+  test.each('sections: rounded square cuts determine every checkpoint while pictures retain the drawn size',
+    fx.seams.map((seam) => ({ label: Q.cutPlan.formatTarget(seam), seam })), ({ seam }) => {
+      const original = feature(grid(3), { entry: squares(4) });
+      const state = reopened(fx.applyBlockEdit(original, Q.resizeDesign.resize(original, 36.3)));
+      state.quilt.seamAllowance = seam;
+      const guide = Q.cuttingPage.build(state), { centre, sections } = guide.assembly;
+      const { parts, block, joins } = sections;
+      // The drawing has six 6.05″ squares across. Sew the actual ruler cuts
+      // with two allowances lost at each join, including between sections.
+      const cut = 6.125 + 2 * seam;
+      const raw = (n) => n * cut - (n - 1) * 2 * seam;
+      assert.equal(guide.asCut.cutW, cut);
+      assert.deepEqual([centre.width, centre.height], [guide.asCut.width, guide.asCut.height]);
+      assert.deepEqual(measure(centre), [raw(6), raw(6)]);
+      assert.deepEqual(measure(block), [raw(2), raw(2)]);
+      assert.deepEqual(parts.map(measure), [[raw(4), raw(4)], [raw(2), raw(4)], [raw(6), raw(2)]]);
+      assert.deepEqual(measure(parts[1].rows[1].size), measure(block));
+      assert.deepEqual(measure(parts[1].rows[1].joined), measure(parts[1]));
+      assert.deepEqual(parts[2].rows[0].widths, [raw(4), raw(6)]);
+      assert.deepEqual(joins.map((j) => measure(j.size)), [[raw(6), raw(4)], measure(centre)]);
+      assert.deepEqual(Q.assemblyPlan.build(state, { ...guide, checks: [] }).sections, sections);
+      checkParts(state, sections);
+      if (seam !== 0.25) return;
+      for (const print of [false, true]) {
+        const page = document.createElement('div');
+        page.innerHTML = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+        const text = page.querySelector('.as-sections').textContent;
+        for (const step of ['25″ × 25″', '25″ → 37¼″', '37¼″ × 25″', '37¼″ × 37¼″']) assert.ok(text.includes(step), step);
+        assert.ok(!text.includes('36.8″'));
+        assert.deepEqual([...page.querySelectorAll('.as-section .as-diagram')].map((p) => p.getAttribute('viewBox')),
+          ['0 0 24.2 24.2', '24.2 0 12.1 24.2', '0 24.2 36.3 12.1']);
+      }
+    });
+
+  test('sections: square frame strips follow the verified repeat size too', () => {
+    const source = feature(grid(3, 1), { entry: squares(1), index: 3, across: 3, down: 1 });
+    const state = reopened(fx.applyBlockEdit(source, Q.resizeDesign.resize(source, 36.3)));
+    const { sections, centre } = Q.assemblyPlan.build(state);
+    const { frame } = sections;
+    assert.deepEqual(measure(frame.core), [12.625, 12.625]);
+    assert.deepEqual(frame.sides.strip, frame.core);
+    assert.deepEqual(measure(frame.sides.after), [36.875, 12.625]);
+    assert.deepEqual(measure(sections.parts[0]), measure(frame.sides.after));
+    assert.deepEqual(sections.joins.at(-1).size, centre);
+  });
+
+  function savedFrame() {
+    const first = feature(grid(2), { entry: squares(4), inset: 1 });
+    const entry = Q.blockLibrary.fromSelection(first, first.order, 'Framed squares');
+    const file = JSON.parse(Q.blockLibrary.toFile(entry));
+    // An imported part with a similar name is ordinary patchwork.
+    const part = file.blocks[0].parts[0], ids = file.layout.centre.grids[0].cells[0].ids;
+    ids.frame_title = ids[part.id];
+    delete ids[part.id];
+    part.id = 'frame_title';
+    return Q.blockLibrary.fromFile(JSON.stringify(file))[0];
+  }
+
+  test('sections: sew a saved frame before its new outer frame and skip only unverified layers', () => {
+    const state = reopened(feature(grid(3), { entry: savedFrame(), across: 3, down: 3, inset: 6 }));
+    const guide = Q.cuttingPage.build(state), { frame } = guide.assembly.sections;
+    const [inner] = frame.inner;
+    assert.deepEqual([inner.core, inner.sides.after, inner.ends.after, frame.sides.after, frame.ends.after].map(measure),
+      [[22.5, 22.5], [24.5, 22.5], [24.5, 24.5], [36.5, 24.5], [36.5, 36.5]]);
+    const text = Q.assemblyViews.html(state, guide);
+    assert.equal(text.split('Piece the inner block').length - 1, 1);
+    assert.equal(text.split('frame strips').length - 1, 4);
+    assert.ok(text.includes('1½″ × 22½″') && text.indexOf('1½″ × 22½″') < text.indexOf('6½″ × 24½″'));
+
+    // Swap left and right positions without affecting overall coverage.
+    // Only the individual frame checks can detect the misplaced names.
+    const file = JSON.parse(Q.store.exportProjectFile(state));
+    const parts = file.blocks.find((b) => b.width === 36).parts;
+    assert.ok(parts.some((p) => p.id === 'frame_title'));
+    function swapSides(suffix) {
+      const left = parts.find((p) => p.id === 'frame_left' + suffix);
+      const right = parts.find((p) => p.id === 'frame_right' + suffix);
+      [left.x, right.x] = [right.x, left.x];
+      return Q.assemblyPlan.build(fx.viewFile(file)).sections.frame;
+    }
+    const outer = swapSides('_1');
+    assert.ok(!outer.inner);
+    assert.deepEqual(outer.ends, frame.ends);
+    assert.equal(swapSides(''), null);
+  });
+
+  test('sections: a turned and reflected inner frame needs its ends sewn before its sides', () => {
+    const entry = savedFrame();
+    entry.copy = { rotation: 90, flipX: -1, flipY: 1 };
+    const state = reopened(feature(grid(3), { entry, across: 3, down: 2 }));
+    const guide = Q.cuttingPage.build(state), { frame } = guide.assembly.sections;
+    const [inner] = frame.inner;
+    assert.deepEqual([inner.ends.after, inner.sides.after, frame.sides.after].map(measure),
+      [[22.5, 24.5], [24.5, 24.5], [36.5, 24.5]]);
+    const text = Q.assemblyViews.html(state, guide);
+    assert.ok(text.includes('top and bottom frame strips') &&
+      text.indexOf('top and bottom frame strips') < text.indexOf('left and right frame strips'));
+  });
 
   test('reuse a framed Pinwheel from My blocks and sew each frame once per copy', () => {
     const unit = Q.blockLibrary.stateOf(sample('nine-patch'));

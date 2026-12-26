@@ -145,6 +145,67 @@
     assert.deepEqual(fx.viewFile(JSON.parse(Q.store.exportProjectFile(next))).pieces, next.pieces);
   });
 
+  test('draft: matching another My block keeps the designs independent through undo and reopening', async () => {
+    const { state, uid, exportProjectFile } = Q.store;
+    const saved = (cells) => fromFile(toFile(entry(draft({ name: 'My block', cells }))))[0];
+    const squares = Array(9).fill(square), solid = saved(squares), split = saved(paint(squares, 3, 0, half));
+    solid.copy = { rotation: 270, flipX: -1, flipY: 1 };
+    const first = stateOf(solid), gridId = first.layout.centre.grids[0].id;
+    const row = Q.editCore.preview(first, Q.blocks.changeBlocks(first, gridId, { across: 3, down: 1 }, uid));
+    const mixed = Q.editCore.preview(row, Q.gridEdits.place(row, gridId, 1, split, uid));
+    const links = (s) => s.layout.centre.grids.map((g) => [g.block, g.cells.map((c) => [c.block, c.copy])]);
+    // Draw the last part of the left copy beneath the entire middle copy.
+    const [left, middle, right] = mixed.layout.centre.grids[0].cells.map((c) => Object.values(c.ids));
+    const order = [left.pop(), ...middle, ...left, ...right];
+    Q.store.importProjectFile(exportProjectFile({ ...mixed, order }));
+    try {
+      const [source, other] = state.blocks, before = exportProjectFile();
+      const spec = { name: other.name, ...read(other, state.shapes) };
+      const change = Q.blockDraft.updateLinked(state, source.id, spec, uid);
+      assert.deepEqual([change.blockId, change.count], [source.id, 2]);
+      assert.deepEqual(Q.quiltEdits.applyChange(change), { applied: true });
+      assert.deepEqual(state.blocks, [{ ...other, id: source.id }, other]);
+      assert.deepEqual(links(state), links(mixed));
+      assert.deepEqual(state.pieces.map((p) => p.origin.cell),
+        [0, ...Array(10).fill(1), ...Array(9).fill(0), ...Array(10).fill(2)]);
+      const updated = exportProjectFile();
+      assert.deepEqual(Q.store.undo(), { applied: true });
+      assert.equal(exportProjectFile(), before);
+      assert.deepEqual(Q.store.redo(), { applied: true });
+      assert.equal(exportProjectFile(), updated);
+      const reopened = fx.viewFile(JSON.parse(updated));
+      assert.deepEqual(links(reopened), links(mixed));
+      const cream = fx.cloth(reopened, 'Cream');
+      const piece = reopened.pieces.find((p) => p.block.id === source.id && p.fabricId !== cream);
+      const recoloured = Q.editCore.preview(reopened, Q.quiltEdits.assignFabric(reopened, [piece.id], cream));
+      assert.deepEqual(recoloured.blocks[1], other);
+      assert.deepEqual([0, 1, 2].map((i) => recoloured.pieces.filter((p) =>
+        p.origin.cell === i && p.fabricId === cream).length), [2, 1, 2]);
+    } finally {
+      await Q.store.saveNow();
+    }
+  });
+
+  test('draft: changing the number of units needs no spare definition even in a full library', () => {
+    const count = Q.blockMath.LIMITS.definitions, across = 25, down = count / across;
+    const first = stateOf(entry(draft({ size: 2, across: 1, cells: [square] })));
+    const grid = first.layout.centre.grids[0];
+    const full = Q.editCore.preview(first, Q.blocks.changeBlocks(first, grid.id, { across, down }, Q.store.uid));
+    const blocks = full.layout.centre.grids[0].cells.map((cell, i) => {
+      if (!i) return first.blocks[0];
+      cell.block = 'block_' + i;
+      return { ...first.blocks[0], id: cell.block };
+    });
+    const state = fx.viewFile(JSON.parse(Q.store.exportProjectFile({ ...full, blocks })));
+    const spec = draft({ size: 2, across: 2, cells: Array(4).fill(square) });
+    const change = Q.blockDraft.updateLinked(state, blocks[1].id, spec, Q.store.uid);
+    const next = Q.editCore.preview(state, change);
+    assert.deepEqual(next.blocks.map((b) => b.id), blocks.map((b) => b.id));
+    assert.equal(next.blocks[1].parts.length, 4);
+    assert.equal(next.pieces.length, count + 3);
+    assert.deepEqual(fx.viewFile(JSON.parse(Q.store.exportProjectFile(next))).pieces, next.pieces);
+  });
+
   test('draft: reject gaps, wrong triangle pairs, conflicting quarter fabrics and off-grid edits', () => {
     const { clipboard } = entry(draft({ size: 4, across: 1, cells: [quarter] }));
     const { parts } = clipboard.blocks[0];

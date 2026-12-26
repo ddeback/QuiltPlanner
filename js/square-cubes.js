@@ -2,7 +2,6 @@
  * so the 12″ block tiles on all four sides without rotating any repeats. */
 
 import { blockLibrary } from './block-library.js';
-import { blocks as blocksApi } from './blocks.js';
 import { geo } from './geometry.js';
 import { layout } from './layout.js';
 import { recordChecks } from './record-checks.js';
@@ -58,20 +57,16 @@ function repeat() {
 }
 
 function blocks() {
-  return [repeat()];
+  const entry = repeat(), grid = { across: 3, down: 3 };
+  const side = entry.width * grid.across;
+  const example = {
+    grid, sewing: { triangles: 'sew', triangleSquares: 'twoAtATime' },
+    title: entry.name + ' ' + side + 'in',
+    label: 'Download ' + side + '″ quilt',
+    note: 'Use plain squares and half-square triangles. Choose Sew first → Two at a time for the method in the ' +
+      side + '″ example. Keep all blocks facing the same way.',
+  };
+  return [{ ...entry, example }];
 }
 
-// A downloadable quilt keeps its nine repeats in one editable grid.
-function example(entry) {
-  const state = blockLibrary.stateOf(entry);
-  let serial = 0;
-  const change = blocksApi.changeBlocks(state, state.layout.centre.grids[0].id,
-    { across: 3, down: 3 }, (prefix) => prefix + '_demo_' + (++serial));
-  if (!change.ok) throw new Error(change.message);
-  const { width, height, pieces, shapes } = layout.view(change.tree, state.shapes);
-  const quilt = { ...state.quilt, width, height };
-  quilt.sewing = { triangles: 'sew', triangleSquares: 'twoAtATime' };
-  return { ...state, ...change.tree, quilt, pieces, shapes };
-}
-
-export const squareCubes = { blocks, example };
+export const squareCubes = { blocks, example: blockLibrary.repeatExample };

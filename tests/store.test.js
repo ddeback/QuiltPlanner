@@ -2406,17 +2406,17 @@
     }
   });
 
-  // Makes the database as v0.7.1 left it: version 1, its two stores holding this record and these fabrics.
-  function versionOneDatabase(factory, record, fabrics) {
+  // Both older database versions have the same two stores and no saved revision.
+  function legacyDatabase(version, { project, fabrics }) {
     return new Promise((resolve, reject) => {
-      const opening = factory.open(options.dbName, 1);
+      const opening = db().open(options.dbName, version);
       opening.onupgradeneeded = () => {
         opening.result.createObjectStore('kv');
         opening.result.createObjectStore('fabrics', { keyPath: 'id' });
       };
       opening.onsuccess = () => {
         const t = opening.result.transaction(['kv', 'fabrics'], 'readwrite');
-        t.objectStore('kv').put(record, 'project');
+        t.objectStore('kv').put(project, 'project');
         for (const fabric of fabrics) t.objectStore('fabrics').put(fabric);
         t.oncomplete = () => {
           opening.result.close();
@@ -2427,19 +2427,38 @@
     });
   }
 
-  storeTest('format 2: opening a version 1 database upgrades schema version to 2 without losing kv and fabrics stores', async () => {
-    const { project, fabrics } = await saveQuilt();
+  storeTest.each('format 2: a direct upgrade to database version 3 preserves project and fabrics', [
+    { label: 'from version 1', version: 1 },
+    { label: 'from version 2', version: 2 },
+  ], async ({ version }) => {
+    const saved = await saveQuilt();
     await resetDatabase();
-    await versionOneDatabase(db(), project, fabrics);
+    await legacyDatabase(version, saved);
     try {
       await store().load();
-      assert.deepEqual([S().name, S().fabrics.some((f) => f.name === 'Saved'), store().saveStatus()], ['Saved quilt', true, { ok: true }], 'the v2 quilt opened');
-      assert.equal(db().versionOf(options.dbName), 2, 'the database is at version 2');
-      const after = await stored();
-      assert.deepEqual([after.project.version, after.fabrics.length], [2, fabrics.length], 'both stores keep their rows');
+      assert.equal(db().versionOf(options.dbName), 3);
+      assert.deepEqual([S().name, S().fabrics, store().saveStatus()], [saved.project.name, saved.fabrics, { ok: true }]);
+      assert.deepEqual(await stored(), saved, 'the database upgrade keeps both stores intact');
     } finally {
       await fresh();
     }
+  });
+
+  storeTest('store: two tabs opening an upgraded quilt without a revision cannot both make the first save', async () => {
+    const saved = await saveQuilt();
+    await resetDatabase();
+    await legacyDatabase(2, saved);
+    await store().load();
+    await withOtherTab(async (other) => {
+      assert.equal(other.state.name, saved.project.name);
+      store().setLocked(true);
+      const first = store().saveNow();
+      other.importProjectFile(projectFile());
+      const [winner, stale] = await Promise.all([first, other.saveNow()]);
+      assert.deepEqual(winner, { ok: true });
+      assert.equal(stale.reason, 'conflict');
+      assert.deepEqual(await stored(), { project: { ...saved.project, locked: true }, fabrics: saved.fabrics });
+    });
   });
 
   storeTest('format 2: a file round-trips its tree, and holds no pieces and no quilt size', async () => {

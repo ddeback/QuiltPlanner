@@ -172,10 +172,48 @@ function linkedCopies(state, blockId) {
   return { ok: true, targets };
 }
 
-// A different patch structure needs new placements at the old poses.
+// Replace the linked copies with a design from the library.
 function replaceLinked(state, blockId, entry, uid) {
   const copies = linkedCopies(state, blockId);
   return copies.ok ? replace(state, copies.targets, [entry], uid, true) : copies;
 }
 
-export const gridEdits = { editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked };
+// A local draft uses this quilt's fabrics and edits the original definition,
+// even when another design has identical parts. Only shapes need matching.
+function rebuildLinked(state, source, targets, draft, uid) {
+  const [design] = draft.blocks, count = targets.length;
+  const adding = count * design.parts.length, removing = count * source.parts.length;
+  const tooMany = editCore.newPiecesRefusal(adding);
+  if (tooMany) return tooMany;
+  const message = editCore.pieceCountRefusal(state.pieces.length + adding - removing, state);
+  if (message) return refused(message);
+
+  const shapes = patchLibrary.resolveShapes(state, draft, uid);
+  const parts = design.parts.map((part) => ({ ...part, shapeId: shapes.ids.get(part.shapeId) }));
+  const revised = { ...source, name: design.name, parts };
+  const blocks = state.blocks.map((block) => block === source ? revised : block);
+  const cellsByGrid = new Map(), layers = new Map(), added = [];
+  for (const { grid, index } of targets) {
+    if (!cellsByGrid.has(grid)) cellsByGrid.set(grid, grid.cells.slice());
+    const cell = grid.cells[index], fresh = parts.map(() => layout.freshId(state, uid));
+    added.push(...fresh);
+    const ids = Object.fromEntries(parts.map((part, i) => [part.id, fresh[i]]));
+    cellsByGrid.get(grid)[index] = { ...cell, ids };
+    const placement = { fresh, next: 0 };
+    for (const id of Object.values(cell.ids)) layers.set(id, placement);
+  }
+  const { centre } = state.layout;
+  const grids = centre.grids.map((grid) => cellsByGrid.has(grid) ? { ...grid, cells: cellsByGrid.get(grid) } : grid);
+  // Consume each copy's drawing slots in layer order, even when interleaved.
+  // Put any additional patches in the copy's last slot.
+  const order = state.order.flatMap((id) => {
+    const placement = layers.get(id);
+    if (!placement) return id;
+    const i = placement.next++;
+    return i === source.parts.length - 1 ? placement.fresh.slice(i) : placement.fresh.slice(i, i + 1);
+  });
+  const tree = withCentre({ ...state, blocks }, { ...centre, grids }, order);
+  return changeWith(state, { tree, added, shapes: shapes.made, count, blockId: source.id });
+}
+
+export const gridEdits = { editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked, rebuildLinked };

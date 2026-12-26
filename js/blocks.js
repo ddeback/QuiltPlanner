@@ -3,8 +3,7 @@
  * block's top left, and its fabric and print placement the same in every copy. A block grid's cell holding
  * { copy, ids } is a copy (a placed block): the view lays each part there, its piece's block field reading
  * { id: <definition id>, placed: <grid id>:<cell index>, part: <part id> }. Pure: nothing here reads the store.
- * Format 1's quilt.blocks and linked pieces are read only by the repair on open (repairBlocks), before v1Upgrade
- * turns them into grids. */
+ * The standalone Format 1 converter upgrades legacy block records before import. */
 
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
@@ -28,8 +27,7 @@ const {
 } = editCore;
 
 // ---------------------------------------------------------------- edits
-// Repeat and Unlink work out a change with editCore.changeWith, for quiltEdits.applyChange to apply. borders,
-// quiltChecks and quiltEdits load after this file, so they are read when a change is worked out.
+// Repeat and Unlink propose one change for quiltEdits.applyChange.
 
 const refusal = (message) => ({ ok: false, message });
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
