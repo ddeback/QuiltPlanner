@@ -27,7 +27,7 @@ jobs:
             node --check "$f"
           done
 
-      - name: Enforce acyclic Q.* module DAG and topological script load order
+      - name: Check native imports, cycles and production dependencies
         run: |
           node scripts/check-module-dag.mjs --self-test
           node scripts/check-module-dag.mjs
@@ -53,8 +53,11 @@ jobs:
           python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml==6.0.3
           bash tests/release-stamp.test.sh
 
-      - name: Install lightweight browser driver
+      - name: Install TypeScript and the browser driver
         run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.1
+
+      - name: Check measurement types
+        run: npm run check:types
 
       - name: Run headless browser module test page
         run: node scripts/run-browser-tests.mjs tests/index.html

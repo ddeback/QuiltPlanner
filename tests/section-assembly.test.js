@@ -2,9 +2,9 @@
 (function () {
   'use strict';
 
-  const samples = Q.blockLibrary.samples();
+  const samples = fx.sampleBlocks();
   const sample = (slug) => samples.find((b) => b.slug === slug);
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sampler = () => fx.framedSampler(true);
   const measure = (s) => [s.unfinishedWidth, s.unfinishedHeight];
 
   function feature(state, options) {

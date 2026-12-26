@@ -6,7 +6,7 @@
   const { gridSlots, borderSlots, slotsByPiece } = Q.layout;
   const base = { id: 'small', width: 6, height: 4 };
   const copy = { rotation: 0, flipX: 1, flipY: 1 };
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sampler = () => fx.framedSampler(true);
 
   function checkCoverage(state) {
     const { blocks, pieces, shapes, layout } = state;
@@ -67,7 +67,7 @@
   test('physical slots: the offset 26″ anchor absorbs three cells and five internal sashing positions', () => {
     const state = sampler();
     checkCoverage(state);
-    const entry = Q.blockLibrary.samples().find((e) => e.slug === 'pinwheel');
+    const entry = fx.sampleBlocks().find((e) => e.slug === 'pinwheel');
     const edit = Q.featureBlock.change(state, { index: 4, across: 2, down: 2, entry }, Q.store.uid);
     assert.ok(edit.ok, edit.message);
     const next = Q.editCore.preview(state, edit), [grid] = next.layout.centre.grids;

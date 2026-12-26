@@ -1,88 +1,90 @@
 /* Full-size print markup for the template pages. */
-(function (Q) {
-  'use strict';
 
-  const { esc } = Q.markup;
-  const { F } = Q.guideFields;
-  const {
-    NOT_PRINTED_REASONS,
-    drawnRow,
-    templateRowsByKey,
-    whysNotPrinted,
-    templatePages,
-    templateCaption,
-    boxWidth,
-    arrowStrokes,
-  } = Q.templatePlan;
+import { geo } from './geometry.js';
+import { guideFields } from './guide-fields.js';
+import { markup } from './markup.js';
+import { templatePlan } from './template-plan.js';
 
-  // Public guide entries expose exact circular paths for curved templates.
-  function templates(guide, state) {
-    return Q.templatePlan.templates(guide, state).map((entry) => {
-      if (!entry.cutWire) return entry;
-      const { sewWire, cutWire, ...drawing } = entry;
-      return {
-        ...drawing,
-        sewPath: Q.geo.bulgeWireToSvgPath(sewWire, 4),
-        cutPath: Q.geo.bulgeWireToSvgPath(cutWire, 4),
-      };
-    });
-  }
+const { esc } = markup;
+const { F } = guideFields;
+const {
+  NOT_PRINTED_REASONS,
+  drawnRow,
+  templateRowsByKey,
+  whysNotPrinted,
+  templatePages,
+  templateCaption,
+  boxWidth,
+  arrowStrokes,
+} = templatePlan;
 
-  // Inches to 4 places (0.0001″), as the template's SVG and its box's place give them; adding 0 keeps -0 from printing.
-  const inches = (v) => String(Math.round(v * 1e4) / 1e4 + 0);
-  const strokeData = (points) => 'M' + points.map(([x, y]) => inches(x) + ' ' + inches(y)).join(' L');
-  const pathData = (points) => strokeData(points) + ' Z';
+// Public guide entries expose exact circular paths for curved templates.
+function templates(guide, state) {
+  return templatePlan.templates(guide, state).map((entry) => {
+    if (!entry.cutWire) return entry;
+    const { sewWire, cutWire, ...drawing } = entry;
+    return {
+      ...drawing,
+      sewPath: geo.bulgeWireToSvgPath(sewWire, 4),
+      cutPath: geo.bulgeWireToSvgPath(cutWire, 4),
+    };
+  });
+}
 
-  function templateCaptionHtml(entry, seam) {
-    return `<p class="tpl-caption">${templateCaption(entry, seam).map((line) => `<span>${esc(line)}</span>`).join('')}</p>`;
-  }
+// Inches to 4 places (0.0001″), as the template's SVG and its box's place give them; adding 0 keeps -0 from printing.
+const inches = (v) => String(Math.round(v * 1e4) / 1e4 + 0);
+const strokeData = (points) => 'M' + points.map(([x, y]) => inches(x) + ' ' + inches(y)).join(' L');
+const pathData = (points) => strokeData(points) + ' Z';
 
-  const grainPathHtml = (grain) => (grain.none ? '' : `<path class="tpl-grain" d="${arrowStrokes(grain).map(strokeData).join(' ')}"/>`);
-  const notchPathHtml = (notches) =>
-    (notches && notches.length ? `<path class="tpl-notch" d="${notches.map(strokeData).join(' ')}"/>` : '');
+function templateCaptionHtml(entry, seam) {
+  return `<p class="tpl-caption">${templateCaption(entry, seam).map((line) => `<span>${esc(line)}</span>`).join('')}</p>`;
+}
 
-  function templateBoxHtml(entry, spot, seam) {
-    const w = inches(entry.w), h = inches(entry.h);
-    const cutD = entry.cutPath || pathData(entry.cuttingLine);
-    const sewD = entry.sewPath || pathData(entry.outline);
-    return `<div class="tpl" style="left:${inches(spot.x)}in;top:${inches(spot.y)}in;width:${inches(boxWidth(entry))}in">` +
-      `<svg class="tpl-shape" width="${w}in" height="${h}in" viewBox="0 0 ${w} ${h}">` +
-      `<path class="tpl-cut" d="${cutD}"/><path class="tpl-sew" d="${sewD}"/>${notchPathHtml(entry.notches)}${grainPathHtml(entry.grain)}</svg>` +
-      templateCaptionHtml(entry, seam) + '</div>';
-  }
+const grainPathHtml = (grain) => (grain.none ? '' : `<path class="tpl-grain" d="${arrowStrokes(grain).map(strokeData).join(' ')}"/>`);
+const notchPathHtml = (notches) =>
+  (notches && notches.length ? `<path class="tpl-notch" d="${notches.map(strokeData).join(' ')}"/>` : '');
 
-  // On every page: the 1″ test square, and the words that say which page it is and how to print, measure and cut. Each
-  // line is markup.
-  function templateHeadHtml(state, seam, page, pages, hasDirectional = false) {
-    const lines = [`<b>${esc(state.name)}</b>: templates, page ${page} of ${pages}`,
-      'Print with Scale and Margins at Default, not Fit to printable area.',
-      'Measure the square before you cut: it must be 1″ on each side.',
-      'Solid line: cut. Dashed line: sew. The ' + esc(F(seam)) + ' seam allowance is included.',
-      'For English paper piecing, cut the papers on the dashed line.',
-      hasDirectional
-        ? 'Arrow: straight grain (single-headed arrow points to the top of a directional print).'
-        : 'Arrow: the straight grain, along the selvedge or straight across it.'];
-    return `<header class="tpl-head">` +
-      `<svg class="tpl-square" width="1in" height="1in" viewBox="0 0 1 1"><rect width="1" height="1"/><text x="0.5" y="0.5">1″</text></svg>` +
-      `<p class="tpl-lines">${lines.map((line) => `<span>${line}</span>`).join('')}</p></header>`;
-  }
+function templateBoxHtml(entry, spot, seam) {
+  const w = inches(entry.w), h = inches(entry.h);
+  const cutD = entry.cutPath || pathData(entry.cuttingLine);
+  const sewD = entry.sewPath || pathData(entry.outline);
+  return `<div class="tpl" style="left:${inches(spot.x)}in;top:${inches(spot.y)}in;width:${inches(boxWidth(entry))}in">` +
+    `<svg class="tpl-shape" width="${w}in" height="${h}in" viewBox="0 0 ${w} ${h}">` +
+    `<path class="tpl-cut" d="${cutD}"/><path class="tpl-sew" d="${sewD}"/>${notchPathHtml(entry.notches)}${grainPathHtml(entry.grain)}</svg>` +
+    templateCaptionHtml(entry, seam) + '</div>';
+}
 
-  // The print markup of the quilt's templates, one <section class="tpl-page"> a page; '' when none prints.
-  function templatesHtml(guide, state) {
-    const list = templates(guide, state), pages = templatePages(list);
-    const hasDirectional = list.some((entry) => !entry.why && entry.directional);
-    const byKey = new Map(list.map((entry) => [entry.key, entry]));
-    return pages.map((spots, i) => `<section class="tpl-page">${templateHeadHtml(state, guide.settings.seam, i + 1, pages.length, hasDirectional)}` +
-      `<div class="tpl-body">${spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot, guide.settings.seam)).join('')}</div></section>`).join('');
-  }
+// On every page: the 1″ test square, and the words that say which page it is and how to print, measure and cut. Each
+// line is markup.
+function templateHeadHtml(state, seam, page, pages, hasDirectional = false) {
+  const lines = [`<b>${esc(state.name)}</b>: templates, page ${page} of ${pages}`,
+    'Print with Scale and Margins at Default, not Fit to printable area.',
+    'Measure the square before you cut: it must be 1″ on each side.',
+    'Solid line: cut. Dashed line: sew. The ' + esc(F(seam)) + ' seam allowance is included.',
+    'For English paper piecing, cut the papers on the dashed line.',
+    hasDirectional
+      ? 'Arrow: straight grain (single-headed arrow points to the top of a directional print).'
+      : 'Arrow: the straight grain, along the selvedge or straight across it.'];
+  return `<header class="tpl-head">` +
+    `<svg class="tpl-square" width="1in" height="1in" viewBox="0 0 1 1"><rect width="1" height="1"/><text x="0.5" y="0.5">1″</text></svg>` +
+    `<p class="tpl-lines">${lines.map((line) => `<span>${line}</span>`).join('')}</p></header>`;
+}
 
-  Q.cuttingTemplates = {
-    NOT_PRINTED_REASONS,
-    drawnRow,
-    templateRowsByKey,
-    whysNotPrinted,
-    templates,
-    templatePages,
-    templatesHtml,
-  };
-})((globalThis.Q = globalThis.Q || {}));
+// The print markup of the quilt's templates, one <section class="tpl-page"> a page; '' when none prints.
+function templatesHtml(guide, state) {
+  const list = templates(guide, state), pages = templatePages(list);
+  const hasDirectional = list.some((entry) => !entry.why && entry.directional);
+  const byKey = new Map(list.map((entry) => [entry.key, entry]));
+  return pages.map((spots, i) => `<section class="tpl-page">${templateHeadHtml(state, guide.settings.seam, i + 1, pages.length, hasDirectional)}` +
+    `<div class="tpl-body">${spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot, guide.settings.seam)).join('')}</div></section>`).join('');
+}
+
+export const cuttingTemplates = {
+  NOT_PRINTED_REASONS,
+  drawnRow,
+  templateRowsByKey,
+  whysNotPrinted,
+  templates,
+  templatePages,
+  templatesHtml,
+};

@@ -14,7 +14,7 @@
   }
 
   test('cut allocation: label the 48″ sampler border pairs at the cuts and in the table, even for two copies', () => {
-    const framed = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const framed = fx.framedSampler(true);
     const state = { ...framed, quilt: { ...framed.quilt, copies: 2 } };
     const guide = Q.cuttingPage.build(state), table = html(state, guide);
     const [ends, sides] = build(state, guide).fabrics.find((f) => f.name === 'Navy').rows;
@@ -56,7 +56,7 @@
     { label: 'sew first', triangles: 'sew', terracotta: 3 / 8 },
     { label: 'sew first and trim', triangles: 'sewAndTrim', terracotta: 3 / 8 },
   ], ({ triangles, terracotta }) => {
-    const { state } = Q.blockLayouts.sampler(Q.blockLibrary.samples());
+    const state = fx.sampler();
     const expected = {
       Cream: { 'Churn Dash': 18, 'Sawtooth Star': 8, 'Ohio Star': 24, 'Log Cabin': 4, 'Card Trick': 8, "Hunter's Star": 12, 'Nine Patch': 4 },
       Navy: { 'Churn Dash': 16, 'Sawtooth Star': 9, 'Ohio Star': 18, 'Log Cabin': 4, 'Card Trick': 8, "Hunter's Star": 12, 'Nine Patch': 5 },

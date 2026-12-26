@@ -87,7 +87,7 @@
   });
 
   test('draft: recover existing blocks by geometry, including interleaved patches and multiple fabric pairs', () => {
-    const samples = new Map(Q.blockLibrary.samples().map((block) => [block.slug, block]));
+    const samples = new Map(fx.sampleBlocks().map((block) => [block.slug, block]));
     const pinwheel = decoded(samples.get('pinwheel'));
     assert.deepEqual(pinwheel.cells.map((u) => u.rotation), [90, 180, 0, 270]);
     const ohio = decoded(samples.get('ohio-star'));
@@ -108,7 +108,7 @@
   });
 
   test('draft: editing a fabric uses the existing Ohio Star parts in both copies of the 48″ sampler', () => {
-    const state = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const state = fx.framedSampler(true);
     const ohio = state.blocks.find((d) => d.name === 'Ohio Star');
     const original = Q.store.exportProjectFile(state);
     const spec = { name: ohio.name, ...read(ohio, state.shapes) };

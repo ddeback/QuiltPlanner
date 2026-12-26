@@ -65,7 +65,23 @@ def copy_app(source, into):
     for name in SHIPPED:
         src = source / name
         (shutil.copytree if src.is_dir() else shutil.copy2)(src, into / name)
+    # Historical --app builds already expose Q. For modules, give the browser
+    # checks the same objects the app uses, only in this temporary copy.
+    if '<script type="module"' in (into / "index.html").read_text(encoding="utf-8"):
+        expose_test_modules(into / "js" / "app.js")
     return into
+
+
+def expose_test_modules(app):
+    """Inline the test exports so offline checks need no extra file in the worker's cache."""
+    imports, fields = [], []
+    for i, module in enumerate(sorted(app.parent.glob("*.js"))):
+        if module == app:
+            continue
+        imports.append(f'import * as testModule{i} from "./{module.name}";')
+        fields.append(f"...testModule{i}")
+    with app.open("a", encoding="utf-8") as script:
+        script.write("\n" + "\n".join(imports) + "\nwindow.Q ??= { " + ", ".join(fields) + " };\n")
 
 
 def run_section(browser, section, app_dir, viewport, app_url):

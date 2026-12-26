@@ -73,7 +73,7 @@
 
   test('draft assembly: skip a single square, a freeform block and an incomplete quilt', () => {
     assert.equal(instructions(corners('square', 1)), null);
-    const cabin = Q.blockLibrary.samples().find((b) => b.slug === 'log-cabin');
+    const cabin = fx.sampleBlocks().find((b) => b.slug === 'log-cabin');
     assert.equal(instructions(Q.blockLibrary.stateOf(cabin)), null);
     const state = corners();
     const edit = Q.quiltEdits.removePieces(state, [state.pieces[0].id]);

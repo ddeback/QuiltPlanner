@@ -5,7 +5,7 @@
   const { options, change, grid } = Q.targetSize;
   const { preview } = Q.editCore;
   const { uid, exportProjectFile } = Q.store;
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sampler = () => fx.framedSampler(true);
   const size = (s) => [s.quilt.width, s.quilt.height];
   const apply = (s, spec, fabrics = {}) => {
     const edit = change(s, spec, fabrics, uid);
@@ -95,7 +95,7 @@
   });
 
   test('target size: find a three-quarter inch sash when no preset fits four sewn blocks', () => {
-    const single = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(b => b.slug === 'nine-patch'));
+    const single = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'nine-patch'));
     const state = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 2, down: 2 }, uid));
     const [fit] = options(state, { width: 24.75, height: 24.75 });
     assert.deepEqual([fit.across, fit.down, fit.gap, fit.width], [2, 2, 0.75, 0]);

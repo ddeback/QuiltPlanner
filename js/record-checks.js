@@ -1,523 +1,523 @@
 /* Pure record validators, repairs, starter libraries, and storage field projections.
- * Extracted from js/store.js (R17) so Q.layoutChecks and persistence share pure logic without IndexedDB state. */
-(function (Q) {
-  'use strict';
+ * Extracted from js/store.js (R17) so layoutChecks and persistence share pure logic without IndexedDB state. */
 
-  const uid = (prefix) => prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-  const { isIdentifier, isPrototypeName, isPlainObject } = Q.geo;
-  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-  const isOwnId = (id) => isIdentifier(id) && !isPrototypeName(id);
-  const hasPrototypeKey = (obj) => hasOwn(obj, '__proto__') || hasOwn(obj, 'constructor') || hasOwn(obj, 'prototype');
-  const withoutPrototypeKeys = (obj) =>
-    hasPrototypeKey(obj) ? Object.fromEntries(Object.entries(obj).filter(([key]) => !isPrototypeName(key))) : { ...obj };
+import { cutPlan } from './cut-plan.js';
+import { geo } from './geometry.js';
 
-  const STARTER_LEVEL = 1;
-  const STARTER_SHAPES = [
-    ['Square', 'square', { size: 3 }, 0],
-    ['Rectangle', 'rectangle', { w: 6, h: 3 }, 0],
-    ['Half-square triangle', 'hst', { size: 3 }, 0],
-    ['Quarter-square triangle', 'qst', { size: 6 }, 0],
-    ['Flying geese', 'isoTriangle', { w: 6, h: 3 }, 0],
-    ['Equilateral triangle', 'equilateral', { size: 4 }, 0],
-    ['60° diamond', 'angleDiamond', { side: 2, angle: 60 }, 0],
-    ['45° diamond', 'angleDiamond', { side: 2, angle: 45 }, 1],
-    ['30° diamond', 'angleDiamond', { side: 2, angle: 30 }, 1],
-    ['Half diamond', 'halfDiamond', { side: 2 }, 1],
-    ['Quarter diamond', 'quarterDiamond', { side: 2 }, 1],
-    ['Hexagon', 'hexagon', { side: 2 }, 0],
-    ['Half hexagon', 'halfHexagon', { side: 2 }, 1],
-    ['Parallelogram', 'parallelogram', { w: 4, h: 2, slant: 2 }, 0],
-    ['Quarter circle', 'quarterCircle', { r: 3 }, 0],
-    ["Drunkard's path", 'drunkardsPath', { size: 3, r: 2 }, 0],
-    ['Octagon', 'octagon', { side: 1.25 }, 0],
-  ];
+const uid = (prefix) => prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const { isIdentifier, isPrototypeName, isPlainObject } = geo;
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const isOwnId = (id) => isIdentifier(id) && !isPrototypeName(id);
+const hasPrototypeKey = (obj) => hasOwn(obj, '__proto__') || hasOwn(obj, 'constructor') || hasOwn(obj, 'prototype');
+const withoutPrototypeKeys = (obj) =>
+  hasPrototypeKey(obj) ? Object.fromEntries(Object.entries(obj).filter(([key]) => !isPrototypeName(key))) : { ...obj };
 
-  const starterShape = ([name, type, params]) => ({
-    id: uid('shp'),
-    name,
-    type,
-    params: { ...params },
-    points: Q.geo.buildShape(type, params),
+const STARTER_LEVEL = 1;
+const STARTER_SHAPES = [
+  ['Square', 'square', { size: 3 }, 0],
+  ['Rectangle', 'rectangle', { w: 6, h: 3 }, 0],
+  ['Half-square triangle', 'hst', { size: 3 }, 0],
+  ['Quarter-square triangle', 'qst', { size: 6 }, 0],
+  ['Flying geese', 'isoTriangle', { w: 6, h: 3 }, 0],
+  ['Equilateral triangle', 'equilateral', { size: 4 }, 0],
+  ['60° diamond', 'angleDiamond', { side: 2, angle: 60 }, 0],
+  ['45° diamond', 'angleDiamond', { side: 2, angle: 45 }, 1],
+  ['30° diamond', 'angleDiamond', { side: 2, angle: 30 }, 1],
+  ['Half diamond', 'halfDiamond', { side: 2 }, 1],
+  ['Quarter diamond', 'quarterDiamond', { side: 2 }, 1],
+  ['Hexagon', 'hexagon', { side: 2 }, 0],
+  ['Half hexagon', 'halfHexagon', { side: 2 }, 1],
+  ['Parallelogram', 'parallelogram', { w: 4, h: 2, slant: 2 }, 0],
+  ['Quarter circle', 'quarterCircle', { r: 3 }, 0],
+  ["Drunkard's path", 'drunkardsPath', { size: 3, r: 2 }, 0],
+  ['Octagon', 'octagon', { side: 1.25 }, 0],
+];
+
+const starterShape = ([name, type, params]) => ({
+  id: uid('shp'),
+  name,
+  type,
+  params: { ...params },
+  points: geo.buildShape(type, params),
+});
+
+function defaultShapes() {
+  return STARTER_SHAPES.map(starterShape);
+}
+
+function starterShapesAfter(level) {
+  return STARTER_SHAPES.filter(([, , , shapeLevel]) => shapeLevel > level).map(starterShape);
+}
+
+function starterLevelOf(project) {
+  const level = project.starterLevel;
+  return Number.isInteger(level) && level >= 0 ? level : 0;
+}
+
+function starterShapesLacking(shapes, level) {
+  const outlines = shapes.map((s) => s.points).filter(Array.isArray);
+  const isHeld = (starter) => outlines.some((points) => geo.sameOutlineFromAnyCorner(points, starter.points));
+  return starterShapesAfter(level).filter((starter) => !isHeld(starter));
+}
+
+const SOLIDS = [
+  ['Cream', '#f3ead8'],
+  ['Blush', '#e9b8b0'],
+  ['Terracotta', '#c8664a'],
+  ['Mustard', '#d9a441'],
+  ['Sage', '#9fb393'],
+  ['Teal', '#2f7f86'],
+  ['Navy', '#22344f'],
+  ['Charcoal', '#3a3a3c'],
+];
+
+function defaultFabrics(makePrints) {
+  const solids = SOLIDS.map(([name, color]) => ({ id: uid('fab'), name, kind: 'color', color }));
+  return solids.concat(makePrints ? makePrints(uid) : []);
+}
+
+function defaultQuilt() {
+  return {
+    width: 36,
+    height: 36,
+    background: '#fbfaf7',
+    gridSize: 1,
+    snapStep: 0.5,
+    showGrid: true,
+    snapGrid: true,
+    snapPieces: true,
+    seams: true,
+    seamColor: '#2b2b2b',
+    ...cutPlan.settingDefaults(),
+  };
+}
+
+const CUTTING_FIELDS = cutPlan.settingFields.map((f) => f.field);
+const GUIDE_STATE_FIELDS = ['bindingFabricId', 'bindingGrain', 'onHand', 'cutDone', 'sewing'];
+const isGuideField = (key) => CUTTING_FIELDS.includes(key) || GUIDE_STATE_FIELDS.includes(key);
+const guideFieldsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isGuideField(k)));
+const withoutGuideFields = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isGuideField(k)));
+const isEmptyGuideValue = (value) =>
+  value === '' || value === null || value === undefined || (isPlainObject(value) && Object.keys(value).length === 0);
+
+const UNTITLED = 'Untitled quilt';
+const nameOrUntitled = (value) => (typeof value === 'string' && value.trim() !== '' ? value : UNTITLED);
+const UNNAMED_SHAPE = 'Shape', UNNAMED_FABRIC = 'Fabric';
+const nameOr = (value, unnamed) => (typeof value === 'string' ? value : unnamed);
+
+const RASTER_IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const RASTER_MIME_SET = new Set(RASTER_IMAGE_MIMES);
+const RASTER_DATA_URL_HEAD = /^data:([^;,]+);base64$/i;
+const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function parsedRasterDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') throw new TypeError('Fabric image dataUrl must be a string.');
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) throw new TypeError('Fabric image dataUrl has no body.');
+  const match = RASTER_DATA_URL_HEAD.exec(dataUrl.slice(0, comma));
+  const mime = match ? match[1].toLowerCase() : '';
+  if (!RASTER_MIME_SET.has(mime)) throw new TypeError('Unsupported fabric image MIME type.');
+  const body = dataUrl.slice(comma + 1);
+  if (!BASE64_BODY.test(body)) throw new TypeError('Fabric image dataUrl body is not valid base64.');
+  return { mime, body };
+}
+
+function normalizedDataUrl(dataUrl) {
+  const { mime, body } = parsedRasterDataUrl(dataUrl);
+  try {
+    atob(body);
+  } catch (err) {
+    if (err instanceof DOMException) throw new TypeError('Fabric image dataUrl body is not valid base64.');
+    throw err;
+  }
+  return `data:${mime};base64,${body}`;
+}
+
+function dataUrlToBlob(dataUrl) {
+  const { mime, body } = parsedRasterDataUrl(dataUrl);
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function quiltFieldsOf(quilt) {
+  if (!isPlainObject(quilt)) return {};
+  const { width, height, blocks, ...fields } = quilt;
+  return fields;
+}
+
+const QUILT_TOGGLES = ['showGrid', 'snapGrid', 'snapPieces', 'seams'];
+function fileQuiltOf(quilt) {
+  const fields = quiltFieldsOf(quilt), used = cutPlan.settings(fields);
+  for (const { field, key } of cutPlan.settingFields) if (hasOwn(fields, field)) fields[field] = used[key];
+  for (const toggle of QUILT_TOGGLES) if (hasOwn(fields, toggle)) fields[toggle] = Boolean(fields[toggle]);
+  return fields;
+}
+
+const finiteOr = (value, fallback) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+};
+const positiveOr = (value, fallback) => {
+  const n = finiteOr(value, 0);
+  return n > 0 ? n : fallback;
+};
+const isCuttable = (length) => Number.isFinite(length) && geo.round(length) > 0;
+const cuttableOr = (value, fallback) => {
+  const n = finiteOr(value, 0);
+  return isCuttable(n) ? n : fallback;
+};
+
+const knownFieldsOf = (record, known) =>
+  Object.fromEntries(Object.entries(record).filter(([key]) => known.includes(key)));
+
+const isQuotedNumber = (value) => typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value));
+const unquoted = (value) => (isQuotedNumber(value) ? Number(value) : value);
+
+const PIECE_FIELDS = Object.freeze(['id', 'shapeId', 'fabricId', 'x', 'y', 'rotation', 'scale', 'flipX', 'flipY', 'fill', 'exactCut']);
+const DEFINITION_FIELDS = Object.freeze(['id', 'name', 'width', 'height', 'parts']);
+
+const FILL_FIELDS = ['zoom', 'rotation', 'offsetX', 'offsetY'];
+const isFillValue = (key, n) => Number.isFinite(n) && (key !== 'zoom' || n > 0);
+function repairFill(fill) {
+  const repaired = withoutPrototypeKeys(fill);
+  for (const key of FILL_FIELDS) {
+    const n = Number(repaired[key]);
+    if (isFillValue(key, n)) repaired[key] = n;
+    else delete repaired[key];
+  }
+  return repaired;
+}
+
+function repairPiece(piece, repairs) {
+  const flip = (v) => (Number(v) < 0 ? -1 : 1);
+  const x = finiteOr(piece.x, 0), y = finiteOr(piece.y, 0), scale = positiveOr(piece.scale, 1);
+  const isTooBig = scale > geo.MAX_PIECE_SCALE;
+  if (!geo.isCoordinate(x) || !geo.isCoordinate(y) || isTooBig) repairs.piecesPutBack += 1;
+  return {
+    ...piece,
+    x: geo.isCoordinate(x) ? x : 0,
+    y: geo.isCoordinate(y) ? y : 0,
+    rotation: finiteOr(piece.rotation, 0),
+    scale: isTooBig ? 1 : scale,
+    flipX: flip(piece.flipX),
+    flipY: flip(piece.flipY),
+    ...(isPlainObject(piece.fill) ? { fill: repairFill(piece.fill) } : {}),
+  };
+}
+
+const isStoredPiece = (piece) =>
+  hasOwn(piece, 'shapeId') &&
+  hasOwn(piece, 'fabricId') &&
+  (!hasOwn(piece, 'exactCut') || piece.exactCut === true) &&
+  (!hasOwn(piece, 'fill') || isPlainObject(piece.fill)) &&
+  Object.keys(piece).every((key) => PIECE_FIELDS.includes(key));
+
+function pieceAsStored(piece) {
+  if (isStoredPiece(piece)) return piece;
+  const stored = knownFieldsOf(piece, PIECE_FIELDS);
+  for (const key of ['shapeId', 'fabricId']) if (!hasOwn(stored, key)) stored[key] = null;
+  if (!isPlainObject(stored.fill)) delete stored.fill;
+  if (stored.exactCut !== true) delete stored.exactCut;
+  return stored;
+}
+
+function unusedPieceId(taken) {
+  let id = uid('pc');
+  while (taken.has(id)) id = uid('pc');
+  return id;
+}
+
+function repairPieces(list, repairs) {
+  const pieces = list.map((piece) => repairPiece(piece, repairs));
+  const taken = new Set(pieces.map((piece) => piece.id));
+  const used = new Set();
+  return pieces.map((piece) => {
+    if (!used.has(piece.id)) {
+      used.add(piece.id);
+      return piece;
+    }
+    const id = unusedPieceId(taken);
+    taken.add(id);
+    return { ...piece, id };
   });
+}
 
-  function defaultShapes() {
-    return STARTER_SHAPES.map(starterShape);
+const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const sixDigits = (hex) => hex.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+const colourOr = (value, fallback) => (typeof value === 'string' && HEX_COLOUR.test(value) ? sixDigits(value) : fallback);
+const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
+
+const MAX_STORED_SIDE = 1000;
+const MIN_STORED_STEP = 1 / 64;
+
+function cleanedMap(map, max, isKept, entryOf) {
+  const cleaned = {};
+  let kept = 0;
+  for (const key of Object.keys(map)) {
+    if (kept === max) break;
+    if (isPrototypeName(key) || !isKept(key, map[key])) continue;
+    cleaned[key] = entryOf(map[key]);
+    kept += 1;
   }
+  return cleaned;
+}
 
-  function starterShapesAfter(level) {
-    return STARTER_SHAPES.filter(([, , , shapeLevel]) => shapeLevel > level).map(starterShape);
+function isTick(key, count) {
+  const rules = cutPlan.tickRules;
+  return key.length <= rules.maxKeyLength && key.includes(rules.keySeparator) && Number.isInteger(count) && count >= 1 && count <= rules.maxCount;
+}
+
+function isOnHandEntry(entry) {
+  if (!isPlainObject(entry) || !hasOwn(entry, 'amount') || !hasOwn(entry, 'unit')) return false;
+  const { amount, unit } = entry, rules = cutPlan.onHandRules;
+  return rules.units.includes(unit) && typeof amount === 'number' && amount >= 0 && amount <= rules.maxAmount &&
+    (unit === 'yard' || Number.isInteger(amount));
+}
+
+const cleanedOnHand = (map) =>
+  cleanedMap(map, cutPlan.onHandRules.maxFabrics, (key, entry) => isOwnId(key) && isOnHandEntry(entry), (entry) => ({
+    amount: entry.amount,
+    unit: entry.unit,
+  }));
+
+const cleanedCutDone = (map) => cleanedMap(map, cutPlan.tickRules.maxRows, isTick, (count) => count);
+
+function cleanedSewing(sewing) {
+  if (!isPlainObject(sewing)) return undefined;
+  const chosen = Object.entries(cutPlan.sewingRules).filter(
+    ([kind, [, ...others]]) => hasOwn(sewing, kind) && others.includes(sewing[kind])
+  );
+  return Object.fromEntries(chosen.map(([kind]) => [kind, sewing[kind]]));
+}
+
+function putGuideField(quilt, key, value) {
+  if (isEmptyGuideValue(value)) delete quilt[key];
+  else quilt[key] = value;
+}
+
+const cleanedBindingGrain = (value) => (value === 'bias' ? 'bias' : undefined);
+
+const GUIDE_STATE_REPAIRS = {
+  bindingFabricId: (value) => (isOwnId(value) ? value : undefined),
+  bindingGrain: (value) => cleanedBindingGrain(value),
+  onHand: (value) => (isPlainObject(value) ? cleanedOnHand(value) : undefined),
+  cutDone: (value) => (isPlainObject(value) ? cleanedCutDone(value) : undefined),
+  sewing: (value) => cleanedSewing(value),
+};
+
+function repairQuilt(quilt, repairs) {
+  const fallback = defaultQuilt();
+  const repaired = { ...fallback, ...(isPlainObject(quilt) ? withoutPrototypeKeys(quilt) : {}) };
+  for (const key of ['width', 'height']) {
+    const side = cuttableOr(repaired[key], fallback[key]);
+    if (side > MAX_STORED_SIDE) repairs.sidesReduced += 1;
+    repaired[key] = Math.min(side, MAX_STORED_SIDE);
   }
-
-  function starterLevelOf(project) {
-    const level = project.starterLevel;
-    return Number.isInteger(level) && level >= 0 ? level : 0;
+  for (const key of ['gridSize', 'snapStep']) {
+    const step = finiteOr(repaired[key], 0);
+    repaired[key] = step >= MIN_STORED_STEP ? step : fallback[key];
   }
-
-  function starterShapesLacking(shapes, level) {
-    const outlines = shapes.map((s) => s.points).filter(Array.isArray);
-    const isHeld = (starter) => outlines.some((points) => Q.geo.sameOutlineFromAnyCorner(points, starter.points));
-    return starterShapesAfter(level).filter((starter) => !isHeld(starter));
+  for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
+  for (const key of ['background', 'seamColor']) repaired[key] = colourOr(repaired[key], fallback[key]);
+  for (const [key, repair] of Object.entries(GUIDE_STATE_REPAIRS)) {
+    if (hasOwn(repaired, key)) putGuideField(repaired, key, repair(repaired[key]));
   }
+  return repaired;
+}
 
-  const SOLIDS = [
-    ['Cream', '#f3ead8'],
-    ['Blush', '#e9b8b0'],
-    ['Terracotta', '#c8664a'],
-    ['Mustard', '#d9a441'],
-    ['Sage', '#9fb393'],
-    ['Teal', '#2f7f86'],
-    ['Navy', '#22344f'],
-    ['Charcoal', '#3a3a3c'],
-  ];
+const DEFAULT_PICTURE_WIDTH = 6;
+const FABRIC_RECORD_FIELDS = Object.freeze({
+  color: Object.freeze(['id', 'name', 'kind', 'color', 'boughtAs', 'directional']),
+  image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs', 'directional']),
+});
 
-  function defaultFabrics() {
-    const solids = SOLIDS.map(([name, color]) => ({ id: uid('fab'), name, kind: 'color', color }));
-    return solids.concat(Q.samples ? Q.samples.makeSampleFabrics(uid) : []);
+function repairFabric(fabric) {
+  if (!fabric || !hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
+  const fields = { ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]), name: nameOr(fabric.name, UNNAMED_FABRIC) };
+  if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
+  if (fields.directional !== true) delete fields.directional;
+  if (fabric.kind === 'color') return { ...fields, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
+  if (!isReadableDataUrl(fabric.dataUrl)) {
+    return { id: fields.id, name: fields.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
   }
+  return { ...fields, dataUrl: normalizedDataUrl(fabric.dataUrl), widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
+}
 
-  function defaultQuilt() {
-    return {
-      width: 36,
-      height: 36,
-      background: '#fbfaf7',
-      gridSize: 1,
-      snapStep: 0.5,
-      showGrid: true,
-      snapGrid: true,
-      snapPieces: true,
-      seams: true,
-      seamColor: '#2b2b2b',
-      ...Q.cutPlan.settingDefaults(),
-    };
+const isIdOrNone = (id) => id === null || id === undefined || isOwnId(id);
+const isReadablePiece = (p) => isPlainObject(p) && isOwnId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId);
+const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
+
+const MIN_OUTLINE_POINTS = 3;
+const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => geo.isCoordinate(n));
+const isOutline = (points) =>
+  Array.isArray(points) &&
+  points.length >= MIN_OUTLINE_POINTS &&
+  points.length <= geo.MAX_OUTLINE_POINTS &&
+  points.every(isPoint);
+const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(geo.SHAPE_TYPES, type);
+
+const isSize = (n) => Number.isFinite(n) && n >= 0;
+function isReadableDataUrl(dataUrl) {
+  try {
+    dataUrlToBlob(dataUrl);
+    return true;
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof DOMException) return false;
+    throw err;
   }
+}
+const isReadableImage = (f) => isSize(f.imgW) && isSize(f.imgH) && isReadableDataUrl(f.dataUrl);
+const isShowable = (f) => f.kind === 'color' || (f.kind === 'image' && isReadableImage(f));
 
-  const CUTTING_FIELDS = Q.cutPlan.settingFields.map((f) => f.field);
-  const GUIDE_STATE_FIELDS = ['bindingFabricId', 'bindingGrain', 'onHand', 'cutDone', 'sewing'];
-  const isGuideField = (key) => CUTTING_FIELDS.includes(key) || GUIDE_STATE_FIELDS.includes(key);
-  const guideFieldsOf = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => isGuideField(k)));
-  const withoutGuideFields = (quilt) => Object.fromEntries(Object.entries(quilt).filter(([k]) => !isGuideField(k)));
-  const isEmptyGuideValue = (value) =>
-    value === '' || value === null || value === undefined || (isPlainObject(value) && Object.keys(value).length === 0);
+const NO_REPAIRS = Object.freeze({
+  shapesRebuilt: 0,
+  shapesRemoved: 0,
+  picturesLost: 0,
+  fabricsRemoved: 0,
+  sidesReduced: 0,
+  piecesPutBack: 0,
+  blockPiecesUnlinked: 0,
+  blockPiecesRemoved: 0,
+  bordersRemoved: 0,
+  blockGridsRemoved: 0,
+  blocksRemoved: 0,
+  blocksFreed: 0,
+});
+const wasRepaired = (repairs) => Object.values(repairs).some((count) => count > 0);
 
-  const UNTITLED = 'Untitled quilt';
-  const nameOrUntitled = (value) => (typeof value === 'string' && value.trim() !== '' ? value : UNTITLED);
-  const UNNAMED_SHAPE = 'Shape', UNNAMED_FABRIC = 'Fabric';
-  const nameOr = (value, unnamed) => (typeof value === 'string' ? value : unnamed);
+function libraryEntries(list) {
+  if (list === null || list === undefined) return { entries: [], removed: 0 };
+  if (!Array.isArray(list)) return { entries: [], removed: 1 };
+  const entries = list.filter(isPlainObject);
+  return { entries, removed: list.length - entries.length };
+}
 
-  const RASTER_IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
-  const RASTER_MIME_SET = new Set(RASTER_IMAGE_MIMES);
-  const RASTER_DATA_URL_HEAD = /^data:([^;,]+);base64$/i;
-  const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/;
-
-  function parsedRasterDataUrl(dataUrl) {
-    if (typeof dataUrl !== 'string') throw new TypeError('Fabric image dataUrl must be a string.');
-    const comma = dataUrl.indexOf(',');
-    if (comma < 0) throw new TypeError('Fabric image dataUrl has no body.');
-    const match = RASTER_DATA_URL_HEAD.exec(dataUrl.slice(0, comma));
-    const mime = match ? match[1].toLowerCase() : '';
-    if (!RASTER_MIME_SET.has(mime)) throw new TypeError('Unsupported fabric image MIME type.');
-    const body = dataUrl.slice(comma + 1);
-    if (!BASE64_BODY.test(body)) throw new TypeError('Fabric image dataUrl body is not valid base64.');
-    return { mime, body };
-  }
-
-  function normalizedDataUrl(dataUrl) {
-    const { mime, body } = parsedRasterDataUrl(dataUrl);
-    try {
-      atob(body);
-    } catch (err) {
-      if (err instanceof DOMException) throw new TypeError('Fabric image dataUrl body is not valid base64.');
-      throw err;
+const SHAPE_FIELDS = Object.freeze(['id', 'name', 'type', 'params', 'points']);
+function repairShape(shape, repairs) {
+  const fields = { ...knownFieldsOf(shape, SHAPE_FIELDS), name: nameOr(shape.name, UNNAMED_SHAPE) };
+  if (isOutline(fields.points)) return fields;
+  if (isBuiltInType(fields.type) && isPlainObject(fields.params)) {
+    const points = geo.buildShape(fields.type, fields.params);
+    if (isOutline(points)) {
+      repairs.shapesRebuilt += 1;
+      return { ...fields, params: geo.shapeParams(fields.type, fields.params), points };
     }
-    return `data:${mime};base64,${body}`;
   }
+  repairs.shapesRemoved += 1;
+  return null;
+}
 
-  function dataUrlToBlob(dataUrl) {
-    const { mime, body } = parsedRasterDataUrl(dataUrl);
-    const bin = atob(body);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: mime });
-  }
+function repairFabricKind(fabric, repairs) {
+  if (isShowable(fabric)) return fabric;
+  repairs.picturesLost += 1;
+  return { id: fabric.id, name: fabric.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
+}
 
-  function quiltFieldsOf(quilt) {
-    if (!isPlainObject(quilt)) return {};
-    const { width, height, blocks, ...fields } = quilt;
-    return fields;
-  }
-
-  const QUILT_TOGGLES = ['showGrid', 'snapGrid', 'snapPieces', 'seams'];
-  function fileQuiltOf(quilt) {
-    const fields = quiltFieldsOf(quilt), used = Q.cutPlan.settings(fields);
-    for (const { field, key } of Q.cutPlan.settingFields) if (hasOwn(fields, field)) fields[field] = used[key];
-    for (const toggle of QUILT_TOGGLES) if (hasOwn(fields, toggle)) fields[toggle] = Boolean(fields[toggle]);
-    return fields;
-  }
-
-  const finiteOr = (value, fallback) => {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-  };
-  const positiveOr = (value, fallback) => {
-    const n = finiteOr(value, 0);
-    return n > 0 ? n : fallback;
-  };
-  const isCuttable = (length) => Number.isFinite(length) && Q.geo.round(length) > 0;
-  const cuttableOr = (value, fallback) => {
-    const n = finiteOr(value, 0);
-    return isCuttable(n) ? n : fallback;
-  };
-
-  const knownFieldsOf = (record, known) =>
-    Object.fromEntries(Object.entries(record).filter(([key]) => known.includes(key)));
-
-  const isQuotedNumber = (value) => typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value));
-  const unquoted = (value) => (isQuotedNumber(value) ? Number(value) : value);
-
-  const PIECE_FIELDS = Object.freeze(['id', 'shapeId', 'fabricId', 'x', 'y', 'rotation', 'scale', 'flipX', 'flipY', 'fill', 'exactCut']);
-  const DEFINITION_FIELDS = Object.freeze(['id', 'name', 'width', 'height', 'parts']);
-
-  const FILL_FIELDS = ['zoom', 'rotation', 'offsetX', 'offsetY'];
-  const isFillValue = (key, n) => Number.isFinite(n) && (key !== 'zoom' || n > 0);
-  function repairFill(fill) {
-    const repaired = withoutPrototypeKeys(fill);
-    for (const key of FILL_FIELDS) {
-      const n = Number(repaired[key]);
-      if (isFillValue(key, n)) repaired[key] = n;
-      else delete repaired[key];
-    }
-    return repaired;
-  }
-
-  function repairPiece(piece, repairs) {
-    const flip = (v) => (Number(v) < 0 ? -1 : 1);
-    const x = finiteOr(piece.x, 0), y = finiteOr(piece.y, 0), scale = positiveOr(piece.scale, 1);
-    const isTooBig = scale > Q.geo.MAX_PIECE_SCALE;
-    if (!Q.geo.isCoordinate(x) || !Q.geo.isCoordinate(y) || isTooBig) repairs.piecesPutBack += 1;
-    return {
-      ...piece,
-      x: Q.geo.isCoordinate(x) ? x : 0,
-      y: Q.geo.isCoordinate(y) ? y : 0,
-      rotation: finiteOr(piece.rotation, 0),
-      scale: isTooBig ? 1 : scale,
-      flipX: flip(piece.flipX),
-      flipY: flip(piece.flipY),
-      ...(isPlainObject(piece.fill) ? { fill: repairFill(piece.fill) } : {}),
-    };
-  }
-
-  const isStoredPiece = (piece) =>
-    hasOwn(piece, 'shapeId') &&
-    hasOwn(piece, 'fabricId') &&
-    (!hasOwn(piece, 'exactCut') || piece.exactCut === true) &&
-    (!hasOwn(piece, 'fill') || isPlainObject(piece.fill)) &&
-    Object.keys(piece).every((key) => PIECE_FIELDS.includes(key));
-
-  function pieceAsStored(piece) {
-    if (isStoredPiece(piece)) return piece;
-    const stored = knownFieldsOf(piece, PIECE_FIELDS);
-    for (const key of ['shapeId', 'fabricId']) if (!hasOwn(stored, key)) stored[key] = null;
-    if (!isPlainObject(stored.fill)) delete stored.fill;
-    if (stored.exactCut !== true) delete stored.exactCut;
-    return stored;
-  }
-
-  function unusedPieceId(taken) {
-    let id = uid('pc');
-    while (taken.has(id)) id = uid('pc');
-    return id;
-  }
-
-  function repairPieces(list, repairs) {
-    const pieces = list.map((piece) => repairPiece(piece, repairs));
-    const taken = new Set(pieces.map((piece) => piece.id));
-    const used = new Set();
-    return pieces.map((piece) => {
-      if (!used.has(piece.id)) {
-        used.add(piece.id);
-        return piece;
-      }
-      const id = unusedPieceId(taken);
-      taken.add(id);
-      return { ...piece, id };
-    });
-  }
-
-  const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
-  const sixDigits = (hex) => hex.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
-  const colourOr = (value, fallback) => (typeof value === 'string' && HEX_COLOUR.test(value) ? sixDigits(value) : fallback);
-  const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
-
-  const MAX_STORED_SIDE = 1000;
-  const MIN_STORED_STEP = 1 / 64;
-
-  function cleanedMap(map, max, isKept, entryOf) {
-    const cleaned = {};
-    let kept = 0;
-    for (const key of Object.keys(map)) {
-      if (kept === max) break;
-      if (isPrototypeName(key) || !isKept(key, map[key])) continue;
-      cleaned[key] = entryOf(map[key]);
-      kept += 1;
-    }
-    return cleaned;
-  }
-
-  function isTick(key, count) {
-    const rules = Q.cutPlan.tickRules;
-    return key.length <= rules.maxKeyLength && key.includes(rules.keySeparator) && Number.isInteger(count) && count >= 1 && count <= rules.maxCount;
-  }
-
-  function isOnHandEntry(entry) {
-    if (!isPlainObject(entry) || !hasOwn(entry, 'amount') || !hasOwn(entry, 'unit')) return false;
-    const { amount, unit } = entry, rules = Q.cutPlan.onHandRules;
-    return rules.units.includes(unit) && typeof amount === 'number' && amount >= 0 && amount <= rules.maxAmount &&
-      (unit === 'yard' || Number.isInteger(amount));
-  }
-
-  const cleanedOnHand = (map) =>
-    cleanedMap(map, Q.cutPlan.onHandRules.maxFabrics, (key, entry) => isOwnId(key) && isOnHandEntry(entry), (entry) => ({
-      amount: entry.amount,
-      unit: entry.unit,
-    }));
-
-  const cleanedCutDone = (map) => cleanedMap(map, Q.cutPlan.tickRules.maxRows, isTick, (count) => count);
-
-  function cleanedSewing(sewing) {
-    if (!isPlainObject(sewing)) return undefined;
-    const chosen = Object.entries(Q.cutPlan.sewingRules).filter(
-      ([kind, [, ...others]]) => hasOwn(sewing, kind) && others.includes(sewing[kind])
-    );
-    return Object.fromEntries(chosen.map(([kind]) => [kind, sewing[kind]]));
-  }
-
-  function putGuideField(quilt, key, value) {
-    if (isEmptyGuideValue(value)) delete quilt[key];
-    else quilt[key] = value;
-  }
-
-  const cleanedBindingGrain = (value) => (value === 'bias' ? 'bias' : undefined);
-
-  const GUIDE_STATE_REPAIRS = {
-    bindingFabricId: (value) => (isOwnId(value) ? value : undefined),
-    bindingGrain: (value) => cleanedBindingGrain(value),
-    onHand: (value) => (isPlainObject(value) ? cleanedOnHand(value) : undefined),
-    cutDone: (value) => (isPlainObject(value) ? cleanedCutDone(value) : undefined),
-    sewing: (value) => cleanedSewing(value),
-  };
-
-  function repairQuilt(quilt, repairs) {
-    const fallback = defaultQuilt();
-    const repaired = { ...fallback, ...(isPlainObject(quilt) ? withoutPrototypeKeys(quilt) : {}) };
-    for (const key of ['width', 'height']) {
-      const side = cuttableOr(repaired[key], fallback[key]);
-      if (side > MAX_STORED_SIDE) repairs.sidesReduced += 1;
-      repaired[key] = Math.min(side, MAX_STORED_SIDE);
-    }
-    for (const key of ['gridSize', 'snapStep']) {
-      const step = finiteOr(repaired[key], 0);
-      repaired[key] = step >= MIN_STORED_STEP ? step : fallback[key];
-    }
-    for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
-    for (const key of ['background', 'seamColor']) repaired[key] = colourOr(repaired[key], fallback[key]);
-    for (const [key, repair] of Object.entries(GUIDE_STATE_REPAIRS)) {
-      if (hasOwn(repaired, key)) putGuideField(repaired, key, repair(repaired[key]));
-    }
-    return repaired;
-  }
-
-  const DEFAULT_PICTURE_WIDTH = 6;
-  const FABRIC_RECORD_FIELDS = Object.freeze({
-    color: Object.freeze(['id', 'name', 'kind', 'color', 'boughtAs', 'directional']),
-    image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs', 'directional']),
+function firstOfEachId(entries) {
+  const seen = new Set();
+  return entries.filter((entry) => {
+    if (seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    return true;
   });
+}
 
-  function repairFabric(fabric) {
-    if (!fabric || !hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
-    const fields = { ...knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]), name: nameOr(fabric.name, UNNAMED_FABRIC) };
-    if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
-    if (fields.directional !== true) delete fields.directional;
-    if (fabric.kind === 'color') return { ...fields, color: colourOr(fabric.color, FALLBACK_FABRIC_COLOUR) };
-    if (!isReadableDataUrl(fabric.dataUrl)) {
-      return { id: fields.id, name: fields.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
+function repairShapes(entries, repairs) {
+  const kept = new Map();
+  for (const entry of entries) {
+    if (kept.has(entry.id)) {
+      repairs.shapesRemoved += 1;
+      continue;
     }
-    return { ...fields, dataUrl: normalizedDataUrl(fabric.dataUrl), widthIn: positiveOr(fabric.widthIn, DEFAULT_PICTURE_WIDTH) };
+    const shape = repairShape(entry, repairs);
+    if (shape) kept.set(entry.id, shape);
   }
+  return [...kept.values()];
+}
 
-  const isIdOrNone = (id) => id === null || id === undefined || isOwnId(id);
-  const isReadablePiece = (p) => isPlainObject(p) && isOwnId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId);
-  const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
+const isReadableLibrary = (pieces, shapes, fabrics) =>
+  Array.isArray(pieces) &&
+  pieces.every(isReadablePiece) &&
+  libraryEntries(shapes).entries.every((s) => isOwnId(s.id)) &&
+  libraryEntries(fabrics).entries.every((f) => isOwnId(f.id));
 
-  const MIN_OUTLINE_POINTS = 3;
-  const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => Q.geo.isCoordinate(n));
-  const isOutline = (points) =>
-    Array.isArray(points) &&
-    points.length >= MIN_OUTLINE_POINTS &&
-    points.length <= Q.geo.MAX_OUTLINE_POINTS &&
-    points.every(isPoint);
-  const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(Q.geo.SHAPE_TYPES, type);
-
-  const isSize = (n) => Number.isFinite(n) && n >= 0;
-  function isReadableDataUrl(dataUrl) {
-    try {
-      dataUrlToBlob(dataUrl);
-      return true;
-    } catch (err) {
-      if (err instanceof TypeError || err instanceof DOMException) return false;
-      throw err;
-    }
-  }
-  const isReadableImage = (f) => isSize(f.imgW) && isSize(f.imgH) && isReadableDataUrl(f.dataUrl);
-  const isShowable = (f) => f.kind === 'color' || (f.kind === 'image' && isReadableImage(f));
-
-  const NO_REPAIRS = Object.freeze({
-    shapesRebuilt: 0,
-    shapesRemoved: 0,
-    picturesLost: 0,
-    fabricsRemoved: 0,
-    sidesReduced: 0,
-    piecesPutBack: 0,
-    blockPiecesUnlinked: 0,
-    blockPiecesRemoved: 0,
-    bordersRemoved: 0,
-    blockGridsRemoved: 0,
-    blocksRemoved: 0,
-    blocksFreed: 0,
-  });
-  const wasRepaired = (repairs) => Object.values(repairs).some((count) => count > 0);
-
-  function libraryEntries(list) {
-    if (list === null || list === undefined) return { entries: [], removed: 0 };
-    if (!Array.isArray(list)) return { entries: [], removed: 1 };
-    const entries = list.filter(isPlainObject);
-    return { entries, removed: list.length - entries.length };
-  }
-
-  const SHAPE_FIELDS = Object.freeze(['id', 'name', 'type', 'params', 'points']);
-  function repairShape(shape, repairs) {
-    const fields = { ...knownFieldsOf(shape, SHAPE_FIELDS), name: nameOr(shape.name, UNNAMED_SHAPE) };
-    if (isOutline(fields.points)) return fields;
-    if (isBuiltInType(fields.type) && isPlainObject(fields.params)) {
-      const points = Q.geo.buildShape(fields.type, fields.params);
-      if (isOutline(points)) {
-        repairs.shapesRebuilt += 1;
-        return { ...fields, params: Q.geo.shapeParams(fields.type, fields.params), points };
-      }
-    }
-    repairs.shapesRemoved += 1;
-    return null;
-  }
-
-  function repairFabricKind(fabric, repairs) {
-    if (isShowable(fabric)) return fabric;
-    repairs.picturesLost += 1;
-    return { id: fabric.id, name: fabric.name, kind: 'color', color: FALLBACK_FABRIC_COLOUR };
-  }
-
-  function firstOfEachId(entries) {
-    const seen = new Set();
-    return entries.filter((entry) => {
-      if (seen.has(entry.id)) return false;
-      seen.add(entry.id);
-      return true;
-    });
-  }
-
-  function repairShapes(entries, repairs) {
-    const kept = new Map();
-    for (const entry of entries) {
-      if (kept.has(entry.id)) {
-        repairs.shapesRemoved += 1;
-        continue;
-      }
-      const shape = repairShape(entry, repairs);
-      if (shape) kept.set(entry.id, shape);
-    }
-    return [...kept.values()];
-  }
-
-  const isReadableLibrary = (pieces, shapes, fabrics) =>
-    Array.isArray(pieces) &&
-    pieces.every(isReadablePiece) &&
-    libraryEntries(shapes).entries.every((s) => isOwnId(s.id)) &&
-    libraryEntries(fabrics).entries.every((f) => isOwnId(f.id));
-
-  function repairLibrary(pieces, shapes, fabrics, repairs) {
-    if (!isReadableLibrary(pieces, shapes, fabrics)) throw new Error(UNREADABLE_ID);
-    const shapeList = libraryEntries(shapes);
-    const fabricList = libraryEntries(fabrics);
-    const uniqueFabrics = firstOfEachId(fabricList.entries);
-    repairs.shapesRemoved += shapeList.removed;
-    repairs.fabricsRemoved += fabricList.removed + (fabricList.entries.length - uniqueFabrics.length);
-    return {
-      shapes: repairShapes(shapeList.entries, repairs),
-      fabrics: uniqueFabrics.map((f) => repairFabricKind(f, repairs)),
-    };
-  }
-
-  const recordFields = Object.freeze({
-    piece: PIECE_FIELDS,
-    definition: DEFINITION_FIELDS,
-    shape: SHAPE_FIELDS,
-    colorFabric: FABRIC_RECORD_FIELDS.color,
-    imageFabric: FABRIC_RECORD_FIELDS.image,
-  });
-
-  Q.recordChecks = {
-    uid,
-    STARTER_LEVEL,
-    defaultShapes,
-    starterShapesAfter,
-    starterLevelOf,
-    starterShapesLacking,
-    defaultFabrics,
-    defaultQuilt,
-    CUTTING_FIELDS,
-    GUIDE_STATE_FIELDS,
-    isGuideField,
-    guideFieldsOf,
-    withoutGuideFields,
-    isEmptyGuideValue,
-    putGuideField,
-    cleanedBindingGrain,
-    cleanedSewing,
-    cleanedOnHand,
-    cleanedCutDone,
-    unquoted,
-    quiltFieldsOf,
-    fileQuiltOf,
-    UNTITLED,
-    nameOrUntitled,
-    UNNAMED_FABRIC,
-    nameOr,
-    colourOr,
-    FALLBACK_FABRIC_COLOUR,
-    DEFAULT_PICTURE_WIDTH,
-    isOwnId,
-    isSize,
-    RASTER_IMAGE_MIMES,
-    isReadableDataUrl,
-    normalizedDataUrl,
-    dataUrlToBlob,
-    MAX_STORED_SIDE,
-    finiteOr,
-    positiveOr,
-    isCuttable,
-    cuttableOr,
-    knownFieldsOf,
-    recordFields,
-    NO_REPAIRS,
-    wasRepaired,
-    UNREADABLE_ID,
-    isReadablePiece,
-    isReadableLibrary,
-    pieceAsStored,
-    repairPiece,
-    repairPieces,
-    repairFill,
-    repairShape,
-    repairFabric,
-    repairLibrary,
-    repairQuilt,
+function repairLibrary(pieces, shapes, fabrics, repairs) {
+  if (!isReadableLibrary(pieces, shapes, fabrics)) throw new Error(UNREADABLE_ID);
+  const shapeList = libraryEntries(shapes);
+  const fabricList = libraryEntries(fabrics);
+  const uniqueFabrics = firstOfEachId(fabricList.entries);
+  repairs.shapesRemoved += shapeList.removed;
+  repairs.fabricsRemoved += fabricList.removed + (fabricList.entries.length - uniqueFabrics.length);
+  return {
+    shapes: repairShapes(shapeList.entries, repairs),
+    fabrics: uniqueFabrics.map((f) => repairFabricKind(f, repairs)),
   };
-})((globalThis.Q = globalThis.Q || {}));
+}
+
+const recordFields = Object.freeze({
+  piece: PIECE_FIELDS,
+  definition: DEFINITION_FIELDS,
+  shape: SHAPE_FIELDS,
+  colorFabric: FABRIC_RECORD_FIELDS.color,
+  imageFabric: FABRIC_RECORD_FIELDS.image,
+});
+
+export const recordChecks = {
+  uid,
+  STARTER_LEVEL,
+  defaultShapes,
+  starterShapesAfter,
+  starterLevelOf,
+  starterShapesLacking,
+  defaultFabrics,
+  defaultQuilt,
+  CUTTING_FIELDS,
+  GUIDE_STATE_FIELDS,
+  isGuideField,
+  guideFieldsOf,
+  withoutGuideFields,
+  isEmptyGuideValue,
+  putGuideField,
+  cleanedBindingGrain,
+  cleanedSewing,
+  cleanedOnHand,
+  cleanedCutDone,
+  unquoted,
+  quiltFieldsOf,
+  fileQuiltOf,
+  UNTITLED,
+  nameOrUntitled,
+  UNNAMED_FABRIC,
+  nameOr,
+  colourOr,
+  FALLBACK_FABRIC_COLOUR,
+  DEFAULT_PICTURE_WIDTH,
+  isOwnId,
+  isSize,
+  RASTER_IMAGE_MIMES,
+  isReadableDataUrl,
+  normalizedDataUrl,
+  dataUrlToBlob,
+  MAX_STORED_SIDE,
+  finiteOr,
+  positiveOr,
+  isCuttable,
+  cuttableOr,
+  knownFieldsOf,
+  recordFields,
+  NO_REPAIRS,
+  wasRepaired,
+  UNREADABLE_ID,
+  isReadablePiece,
+  isReadableLibrary,
+  pieceAsStored,
+  repairPiece,
+  repairPieces,
+  repairFill,
+  repairShape,
+  repairFabric,
+  repairLibrary,
+  repairQuilt,
+};

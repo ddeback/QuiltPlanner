@@ -6,7 +6,7 @@
   const { applyBlockEdit: apply } = fx;
   const { uid } = Q.store;
   const grid = (state) => state.layout.centre.grids[0];
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sampler = () => fx.framedSampler(true);
   const purchases = (guide) => Object.fromEntries(guide.fabrics.map((f) => [f.name, f.buy.toBuy]));
   const unfinished = (size) => [size.unfinishedWidth, size.unfinishedHeight];
 
@@ -119,7 +119,7 @@
 
   test.each('production: Sawtooth Star checkerboard needs five batches of four flying geese', cases, (c) => {
     // The sample file is loose patchwork. Use its 12″ repeat from the library for a linked layout.
-    const samples = Q.blockLibrary.samples();
+    const samples = fx.sampleBlocks();
     const star = samples.find((e) => e.slug === 'sawtooth-star'), nine = samples.find((e) => e.slug === 'nine-patch');
     const block = Q.blockLibrary.stateOf(star);
     const quilt = apply(block, Q.blocks.changeBlocks(block, grid(block).id, { across: 3, down: 3 }, uid));
@@ -150,7 +150,7 @@
       const sized = scale === 1 ? s : apply(s, Q.resizeDesign.resize(s, s.quilt.width * scale));
       return { ...sized, quilt: { ...sized.quilt, seamAllowance: seam } };
     };
-    const plain = fx.sampler(), source = prepared(Q.blockLayouts.framedSampler(plain, true));
+    const plain = fx.sampler(), source = prepared(Q.blockLayouts.framedSampler(plain, true, Q.sampleQuiltFiles));
     const choices = Q.targetSize.options(source, { width, height, keepBlocks: true });
     const spec = choices.find((o) => o.across === 3 && o.down === 3 && o.gap === gap);
     assert.ok(spec, 'exact option for this sashing width');

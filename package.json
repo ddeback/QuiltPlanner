@@ -1,8 +1,9 @@
 {
   "name": "quilt-planner",
   "private": true,
+  "type": "module",
   "scripts": {
-    "check:types": "tsc --allowJs --checkJs --noEmit --target ES2022 js/measurements.js"
+    "check:types": "tsc --allowJs --checkJs --noEmit --strict --target ES2022 js/measurements.js"
   },
   "devDependencies": {
     "typescript": "5.9.3"

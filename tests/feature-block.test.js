@@ -5,8 +5,8 @@
   const { preview } = Q.editCore;
   const { uid, exportProjectFile } = Q.store;
   const grid = (s) => s.layout.centre.grids[0];
-  const sample = (slug) => Q.blockLibrary.samples().find((e) => e.slug === slug);
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sample = (slug) => fx.sampleBlocks().find((e) => e.slug === slug);
+  const sampler = () => fx.framedSampler(true);
   const replace = (s, entry, opts = {}) => Q.featureBlock.change(s, { index: 0, across: 2, down: 2, entry, ...opts }, uid);
   function check(s, change) {
     assert.ok(change.ok, change.message);

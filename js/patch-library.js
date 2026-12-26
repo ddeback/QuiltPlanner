@@ -1,112 +1,114 @@
 /* Library reconciliation for imported patches. Work with detached records until
  * the caller publishes the whole change. Matching by colour alone is only for
  * samples and sampled colours, never a copied fabric with a purchasing unit. */
-(function (Q) {
-  'use strict';
 
-  // The caller supplies its own colour test (exact sample hex or a Lab distance).
-  function solids(fabrics, uid) {
-    const known = fabrics.slice(), made = [];
-    function findOrMake(matches, nameOf, color) {
-      const match = known.find((f) => f.kind === 'color' && matches(f.color));
-      if (match) return match;
-      const taken = new Set(known.map((f) => f.name)), base = nameOf();
-      let name = base;
-      for (let n = 2; taken.has(name); n++) name = base + ' ' + n;
-      const fabric = { id: Q.editCore.freshRecordId('fab', known, uid), name, kind: 'color', color };
-      known.push(fabric);
-      made.push(fabric);
-      return fabric;
+import { blockMath } from './block-math.js';
+import { editCore } from './edit-core.js';
+import { layout } from './layout.js';
+import { store } from './store.js';
+
+// The caller supplies its own colour test (exact sample hex or a Lab distance).
+function solids(fabrics, uid) {
+  const known = fabrics.slice(), made = [];
+  function findOrMake(matches, nameOf, color) {
+    const match = known.find((f) => f.kind === 'color' && matches(f.color));
+    if (match) return match;
+    const taken = new Set(known.map((f) => f.name)), base = nameOf();
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = base + ' ' + n;
+    const fabric = { id: editCore.freshRecordId('fab', known, uid), name, kind: 'color', color };
+    known.push(fabric);
+    made.push(fabric);
+    return fabric;
+  }
+  return { findOrMake, made };
+}
+
+const sameRecord = (a, b) => store.sameValue(a, { ...b, id: a.id });
+
+// A record's local id isn't its identity across projects. Prefer the original
+// id on a tie so duplicate, deliberately separate swatches stay separate.
+function resolveRecords(source, destination, prefix, uid) {
+  const known = new Map(destination.map((entry) => [entry.id, entry])), ids = new Map(), made = [];
+  // Reserve exact id matches first. Two identical prints can represent two
+  // independent stocks, and two identical definitions can be edited separately.
+  for (const record of source) {
+    if (store.sameValue(known.get(record.id), record)) {
+      ids.set(record.id, record.id);
+      known.delete(record.id);
     }
-    return { findOrMake, made };
   }
-
-  const sameRecord = (a, b) => Q.store.sameValue(a, { ...b, id: a.id });
-
-  // A record's local id isn't its identity across projects. Prefer the original
-  // id on a tie so duplicate, deliberately separate swatches stay separate.
-  function resolveRecords(source, destination, prefix, uid) {
-    const known = new Map(destination.map((entry) => [entry.id, entry])), ids = new Map(), made = [];
-    // Reserve exact id matches first. Two identical prints can represent two
-    // independent stocks, and two identical definitions can be edited separately.
-    for (const record of source) {
-      if (Q.store.sameValue(known.get(record.id), record)) {
-        ids.set(record.id, record.id);
-        known.delete(record.id);
-      }
+  for (const record of source) {
+    if (ids.has(record.id)) continue;
+    const target = destination.find((other) => known.has(other.id) &&
+      sameRecord(other, record));
+    if (target) {
+      known.delete(target.id);
+      ids.set(record.id, target.id);
+    } else {
+      const id = editCore.freshRecordId(prefix, destination.concat(made), uid);
+      made.push({ ...structuredClone(record), id });
+      ids.set(record.id, id);
     }
-    for (const record of source) {
-      if (ids.has(record.id)) continue;
-      const target = destination.find((other) => known.has(other.id) &&
-        sameRecord(other, record));
-      if (target) {
-        known.delete(target.id);
-        ids.set(record.id, target.id);
-      } else {
-        const id = Q.editCore.freshRecordId(prefix, destination.concat(made), uid);
-        made.push({ ...structuredClone(record), id });
-        ids.set(record.id, id);
-      }
-    }
-    return { ids, made };
   }
+  return { ids, made };
+}
 
-  // One snapshot per referenced record, even when hundreds of pieces share a
-  // print. Only complete placements keep a link. A partial selection is loose.
-  function capture(state, selected, groups) {
-    const linked = new Set(groups.flatMap((g) => g.pieces));
-    const blockIds = new Set(groups.map((g) => g.definition.id));
-    const shapeIds = new Set(), fabricIds = new Set();
-    const pieces = selected.map((piece) => {
-      const { block, ...copy } = piece;
-      if (linked.has(piece)) copy.block = block;
-      const outline = Q.editCore.layoutOutline(state, piece.shapeId);
-      if (outline) copy.outline = outline;
-      else shapeIds.add(piece.shapeId);
-      if (piece.fabricId != null) fabricIds.add(piece.fabricId);
-      return copy;
-    });
-    return structuredClone({
-      pieces,
-      shapes: Q.layout.libraryOf(state.shapes).filter((s) => shapeIds.has(s.id)),
-      fabrics: state.fabrics.filter((f) => fabricIds.has(f.id)),
-      blocks: state.blocks.filter((b) => blockIds.has(b.id)),
-    });
+// One snapshot per referenced record, even when hundreds of pieces share a
+// print. Only complete placements keep a link. A partial selection is loose.
+function capture(state, selected, groups) {
+  const linked = new Set(groups.flatMap((g) => g.pieces));
+  const blockIds = new Set(groups.map((g) => g.definition.id));
+  const shapeIds = new Set(), fabricIds = new Set();
+  const pieces = selected.map((piece) => {
+    const { block, ...copy } = piece;
+    if (linked.has(piece)) copy.block = block;
+    const outline = editCore.layoutOutline(state, piece.shapeId);
+    if (outline) copy.outline = outline;
+    else shapeIds.add(piece.shapeId);
+    if (piece.fabricId != null) fabricIds.add(piece.fabricId);
+    return copy;
+  });
+  return structuredClone({
+    pieces,
+    shapes: layout.libraryOf(state.shapes).filter((s) => shapeIds.has(s.id)),
+    fabrics: state.fabrics.filter((f) => fabricIds.has(f.id)),
+    blocks: state.blocks.filter((b) => blockIds.has(b.id)),
+  });
+}
+
+// A missing source record must never silently bind to a destination record
+// with a coincidentally equal id. Check parts as well as the visible patches.
+function missing(source) {
+  const shapes = new Set(source.shapes.map((s) => s.id)), fabrics = new Set(source.fabrics.map((f) => f.id));
+  const blocks = new Set(source.blocks.map((b) => b.id));
+  for (const p of [...source.pieces, ...source.blocks.flatMap((b) => b.parts)]) {
+    if (!p.outline && !shapes.has(p.shapeId)) return 'shape ' + (p.shapeId || 'for a patch');
+    if (p.fabricId != null && !fabrics.has(p.fabricId)) return 'fabric ' + p.fabricId;
+    if (p.block && !blocks.has(p.block.id)) return 'block ' + p.block.id;
   }
+  return null;
+}
 
-  // A missing source record must never silently bind to a destination record
-  // with a coincidentally equal id. Check parts as well as the visible patches.
-  function missing(source) {
-    const shapes = new Set(source.shapes.map((s) => s.id)), fabrics = new Set(source.fabrics.map((f) => f.id));
-    const blocks = new Set(source.blocks.map((b) => b.id));
-    for (const p of [...source.pieces, ...source.blocks.flatMap((b) => b.parts)]) {
-      if (!p.outline && !shapes.has(p.shapeId)) return 'shape ' + (p.shapeId || 'for a patch');
-      if (p.fabricId != null && !fabrics.has(p.fabricId)) return 'fabric ' + p.fabricId;
-      if (p.block && !blocks.has(p.block.id)) return 'block ' + p.block.id;
-    }
-    return null;
-  }
+function resolve(state, source, uid) {
+  const absent = missing(source);
+  if (absent) return { ok: false, message: 'Cannot paste. The copied selection is missing a ' + absent + '.' };
+  const shapes = resolveRecords(source.shapes, layout.libraryOf(state.shapes), 'shp', uid);
+  const fabrics = resolveRecords(source.fabrics, state.fabrics, 'fab', uid);
+  const remap = (p) => ({
+    ...p, shapeId: p.outline ? p.shapeId : shapes.ids.get(p.shapeId),
+    fabricId: p.fabricId == null ? null : fabrics.ids.get(p.fabricId),
+  });
+  const definitions = source.blocks.map((b) => ({ ...b, parts: b.parts.map(remap) }));
+  const blocks = resolveRecords(definitions, state.blocks, 'blk', uid);
+  if (state.blocks.length + blocks.made.length > blockMath.LIMITS.definitions)
+    return { ok: false, message: 'There is no room for another block definition in this quilt.' };
+  const pieces = source.pieces.map((p) => {
+    const copy = remap(p);
+    if (p.block) copy.block = { ...p.block, id: blocks.ids.get(p.block.id) };
+    return copy;
+  });
+  return { ok: true, pieces, shapes: shapes.made, fabrics: fabrics.made, blocks: blocks.made };
+}
 
-  function resolve(state, source, uid) {
-    const absent = missing(source);
-    if (absent) return { ok: false, message: 'Cannot paste. The copied selection is missing a ' + absent + '.' };
-    const shapes = resolveRecords(source.shapes, Q.layout.libraryOf(state.shapes), 'shp', uid);
-    const fabrics = resolveRecords(source.fabrics, state.fabrics, 'fab', uid);
-    const remap = (p) => ({
-      ...p, shapeId: p.outline ? p.shapeId : shapes.ids.get(p.shapeId),
-      fabricId: p.fabricId == null ? null : fabrics.ids.get(p.fabricId),
-    });
-    const definitions = source.blocks.map((b) => ({ ...b, parts: b.parts.map(remap) }));
-    const blocks = resolveRecords(definitions, state.blocks, 'blk', uid);
-    if (state.blocks.length + blocks.made.length > Q.blockMath.LIMITS.definitions)
-      return { ok: false, message: 'There is no room for another block definition in this quilt.' };
-    const pieces = source.pieces.map((p) => {
-      const copy = remap(p);
-      if (p.block) copy.block = { ...p.block, id: blocks.ids.get(p.block.id) };
-      return copy;
-    });
-    return { ok: true, pieces, shapes: shapes.made, fabrics: fabrics.made, blocks: blocks.made };
-  }
-
-  Q.patchLibrary = { capture, missing, resolve, sameRecord, solids };
-})((globalThis.Q = globalThis.Q || {}));
+export const patchLibrary = { capture, missing, resolve, sameRecord, solids };

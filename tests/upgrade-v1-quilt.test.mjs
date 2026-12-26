@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
-
-import { DOMAIN_MODULES } from '../scripts/module-manifest.mjs';
+import { cutPlan } from '../js/cut-plan.js';
+import { layout } from '../js/layout.js';
+import { layoutChecks } from '../js/layout-checks.js';
+import { recordChecks } from '../js/record-checks.js';
 import * as upgrader from '../scripts/upgrade-v1-quilt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -49,42 +50,25 @@ assert.equal(typeof upgradeV1Json, 'function');
 assert.equal(Object.isFrozen(NO_V1_REPAIRS), true);
 assert.equal('matchingParams' in upgrader, false, 'dead matchingParams export must not be exposed');
 
-// Pure Node runtime context to verify upgraded Format 2 trees through active Q.layoutChecks, Q.layout.view, and Q.store
-const runtimeCtx = vm.createContext({
-  console,
-  structuredClone,
-  atob,
-  Blob,
-  DOMException,
-  setTimeout,
-  clearTimeout,
-  URL,
-  QUILT_STORE_OPTIONS: { indexedDB: null },
-});
-for (const name of DOMAIN_MODULES) {
-  const rel = `js/${name}.js`;
-  vm.runInContext(fs.readFileSync(path.join(repoRoot, rel), 'utf8'), runtimeCtx, { filename: rel });
-}
+// The store reads its options when the module is evaluated. Conversion tests
+// exercise the current reader without connecting to a saved project database.
+globalThis.QUILT_STORE_OPTIONS = { indexedDB: null };
+const { store } = await import('../js/store.js');
+
 function viewUpgraded(v2) {
-  runtimeCtx.__file = structuredClone(v2);
-  return vm.runInContext(`(() => {
-    const read = Q.layoutChecks.readTree(__file, __file.shapes, { ...Q.recordChecks.NO_REPAIRS });
-    if (!read.ok) throw new Error(read.error);
-    const seen = Q.layout.view(read.tree, read.shapes);
-    return { read, seen };
-  })()`, runtimeCtx);
+  const file = structuredClone(v2);
+  const read = layoutChecks.readTree(file, file.shapes, { ...recordChecks.NO_REPAIRS });
+  if (!read.ok) throw read.error;
+  return layout.view(read.tree, read.shapes);
 }
+
 function loadThroughStore(v2) {
-  runtimeCtx.__jsonText = JSON.stringify(v2, null, 1) + '\n';
-  const raw = vm.runInContext(`(() => {
-    Q.store.importProjectFile(__jsonText);
-    return JSON.stringify({
-      repairs: Q.store.lastRepairs(),
-      noRepairs: Q.store.NO_REPAIRS,
-      exported: JSON.parse(Q.store.exportProjectFile()),
-    });
-  })()`, runtimeCtx);
-  return JSON.parse(raw);
+  store.importProjectFile(JSON.stringify(v2, null, 1) + '\n');
+  return {
+    repairs: store.lastRepairs(),
+    noRepairs: store.NO_REPAIRS,
+    exported: JSON.parse(store.exportProjectFile()),
+  };
 }
 
 // Basic structural validation against quilt.v2.schema.json constraints
@@ -180,7 +164,7 @@ function assertMatchesV2SchemaBasics(doc, label) {
   for (const oid of doc.order) assert.equal(idRe.test(oid) && !protoNames.has(oid), true, `${label}: order id '${oid}'`);
 }
 
-// 2. Legacy v1 sample files upgrade bit-for-bit identically, match schema basics, and load cleanly through Q.store
+// 2. Legacy v1 sample files upgrade bit-for-bit identically, match schema basics, and load cleanly through the store
 for (const slug of ['churn-dash', 'ohio-star', 'sawtooth-star']) {
   const v1Raw = JSON.parse(fs.readFileSync(path.join(v1SamplesDir, `${slug}.quilt`), 'utf8'));
   assert.equal(isV1Quilt(v1Raw), true, `${slug} is Format 1`);
@@ -195,13 +179,13 @@ for (const slug of ['churn-dash', 'ohio-star', 'sawtooth-star']) {
   assert.deepEqual(upgraded, activeFixture, `${slug}: matches Format 2 gate fixture`);
   assertMatchesV2SchemaBasics(upgraded, slug);
 
-  const { seen } = viewUpgraded(upgraded);
+  const seen = viewUpgraded(upgraded);
   assert.deepEqual([seen.width, seen.height], [v1Raw.quilt.width, v1Raw.quilt.height], `${slug}: dimensions preserved`);
   assert.deepEqual(JSON.parse(JSON.stringify(seen.pieces.map(({ origin, ...piece }) => piece))), v1Raw.pieces, `${slug}: visual pieces match v1 bit-for-bit`);
 
   const loaded = loadThroughStore(upgraded);
-  assert.deepEqual(loaded.repairs, loaded.noRepairs, `${slug}: Q.store opens upgraded file with 0 repairs`);
-  assert.deepEqual(loaded.exported, upgraded, `${slug}: Q.store re-exports upgraded file identically`);
+  assert.deepEqual(loaded.repairs, loaded.noRepairs, `${slug}: store opens upgraded file with 0 repairs`);
+  assert.deepEqual(loaded.exported, upgraded, `${slug}: store re-exports upgraded file identically`);
 }
 
 // 3. Linked-block Format 1 upgrade and repair cases
@@ -382,8 +366,8 @@ runCase('boughtAs/pack fabric fields & onHand/cutDone parity', () => {
   assertMatchesV2SchemaBasics(upgraded, 'rich-v1');
 
   const loaded = loadThroughStore(upgraded);
-  assert.deepEqual(loaded.repairs, loaded.noRepairs, 'rich upgraded v1 opens in Q.store with 0 repairs');
-  assert.deepEqual(loaded.exported, upgraded, 'rich upgraded v1 round-trips identically through Q.store');
+  assert.deepEqual(loaded.repairs, loaded.noRepairs, 'rich upgraded v1 opens in the store with 0 repairs');
+  assert.deepEqual(loaded.exported, upgraded, 'rich upgraded v1 round-trips identically through the store');
 });
 
 // 5. Prototype-name hardening (__proto__, constructor, prototype)
@@ -525,7 +509,7 @@ function compareQuiltFields(changes, label) {
   assert.deepEqual(file.quilt, exported.quilt, label);
 }
 
-const { settingFields, sewingRules, onHandRules, tickRules } = runtimeCtx.Q.cutPlan;
+const { settingFields, sewingRules, onHandRules, tickRules } = cutPlan;
 for (const { field, choices, min, max } of settingFields) {
   runCase('runtime parity: ' + field, () => {
     const values = choices || [min - 1, min, min + 0.75, max, max + 1];
@@ -793,4 +777,4 @@ if (failures.length) {
   process.exit(1);
 }
 
-console.log(`upgrade-v1-quilt tests OK (${passedCases} cases): v1 samples, schema & Q.store checks, runtime parity, prototype hardening, and CLI safety passed`);
+console.log(`upgrade-v1-quilt tests OK (${passedCases} cases): v1 samples, schema & store checks, runtime parity, prototype hardening, and CLI safety passed`);

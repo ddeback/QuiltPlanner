@@ -340,7 +340,7 @@
   });
 
   test('schema: including corners and direction in a pieced border makes a round-trippable design', () => {
-    const s = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const s = fx.framedSampler(true);
     const [main, accent, corner] = s.fabrics;
     const edit = Q.piecedBorders.change(s, { width: 4, style: 'sawtooth', direction: 'clockwise',
       fabricId: main.id, accentId: accent.id, cornerId: corner.id, replace: true }, Q.store.uid);

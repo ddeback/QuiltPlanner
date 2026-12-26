@@ -12,20 +12,18 @@
 
 </div>
 
-No build step, no server, no dependencies, no account. Open `index.html` in a modern browser
-(Chrome, Edge, Firefox or Safari). Your quilts and fabric photos stay in your browser and in the
-files you save.
+Quilt Designer runs in a modern browser using native JavaScript modules. GitHub Pages serves the
+static files directly. Your quilts and fabric photos stay in your browser and in the files you save.
 
 ## Quick start
 
-1. Download or clone this repository.
-2. Open `index.html` in your browser. Double-clicking it works.
-3. Pick a shape from the library, or choose **Import pattern** to start from a picture.
+1. Open [Quilt Designer](https://ddeback.github.io/QuiltPlanner/) in Chrome, Edge, Firefox or Safari.
+2. Pick a shape from the library, open a sample quilt, or choose **Import pattern**.
 
-> [!NOTE]
-> Offline use and *Add to home screen* need the app served from a web address (see
-> [Hosting](#hosting)). Browsers do not run service workers from `file://`,
-> so a copy opened from disk works fully but is not cached for offline use.
+To try a development checkout, run `python3 -m http.server 8000` in the repository and open
+[localhost](http://localhost:8000/). Browsers restrict module imports from local `file://` URLs.
+Use HTTPS or localhost for installation and offline use. A project saved in one site’s browser
+storage is separate from the project at another address.
 
 ## Features
 
@@ -325,11 +323,12 @@ sizes, seam allowances and cutting methods.
 GitHub Pages serves the static files directly. The service worker caches the same scripts
 for offline use. Local testing over HTTP exercises the same browser behavior.
 
-- Keep fonts, scripts and styles in the repository. The shared `Q` namespace also lets the
-  production verifier load the design and cutting modules in Node.
-- Add scripts to [the module manifest](scripts/module-manifest.mjs), then run
-  `node scripts/sync-modules.mjs`. It updates the application, the offline cache and the browser
-  test page together. Check load order with `node scripts/check-module-dag.mjs`.
+- Keep fonts, scripts and styles in the repository. Use relative ES module imports. Node and
+  the browser use the same production calculations.
+- Add each new module to [the module manifest](scripts/module-manifest.mjs) by responsibility.
+  Run `node scripts/sync-modules.mjs` to refresh the import map, offline inventory and test exports.
+  Run `node scripts/check-module-dag.mjs` to verify imports and check for dependency cycles.
+- Use `npm ci` and `npm run check:types` to check the measurement rules. TypeScript is a development tool.
 - Run `bash tests/check.sh static production modules` before editing a release. The
   [review](REVIEW.md#architecture-review) lists the sample quilts and edge cases these checks cover.
 
@@ -349,7 +348,11 @@ js/shape-labels.js        Human-readable names and dimension labels for built-in
 js/geometry.js            Matrices, shape generators, piece transforms, and 2D vector helpers
 js/samples.js             Sample prints
 js/record-checks.js       Pure project/shape/fabric/piece validators, repairs, and default libraries
-js/store.js               State, undo/redo, autosave, Format 2 project files
+js/store.js               Active quilt, revision checks, publishing edits and notifications
+js/project-history.js     Snapshots, layout lock rules, undo and redo
+js/project-files.js       Format 2 files and browser records
+js/project-persistence.js IndexedDB transactions, pending writes and conflict protection
+js/fabric-assets.js       Image decoding and temporary browser URLs
 js/storage-status.js      Save-failure banner, asks the browser to keep data, storage use
 js/ui.js                  Shared UI primitives: notices, toasts, confirm dialogs, tooltips, swatches, and SW update status
 js/editor-stage.js        SVG canvas stage: viewport pan/zoom, value-view filter, pattern fill sync, and selection overlays
@@ -360,7 +363,10 @@ js/print-area.js          Shared print preparation, orientation and cleanup
 js/export.js              Canvas renderer, PNG/JPEG/PDF export and quilt picture printing
 js/pattern-import.js      Import a quilt pattern image: grid detection, shape & colour analysis
 js/colour-picker.js       Built-in colour picker (quilting colours, HSL sliders, hex box)
-js/cut-measures.js        Ruler rounding, lengths, angles and tolerances
+js/measurements.js        Finished, unfinished, cut and trim dimensions in inches
+js/cut-measures.js        Outline lengths, angles and tolerances
+js/production-cuts.js     Shared cut, fit and stock calculations
+js/production.js          One production result for a quilt and its settings
 js/cut-triangles.js       Starting squares and yields for sewn triangle units
 js/cut-templates.js       Template outlines, seam lines and grain
 js/cut-recipes.js         Shape and directional print recipes
@@ -383,20 +389,24 @@ js/layout.js              The quilt stored as a tree: its size, piece ids and dr
 js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from
 js/layout-checks.js       Opening a saved tree: what refuses it, and the repairs that make the rest whole
 scripts/upgrade-v1-quilt.mjs  Standalone offline CLI/library converter from legacy Format 1 .quilt files to Format 2
-scripts/module-manifest.mjs   Ordered application and test modules
-scripts/sync-modules.mjs      Generate script tags and the offline script list
+scripts/module-manifest.mjs   Module groups for tests and architecture checks
+scripts/sync-modules.mjs      Generate the release import map, test exports and offline file list
 scripts/sync-samples.mjs      Validate sample projects and generate the offline picker data
-scripts/check-module-dag.mjs  Static Tarjan SCC and topological <script> load-order gate for js/*.js
+scripts/check-module-dag.mjs  Link native modules and check for cycles and forbidden dependencies
 js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
 js/cutting-svg.js         Cutting guide SVG builders: shape outlines, scaled strip diagrams, and sharing bands
 js/guide-materials.js     Material requirements, stock, purchases and finishing quantities
 js/sewing-instructions.js Printable sewing steps and shared terms
-js/cutting-templates.js   Printable full-size template pagination, seam/cut outlines, grain arrows, and calibration square
+js/guide-fields.js        Shared labels, placed outlines and strip band measurements
+js/template-plan.js       Grain arrows, printability, template outlines and page packing
+js/cutting-templates.js   Printable full-size template markup and calibration square
+js/assembly-views.js      Assembly instructions and diagrams
+js/allocation-views.js    Allocation tables and subcut instructions
 js/assembly-plan.js       Block orientation, row sequence and unfinished measurements through each border
 js/cut-allocation.js      Map each fabric's combined cuts to the patches that use them
 js/cutting-views.js       Cutting guide HTML/text views: supplies, fabric tables, sew-first rows, and finishing sections
-js/cutting-page.js        Cutting guide facade: orchestrates the guide's rows, wording, inspector cut/amount lines, and settings
+js/cutting-page.js        Public guide controls, progress, stock inputs and rendering
 js/cutting-charts.js      Printable reference tables using the guide's cuts and block layout measurements
 js/cutting-guide.js       Cutting guide: the dialog, its settings boxes, the quilt picture and printing
 js/borders.js             Borders and sashing: works out the changes that add, change, remove or unlink a border or sashing
@@ -419,9 +429,10 @@ with `--check` before collecting the application.
 
 ## Hosting
 
-Any static file host works. Upload `index.html`, `manifest.webmanifest`, `sw.js`, `css/`, `js/` and
-`icons/`, and serve them over https. The service worker, and with it offline use and *Add to home
-screen*, only runs from a web address, not from `file://`.
+Serve `index.html`, `manifest.webmanifest`, `sw.js`, `css/`, `js/` and `icons/` over HTTPS.
+The host must serve `.js` files with a JavaScript MIME type. The Pages workflow gives all
+imports from one deployment the same version stamp. When Chrome reports an update, allow
+pending saves to finish and reload the app while online.
 
 The Quilt panel ends with a version line. On the GitHub Pages site it gives the version number and
 the date, such as *Version 0.1.0 · 7 Dec 2026*, and [CHANGELOG.md](CHANGELOG.md) says what each

@@ -1,398 +1,399 @@
 /* Pure shared domain helpers for layout, block, border, resize, and piece edits.
- * Breaks mutual dependencies between Q.blocks, Q.borders, Q.resizeDesign, and Q.quiltEdits. */
-(function (Q) {
-  'use strict';
+ * Breaks mutual dependencies between blocks, borders, resizeDesign, and quiltEdits. */
 
-  const CANVAS_SIDE = { min: 1, max: 400 };
-  const MIN_CENTRE_SIDE = 1;
-  const MAX_NEW_PIECES = 5000;
-  const NO_CHANGE = 'No change yet';
-  const FILL_SLACK = 0.01;
+import { blockMath } from './block-math.js';
+import { cutPlan } from './cut-plan.js';
+import { geo } from './geometry.js';
+import { layout as layoutApi } from './layout.js';
+import { mixedGrids } from './mixed-grids.js';
+import { quiltChecks } from './quilt-checks.js';
+import { recordChecks } from './record-checks.js';
+import { store } from './store.js';
 
-  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-  const figureText = (count) => count.toLocaleString('en-GB');
-  const plural = (n, one, many) => (n === 1 ? one : many.replace('N', n));
-  const countText = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
-  const takesText = (fabricId) => (fabricId === null ? 'will lose it' : 'will take this one too');
-  const sentences = (notes) => notes.map((note) => `${note}.`).join(' ');
+const CANVAS_SIDE = { min: 1, max: 400 };
+const MIN_CENTRE_SIDE = 1;
+const MAX_NEW_PIECES = 5000;
+const NO_CHANGE = 'No change yet';
+const { FILL_SLACK } = layoutApi;
 
-  const bordersTakeText = (bordersTake, side, word, verb = 'take') =>
-    `The borders ${verb} ${bordersTake}: the quilt must be at least ${side} ${word}`;
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const figureText = (count) => count.toLocaleString('en-GB');
+const plural = (n, one, many) => (n === 1 ? one : many.replace('N', n));
+const countText = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+const takesText = (fabricId) => (fabricId === null ? 'will lose it' : 'will take this one too');
+const sentences = (notes) => notes.map((note) => `${note}.`).join(' ');
 
-  const treeOf = (state) => ({ blocks: state.blocks, layout: state.layout, order: state.order });
-  const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], tree: treeOf(state), added: [], ...fields, baseRevision: Q.store.revisionOf(state) });
-  const unchangedChange = (state) => changeWith(state, { layout: false, unchanged: true, line: NO_CHANGE, pieceIds: [] });
-  const withCentre = (state, centre, order = state.order) => ({ blocks: state.blocks, layout: { ...state.layout, centre }, order });
+const bordersTakeText = (bordersTake, side, word, verb = 'take') =>
+  `The borders ${verb} ${bordersTake}: the quilt must be at least ${side} ${word}`;
 
-  // ---- piece & size refusals
-  const isPieceFar = (p) => !(Q.geo.isCoordinate(p.x) && Q.geo.isCoordinate(p.y));
-  const isPieceBig = (p) => p.scale > Q.geo.MAX_PIECE_SCALE;
+const treeOf = (state) => ({ blocks: state.blocks, layout: state.layout, order: state.order });
+const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], tree: treeOf(state), added: [], ...fields, baseRevision: store.revisionOf(state) });
+const unchangedChange = (state) => changeWith(state, { layout: false, unchanged: true, line: NO_CHANGE, pieceIds: [] });
+const withCentre = (state, centre, order = state.order) => ({ blocks: state.blocks, layout: { ...state.layout, centre }, order });
 
-  function pieceRefusal(pieces) {
-    let big = false;
-    for (const piece of pieces) {
-      if (isPieceFar(piece)) return 'That would put a piece too far from the canvas.';
-      big = big || isPieceBig(piece);
+// ---- piece & size refusals
+const isPieceFar = (p) => !(geo.isCoordinate(p.x) && geo.isCoordinate(p.y));
+const isPieceBig = (p) => p.scale > geo.MAX_PIECE_SCALE;
+
+function pieceRefusal(pieces) {
+  let big = false;
+  for (const piece of pieces) {
+    if (isPieceFar(piece)) return 'That would put a piece too far from the canvas.';
+    big = big || isPieceBig(piece);
+  }
+  return big ? 'That would make a piece too big.' : null;
+}
+
+function pieceCountRefusal(count, state) {
+  const max = layoutApi.MAX_LAID_PIECES;
+  if (count <= max || count <= state.pieces.length) return null;
+  return `That would make ${figureText(count)} pieces: the most a quilt can hold is ${figureText(max)}`;
+}
+
+const countRefusal = (seen, state) => pieceCountRefusal(seen.pieces.length, state);
+
+const newPiecesRefusal = (count) =>
+  count > MAX_NEW_PIECES
+    ? { ok: false, message: `That would add ${figureText(count)} pieces: use fewer blocks` }
+    : null;
+
+function tooBig(width, height) {
+  const max = editCore.CANVAS_SIDE.max;
+  if (width <= max && height <= max) return null;
+  const f = cutPlan.formatInches;
+  return { ok: false, message: `That would make the quilt ${f(width)} × ${f(height)}: the limit is ${max}″ each way` };
+}
+
+function quiltTooBig(layout) {
+  const { width, height } = layoutApi.quiltSize(layout);
+  return tooBig(width, height);
+}
+
+// ---- library shape promotion & empty node pruning
+// A loaded file can contain an identifier the local generator would issue.
+function freshRecordId(prefix, known, uid) {
+  let id;
+  do id = uid(prefix);
+  while (known.some((record) => record.id === id));
+  return id;
+}
+
+function shapeMaker(shapes, uid) {
+  const known = layoutApi.libraryOf(shapes).slice();
+  const made = [];
+  function findOrMake(points, makeShape, exact) {
+    // An almost identical outline can have a different trim target or a
+    // different cutting method. A repeat needs the original typed dimensions.
+    let shape = known.find((s) => exact
+      ? s.type === exact.type && store.sameValue(s.params, exact.params)
+      : Array.isArray(s.points) && geo.sameOutline(s.points, points));
+    if (!shape) {
+      shape = { id: freshRecordId('shp', known, uid), ...makeShape(points) };
+      known.push(shape);
+      made.push(shape);
     }
-    return big ? 'That would make a piece too big.' : null;
+    return shape;
   }
+  const shapeFor = (type, params, nameOf, exact = false) =>
+    findOrMake(geo.buildShape(type, params), (points) => ({ name: nameOf(points), type, params, points }),
+      exact && { type, params });
+  const outlineFor = (points, name) =>
+    findOrMake(geo.normalize(points), (normalized) => ({ name, type: 'custom', params: null, points: normalized }));
+  return { shapeFor, outlineFor, made };
+}
 
-  function pieceCountRefusal(count, state) {
-    const max = Q.layout.MAX_LAID_PIECES;
-    if (count <= max || count <= state.pieces.length) return null;
-    return `That would make ${figureText(count)} pieces: the most a quilt can hold is ${figureText(max)}`;
+function layoutOutline(state, shapeId) {
+  if (typeof shapeId !== 'string' || !shapeId.startsWith(layoutApi.LAYOUT_PREFIX)) return null;
+  const shape = state.shapes.find((s) => s.id === shapeId);
+  return shape ? { name: shape.name, type: shape.type, params: shape.params } : null;
+}
+
+function libraryShapes(state, pieces, uid) {
+  const { shapeFor, made } = shapeMaker(state.shapes, uid), ids = new Map();
+  for (const piece of pieces) {
+    const outline = piece.outline || layoutOutline(state, piece.shapeId);
+    if (outline) ids.set(piece, shapeFor(outline.type, { ...outline.params }, () => outline.name, piece.exactCut).id);
   }
+  return { shapeIdOf: (piece) => (ids.has(piece) ? ids.get(piece) : piece.shapeId), made };
+}
 
-  const countRefusal = (seen, state) => pieceCountRefusal(seen.pieces.length, state);
+const laysNothing = (grid) =>
+  !grid.triangles && !grid.sashing && grid.cells.every((cell) => !cell.copy && !cell.plain && !cell.pieces);
 
-  const newPiecesRefusal = (count) =>
-    count > MAX_NEW_PIECES
-      ? { ok: false, message: `That would add ${figureText(count)} pieces: use fewer blocks` }
-      : null;
-
-  function tooBig(width, height) {
-    const max = Q.editCore.CANVAS_SIDE.max;
-    if (width <= max && height <= max) return null;
-    const f = Q.cutPlan.formatInches;
-    return { ok: false, message: `That would make the quilt ${f(width)} × ${f(height)}: the limit is ${max}″ each way` };
+function withoutEmptyNodes(blocks, grids) {
+  const definitions = new Map(blocks.map((definition) => [definition.id, definition]));
+  const hasBlock = (grid) => grid.arrangement === 'pieced' || Boolean(definitions.get(grid.block) && definitions.get(grid.block).parts.length);
+  // Removing a shape can empty one design without emptying the others.
+  // Keep their ids and positions, choosing a new default if necessary.
+  function survivingGrid(grid) {
+    if (!grid.cells.some((cell) => cell.block)) return grid;
+    const survives = (id) => definitions.get(id)?.parts.length;
+    const block = survives(grid.block) ? grid.block : grid.cells.find((c) => survives(c.block))?.block;
+    if (!block || (block === grid.block && grid.cells.every((c) => !c.block || survives(c.block)))) return grid;
+    const cells = grid.cells.map((cell) => {
+      if (!cell.copy) return cell;
+      const id = cell.block || grid.block;
+      if (!survives(id)) return {};
+      return id === block ? { copy: cell.copy, ids: cell.ids } : cell;
+    });
+    return { ...grid, block, cells };
   }
-
-  function quiltTooBig(layout) {
-    const { width, height } = Q.layout.quiltSize(layout);
-    return tooBig(width, height);
-  }
-
-  // ---- library shape promotion & empty node pruning
-  // A loaded file can contain an identifier the local generator would issue.
-  function freshRecordId(prefix, known, uid) {
-    let id;
-    do id = uid(prefix);
-    while (known.some((record) => record.id === id));
-    return id;
-  }
-
-  function shapeMaker(shapes, uid) {
-    const known = Q.layout.libraryOf(shapes).slice();
-    const made = [];
-    function findOrMake(points, makeShape, exact) {
-      // An almost identical outline can have a different trim target or a
-      // different cutting method. A repeat needs the original typed dimensions.
-      let shape = known.find((s) => exact
-        ? s.type === exact.type && Q.store.sameValue(s.params, exact.params)
-        : Array.isArray(s.points) && Q.geo.sameOutline(s.points, points));
-      if (!shape) {
-        shape = { id: freshRecordId('shp', known, uid), ...makeShape(points) };
-        known.push(shape);
-        made.push(shape);
-      }
-      return shape;
-    }
-    const shapeFor = (type, params, nameOf, exact = false) =>
-      findOrMake(Q.geo.buildShape(type, params), (points) => ({ name: nameOf(points), type, params, points }),
-        exact && { type, params });
-    const outlineFor = (points, name) =>
-      findOrMake(Q.geo.normalize(points), (normalized) => ({ name, type: 'custom', params: null, points: normalized }));
-    return { shapeFor, outlineFor, made };
-  }
-
-  function layoutOutline(state, shapeId) {
-    if (typeof shapeId !== 'string' || !shapeId.startsWith(Q.layout.LAYOUT_PREFIX)) return null;
-    const shape = state.shapes.find((s) => s.id === shapeId);
-    return shape ? { name: shape.name, type: shape.type, params: shape.params } : null;
-  }
-
-  function libraryShapes(state, pieces, uid) {
-    const { shapeFor, made } = shapeMaker(state.shapes, uid), ids = new Map();
-    for (const piece of pieces) {
-      const outline = piece.outline || layoutOutline(state, piece.shapeId);
-      if (outline) ids.set(piece, shapeFor(outline.type, { ...outline.params }, () => outline.name, piece.exactCut).id);
-    }
-    return { shapeIdOf: (piece) => (ids.has(piece) ? ids.get(piece) : piece.shapeId), made };
-  }
-
-  const laysNothing = (grid) =>
-    !grid.triangles && !grid.sashing && grid.cells.every((cell) => !cell.copy && !cell.plain && !cell.pieces);
-
-  function withoutEmptyNodes(blocks, grids) {
-    const definitions = new Map(blocks.map((definition) => [definition.id, definition]));
-    const hasBlock = (grid) => grid.arrangement === 'pieced' || Boolean(definitions.get(grid.block) && definitions.get(grid.block).parts.length);
-    // Removing a shape can empty one design without emptying the others.
-    // Keep their ids and positions, choosing a new default if necessary.
-    function survivingGrid(grid) {
-      if (!grid.cells.some((cell) => cell.block)) return grid;
-      const survives = (id) => definitions.get(id)?.parts.length;
-      const block = survives(grid.block) ? grid.block : grid.cells.find((c) => survives(c.block))?.block;
-      if (!block || (block === grid.block && grid.cells.every((c) => !c.block || survives(c.block)))) return grid;
-      const cells = grid.cells.map((cell) => {
-        if (!cell.copy) return cell;
-        const id = cell.block || grid.block;
-        if (!survives(id)) return {};
-        return id === block ? { copy: cell.copy, ids: cell.ids } : cell;
-      });
-      return { ...grid, block, cells };
-    }
-    const kept = grids.map(survivingGrid).filter((grid) => hasBlock(grid) && !laysNothing(grid));
-    const keptIds = new Set(kept.map((grid) => grid.id));
-    const gone = grids.filter((grid) => !keptIds.has(grid.id)).flatMap(Q.layout.gridIds);
-    return {
-      blocks: Q.mixedGrids.definitionsInUse(blocks, kept),
-      grids: kept.length === grids.length && kept.every((g, i) => g === grids[i]) ? grids : kept,
-      gone,
-    };
-  }
-
-  // ---- grid & centre helpers shared between blocks and borders
-  const knownFabric = (state, fabricId) => (state.fabrics.some((f) => f.id === fabricId) ? fabricId : null);
-
-  function piecesBox(state) {
-    const items = Q.quiltChecks.readable(state);
-    if (!items.length) return null;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const { box } of items) {
-      if (box.minX < minX) minX = box.minX;
-      if (box.minY < minY) minY = box.minY;
-      if (box.maxX > maxX) maxX = box.maxX;
-      if (box.maxY > maxY) maxY = box.maxY;
-    }
-    return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
-  }
-
-  const looseOn = (items, { left, top, w, h }) =>
-    items.filter(({ piece, box }) =>
-      Q.blockMath.isLoose(piece) &&
-      box.maxX > left + FILL_SLACK &&
-      box.minX < left + w - FILL_SLACK &&
-      box.maxY > top + FILL_SLACK &&
-      box.minY < top + h - FILL_SLACK
-    );
-
-  const fillsCentre = (centre, grid, size) =>
-    centre.grids.length === 1 &&
-    grid.left === 0 &&
-    grid.top === 0 &&
-    Math.abs(size.w - centre.width) <= FILL_SLACK &&
-    Math.abs(size.h - centre.height) <= FILL_SLACK;
-
-  const centreGrownTo = (centre, grid, size) => ({
-    width: Math.max(centre.width, Q.geo.round(grid.left + size.w)),
-    height: Math.max(centre.height, Q.geo.round(grid.top + size.h)),
-  });
-
-  function hasLoosePiecePast(state, keptIds, w, h) {
-    const kept = Q.layout.looseInCentre(state).filter(({ piece }) => keptIds.has(piece.id));
-    return kept.some(({ box }) => box.maxX > w + FILL_SLACK || box.maxY > h + FILL_SLACK);
-  }
-
-  function centreSizeAfter(state, grid, was, size) {
-    const { centre } = state.layout;
-    if (!fillsCentre(centre, grid, was)) return centreGrownTo(centre, grid, size);
-    const looseIds = new Set(centre.pieces.map((piece) => piece.id));
-    if (hasLoosePiecePast(state, looseIds, size.w, size.h)) return centreGrownTo(centre, grid, size);
-    return { width: size.w, height: size.h };
-  }
-
-  function freshGridId(state, uid) {
-    const held = new Set(state.layout.centre.grids.map((grid) => grid.id));
-    let id;
-    do id = uid('grd');
-    while (id === Q.layout.CENTRE || held.has(id));
-    return id;
-  }
-
-  function gridOrderAfter(order, grid, { added, gone }) {
-    const goneIds = gone instanceof Set ? gone : new Set(gone);
-    if (!added.length && !goneIds.size) return order;
-    const own = new Set(Q.layout.gridIds(grid));
-    let top = -1;
-    for (let i = 0; i < order.length; i++) if (own.has(order[i])) top = i;
-    const at = top < 0 ? order.length : top + 1;
-    const kept = (ids) => (goneIds.size ? ids.filter((id) => !goneIds.has(id)) : ids);
-    return [...kept(order.slice(0, at)), ...added, ...kept(order.slice(at))];
-  }
-
-  const hasOwnFabric = (entry) => hasOwn(entry, 'fabricId') || hasOwn(entry, 'fill');
-  const isOverridden = (entry, fabricId) =>
-    Boolean(entry) && ((hasOwn(entry, 'fabricId') && entry.fabricId !== fabricId) || Boolean(entry.fill && Object.keys(entry.fill).length));
-
-  function shapeChangeRefusal(library, { shapes = [], replacedShapes = [], removedShapeIds = [] }) {
-    if (!shapes.length && !replacedShapes.length) return null;
-    const held = new Set(library.map((shape) => shape.id)), touched = new Set(removedShapeIds);
-    for (const [changes, replacing] of [[shapes, false], [replacedShapes, true]]) {
-      for (const shape of changes) {
-        if (!Q.recordChecks.isOwnId(shape?.id) || shape.id.startsWith(Q.layout.LAYOUT_PREFIX) || touched.has(shape.id) || held.has(shape.id) !== replacing)
-          return 'Each new shape needs a unique identifier.';
-        if (shape.type !== 'custom' && (!hasOwn(Q.geo.SHAPE_TYPES, shape.type) || !Q.geo.isPlainObject(shape.params)))
-          return 'That shape has an unknown type or missing sizes.';
-        if (!Array.isArray(shape.points) || shape.points.length < 3 || !shape.points.every((p) => Array.isArray(p) && p.length === 2))
-          return 'A shape has an unreadable outline.';
-        touched.add(shape.id);
-      }
-    }
-    return null;
-  }
-
-  // Damaged files can already contain missing references. Keep those pieces
-  // editable, but never introduce a new missing reference in a library edit.
-  function libraryRefusal(state, seen, fabrics) {
-    const hasMissing = (list, oldList, field) => {
-      const ids = new Set(list.map((record) => record.id));
-      const missing = seen.pieces.filter((p) => p[field] != null && !ids.has(p[field]));
-      if (!missing.length) return false;
-      const held = new Set(oldList.map((record) => record.id));
-      const before = new Map(state.pieces.map((p) => [p.id, p[field]]));
-      return missing.some((p) => held.has(p[field]) || before.get(p.id) !== p[field]);
-    };
-    if (hasMissing(seen.shapes, state.shapes, 'shapeId')) return 'A piece needs a shape missing from the library.';
-    if (hasMissing(fabrics, state.fabrics, 'fabricId')) return 'A piece needs a fabric missing from the library.';
-    return null;
-  }
-
-  const isStateTree = (tree, state) => tree.blocks === state.blocks && tree.layout === state.layout && tree.order === state.order;
-
-  // Out of reach, so the quilter cannot reach it: a shape's point past Q.geo.MAX_COORDINATE.
-  const isShapeInReach = (s) => !Array.isArray(s.points) || s.points.every((pt) => Q.geo.isCoordinate(pt[0]) && Q.geo.isCoordinate(pt[1]));
-  // More corners than an outline may hold: the next open would remove the shape.
-  const hasTooManyCorners = (s) => Array.isArray(s.points) && s.points.length > Q.geo.MAX_OUTLINE_POINTS;
-
-  // The message for a change that puts a piece or an outline out of reach, or gives a shape too many corners, or null,
-  // checked in that order: pieces, then a shape's points, then its corners. The pieces are those of `seen`, the view of
-  // the change's tree, walked only when the tree is a new one: a change that leaves the tree alone (a shape) does not
-  // walk them, and a drag makes a new tree, so every piece is checked.
-  function reachRefusal(change, tree, seen, state) {
-    const { shapes = [], replacedShapes = [] } = change;
-    const piecesMessage = isStateTree(tree, state) ? null : pieceRefusal(seen.pieces);
-    if (piecesMessage) return piecesMessage;
-    if (!shapes.every(isShapeInReach) || !replacedShapes.every(isShapeInReach)) return 'That shape is too big.';
-    const tooManyCorners = shapes.some(hasTooManyCorners) || replacedShapes.some(hasTooManyCorners);
-    return tooManyCorners ? 'That shape has too many corners.' : null;
-  }
-
-  // The change's quilt fields laid over the quilt; a field given as undefined is taken off.
-  function setQuiltFields(quilt, fields = {}) {
-    for (const [key, value] of Object.entries(fields)) {
-      if (value === undefined) delete quilt[key];
-      else quilt[key] = value;
-    }
-  }
-
-  // True when the change names the quilt, in its optional `name`, something other than what it is called now.
-  const renames = (change, state) => typeof change.name === 'string' && change.name !== state.name;
-
-  // True when applying the change would leave the quilt as it is: no fabrics added or removed, no name or quilt fields,
-  // the library as it is (keepsLibrary), and the tree the quilt already holds.
-  function changesNothing(change, tree, keepsLibrary, state) {
-    const { fabrics = [], removedFabricIds = [] } = change;
-    return (
-      fabrics.length === 0 &&
-      removedFabricIds.length === 0 &&
-      !renames(change, state) &&
-      Object.keys(change.quilt || {}).length === 0 &&
-      keepsLibrary &&
-      isStateTree(tree, state)
-    );
-  }
-
-  // The library with the removed shapes taken out, each replaced shape in its old place, and the added ones at the end;
-  // the same array when the change names no shape, so the view keeps its answer.
-  function libraryAfter(shapes, { shapes: added = [], removedShapeIds = [], replacedShapes = [] }) {
-    if (!added.length && !removedShapeIds.length && !replacedShapes.length) return shapes;
-    const removed = new Set(removedShapeIds);
-    const replacement = new Map(replacedShapes.map((s) => [s.id, s]));
-    return shapes.filter((s) => !removed.has(s.id)).map((s) => replacement.get(s.id) || s).concat(added);
-  }
-
-  // Prepare a complete candidate from the supplied project. Lock checks,
-  // history, fabric URL lifetimes and notifications belong to the writer.
-  const refused = (message) => ({ ok: false, message });
-  function prepare(state, change) {
-    if (!change.ok) return refused(change.message);
-    const tree = change.tree || treeOf(state);
-    if (tree.layout.borders.some((b) => b.pattern) && !Q.layout.validBorders(tree.layout))
-      return refused('The pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
-    if (tree.layout.centre.grids.some((g) => g.span && !Q.mixedGrids.validSpan(g, tree.blocks)))
-      return refused('That change would break a feature block. Unlink the grid first.');
-    if (Q.mixedGrids.storedCount(tree.layout.centre.grids) > Q.layout.MAX_GRIDS)
-      return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
-    // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
-    const stateLibrary = Q.layout.libraryOf(state.shapes);
-    const shapeError = shapeChangeRefusal(stateLibrary, change);
-    if (shapeError) return refused(shapeError);
-    const library = libraryAfter(stateLibrary, change);
-    const seen = Q.layout.view(tree, library);
-    const message = reachRefusal(change, tree, seen, state) || countRefusal(seen, state);
-    if (message) return refused(message);
-
-    let fabrics;
-    try {
-      fabrics = Q.store.fabricsAfter(change, state.fabrics);
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-      return refused(error.message);
-    }
-    const changesLibrary = library !== stateLibrary;
-    if (changesLibrary || fabrics !== state.fabrics || change.added?.length) {
-      const missing = libraryRefusal(state, seen, fabrics);
-      if (missing) return refused(missing);
-    }
-    const quilt = { ...state.quilt };
-    setQuiltFields(quilt, change.quilt);
-    quilt.width = seen.width;
-    quilt.height = seen.height;
-    const project = { ...state, ...tree, name: renames(change, state) ? change.name : state.name,
-      pieces: seen.pieces, shapes: seen.shapes, fabrics, quilt };
-    return { ok: true, project, changesLibrary, unchanged: changesNothing(change, tree, !changesLibrary, state) };
-  }
-
-  // For constructing examples and tests that require a valid intermediate
-  // project. Interactive callers use prepare to display a refusal instead.
-  function preview(state, change) {
-    const result = prepare(state, change);
-    if (!result.ok) throw new Error(result.message);
-    return result.project;
-  }
-
-  Q.editCore = {
-    prepare,
-    preview,
-    CANVAS_SIDE,
-    MIN_CENTRE_SIDE,
-    MAX_NEW_PIECES,
-    NO_CHANGE,
-    FILL_SLACK,
-    figureText,
-    plural,
-    countText,
-    takesText,
-    sentences,
-    bordersTakeText,
-    treeOf,
-    changeWith,
-    unchangedChange,
-    withCentre,
-    isPieceFar,
-    isPieceBig,
-    pieceRefusal,
-    pieceCountRefusal,
-    countRefusal,
-    newPiecesRefusal,
-    tooBig,
-    quiltTooBig,
-    freshRecordId,
-    shapeMaker,
-    layoutOutline,
-    libraryShapes,
-    laysNothing,
-    withoutEmptyNodes,
-    knownFabric,
-    piecesBox,
-    looseOn,
-    fillsCentre,
-    centreGrownTo,
-    hasLoosePiecePast,
-    centreSizeAfter,
-    freshGridId,
-    gridOrderAfter,
-    hasOwnFabric,
-    isOverridden,
+  const kept = grids.map(survivingGrid).filter((grid) => hasBlock(grid) && !laysNothing(grid));
+  const keptIds = new Set(kept.map((grid) => grid.id));
+  const gone = grids.filter((grid) => !keptIds.has(grid.id)).flatMap(layoutApi.gridIds);
+  return {
+    blocks: mixedGrids.definitionsInUse(blocks, kept),
+    grids: kept.length === grids.length && kept.every((g, i) => g === grids[i]) ? grids : kept,
+    gone,
   };
-})((globalThis.Q = globalThis.Q || {}));
+}
+
+// ---- grid & centre helpers shared between blocks and borders
+const knownFabric = (state, fabricId) => (state.fabrics.some((f) => f.id === fabricId) ? fabricId : null);
+
+function piecesBox(state) {
+  const items = quiltChecks.readable(state);
+  if (!items.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const { box } of items) {
+    if (box.minX < minX) minX = box.minX;
+    if (box.minY < minY) minY = box.minY;
+    if (box.maxX > maxX) maxX = box.maxX;
+    if (box.maxY > maxY) maxY = box.maxY;
+  }
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+}
+
+const looseOn = (items, { left, top, w, h }) =>
+  items.filter(({ piece, box }) =>
+    blockMath.isLoose(piece) &&
+    box.maxX > left + FILL_SLACK &&
+    box.minX < left + w - FILL_SLACK &&
+    box.maxY > top + FILL_SLACK &&
+    box.minY < top + h - FILL_SLACK
+  );
+
+const { fillsCentre } = layoutApi;
+
+const centreGrownTo = (centre, grid, size) => ({
+  width: Math.max(centre.width, geo.round(grid.left + size.w)),
+  height: Math.max(centre.height, geo.round(grid.top + size.h)),
+});
+
+function hasLoosePiecePast(state, keptIds, w, h) {
+  const kept = layoutApi.looseInCentre(state).filter(({ piece }) => keptIds.has(piece.id));
+  return kept.some(({ box }) => box.maxX > w + FILL_SLACK || box.maxY > h + FILL_SLACK);
+}
+
+function centreSizeAfter(state, grid, was, size) {
+  const { centre } = state.layout;
+  if (!fillsCentre(centre, grid, was)) return centreGrownTo(centre, grid, size);
+  const looseIds = new Set(centre.pieces.map((piece) => piece.id));
+  if (hasLoosePiecePast(state, looseIds, size.w, size.h)) return centreGrownTo(centre, grid, size);
+  return { width: size.w, height: size.h };
+}
+
+function freshGridId(state, uid) {
+  const held = new Set(state.layout.centre.grids.map((grid) => grid.id));
+  let id;
+  do id = uid('grd');
+  while (id === layoutApi.CENTRE || held.has(id));
+  return id;
+}
+
+function gridOrderAfter(order, grid, { added, gone }) {
+  const goneIds = gone instanceof Set ? gone : new Set(gone);
+  if (!added.length && !goneIds.size) return order;
+  const own = new Set(layoutApi.gridIds(grid));
+  let top = -1;
+  for (let i = 0; i < order.length; i++) if (own.has(order[i])) top = i;
+  const at = top < 0 ? order.length : top + 1;
+  const kept = (ids) => (goneIds.size ? ids.filter((id) => !goneIds.has(id)) : ids);
+  return [...kept(order.slice(0, at)), ...added, ...kept(order.slice(at))];
+}
+
+const hasOwnFabric = (entry) => hasOwn(entry, 'fabricId') || hasOwn(entry, 'fill');
+const isOverridden = (entry, fabricId) =>
+  Boolean(entry) && ((hasOwn(entry, 'fabricId') && entry.fabricId !== fabricId) || Boolean(entry.fill && Object.keys(entry.fill).length));
+
+function shapeChangeRefusal(library, { shapes = [], replacedShapes = [], removedShapeIds = [] }) {
+  if (!shapes.length && !replacedShapes.length) return null;
+  const held = new Set(library.map((shape) => shape.id)), touched = new Set(removedShapeIds);
+  for (const [changes, replacing] of [[shapes, false], [replacedShapes, true]]) {
+    for (const shape of changes) {
+      if (!recordChecks.isOwnId(shape?.id) || shape.id.startsWith(layoutApi.LAYOUT_PREFIX) || touched.has(shape.id) || held.has(shape.id) !== replacing)
+        return 'Each new shape needs a unique identifier.';
+      if (shape.type !== 'custom' && (!hasOwn(geo.SHAPE_TYPES, shape.type) || !geo.isPlainObject(shape.params)))
+        return 'That shape has an unknown type or missing sizes.';
+      if (!Array.isArray(shape.points) || shape.points.length < 3 || !shape.points.every((p) => Array.isArray(p) && p.length === 2))
+        return 'A shape has an unreadable outline.';
+      touched.add(shape.id);
+    }
+  }
+  return null;
+}
+
+// Damaged files can already contain missing references. Keep those pieces
+// editable, but never introduce a new missing reference in a library edit.
+function libraryRefusal(state, seen, fabrics) {
+  const hasMissing = (list, oldList, field) => {
+    const ids = new Set(list.map((record) => record.id));
+    const missing = seen.pieces.filter((p) => p[field] != null && !ids.has(p[field]));
+    if (!missing.length) return false;
+    const held = new Set(oldList.map((record) => record.id));
+    const before = new Map(state.pieces.map((p) => [p.id, p[field]]));
+    return missing.some((p) => held.has(p[field]) || before.get(p.id) !== p[field]);
+  };
+  if (hasMissing(seen.shapes, state.shapes, 'shapeId')) return 'A piece needs a shape missing from the library.';
+  if (hasMissing(fabrics, state.fabrics, 'fabricId')) return 'A piece needs a fabric missing from the library.';
+  return null;
+}
+
+const isStateTree = (tree, state) => tree.blocks === state.blocks && tree.layout === state.layout && tree.order === state.order;
+
+// Out of reach, so the quilter cannot reach it: a shape's point past geo.MAX_COORDINATE.
+const isShapeInReach = (s) => !Array.isArray(s.points) || s.points.every((pt) => geo.isCoordinate(pt[0]) && geo.isCoordinate(pt[1]));
+// More corners than an outline may hold: the next open would remove the shape.
+const hasTooManyCorners = (s) => Array.isArray(s.points) && s.points.length > geo.MAX_OUTLINE_POINTS;
+
+// The message for a change that puts a piece or an outline out of reach, or gives a shape too many corners, or null,
+// checked in that order: pieces, then a shape's points, then its corners. The pieces are those of `seen`, the view of
+// the change's tree, walked only when the tree is a new one: a change that leaves the tree alone (a shape) does not
+// walk them, and a drag makes a new tree, so every piece is checked.
+function reachRefusal(change, tree, seen, state) {
+  const { shapes = [], replacedShapes = [] } = change;
+  const piecesMessage = isStateTree(tree, state) ? null : pieceRefusal(seen.pieces);
+  if (piecesMessage) return piecesMessage;
+  if (!shapes.every(isShapeInReach) || !replacedShapes.every(isShapeInReach)) return 'That shape is too big.';
+  const tooManyCorners = shapes.some(hasTooManyCorners) || replacedShapes.some(hasTooManyCorners);
+  return tooManyCorners ? 'That shape has too many corners.' : null;
+}
+
+// The change's quilt fields laid over the quilt; a field given as undefined is taken off.
+function setQuiltFields(quilt, fields = {}) {
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) delete quilt[key];
+    else quilt[key] = value;
+  }
+}
+
+// True when the change names the quilt, in its optional `name`, something other than what it is called now.
+const renames = (change, state) => typeof change.name === 'string' && change.name !== state.name;
+
+// True when applying the change would leave the quilt as it is: no fabrics added or removed, no name or quilt fields,
+// the library as it is (keepsLibrary), and the tree the quilt already holds.
+function changesNothing(change, tree, keepsLibrary, state) {
+  const { fabrics = [], removedFabricIds = [] } = change;
+  return (
+    fabrics.length === 0 &&
+    removedFabricIds.length === 0 &&
+    !renames(change, state) &&
+    Object.keys(change.quilt || {}).length === 0 &&
+    keepsLibrary &&
+    isStateTree(tree, state)
+  );
+}
+
+// The library with the removed shapes taken out, each replaced shape in its old place, and the added ones at the end;
+// the same array when the change names no shape, so the view keeps its answer.
+function libraryAfter(shapes, { shapes: added = [], removedShapeIds = [], replacedShapes = [] }) {
+  if (!added.length && !removedShapeIds.length && !replacedShapes.length) return shapes;
+  const removed = new Set(removedShapeIds);
+  const replacement = new Map(replacedShapes.map((s) => [s.id, s]));
+  return shapes.filter((s) => !removed.has(s.id)).map((s) => replacement.get(s.id) || s).concat(added);
+}
+
+// Prepare a complete candidate from the supplied project. Lock checks,
+// history, fabric URL lifetimes and notifications belong to the writer.
+const refused = (message) => ({ ok: false, message });
+function prepare(state, change) {
+  if (!change.ok) return refused(change.message);
+  const tree = change.tree || treeOf(state);
+  if (tree.layout.borders.some((b) => b.pattern) && !layoutApi.validBorders(tree.layout))
+    return refused('The pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
+  if (tree.layout.centre.grids.some((g) => g.span && !mixedGrids.validSpan(g, tree.blocks)))
+    return refused('That change would break a feature block. Unlink the grid first.');
+  if (mixedGrids.storedCount(tree.layout.centre.grids) > layoutApi.MAX_GRIDS)
+    return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
+  // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
+  const stateLibrary = layoutApi.libraryOf(state.shapes);
+  const shapeError = shapeChangeRefusal(stateLibrary, change);
+  if (shapeError) return refused(shapeError);
+  const library = libraryAfter(stateLibrary, change);
+  const seen = layoutApi.view(tree, library);
+  const message = reachRefusal(change, tree, seen, state) || countRefusal(seen, state);
+  if (message) return refused(message);
+
+  let fabrics;
+  try {
+    fabrics = store.fabricsAfter(change, state.fabrics);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return refused(error.message);
+  }
+  const changesLibrary = library !== stateLibrary;
+  if (changesLibrary || fabrics !== state.fabrics || change.added?.length) {
+    const missing = libraryRefusal(state, seen, fabrics);
+    if (missing) return refused(missing);
+  }
+  const quilt = { ...state.quilt };
+  setQuiltFields(quilt, change.quilt);
+  quilt.width = seen.width;
+  quilt.height = seen.height;
+  const project = { ...state, ...tree, name: renames(change, state) ? change.name : state.name,
+    pieces: seen.pieces, shapes: seen.shapes, fabrics, quilt };
+  return { ok: true, project, changesLibrary, unchanged: changesNothing(change, tree, !changesLibrary, state) };
+}
+
+// For constructing examples and tests that require a valid intermediate
+// project. Interactive callers use prepare to display a refusal instead.
+function preview(state, change) {
+  const result = prepare(state, change);
+  if (!result.ok) throw new Error(result.message);
+  return result.project;
+}
+
+export const editCore = {
+  prepare,
+  preview,
+  CANVAS_SIDE,
+  MIN_CENTRE_SIDE,
+  MAX_NEW_PIECES,
+  NO_CHANGE,
+  FILL_SLACK,
+  figureText,
+  plural,
+  countText,
+  takesText,
+  sentences,
+  bordersTakeText,
+  treeOf,
+  changeWith,
+  unchangedChange,
+  withCentre,
+  isPieceFar,
+  isPieceBig,
+  pieceRefusal,
+  pieceCountRefusal,
+  countRefusal,
+  newPiecesRefusal,
+  tooBig,
+  quiltTooBig,
+  freshRecordId,
+  shapeMaker,
+  layoutOutline,
+  libraryShapes,
+  laysNothing,
+  withoutEmptyNodes,
+  knownFabric,
+  piecesBox,
+  looseOn,
+  fillsCentre,
+  centreGrownTo,
+  hasLoosePiecePast,
+  centreSizeAfter,
+  freshGridId,
+  gridOrderAfter,
+  hasOwnFabric,
+  isOverridden,
+};

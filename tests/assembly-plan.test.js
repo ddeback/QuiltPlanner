@@ -108,7 +108,7 @@
   });
 
   test('assembly: a single block column has full-width sashing even with cornerstones enabled', () => {
-    const block = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((b) => b.slug === 'sawtooth-star'));
+    const block = Q.blockLibrary.stateOf(fx.sampleBlocks().find((b) => b.slug === 'sawtooth-star'));
     const column = fx.applyBlockEdit(block, Q.blocks.changeBlocks(block, block.layout.centre.grids[0].id,
       { across: 1, down: 3 }, Q.store.uid));
     const state = add(column, Q.borders.addSashing, { width: 2, cornerstones: true, fabricId: cloth(column, 'Cream') });
@@ -164,7 +164,7 @@
   });
 
   test('assembly: resizing the 48″ sampler to 51″ preserves all rows despite four-place patch positions', () => {
-    const framed = Q.blockLayouts.framedSampler(sampler(), true);
+    const framed = fx.framedSampler(true);
     const state = fx.viewFile(JSON.parse(Q.store.exportProjectFile(framed)));
     const resized = add(state, Q.resizeDesign.resize, 51);
     const { grid } = build(resized);

@@ -27,7 +27,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check the sample quilts
-        run: node scripts/sync-samples.mjs --check
+        run: |
+          node scripts/sync-samples.mjs --check
+          node scripts/sync-modules.mjs --check
 
       # Only the app itself is published: no README, notes or repo files.
       - name: Collect the app files

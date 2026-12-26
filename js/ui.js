@@ -1,400 +1,402 @@
 /* Shared UI primitives (toasts, notices, confirmations, tooltips, swatches, focus helpers)
- * and Service Worker update readiness telemetry (Q.swStatus).
+ * and Service Worker update readiness telemetry (swStatus).
  * Extracted from js/app.js so dialogs and canvas controllers have zero circular dependency on app.js. */
-(function (Q) {
-  'use strict';
 
-  const $ = (sel, root = document) => root.querySelector(sel);
-  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-  const { html } = Q.markup;
+import { markup } from './markup.js';
+import { store } from './store.js';
 
-  let toastTimer;
-  function toast(msg) {
-    const t = $('#toast');
-    if (!t) return;
-    // A modal dialog is above the entire document. Keep the live region
-    // inside it while open so both the message and its announcement reach it.
-    const dialog = document.activeElement?.closest('dialog[open]') || $('dialog[open]');
-    const parent = dialog || document.body;
-    if (t.parentElement !== parent) {
-      parent.append(t);
-      dialog?.addEventListener('close', () => {
-        if (t.parentElement === dialog) document.body.append(t);
-      }, { once: true });
-    }
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const { html } = markup;
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  if (!t) return;
+  // A modal dialog is above the entire document. Keep the live region
+  // inside it while open so both the message and its announcement reach it.
+  const dialog = document.activeElement?.closest('dialog[open]') || $('dialog[open]');
+  const parent = dialog || document.body;
+  if (t.parentElement !== parent) {
+    parent.append(t);
+    dialog?.addEventListener('close', () => {
+      if (t.parentElement === dialog) document.body.append(t);
+    }, { once: true });
   }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
 
-  let editsAtNotice = null;
-  const focusCanvas = () => {
-    const canvas = $('#stage .quilt-canvas');
-    if (canvas) canvas.focus({ preventScroll: true });
+let editsAtNotice = null;
+const focusCanvas = () => {
+  const canvas = $('#stage .quilt-canvas');
+  if (canvas) canvas.focus({ preventScroll: true });
+};
+
+function showPill(pill, shown) {
+  if (!shown && document.activeElement === pill) focusCanvas();
+  pill.hidden = !shown;
+}
+
+function notice(text, actions = [], { untilEdit = false } = {}) {
+  const box = $('#notice');
+  if (!box) return;
+  removeNoticeActions();
+  const label = $('#notice-text');
+  if (label) label.textContent = text;
+  const close = $('#notice-close');
+  if (close) {
+    for (const action of actions) close.before(noticeAction(action));
+  }
+  editsAtNotice = untilEdit ? store.pieceOrLibraryEdits() : null;
+  box.classList.remove('empty');
+}
+
+function noticeAction({ label, run }) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn sm';
+  b.textContent = label;
+  b.addEventListener('click', () => {
+    dismissNotice();
+    run();
+  });
+  return b;
+}
+
+function dismissNotice() {
+  focusCanvas();
+  ui.closeNotice();
+}
+
+function removeNoticeActions() {
+  const actions = $$('#notice .btn');
+  if (actions.includes(document.activeElement)) focusCanvas();
+  for (const b of actions) b.remove();
+}
+
+function closeNotice() {
+  const close = $('#notice-close');
+  if (close && document.activeElement === close) focusCanvas();
+  removeNoticeActions();
+  const box = $('#notice');
+  if (box) box.classList.add('empty');
+  const label = $('#notice-text');
+  if (label) label.textContent = '';
+  editsAtNotice = null;
+}
+
+function initNotice() {
+  $('#notice-close').addEventListener('click', dismissNotice);
+  store.subscribe((reason) => {
+    const edited = editsAtNotice !== null && (reason === 'history' || store.pieceOrLibraryEdits() !== editsAtNotice);
+    if (reason === 'load' || edited) ui.closeNotice();
+  });
+}
+
+function repairNotice(repairs) {
+  const amount = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const count = (n, one, many) => n && amount(n, one, many);
+  const byBlock = (key, say, whole) => (repairs[key + 'Named'] ? repairs[key + 'Named'].map(say) : [whole]);
+  const gridRemoved = ({ name, grids, blocks }) => {
+    const what = `${name || 'Block'} ${grids === 1 ? 'grid' : 'grids'} removed`;
+    return `${grids === 1 ? '' : `${grids} `}${what}${blocks ? ` (${amount(blocks, 'block', 'blocks')})` : ''}`;
   };
+  const parts = [
+    count(repairs.shapesRebuilt, 'shape rebuilt', 'shapes rebuilt'),
+    count(repairs.shapesRemoved, 'shape removed', 'shapes removed'),
+    count(repairs.picturesLost, 'picture missing (now grey)', 'pictures missing (now grey)'),
+    count(repairs.fabricsRemoved, 'fabric removed', 'fabrics removed'),
+    count(repairs.sidesReduced, 'quilt side reduced to 1,000″', 'quilt sides reduced to 1,000″'),
+    count(repairs.piecesPutBack, 'piece put back', 'pieces put back'),
+    count(repairs.blockPiecesUnlinked, 'piece unlinked from its block', 'pieces unlinked from their blocks'),
+    ...byBlock(
+      'blockPiecesRemoved',
+      ({ name, pieces }) => `${amount(pieces, 'piece', 'pieces')} removed from ${name || 'a block'}`,
+      count(repairs.blockPiecesRemoved, 'piece removed from a block', 'pieces removed from blocks')
+    ),
+    count(repairs.bordersRemoved, 'border removed', 'borders removed'),
+    ...byBlock('blockGridsRemoved', gridRemoved, count(repairs.blockGridsRemoved, 'block grid removed', 'block grids removed')),
+    count(repairs.blocksRemoved, 'block removed', 'blocks removed'),
+    count(repairs.blocksFreed, 'linked block is now ordinary pieces', 'linked blocks are now ordinary pieces'),
+  ].filter(Boolean);
+  return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
+}
 
-  function showPill(pill, shown) {
-    if (!shown && document.activeElement === pill) focusCanvas();
-    pill.hidden = !shown;
-  }
+const shapesAddedNotice = (count) => (count ? `${count} new ${count === 1 ? 'shape' : 'shapes'} added to your library` : '');
 
-  function notice(text, actions = [], { untilEdit = false } = {}) {
-    const box = $('#notice');
-    if (!box) return;
-    removeNoticeActions();
-    const label = $('#notice-text');
-    if (label) label.textContent = text;
-    const close = $('#notice-close');
-    if (close) {
-      for (const action of actions) close.before(noticeAction(action));
-    }
-    editsAtNotice = untilEdit ? Q.store.pieceOrLibraryEdits() : null;
-    box.classList.remove('empty');
-  }
-
-  function noticeAction({ label, run }) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'btn sm';
-    b.textContent = label;
-    b.addEventListener('click', () => {
-      dismissNotice();
-      run();
-    });
-    return b;
-  }
-
-  function dismissNotice() {
-    focusCanvas();
-    Q.ui.closeNotice();
-  }
-
-  function removeNoticeActions() {
-    const actions = $$('#notice .btn');
-    if (actions.includes(document.activeElement)) focusCanvas();
-    for (const b of actions) b.remove();
-  }
-
-  function closeNotice() {
-    const close = $('#notice-close');
-    if (close && document.activeElement === close) focusCanvas();
-    removeNoticeActions();
-    const box = $('#notice');
-    if (box) box.classList.add('empty');
-    const label = $('#notice-text');
-    if (label) label.textContent = '';
-    editsAtNotice = null;
-  }
-
-  function initNotice() {
-    $('#notice-close').addEventListener('click', dismissNotice);
-    Q.store.subscribe((reason) => {
-      const edited = editsAtNotice !== null && (reason === 'history' || Q.store.pieceOrLibraryEdits() !== editsAtNotice);
-      if (reason === 'load' || edited) Q.ui.closeNotice();
-    });
-  }
-
-  function repairNotice(repairs) {
-    const amount = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-    const count = (n, one, many) => n && amount(n, one, many);
-    const byBlock = (key, say, whole) => (repairs[key + 'Named'] ? repairs[key + 'Named'].map(say) : [whole]);
-    const gridRemoved = ({ name, grids, blocks }) => {
-      const what = `${name || 'Block'} ${grids === 1 ? 'grid' : 'grids'} removed`;
-      return `${grids === 1 ? '' : `${grids} `}${what}${blocks ? ` (${amount(blocks, 'block', 'blocks')})` : ''}`;
-    };
-    const parts = [
-      count(repairs.shapesRebuilt, 'shape rebuilt', 'shapes rebuilt'),
-      count(repairs.shapesRemoved, 'shape removed', 'shapes removed'),
-      count(repairs.picturesLost, 'picture missing (now grey)', 'pictures missing (now grey)'),
-      count(repairs.fabricsRemoved, 'fabric removed', 'fabrics removed'),
-      count(repairs.sidesReduced, 'quilt side reduced to 1,000″', 'quilt sides reduced to 1,000″'),
-      count(repairs.piecesPutBack, 'piece put back', 'pieces put back'),
-      count(repairs.blockPiecesUnlinked, 'piece unlinked from its block', 'pieces unlinked from their blocks'),
-      ...byBlock(
-        'blockPiecesRemoved',
-        ({ name, pieces }) => `${amount(pieces, 'piece', 'pieces')} removed from ${name || 'a block'}`,
-        count(repairs.blockPiecesRemoved, 'piece removed from a block', 'pieces removed from blocks')
-      ),
-      count(repairs.bordersRemoved, 'border removed', 'borders removed'),
-      ...byBlock('blockGridsRemoved', gridRemoved, count(repairs.blockGridsRemoved, 'block grid removed', 'block grids removed')),
-      count(repairs.blocksRemoved, 'block removed', 'blocks removed'),
-      count(repairs.blocksFreed, 'linked block is now ordinary pieces', 'linked blocks are now ordinary pieces'),
-    ].filter(Boolean);
-    return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
-  }
-
-  const shapesAddedNotice = (count) => (count ? `${count} new ${count === 1 ? 'shape' : 'shapes'} added to your library` : '');
-
-  let confirmSeq = 0;
-  function confirmDialog(message, okLabel = 'OK', danger = false) {
-    return new Promise((resolve) => {
-      // The close event is queued, so even a Yes click may finish after Open.
-      const layout = Q.store.state.layout;
-      const msgId = `confirm-msg-${++confirmSeq}`;
-      const label = String(okLabel ?? '').trim();
-      const d = document.createElement('dialog');
-      d.className = 'modal modal-sm';
-      d.setAttribute('aria-label', label && label !== 'OK' ? label : 'Confirm');
-      d.setAttribute('aria-describedby', msgId);
-      d.innerHTML = html`<div class="modal-body"><p class="confirm-text" id="${msgId}">${message}</p></div>
+let confirmSeq = 0;
+function confirmDialog(message, okLabel = 'OK', danger = false) {
+  return new Promise((resolve) => {
+    // The close event is queued, so even a Yes click may finish after Open.
+    const layout = store.state.layout;
+    const msgId = `confirm-msg-${++confirmSeq}`;
+    const label = String(okLabel ?? '').trim();
+    const d = document.createElement('dialog');
+    d.className = 'modal modal-sm';
+    d.setAttribute('aria-label', label && label !== 'OK' ? label : 'Confirm');
+    d.setAttribute('aria-describedby', msgId);
+    d.innerHTML = html`<div class="modal-body"><p class="confirm-text" id="${msgId}">${message}</p></div>
         <footer class="modal-foot"><span class="spacer"></span><button class="btn" value="no">Cancel</button>
         <button class="btn ${danger ? 'danger' : 'primary'}" value="yes">${okLabel}</button></footer>`;
-      document.body.append(d);
-      d.addEventListener('click', (e) => {
-        const b = e.target.closest('button');
-        if (b) d.close(b.value);
-      });
-      d.addEventListener('close', () => {
-        resolve(d.returnValue === 'yes' && layout === Q.store.state.layout);
-        d.remove();
-      });
-      d.showModal();
-      d.querySelector('[value=yes]').focus();
+    document.body.append(d);
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (b) d.close(b.value);
     });
-  }
-
-  function initTooltips() {
-    const tip = document.createElement('div');
-    tip.className = 'tooltip';
-    tip.setAttribute('role', 'tooltip');
-    document.body.append(tip);
-    let timer;
-    let anchor = null;
-    const show = (t) => {
-      if (!t.isConnected) return hide();
-      tip.textContent = t.dataset.tip;
-      const r = t.getBoundingClientRect();
-      tip.classList.add('show');
-      const tw = tip.offsetWidth;
-      const above = r.top > window.innerHeight - 80;
-      tip.style.left = Math.max(8, Math.min(window.innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px';
-      tip.style.top = (above ? r.top - tip.offsetHeight - 8 : r.bottom + 8) + 'px';
-    };
-    const hide = () => {
-      clearTimeout(timer);
-      anchor = null;
-      tip.classList.remove('show');
-    };
-    document.addEventListener('pointerover', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      const t = e.target.closest('[data-tip]');
-      if (!t) return hide();
-      clearTimeout(timer);
-      anchor = t;
-      timer = setTimeout(() => show(t), 350);
+    d.addEventListener('close', () => {
+      resolve(d.returnValue === 'yes' && layout === store.state.layout);
+      d.remove();
     });
-    document.addEventListener('focusin', (e) => {
-      const t = e.target.closest('[data-tip]');
-      if (!t || !t.matches(':focus-visible')) return;
-      clearTimeout(timer);
-      anchor = t;
-      show(t);
-    });
-    document.addEventListener('focusout', hide);
-    document.addEventListener('pointerdown', hide);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') hide();
-    });
-    new MutationObserver(() => {
-      if (anchor && !anchor.isConnected) hide();
-    }).observe(document.body, { childList: true, subtree: true });
-  }
+    d.showModal();
+    d.querySelector('[value=yes]').focus();
+  });
+}
 
-  const HEX_COLOUR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-  const safeHex = (c) => (typeof c === 'string' && HEX_COLOUR.test(c) ? c : '#bdbdbd');
-
-  function swatchStyle(f) {
-    if (f.kind === 'color') return `background:${safeHex(f.color)}`;
-    const a = Q.store.fabricAsset(f);
-    if (!a) return 'background:#bdbdbd';
-    const px = Math.max(12, Math.min(160, (f.widthIn || 6) * (64 / 3)));
-    return `background-image:url(${a.url});background-size:${px}px auto`;
-  }
-
-  function libraryFocus(lib) {
-    const index = [...lib.children].findIndex((item) => item.contains(document.activeElement));
-    return { index, isVisible: index >= 0 && document.activeElement.matches(':focus-visible') };
-  }
-
-  function refocusLibrary(lib, { index, isVisible }, addButton) {
-    if (index < 0) return;
-    const items = lib.children;
-    (items[Math.min(index, items.length - 1)] || addButton).focus({ preventScroll: true, focusVisible: isVisible });
-  }
-
-  function isFocusLost() {
-    const focused = document.activeElement;
-    return !focused || focused === document.body || !!focused.closest('dialog:not([open])');
-  }
-
-  function libraryFocusKeeper(lib, addButton) {
-    const focus = libraryFocus(lib);
-    return () => {
-      if (isFocusLost()) refocusLibrary(lib, focus, addButton);
-    };
-  }
-
-  // ---------------------------------------------------------------- Service Worker telemetry & update toast (R18b)
-  const UPDATE_READY_TOAST = 'Update ready — reload for the newest version';
-  const swState = { state: 'idle', controlled: false, updateReady: false, error: null };
-  const swStatus = () => ({ ...swState });
-  const defaultSwToast = (msg) => {
-    if (Q.ui && typeof Q.ui.toast === 'function') Q.ui.toast(msg);
+function initTooltips() {
+  const tip = document.createElement('div');
+  tip.className = 'tooltip';
+  tip.setAttribute('role', 'tooltip');
+  document.body.append(tip);
+  let timer;
+  let anchor = null;
+  const show = (t) => {
+    if (!t.isConnected) return hide();
+    tip.textContent = t.dataset.tip;
+    const r = t.getBoundingClientRect();
+    tip.classList.add('show');
+    const tw = tip.offsetWidth;
+    const above = r.top > window.innerHeight - 80;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px';
+    tip.style.top = (above ? r.top - tip.offsetHeight - 8 : r.bottom + 8) + 'px';
   };
-  const observedSw = new WeakMap();
-  const observedRegs = new WeakSet();
-  const trackedWorkers = new WeakSet();
-  const loadPendingSw = new WeakSet();
+  const hide = () => {
+    clearTimeout(timer);
+    anchor = null;
+    tip.classList.remove('show');
+  };
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const t = e.target.closest('[data-tip]');
+    if (!t) return hide();
+    clearTimeout(timer);
+    anchor = t;
+    timer = setTimeout(() => show(t), 350);
+  });
+  document.addEventListener('focusin', (e) => {
+    const t = e.target.closest('[data-tip]');
+    if (!t || !t.matches(':focus-visible')) return;
+    clearTimeout(timer);
+    anchor = t;
+    show(t);
+  });
+  document.addEventListener('focusout', hide);
+  document.addEventListener('pointerdown', hide);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hide();
+  });
+  new MutationObserver(() => {
+    if (anchor && !anchor.isConnected) hide();
+  }).observe(document.body, { childList: true, subtree: true });
+}
 
-  function resetSwState(state = 'idle', controlled = false) {
-    Object.assign(swState, { state, controlled, updateReady: false, error: null });
-  }
+const HEX_COLOUR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const safeHex = (c) => (typeof c === 'string' && HEX_COLOUR.test(c) ? c : '#bdbdbd');
 
-  function ensureSwContext(sw, onToast) {
-    let ctx = observedSw.get(sw);
-    if (!ctx) {
-      ctx = {
-        hadController: Boolean(sw.controller),
-        onToast,
-        markUpdateReady() {
-          swState.state = 'update-ready';
-          swState.controlled = Boolean(sw.controller) || ctx.hadController;
-          if (!swState.updateReady) {
-            swState.updateReady = true;
-            if (typeof ctx.onToast === 'function') ctx.onToast(UPDATE_READY_TOAST);
-          }
-        },
-      };
-      observedSw.set(sw, ctx);
-      if (typeof sw.addEventListener === 'function') {
-        sw.addEventListener('controllerchange', () => {
-          const wasControlled = ctx.hadController;
-          ctx.hadController = true;
-          swState.controlled = true;
-          if (wasControlled) ctx.markUpdateReady();
-          else if (swState.state !== 'update-ready') swState.state = 'ready';
-        });
-      }
-    } else {
-      ctx.onToast = onToast;
-    }
-    return ctx;
-  }
+function swatchStyle(f) {
+  if (f.kind === 'color') return `background:${safeHex(f.color)}`;
+  const a = store.fabricAsset(f);
+  if (!a) return 'background:#bdbdbd';
+  const px = Math.max(12, Math.min(160, (f.widthIn || 6) * (64 / 3)));
+  return `background-image:url(${a.url});background-size:${px}px auto`;
+}
 
-  function registerServiceWorker(sw, ctx) {
-    if (swState.state === 'idle') swState.state = 'registering';
-    return Promise.resolve()
-      .then(() => sw.register('sw.js'))
-      .then((reg) => {
-        if (!reg) return swStatus();
-        const track = (worker) => {
-          if (!worker || typeof worker.addEventListener !== 'function' || trackedWorkers.has(worker)) return;
-          trackedWorkers.add(worker);
-          let reachedInstalled = worker.state === 'installed' || worker.state === 'activated';
-          worker.addEventListener('statechange', () => {
-            if (worker.state === 'installed') {
-              reachedInstalled = true;
-              if (ctx.hadController) ctx.markUpdateReady();
-            } else if (worker.state === 'activated') {
-              reachedInstalled = true;
-              if (!ctx.hadController && swState.state !== 'update-ready') swState.state = 'ready';
-            } else if (worker.state === 'redundant' && !reachedInstalled && swState.state !== 'update-ready') {
-              swState.state = 'redundant';
-              swState.error = 'Service worker install became redundant';
-            }
-          });
-        };
-        if (reg.waiting && ctx.hadController) {
-          ctx.markUpdateReady();
+function libraryFocus(lib) {
+  const index = [...lib.children].findIndex((item) => item.contains(document.activeElement));
+  return { index, isVisible: index >= 0 && document.activeElement.matches(':focus-visible') };
+}
+
+function refocusLibrary(lib, { index, isVisible }, addButton) {
+  if (index < 0) return;
+  const items = lib.children;
+  (items[Math.min(index, items.length - 1)] || addButton).focus({ preventScroll: true, focusVisible: isVisible });
+}
+
+function isFocusLost() {
+  const focused = document.activeElement;
+  return !focused || focused === document.body || !!focused.closest('dialog:not([open])');
+}
+
+function libraryFocusKeeper(lib, addButton) {
+  const focus = libraryFocus(lib);
+  return () => {
+    if (isFocusLost()) refocusLibrary(lib, focus, addButton);
+  };
+}
+
+// ---------------------------------------------------------------- Service Worker telemetry & update toast (R18b)
+const UPDATE_READY_TOAST = 'Update ready — reload for the newest version';
+const swState = { state: 'idle', controlled: false, updateReady: false, error: null };
+const swStatus = () => ({ ...swState });
+const defaultSwToast = (msg) => {
+  if (ui && typeof ui.toast === 'function') ui.toast(msg);
+};
+const observedSw = new WeakMap();
+const observedRegs = new WeakSet();
+const trackedWorkers = new WeakSet();
+const loadPendingSw = new WeakSet();
+
+function resetSwState(state = 'idle', controlled = false) {
+  Object.assign(swState, { state, controlled, updateReady: false, error: null });
+}
+
+function ensureSwContext(sw, onToast) {
+  let ctx = observedSw.get(sw);
+  if (!ctx) {
+    ctx = {
+      hadController: Boolean(sw.controller),
+      onToast,
+      markUpdateReady() {
+        swState.state = 'update-ready';
+        swState.controlled = Boolean(sw.controller) || ctx.hadController;
+        if (!swState.updateReady) {
+          swState.updateReady = true;
+          if (typeof ctx.onToast === 'function') ctx.onToast(UPDATE_READY_TOAST);
         }
-        if (reg.installing) track(reg.installing);
-        if (typeof reg.addEventListener === 'function' && !observedRegs.has(reg)) {
-          observedRegs.add(reg);
-          reg.addEventListener('updatefound', () => track(reg.installing));
-        }
-        if (swState.state === 'registering') swState.state = 'ready';
-        return swStatus();
-      })
-      .catch((err) => {
-        Object.assign(swState, {
-          state: 'failed',
-          controlled: Boolean(sw.controller),
-          error: (err && err.message) || String(err),
-        });
-        return swStatus();
+      },
+    };
+    observedSw.set(sw, ctx);
+    if (typeof sw.addEventListener === 'function') {
+      sw.addEventListener('controllerchange', () => {
+        const wasControlled = ctx.hadController;
+        ctx.hadController = true;
+        swState.controlled = true;
+        if (wasControlled) ctx.markUpdateReady();
+        else if (swState.state !== 'update-ready') swState.state = 'ready';
       });
+    }
+  } else {
+    ctx.onToast = onToast;
   }
+  return ctx;
+}
 
-  function observeServiceWorker(
-    sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null,
-    protocol = typeof location !== 'undefined' ? location.protocol : 'file:',
-    onToast = defaultSwToast
-  ) {
-    if (!sw || protocol === 'file:') {
-      resetSwState('unsupported', false);
-      return Promise.resolve(swStatus());
-    }
-    const isNew = !observedSw.has(sw);
-    const ctx = ensureSwContext(sw, onToast);
-    if (isNew) resetSwState('registering', ctx.hadController);
-    return registerServiceWorker(sw, ctx);
-  }
+function registerServiceWorker(sw, ctx) {
+  if (swState.state === 'idle') swState.state = 'registering';
+  return Promise.resolve()
+    .then(() => sw.register('sw.js'))
+    .then((reg) => {
+      if (!reg) return swStatus();
+      const track = (worker) => {
+        if (!worker || typeof worker.addEventListener !== 'function' || trackedWorkers.has(worker)) return;
+        trackedWorkers.add(worker);
+        let reachedInstalled = worker.state === 'installed' || worker.state === 'activated';
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed') {
+            reachedInstalled = true;
+            if (ctx.hadController) ctx.markUpdateReady();
+          } else if (worker.state === 'activated') {
+            reachedInstalled = true;
+            if (!ctx.hadController && swState.state !== 'update-ready') swState.state = 'ready';
+          } else if (worker.state === 'redundant' && !reachedInstalled && swState.state !== 'update-ready') {
+            swState.state = 'redundant';
+            swState.error = 'Service worker install became redundant';
+          }
+        });
+      };
+      if (reg.waiting && ctx.hadController) {
+        ctx.markUpdateReady();
+      }
+      if (reg.installing) track(reg.installing);
+      if (typeof reg.addEventListener === 'function' && !observedRegs.has(reg)) {
+        observedRegs.add(reg);
+        reg.addEventListener('updatefound', () => track(reg.installing));
+      }
+      if (swState.state === 'registering') swState.state = 'ready';
+      return swStatus();
+    })
+    .catch((err) => {
+      Object.assign(swState, {
+        state: 'failed',
+        controlled: Boolean(sw.controller),
+        error: (err && err.message) || String(err),
+      });
+      return swStatus();
+    });
+}
 
-  function initServiceWorker(options) {
-    if (options && typeof options === 'object') {
-      return observeServiceWorker(options.sw || null, options.protocol || 'https:', options.onToast);
-    }
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
-      return observeServiceWorker(null, 'file:');
-    }
-    const protocol = typeof location !== 'undefined' ? location.protocol : 'file:';
-    if (protocol === 'file:') return observeServiceWorker(navigator.serviceWorker, protocol);
-    const sw = navigator.serviceWorker;
-    const isNew = !observedSw.has(sw);
-    const ctx = ensureSwContext(sw, defaultSwToast);
-    if (isNew) resetSwState('idle', ctx.hadController);
-    if (typeof document !== 'undefined' && document.readyState === 'complete') {
-      return registerServiceWorker(sw, ctx);
-    }
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !loadPendingSw.has(sw)) {
-      loadPendingSw.add(sw);
-      window.addEventListener(
-        'load',
-        () => {
-          loadPendingSw.delete(sw);
-          registerServiceWorker(sw, ctx);
-        },
-        { once: true }
-      );
-    }
+function observeServiceWorker(
+  sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null,
+  protocol = typeof location !== 'undefined' ? location.protocol : 'file:',
+  onToast = defaultSwToast
+) {
+  if (!sw || protocol === 'file:') {
+    resetSwState('unsupported', false);
     return Promise.resolve(swStatus());
   }
+  const isNew = !observedSw.has(sw);
+  const ctx = ensureSwContext(sw, onToast);
+  if (isNew) resetSwState('registering', ctx.hadController);
+  return registerServiceWorker(sw, ctx);
+}
 
-  Q.ui = {
-    toast,
-    showPill,
-    notice,
-    closeNotice,
-    initNotice,
-    repairNotice,
-    shapesAddedNotice,
-    confirm: confirmDialog,
-    initTooltips,
-    swatchStyle,
-    libraryFocus,
-    refocusLibrary,
-    libraryFocusKeeper,
-  };
+function initServiceWorker(options) {
+  if (options && typeof options === 'object') {
+    return observeServiceWorker(options.sw || null, options.protocol || 'https:', options.onToast);
+  }
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return observeServiceWorker(null, 'file:');
+  }
+  const protocol = typeof location !== 'undefined' ? location.protocol : 'file:';
+  if (protocol === 'file:') return observeServiceWorker(navigator.serviceWorker, protocol);
+  const sw = navigator.serviceWorker;
+  const isNew = !observedSw.has(sw);
+  const ctx = ensureSwContext(sw, defaultSwToast);
+  if (isNew) resetSwState('idle', ctx.hadController);
+  if (typeof document !== 'undefined' && document.readyState === 'complete') {
+    return registerServiceWorker(sw, ctx);
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !loadPendingSw.has(sw)) {
+    loadPendingSw.add(sw);
+    window.addEventListener(
+      'load',
+      () => {
+        loadPendingSw.delete(sw);
+        registerServiceWorker(sw, ctx);
+      },
+      { once: true }
+    );
+  }
+  return Promise.resolve(swStatus());
+}
 
-  Q.swStatus = {
-    UPDATE_READY_TOAST,
-    get: swStatus,
-    observe: observeServiceWorker,
-    init: initServiceWorker,
-    reset: () => {
-      resetSwState('idle', false);
-      return swStatus();
-    },
-  };
-})((globalThis.Q = globalThis.Q || {}));
+export const ui = {
+  toast,
+  showPill,
+  notice,
+  closeNotice,
+  initNotice,
+  repairNotice,
+  shapesAddedNotice,
+  confirm: confirmDialog,
+  initTooltips,
+  swatchStyle,
+  libraryFocus,
+  refocusLibrary,
+  libraryFocusKeeper,
+};
+
+const swStatusApi = {
+  UPDATE_READY_TOAST,
+  get: swStatus,
+  observe: observeServiceWorker,
+  init: initServiceWorker,
+  reset: () => {
+    resetSwState('idle', false);
+    return swStatus();
+  },
+};
+
+export { swStatusApi as swStatus };

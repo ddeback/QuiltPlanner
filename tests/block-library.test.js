@@ -25,7 +25,7 @@
 
   test('block library: all 12 rectangular sample repeats fill their own finished size and round-trip intact', () => {
     const source = JSON.stringify(Q.sampleQuiltFiles);
-    const entries = samples();
+    const entries = samples(Q.sampleQuiltFiles);
     assert.deepEqual(entries.map((e) => [e.slug, e.width, e.height, e.clipboard.pieces.length]), [
       ['patchwork-squares', 9, 9, 4], ['nine-patch', 12, 12, 9], ['rail-fence', 6, 6, 3],
       ['log-cabin', 12, 12, 9], ['half-log-cabin', 10, 10, 9], ['pinwheel', 10, 10, 8],
@@ -40,7 +40,7 @@
     const before = Q.store.exportProjectFile(), events = [];
     const stop = Q.store.subscribe((reason) => events.push(reason));
     try {
-      const list = samples(), dash = list.find((e) => e.slug === 'churn-dash'), trick = list.find((e) => e.slug === 'card-trick');
+      const list = samples(Q.sampleQuiltFiles), dash = list.find((e) => e.slug === 'churn-dash'), trick = list.find((e) => e.slug === 'card-trick');
       const state = paste(paste(stateOf(dash), trick, 12, 0), dash, 24, 0);
       const entries = fromFile(Q.store.exportProjectFile(state));
       assert.deepEqual(entries.map((e) => [e.name, e.clipboard.pieces.length, e.clipboard.fabrics.length]),
@@ -52,7 +52,7 @@
   });
 
   test('block library: a saved linked block keeps its empty left column beside a full block', () => {
-    const list = samples(), nine = stateOf(list.find((e) => e.slug === 'nine-patch'));
+    const list = samples(Q.sampleQuiltFiles), nine = stateOf(list.find((e) => e.slug === 'nine-patch'));
     const card = stateOf(list.find((e) => e.slug === 'card-trick'));
     const column = nine.pieces.filter((p) => p.x < 4).map((p) => p.id);
     const source = fx.applied(nine, Q.quiltEdits.removePieces(nine, column));

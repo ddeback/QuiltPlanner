@@ -1,6 +1,8 @@
 /* Always make fresh quilts. Several edit tests deliberately mutate their input. */
 Object.assign(window.fx, {
-  sampler: () => Q.blockLayouts.sampler(Q.blockLibrary.samples()).state,
+  sampleBlocks: () => Q.blockLibrary.samples(Q.sampleQuiltFiles),
+  sampler: () => Q.blockLayouts.sampler(fx.sampleBlocks(), Q.sampleQuiltFiles).state,
+  framedSampler: (withSashing) => Q.blockLayouts.framedSampler(fx.sampler(), withSashing, Q.sampleQuiltFiles),
   cloth: (state, name) => state.fabrics.find((f) => f.name === name).id,
   applyBlockEdit(state, change) {
     assert.ok(change.ok, change.message);

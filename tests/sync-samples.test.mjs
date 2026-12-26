@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, beforeEach, test } from 'node:test';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -23,7 +23,7 @@ function edit(file, change) {
 }
 
 after(() => rmSync(root, { recursive: true, force: true }));
-for (const file of ['js', script, 'scripts/module-manifest.mjs']) copy(file);
+for (const file of ['js', script, 'package.json']) copy(file);
 beforeEach(() => {
   rmSync(join(root, 'samples'), { recursive: true, force: true });
   copy('samples');
@@ -38,7 +38,7 @@ function run(args, error) {
 const check = (error) => run(['--check'], error);
 const generate = (error) => run([], error);
 
-test('regenerate a missing script without reading it or changing the sample files', () => {
+test('regenerate a missing module without reading it or changing the sample files', async () => {
   const original = read(output), source = read(sample);
   remove(output);
   check(/sample-quilt-files.js/);
@@ -46,6 +46,9 @@ test('regenerate a missing script without reading it or changing the sample file
   assert.equal(read(output), original);
   assert.equal(read(sample), source);
   check();
+  const { sampleQuiltFiles } = await import(pathToFileURL(join(root, output)));
+  assert.deepEqual(sampleQuiltFiles.files['nine-patch'], JSON.parse(source));
+  assert.deepEqual(sampleQuiltFiles.sampler, JSON.parse(read('samples/sampler.json')));
 });
 
 test('detect a reordered index and preserve its new order, card punctuation and escaped separators', () => {
@@ -122,12 +125,12 @@ for (const [label, change] of [
   });
 }
 
-test('check exact bytes without executing or overwriting a hand-edited script', () => {
+test('check exact bytes without executing or overwriting a hand-edited module', () => {
   const original = read(output);
   for (const text of [original.replace('"locked":false', '"locked":0'), original.replaceAll('\n', '\r\n'),
-    original.trimEnd(), 'throw new Error("unexpected execution");\n']) {
+    original.trimEnd(), original + 'throw new Error("unexpected execution");\n']) {
     write(output, text);
-    check(/sample-quilt-files.js/);
+    check(/sample-quilt-files.js .*Run node scripts\/sync-samples.mjs/);
     assert.equal(read(output), text);
   }
 });

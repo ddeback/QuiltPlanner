@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { summary, requirements } = Q.guideMaterials;
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sampler = () => fx.framedSampler(true);
 
   test('materials: stock changes the shopping list, never the sampler requirements or the two backing options', () => {
     const s = sampler(), before = requirements(Q.cuttingPage.build(s));

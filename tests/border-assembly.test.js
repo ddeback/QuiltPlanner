@@ -1,7 +1,7 @@
 /* Follow the actual cuts into each pieced border, then measure the joins. */
 (function () {
   'use strict';
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sampler = () => fx.framedSampler(true);
   const raw = (s) => [s.unfinishedWidth, s.unfinishedHeight];
   function pieced(base, options = {}) {
     const edit = Q.piecedBorders.change(base, {
@@ -53,7 +53,7 @@
   });
 
   test('piano keys: flag the untrimmed run even when the adjacent pinwheel has no rectangular edges', () => {
-    const base = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(e => e.slug === 'pinwheel'));
+    const base = Q.blockLibrary.stateOf(fx.sampleBlocks().find(e => e.slug === 'pinwheel'));
     const s = Q.editCore.preview(base, Q.resizeDesign.resize(base, 36));
     const [a, b] = s.fabrics;
     const next = Q.editCore.preview(s, Q.piecedBorders.change(s, {
@@ -207,7 +207,7 @@
   });
 
   test('checkerboard: a recoloured outer square makes one all-Navy pair', () => {
-    const nine = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((e) => e.slug === 'nine-patch'));
+    const nine = Q.blockLibrary.stateOf(fx.sampleBlocks().find((e) => e.slug === 'nine-patch'));
     const cream = fx.cloth(nine, 'Cream'), navy = fx.cloth(nine, 'Navy');
     const base = Q.editCore.preview(nine, Q.piecedBorders.change(nine, {
       width: 4, style: 'checkerboard', fabricId: cream, accentId: navy, cornerId: cream,

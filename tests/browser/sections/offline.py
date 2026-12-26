@@ -64,7 +64,7 @@ FETCH_MISSING = """() => fetch('icons/missing.png').then(
 
 
 def stamp_release(app_dir, into, name):
-    """A copy of the app with the deploy's three stamps, and a marker in js/app.js saying which release it is."""
+    """Stamp a deploy and mark the code that runs in the entry point and a nested import."""
     sha, date = RELEASES[name]
     version, release = sha[:8], f"{sha[:7]} · {date}"
     shutil.copytree(app_dir, into)  # the copy run.py made, sw.js included
@@ -75,6 +75,9 @@ def stamp_release(app_dir, into, name):
     sw.write_text(sw.read_text(encoding="utf-8").replace("quilt-planner-dev", f"quilt-planner-{version}", 1),
                   encoding="utf-8")
     app.write_text(app.read_text(encoding="utf-8") + f"\nwindow.__release = '{name}';\n", encoding="utf-8")
+    if 'type="module"' in html:
+        with (into / "js" / "cut-recipes.js").open("a", encoding="utf-8") as script:
+            script.write(f"\n(window.__recipes ??= []).push(['{name}', new URL(import.meta.url).searchParams.get('v')]);\n")
     # The deploy's own check that every stamp was written.
     if "?v=dev" in html or "quilt-planner-dev" in sw.read_text(encoding="utf-8") or f'content="{release}"' not in html:
         raise AssertionError(f"release {name} was not stamped")
@@ -129,6 +132,10 @@ def no_mixed_releases(run, context, server):
     run.check("offline: after an update, an offline tab runs the new release's page and script together",
               which == {"html": "bbbb222 · 7 Dec 2026", "script": "B"}, which=which,
               app_js_from_network=served(server, "/js/app.js"))
+    if run.js("() => !!document.querySelector('script[type=module]')"):
+        recipes = run.js("() => window.__recipes")
+        run.check("offline: the nested cut recipes module runs once with the new release's stamp",
+                  recipes == [["B", RELEASES["B"][0][:8]]], recipes=recipes)
 
 
 def missing_file(run):

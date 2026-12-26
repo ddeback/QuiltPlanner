@@ -734,11 +734,26 @@
     assert.deepEqual(history(), before, 'the undo and redo lists and edit count stay as they were');
   }
 
+  storeTest('edits: joining adjacent grids preserves the starting revision for sashing and swaps', () => {
+    Q.store.importProjectFile(Q.store.exportProjectFile(fx.sampler()));
+    const original = Q.store.exportProjectFile(), staged = Q.mixedGrids.combine(S());
+    const swap = (view) => Q.gridEdits.swap(view, view.layout.centre.grids[0].id, 0, 1);
+    const sash = Q.borders.addSashing(S(), { width: 2, fabricId: null }, Q.store.uid);
+    assert.deepEqual(apply(sash), { applied: true });
+    assert.deepEqual([S().quilt.width, S().layout.centre.grids.length], [40, 1]);
+    assertStale(swap(staged));
+    assert.deepEqual(Q.store.undo(), { applied: true });
+    assert.equal(Q.store.exportProjectFile(), original);
+    assertStale(sash);
+    assert.deepEqual(apply(swap(Q.mixedGrids.combine(S()))), { applied: true });
+    assert.equal(S().layout.centre.grids.length, 1);
+  });
+
   storeTest('edits: a pending Pinwheel resize cannot overwrite the 48″ sampler opened after it', () => {
     Q.store.importProjectFile(JSON.stringify(Q.sampleQuiltFiles.files.pinwheel));
     const resize = Q.resizeDesign.resize(S(), 50);
     assert.ok(resize.ok, resize.message);
-    Q.store.importProjectFile(Q.store.exportProjectFile(Q.blockLayouts.framedSampler(fx.sampler(), true)));
+    Q.store.importProjectFile(Q.store.exportProjectFile(fx.framedSampler(true)));
     assert.deepEqual([S().quilt.width, S().pieces.length], [48, 179]);
     assertStale(resize);
   });

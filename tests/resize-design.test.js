@@ -158,7 +158,7 @@
 
   test.each('Pinwheel: preview and packet flag the same short row for every triangle method',
     fx.seams.map(seam => ({ label: Q.cutPlan.formatTarget(seam), seam })), ({ seam }) => {
-      const unit = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'));
+      const unit = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'pinwheel'));
       const grid = fx.applyBlockEdit(unit, Q.blocks.changeBlocks(unit, unit.layout.centre.grids[0].id,
         { across: 16, down: 2 }, Q.store.uid));
       const row = Q.cutPlan.formatTarget(32 * 2.5 + 2 * seam), target = Q.cutPlan.formatTarget(80.125 + 2 * seam);
@@ -176,7 +176,7 @@
     });
 
   function mixedPinwheel() {
-    const unit = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'));
+    const unit = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'pinwheel'));
     const raw = JSON.parse(Q.store.exportProjectFile(unit)), parts = raw.blocks[0].parts;
     parts[0].fabricId = parts[4].fabricId;
     parts[2].fabricId = parts[6].fabricId;

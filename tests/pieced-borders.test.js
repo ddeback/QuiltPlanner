@@ -5,7 +5,7 @@
   const { preview } = Q.editCore;
   const { uid, exportProjectFile } = Q.store;
   const { change, valid } = Q.piecedBorders;
-  const sampler = () => Q.blockLayouts.framedSampler(fx.sampler(), true);
+  const sampler = () => fx.framedSampler(true);
   const options = (s) => ({
     width: 4, style: 'sawtooth', direction: 'clockwise', replace: true,
     fabricId: fx.cloth(s, 'Navy'), accentId: fx.cloth(s, 'Cream'), cornerId: fx.cloth(s, 'Mustard'),

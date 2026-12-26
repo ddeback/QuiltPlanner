@@ -1,6 +1,5 @@
-// Script order for GitHub Pages, offline use and tests. Node loads the domain,
-// cutting and editor groups without a DOM. Browser tests also load 'browser'
-// modules. Only the application loads 'app' modules, which need its full DOM.
+// Test environments and architectural layers. Native imports declare dependencies.
+// The display order here has no effect on module execution.
 const groups = [
   ['domain', [
     'markup',

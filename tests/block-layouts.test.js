@@ -25,7 +25,7 @@
   });
 
   test('block library: the next space starts after the empty right edge of a linked block', () => {
-    const nine = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((e) => e.slug === 'nine-patch'));
+    const nine = Q.blockLibrary.stateOf(fx.sampleBlocks().find((e) => e.slug === 'nine-patch'));
     const column = nine.pieces.filter((p) => p.x > 8).map((p) => p.id);
     const source = fx.applied(nine, Q.quiltEdits.removePieces(nine, column));
     const wider = fx.applied(source, Q.quiltEdits.canvasSize(source, { width: 24 }));
@@ -45,8 +45,8 @@
 
   test('block library: the mixed sampler uses seven definitions for nine complete linked blocks without editing the open quilt', () => {
     const before = Q.store.exportProjectFile();
-    const samples = Q.blockLibrary.samples(), original = JSON.stringify(samples);
-    const { width, height, rows, state, clipboard } = Q.blockLayouts.sampler(samples);
+    const samples = fx.sampleBlocks(), original = JSON.stringify(samples);
+    const { width, height, rows, state, clipboard } = Q.blockLayouts.sampler(samples, Q.sampleQuiltFiles);
     assert.equal(Q.store.exportProjectFile(), before);
     assert.equal(JSON.stringify(samples), original);
     assert.deepEqual([width, height, state.quilt.width, state.quilt.height], [36, 36, 36, 36]);
@@ -73,7 +73,7 @@
   });
 
   test('block library: every sampler patch appears once under its own fabric, including when triangles are sewn first', () => {
-    const { state } = Q.blockLayouts.sampler(Q.blockLibrary.samples());
+    const state = fx.sampler();
     const expected = new Map(state.pieces.map((p) => [p.id, p.fabricId]));
     assert.equal(expected.size, 159);
     for (const triangles of ['cut', 'sew', 'sewAndTrim']) {

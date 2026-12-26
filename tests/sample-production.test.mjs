@@ -6,12 +6,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DOMAIN_MODULES, CUTTING_PAGE_MODULES } from '../scripts/module-manifest.mjs';
+import { blockLibrary } from '../js/block-library.js';
+import { blocks as blocksPlan } from '../js/blocks.js';
+import { editCore } from '../js/edit-core.js';
+import { featureBlock } from '../js/feature-block.js';
+import { guideFields } from '../js/guide-fields.js';
+import { layout } from '../js/layout.js';
+import { piecedBorders } from '../js/pieced-borders.js';
+import { production } from '../js/production.js';
+import { quiltChecks } from '../js/quilt-checks.js';
+import { quiltEdits } from '../js/quilt-edits.js';
+import { resizeDesign } from '../js/resize-design.js';
+import { sampleQuiltFiles } from '../js/sample-quilt-files.js';
+import { store } from '../js/store.js';
+import { targetSize } from '../js/target-size.js';
+import { yardage as yardagePlan } from '../js/yardage.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-for (const name of [...DOMAIN_MODULES, ...CUTTING_PAGE_MODULES]) await import('../js/' + name + '.js');
-const { Q } = globalThis;
 const args = process.argv.slice(2);
 const focus = args.includes('--focus');
 if (focus) args.splice(args.indexOf('--focus'), 1);
@@ -24,10 +36,10 @@ const repeats = [
 ];
 const looseFile = repeat => 'samples/' + repeat.slug + '.quilt';
 const roundTrips = [sampler, ...repeats.flatMap(r => [looseFile(r), r.linked])];
-const s = Q.store.state;
+const s = store.state;
 const files = dir => fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith('.quilt')).sort().map(f => dir + '/' + f);
 const samples = files('samples'), examples = files('examples');
-assert.equal(samples.length, Q.sampleQuiltFiles.list.length);
+assert.equal(samples.length, sampleQuiltFiles.list.length);
 for (const name of ['Mixed-sampler', 'Mixed-sampler-44', 'Mixed-sampler-48', 'Tumbling-HST'])
   assert(examples.includes('examples/' + name + '.quilt'), 'Missing example ' + name);
 const totals = { designs: 0, scales: 0, matchedEdges: 0, guides: 0, checkedPatches: 0, cutRows: 0, sharedRows: 0, joinedRows: 0, stripBands: 0, reusedCuts: 0,
@@ -39,22 +51,22 @@ const perDesign = scales.length * seams.length * modes.length;
 // Exercise the editor's output after a real apply → save → reopen cycle.
 const variants = new Map([
   ['Sampler with longer ends', () => {
-    const option = Q.targetSize.options(s, { width: 48, height: 52 }).find(p => p.gap === 2);
-    return Q.targetSize.change(s, option, {}, Q.store.uid);
+    const option = targetSize.options(s, { width: 48, height: 52 }).find(p => p.gap === 2);
+    return targetSize.change(s, option, {}, store.uid);
   }],
-  ['Sampler with feature block', () => Q.featureBlock.change(s, {
-    index: 0, across: 2, down: 2, entry: Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'),
-  }, Q.store.uid)],
+  ['Sampler with feature block', () => featureBlock.change(s, {
+    index: 0, across: 2, down: 2, entry: blockLibrary.samples(sampleQuiltFiles).find(b => b.slug === 'pinwheel'),
+  }, store.uid)],
 ]);
 for (const { linked, side } of repeats) {
-  variants.set(linked, () => Q.blocks.changeBlocks(s, s.layout.centre.grids[0].id, { across: side, down: side }, Q.store.uid));
+  variants.set(linked, () => blocksPlan.changeBlocks(s, s.layout.centre.grids[0].id, { across: side, down: side }, store.uid));
 }
 const borderCounts = {sawtooth:84, geese:64, checkerboard:164, keys:84, diamond:204};
 for (const style of Object.keys(borderCounts)) {
   variants.set('Sampler with ' + style + ' border', () => {
     const cloth = name => s.fabrics.find(f => f.name === name).id;
-    return Q.piecedBorders.change(s, {width:4, replace:true, style, direction:'clockwise',
-      fabricId:cloth('Navy'), accentId:cloth('Cream'), cornerId:cloth('Mustard')}, Q.store.uid);
+    return piecedBorders.change(s, {width:4, replace:true, style, direction:'clockwise',
+      fabricId:cloth('Navy'), accentId:cloth('Cream'), cornerId:cloth('Mustard')}, store.uid);
   });
 }
 const designs = focus ? roundTrips : [...samples, ...examples, ...variants.keys()];
@@ -130,7 +142,7 @@ function checkSeams(items, width, height) {
 // Cross-check the layout inventory against the independently measured patch
 // outlines. The saved order and the assembly order may be entirely different.
 function checkSlots(pieces) {
-  const remaining = new Set(pieces.keys()), physical = Q.layout.slotsByPiece(s);
+  const remaining = new Set(pieces.keys()), physical = layout.slotsByPiece(s);
   for (const p of s.layout.centre.pieces) assert(remaining.delete(p.id), 'unknown loose piece');
   assert.equal(physical.size, remaining.size, 'one layout entry per non-loose patch');
   for (const slot of new Set(physical.values())) {
@@ -153,7 +165,7 @@ function checkSlots(pieces) {
 
 // Start with actual placed outlines, not cut sizes, recipe dimensions or printed labels.
 function patches() {
-  const items = Q.quiltChecks.readable(s);
+  const items = quiltChecks.readable(s);
   const pieces = new Map(items.map(item => {
     const {points, piece} = item;
     const edges = sorted(points.map(([x,y], i) => {
@@ -171,7 +183,7 @@ function patches() {
   const {width, height} = s.quilt;
   near(sum([...pieces.values()], item=>item.area), width * height, 'total area', (width+height)*EPS);
   checkSeams(items, width, height);
-  const cov = Q.quiltChecks.coverage(s,width,height);
+  const cov = quiltChecks.coverage(s,width,height);
   assert(!cov.uncertain && !cov.hasOverlap && cov.minimumGap < EPS, 'coverage '+JSON.stringify(cov));
   return pieces;
 }
@@ -273,7 +285,7 @@ function stripPlan(row, i, fabric, settings) {
     assert.equal(row.strips, Math.ceil(own / perStrip), 'strips after reuse');
     // Each printed band represents a run of physical strips. Expand its
     // multiplier and compare with the independent capacity calculation.
-    const bands = row.strips ? Q.guideFields.bandsOf(row) : [];
+    const bands = row.strips ? guideFields.bandsOf(row) : [];
     let strip = 0;
     for (const band of bands) {
       assert.equal(band.first, strip + 1, 'strip numbering');
@@ -453,7 +465,7 @@ function checkFinishing(plan,pieces,seam) {
   const inches=2.5*strips+2;
   assert.deepEqual(binding,{strips,stripWidth:2.5,inches,yards:yardage(inches)},'straight binding');
   totals.finishing++;
-  const bias = Q.yardage.finishing({...s,quilt:{...s.quilt,bindingGrain:'bias'}},plan.settings).binding;
+  const bias = yardagePlan.finishing({...s,quilt:{...s.quilt,bindingGrain:'bias'}},plan.settings).binding;
   for (let n=1;n<=4;n++) {
     for (let k=1;k<=320;k++) {
       const side=k/8, lanes=Math.floor((side-seam)/(2.5*Math.SQRT2));
@@ -612,27 +624,27 @@ function checkAssembly(pieces,seam,guide) {
 }
 
 function apply(change) {
-  const result = Q.quiltEdits.applyChange(change);
+  const result = quiltEdits.applyChange(change);
   assert(result.applied, result.message);
 }
 
 function reopen(snapshot) {
-  Q.store.importProjectFile(snapshot);
-  assert(!Object.values(Q.store.lastRepairs()).some(Boolean), 'file needs repairs');
-  assert.deepEqual(JSON.parse(Q.store.exportProjectFile()), JSON.parse(snapshot), 'round trip');
+  store.importProjectFile(snapshot);
+  assert(!Object.values(store.lastRepairs()).some(Boolean), 'file needs repairs');
+  assert.deepEqual(JSON.parse(store.exportProjectFile()), JSON.parse(snapshot), 'round trip');
 }
 
 function load(file,scale) {
   const variant = variants.get(file);
   const repeat = repeats.find(r => r.linked === file);
   if (repeat) {
-    const entry = Q.blockLibrary.samples().find(b => b.slug === repeat.slug);
-    Q.store.importProjectFile(Q.blockLibrary.toFile(entry));
-  } else Q.store.importProjectFile(read(variant ? sampler : file));
-  assert(!Object.values(Q.store.lastRepairs()).some(Boolean),'file needs repairs');
+    const entry = blockLibrary.samples(sampleQuiltFiles).find(b => b.slug === repeat.slug);
+    store.importProjectFile(blockLibrary.toFile(entry));
+  } else store.importProjectFile(read(variant ? sampler : file));
+  assert(!Object.values(store.lastRepairs()).some(Boolean),'file needs repairs');
   if (variant) {
     apply(variant());
-    reopen(Q.store.exportProjectFile());
+    reopen(store.exportProjectFile());
   }
   const {width,height}=s.quilt;
   const ids=s.pieces.map(p=>[p.id,p.fabricId,p.block?.id]);
@@ -640,11 +652,11 @@ function load(file,scale) {
   // Resize from double size so the workflow still applies a real edit.
   let before;
   if (roundTrips.includes(file)) {
-    const source = scale === 1 ? Q.editCore.preview(s, Q.resizeDesign.resize(s, width * 2)) : s;
-    before = Q.store.exportProjectFile(source);
+    const source = scale === 1 ? editCore.preview(s, resizeDesign.resize(s, width * 2)) : s;
+    before = store.exportProjectFile(source);
   }
   if(scale!==1) {
-    apply(Q.resizeDesign.resize(s,width*scale));
+    apply(resizeDesign.resize(s,width*scale));
     assert.deepEqual(s.pieces.map(p=>[p.id,p.fabricId,p.block?.id]),ids,'resize changed patch identities');
   }
   near(s.quilt.width,width*scale,'scaled width'); near(s.quilt.height,height*scale,'scaled height');
@@ -659,26 +671,26 @@ function guideFor({ before, width, pieces }, seam, mode) {
   if (!before) {
     s.quilt.seamAllowance = seam;
     s.quilt.sewing = { triangles: mode };
-    return Q.cuttingPage.build(s);
+    return production.build(s);
   }
 
-  Q.store.importProjectFile(before);
-  Q.store.setCuttingSettings({ seamAllowance: seam });
-  Q.store.setGuideState({ sewing: { triangles: mode } });
-  const change = Q.resizeDesign.resize(s, width);
+  store.importProjectFile(before);
+  store.setCuttingSettings({ seamAllowance: seam });
+  store.setGuideState({ sewing: { triangles: mode } });
+  const change = resizeDesign.resize(s, width);
   assert(change.ok, change.message);
-  const preview = Q.editCore.preview(s, change);
+  const preview = editCore.preview(s, change);
   assert.deepEqual(preview.pieces, pieces, 'preview placements');
-  const previewFile = JSON.parse(Q.store.exportProjectFile(preview));
-  const expected = Q.production.build(preview);
+  const previewFile = JSON.parse(store.exportProjectFile(preview));
+  const expected = production.build(preview);
   apply(change);
   assert.deepEqual(s.pieces, pieces, 'committed placements');
-  assert.deepEqual(Q.production.build(s), expected, 'committed cutting, purchases and assembly');
-  const saved = Q.store.exportProjectFile();
+  assert.deepEqual(production.build(s), expected, 'committed cutting, purchases and assembly');
+  const saved = store.exportProjectFile();
   assert.deepEqual(JSON.parse(saved), previewFile, 'saved preview');
   reopen(saved);
   assert.deepEqual(s.pieces, pieces, 'reopened placements');
-  const reopened = Q.production.build(s);
+  const reopened = production.build(s);
   assert.deepEqual(reopened, expected, 'reopened cutting, purchases and assembly');
   totals.roundTrips++;
   return reopened;

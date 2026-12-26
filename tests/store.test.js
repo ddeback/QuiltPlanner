@@ -237,16 +237,16 @@
     frame.hidden = true;
     document.body.append(frame);
     const tab = frame.contentWindow;
-    tab.Q = { ...Q };
     tab.QUILT_STORE_OPTIONS = options;
     try {
-      await new Promise((resolve, reject) => {
-        const script = tab.document.createElement('script');
-        script.src = '../js/store.js';
-        script.onload = resolve;
-        script.onerror = reject;
-        tab.document.head.append(script);
-      });
+      // The iframe must import the module itself. Importing it here would
+      // reuse the test page's store and connection.
+      const script = tab.document.createElement('script');
+      const url = new URL('../js/store.js', document.baseURI);
+      script.textContent = `window.storeModule = import(${JSON.stringify(url.href)});`;
+      tab.document.head.append(script);
+      const { store } = await tab.storeModule;
+      tab.Q = { store };
       await tab.Q.store.load();
       await run(tab.Q.store);
     } finally {

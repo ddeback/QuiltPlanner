@@ -177,7 +177,7 @@
   });
 
   test('borders: changing just the ends shifts every sampler block and sashing strip vertically on the quilt', () => {
-    const sampler = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const sampler = fx.framedSampler(true);
     const taller = fx.applied(sampler, Q.borders.changeBorder(sampler, 0, { endWidth: 7 }));
     assert.equal(taller.layout.centre, sampler.layout.centre);
     assert.deepEqual([taller.quilt.width, taller.quilt.height], [48, 54]);

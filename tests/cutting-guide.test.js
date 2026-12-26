@@ -209,7 +209,7 @@
 
   function starLayouts() {
     const loose = fx.viewFile(Q.sampleQuiltFiles.files['sawtooth-star']);
-    const block = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((b) => b.slug === 'sawtooth-star'));
+    const block = Q.blockLibrary.stateOf(fx.sampleBlocks().find((b) => b.slug === 'sawtooth-star'));
     const linked = fx.applyBlockEdit(block, Q.blocks.changeBlocks(block, block.layout.centre.grids[0].id,
       { across: 3, down: 3 }, Q.store.uid));
     return [loose, linked];
@@ -449,12 +449,12 @@
     try { assert.ok(legend().includes('or 3″, whichever is greater')); assert.ok(odd().endsWith('more than 1⁄8″')); }
     finally { Q.yardage.squaringInches = squaring; Q.cutPlan.oddMargin = margin; } });
   test('guide: a quilt picture that cannot be drawn is logged, and told to the quilter only for the current opening', async () => {
-    const renderCanvas = Q.exporter.renderCanvas, ui = Q.ui, error = console.error, toasts = [], logged = [];
-    Q.exporter.renderCanvas = () => Promise.reject(new Error('no canvas')); Q.ui = { toast: (m) => toasts.push(m) }; console.error = (e) => logged.push(e);
+    const renderCanvas = Q.exporter.renderCanvas, toast = Q.ui.toast, error = console.error, toasts = [], logged = [];
+    Q.exporter.renderCanvas = () => Promise.reject(new Error('no canvas')); Q.ui.toast = (m) => toasts.push(m); console.error = (e) => logged.push(e);
     try {
       assert.equal(await CG.drawPicture(fx.state({}), () => true), ''); assert.deepEqual(toasts, ['The quilt picture could not be drawn; the guide will print without it']);
       assert.equal(await CG.drawPicture(fx.state({}), () => false), ''); assert.equal(toasts.length, 1); assert.equal(logged.length, 2);
-    } finally { Q.exporter.renderCanvas = renderCanvas; Q.ui = ui; console.error = error; } });
+    } finally { Q.exporter.renderCanvas = renderCanvas; Q.ui.toast = toast; console.error = error; } });
   test('guide: on screen each fabric\'s rows are one list', () => {
     const sqs = [3, 4, 5].map((size) => fx.shape('square', { size }));
     const st = fx.state({ shapes: sqs, fabrics: [fx.fabric('Navy', 'A'), fx.fabric('Cream', 'B')],
@@ -946,7 +946,7 @@
       'Batting: at least ' + Q.cutPlan.formatInches(f.batting.w) + ' × ' + Q.cutPlan.formatInches(f.batting.h)]; };
 
   test('fabric requirements: swatches, jobs and yardage match the 48″ sampler before and after the picture loads', () => {
-    const st = Q.blockLayouts.framedSampler(Q.blockLayouts.sampler(Q.blockLibrary.samples()).state, true);
+    const st = fx.framedSampler(true);
     for (const print of [false, true]) {
       const dom = domOf(CP.guideHtml(CP.build(st), st, () => '', { print, picture: print ? 'blob:quilt' : '' }));
       const entries = [...dom.querySelectorAll('.cg-key li')];
@@ -1276,9 +1276,9 @@
     assert.ok(firstRow(method('cut', 'twoAtATime', change.cutDone)).tick.ticked);
   });
   test('ticks: Clear ticks, on OK, clears them and puts the focus on the first tick box; Cancel keeps them', () => {
-    const key = keyOf(navyQuilt()), ui = Q.ui, asked = [];
+    const key = keyOf(navyQuilt()), confirm = Q.ui.confirm, asked = [];
     let answer = false;
-    Q.ui = { ...ui, confirm: (...args) => { asked.push(args); return Promise.resolve(answer); } };
+    Q.ui.confirm = (...args) => { asked.push(args); return Promise.resolve(answer); };
     return inStore(navyQuilt({ cutDone: { [key]: 10 } }), () => openWithPicture(new Promise(() => {}), 'blob:none', async ({ page }) => {
       const clear = () => page.querySelector('#cutting-page [data-action="clear-ticks"]');
       clear().focus();
@@ -1290,21 +1290,21 @@
       await nextFrame();
       assert.deepEqual([Object.prototype.hasOwnProperty.call(Q.store.state.quilt, 'cutDone'), clear()], [false, null], 'OK clears them');
       assert.equal(document.activeElement, page.querySelector('#cutting-page input.cg-tick'), 'the first tick box has the focus');
-    })).finally(() => { Q.ui = ui; });
+    })).finally(() => { Q.ui.confirm = confirm; });
   });
   test('ticks: Clear ticks counts the ticks the quilt has now, though a redraw is still waiting', () => {
-    const key = keyOf(navyQuilt()), binding = CP.build(navyQuilt({ bindingFabricId: 'f1' })).fabrics[0].rows[1].key, ui = Q.ui, asked = [];
-    Q.ui = { ...ui, confirm: (question) => { asked.push(question); return Promise.resolve(false); } };
+    const key = keyOf(navyQuilt()), binding = CP.build(navyQuilt({ bindingFabricId: 'f1' })).fabrics[0].rows[1].key, confirm = Q.ui.confirm, asked = [];
+    Q.ui.confirm = (question) => { asked.push(question); return Promise.resolve(false); };
     return inStore(navyQuilt({ bindingFabricId: 'f1', cutDone: { [key]: 10 } }), () => openWithPicture(new Promise(() => {}), 'blob:none', async ({ page }) => {
       Q.store.setGuideState({ cutDone: { [key]: 10, [binding]: 7 } });
       page.querySelector('#cutting-page [data-action="clear-ticks"]').click();
       await nextFrame();
       assert.deepEqual(asked, ['Clear 2 saved ticks in this guide?']);
-    })).finally(() => { Q.ui = ui; });
+    })).finally(() => { Q.ui.confirm = confirm; });
   });
   test('ticks: Undo clear restores a changed count and expires on the next tick', () => {
-    const key = keyOf(navyQuilt()), cutDone = { [key]: 16, 'gone|row': 8 }, ui = Q.ui;
-    Q.ui = { ...ui, confirm: () => Promise.resolve(true) };
+    const key = keyOf(navyQuilt()), cutDone = { [key]: 16, 'gone|row': 8 }, confirm = Q.ui.confirm;
+    Q.ui.confirm = () => Promise.resolve(true);
     return inStore(navyQuilt({ cutDone }), () => openWithPicture(new Promise(() => {}), 'blob:none', async ({ page }) => {
       const clear = () => page.querySelector('#cutting-page [data-action="clear-ticks"]').click();
       const undo = () => page.querySelector('#cutting-page [data-action="undo-clear"]');
@@ -1322,7 +1322,7 @@
       await nextFrame();
       assert.equal(undo(), null);
       assert.deepEqual(Q.store.state.quilt.cutDone, { [key]: 10, 'gone|row': 8 });
-    })).finally(() => { Q.ui = ui; });
+    })).finally(() => { Q.ui.confirm = confirm; });
   });
   test('ticks: a seam allowance changed and changed back keeps the other ticks', () => inStore(navyQuilt(), () => openWithPicture(new Promise(() => {}), 'blob:none', async ({ page }) => {
     const seam = async (seamAllowance) => { Q.store.setCuttingSettings({ seamAllowance }); await nextFrame(); };

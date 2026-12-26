@@ -1,5 +1,33 @@
 # QuiltPlanner multi-axis review
 
+## Architecture improvements on development
+
+**All six architecture changes are complete.** The earlier merge hold applied to [`b36e2c6`](https://github.com/ddeback/QuiltPlanner/tree/b36e2c6d92b9917df68c9054b72b677b64a0a7b9). [`30e38bd`](https://github.com/ddeback/QuiltPlanner/commit/30e38bda9357ff5f6a412fbb79cd7f580063cd7e) addressed its six defects and two maintenance gaps. The [item-by-item follow-up](#development-review-follow-up) links the fixes and regression cases for delayed project and draft changes, border precision and purchasing, repeat sizing, Pinwheel warnings, recolored assembly, reusable frames and sample fabric roles. This work keeps those fixes in place.
+
+| Order | Completed change | What protects the quilter |
+| --- | --- | --- |
+| 1 | [Centralize design edits](js/store.js) | The store checks a proposal's starting revision at Apply. A previous project, an undo or a later design edit invalidates the proposal. [Tests](tests/quilt-edits.test.js) also verify that marking a cut complete leaves a valid preview usable. |
+| 2 | [Calculate production once per project snapshot](js/production.js) | Cutting, allocation, assembly and purchases share the planned rows and sewn measurements. Hiding a warning leaves the [68″ unfinished row](tests/assembly-plan.test.js) and its backing calculation intact. |
+| 3 | Separate [persistence](js/project-persistence.js), [history](js/project-history.js), [files](js/project-files.js) and [fabric images](js/fabric-assets.js) | [Save tests](tests/store.test.js) cover an immediate reload after a 40″ to 55″ Pinwheel resize, a second edit during a write, and a failed save that preserves the quilt and undo history for retry. |
+| 4 | [Share measurement rules](js/measurements.js) | The app distinguishes finished, unfinished, ruler and trim dimensions. TypeScript checks the measurement module during development. [Piano-key cases](tests/border-assembly.test.js) preserve a 2.005″ finished repeat through all four seam allowances. |
+| 5 | Separate [assembly](js/assembly-views.js) and [allocation](js/allocation-views.js) rendering from the calculations | The screen and print guide render the same production result. [Template planning](js/template-plan.js) supplies the geometry before the drawing code runs. |
+| 6 | [Load native JavaScript modules](js/app.js) | Each module imports its dependencies by name. Only tests use the old `Q` namespace. [Dependency checks](scripts/check-module-dag.mjs) found 82 modules, zero cycles and 26 modules in the calculation, with no dependency on the editor, browser storage, sample catalogue or rendering code. |
+
+### Production and integration checks
+
+- **180 of 180 reference cases passed.** The [production verifier](tests/sample-production.test.mjs) checked the 48″ sampler at 48″, 60″ and 72″, Sawtooth Star at 36″, 45″ and 54″, and Pinwheel at 40″, 50″ and 60″. Star and Pinwheel each ran as loose patches and linked blocks. Every layout ran with ⅛″, ¼″, ⅜″ and ½″ allowances and all three triangle methods. Preview, Apply and reopen agreed. No guide warnings appeared.
+- **Output comparison against `30e38bd`.** The 180 reference CSV rows and the printable guide HTML matched byte for byte. The HTML comparison used an empty swatch styling callback in both versions. It covers the generated instructions and tables, excluding browser print layout and fabric image rendering.
+- **936 of 936 production cases passed** across 26 designs, including the references. The verifier checked 202,896 patches, 15,000 cut rows, 2,844 fabric purchases and 1,836 assembly rows.
+- **The original border defects were retested separately.** Five border styles retained their repeats, patch order and dimensions at every whole inch from 49″ through 72″ (120 cases). At seven widths across all four seams and three triangle methods, cuts, trim targets and purchases matched before unlinking, after unlinking and after reopening (420 comparisons).
+- **Local checks passed.** Chromium passed 1,942 module checks. The desktop and phone workflow suites passed 760 and 364 checks respectively, counting the reruns of the affected sections. The measurement type check, 27 sample generation checks, 23 converter cases, module linking, offline inventory and release stamping passed.
+
+### Regressions found and fixed during this work
+
+- **Sashing and block swaps.** The revision check initially rejected a temporary layout that joined adjacent grids. The temporary copy now carries the starting revision without adding a field to the quilt file. The [mixed-grid workflow](tests/browser/sections/mixed_grid.py) joins the nine blocks, adds sashing, checks all 179 patches of the 48″ sampler, removes and restores sashing, then reopens the quilt. A stale swap still fails.
+- **Offline module URLs.** The worker originally cached the correct file under an unversioned URL. It now fetches JavaScript and CSS using the same version stamp as the page. All 15 [offline checks](tests/browser/sections/offline.py) passed, including the version of a nested cutting module. A separate Chromium upgrade from `30e38bd` retained the sampler, its seven block definitions, a border and the saved fabrics across two offline restarts and an offline edit.
+
+Development status limits the impact of a regression on published users. A wrong cut, an overwritten project or a stale offline copy still matters during development. The checks used local HTTP and simulated Pages deployments. A browser can stop a pending write if it is forcibly closed. Keep a saved quilt file and check a physical test block and printer calibration before cutting fabric.
+
 ## Development review follow-up
 
 All six recommendations from the review of [`b36e2c6`](https://github.com/ddeback/QuiltPlanner/commit/b36e2c6d92b9917df68c9054b72b677b64a0a7b9) have been implemented. The six defects and two maintenance limitations are listed below. Earlier reviews retain their original test counts.

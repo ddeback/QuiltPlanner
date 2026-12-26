@@ -3,16 +3,49 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
-import { DOMAIN_MODULES, CUTTING_PAGE_MODULES, EDITOR_MODULES, TEST_MODULES } from '../scripts/module-manifest.mjs';
+import { APP_MODULES, DOMAIN_MODULES, CUTTING_PAGE_MODULES, EDITOR_MODULES } from '../scripts/module-manifest.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 execFileSync(process.execPath, [path.join(repoRoot, 'scripts/sync-modules.mjs'), '--check'], { stdio: 'inherit' });
 
-// A new test file should never silently sit outside the runnable suite.
-const testPage = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-const listed = [...testPage.matchAll(/<script src="([^"]+\.test\.js)" data-suite="[a-z-]+"><\/script>/g)].map((m) => m[1]);
+// Only the entry point gets a script tag. Static imports at every depth need
+// the page's release stamp, including on a site mounted in a subdirectory.
+const html = (file) => fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+const app = html(path.join(repoRoot, 'index.html'));
+const maps = [...app.matchAll(/<script\b[^>]*\stype=["']importmap["'][^>]*>([\s\S]*?)<\/script>/gi)];
+const entries = [...app.matchAll(/<script\b[^>]*\ssrc=["']([^"']+)["'][^>]*>/gi)];
+assert.equal(maps.length, 1, 'The application needs a single import map');
+assert.deepEqual(entries.map((entry) => entry[1]), ['js/app.js?v=dev']);
+assert.match(entries[0][0], /\stype=["']module["']/);
+assert.ok(maps[0].index < entries[0].index, 'Install the import map before loading the application');
+assert.deepEqual(JSON.parse(maps[0][1]).imports,
+  Object.fromEntries(APP_MODULES.map((name) => [`./js/${name}.js`, `./js/${name}.js?v=dev`])));
+
+// The store and geometry read their test options during module evaluation.
+// The classic test files use document.currentScript.dataset.suite and must
+// wait for the module fixture to install its test-only namespace.
+const testPage = html(path.join(__dirname, 'index.html'));
+const bridges = [...testPage.matchAll(/<script\b[^>]*\stype=["']module["'][^>]*>([\s\S]*?)<\/script>/gi)];
+assert.equal(bridges.length, 1, 'Load a single module fixture in tests/index.html');
+const [bridge] = bridges;
+assert.match(bridge[1], /from\s+["']\.\/module-fixtures\.js["']/);
+for (const option of ['QUILT_GEOMETRY_OPTIONS', 'QUILT_STORE_OPTIONS']) {
+  const pos = testPage.indexOf('window.' + option + ' = ');
+  assert.ok(pos >= 0 && pos < bridge.index, option);
+}
+const listed = [];
+for (const script of testPage.matchAll(/<script\b[^>]*>/gi)) {
+  const tag = script[0];
+  const src = tag.match(/\ssrc\s*=\s*["']([^"']+)["']/i)?.[1];
+  if (!src) continue;
+  assert.ok(script.index > bridge.index && /\sdefer\b/i.test(tag) && !/\sasync\b/i.test(tag),
+    `${src} must be deferred until the module fixture has run`);
+  if (!src.endsWith('.test.js')) continue;
+  assert.doesNotMatch(tag, /\stype=["']module["']/, `${src} needs document.currentScript`);
+  assert.match(tag, /\sdata-suite\s*=\s*["'][a-z-]+["']/, `Missing suite for ${src}`);
+  listed.push(src);
+}
 assert.deepEqual(listed.sort(), fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort(),
   'Register every test file in exactly one suite in tests/index.html');
 
@@ -76,12 +109,6 @@ const EXPECTED_EDITOR_FUNCTIONS = [
   'zoomOut',
 ];
 
-function loadIntoContext(ctx, name) {
-  const rel = `js/${name}.js`;
-  const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
-  vm.runInContext(src, ctx, { filename: rel });
-}
-
 function extractSwCoreEntries(swSource) {
   const match = swSource.match(/^const CORE = \[([\s\S]*?)^\];/m);
   assert.ok(match, 'sw.js must define const CORE = [...]');
@@ -108,35 +135,25 @@ function validateManifestIcons(manifest, coreSet, existsOnDisk) {
   assert.equal(purposes.has('maskable'), true, 'manifest.webmanifest must include a "maskable" icon entry');
 }
 
-// Verify the actual test page preserves the application order, and that
-// test instrumentation is installed before any code could open the real store.
-const app = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
-const modules = Array.from(app.matchAll(/<script src="js\/([\w-]+)\.js/g), m => m[1]);
-const tested = Array.from(testPage.matchAll(/<script src="\.\.\/js\/([\w-]+)\.js/g), m => m[1]);
-assert.deepEqual(tested, TEST_MODULES);
-assert.deepEqual(tested, modules.filter((name) => tested.includes(name)));
-for (const option of ['QUILT_GEOMETRY_OPTIONS', 'QUILT_STORE_OPTIONS']) {
-  const pos = testPage.indexOf('window.' + option + ' = ');
-  assert.ok(pos >= 0 && pos < testPage.indexOf('<script src="../js/'), option);
-}
-const ctx = vm.createContext({ console, structuredClone, setTimeout, clearTimeout });
-assert.equal(vm.runInContext('typeof window', ctx), 'undefined');
-assert.equal(vm.runInContext('typeof document', ctx), 'undefined');
-
-for (const name of DOMAIN_MODULES) {
-  loadIntoContext(ctx, name);
-  if (name === 'store') {
-    // 2. Startup dimensions invariant: immediately after js/store.js loads (BEFORE load() or newProject()),
-    //    quilt.width and quilt.height must be initialized to 36 (guards against startup NaN viewBox regression).
-    assert.equal(ctx.Q.store.state.quilt.width, 36, 'initial store.state.quilt.width must be 36 before load/newProject');
-    assert.equal(ctx.Q.store.state.quilt.height, 36, 'initial store.state.quilt.height must be 36 before load/newProject');
-    assert.equal(ctx.Q.store.state.layout.centre.width, 36, 'initial layout.centre.width must be 36');
-    assert.equal(ctx.Q.store.state.layout.centre.height, 36, 'initial layout.centre.height must be 36');
+// Start in plain Node. No namespace, browser shims or ordered script loader
+// should be needed to import the store before load() or newProject().
+function checkGlobals() {
+  for (const key of ['window', 'document', 'Q']) {
+    assert.equal(key in globalThis, false, `Modules must run without globalThis.${key}`);
   }
 }
-assert.equal(vm.runInContext('typeof window', ctx), 'undefined', 'domain modules must not define global window');
+checkGlobals();
+const { store } = await import('../js/store.js');
+for (const initial of [store.state.quilt, store.state.layout.centre]) {
+  assert.equal(initial.width, 36, 'initial width must be 36 before load/newProject');
+  assert.equal(initial.height, 36, 'initial height must be 36 before load/newProject');
+}
 
-// 3. manifest.webmanifest icon split ("any" vs "maskable"), disk existence, and sw.js CORE parity
+const headless = [...DOMAIN_MODULES, ...CUTTING_PAGE_MODULES, ...EDITOR_MODULES];
+await Promise.all(headless.map((name) => import(`../js/${name}.js`)));
+checkGlobals();
+
+// Manifest icon split ("any" vs "maskable"), disk existence and offline cache coverage.
 const manifestPath = path.join(repoRoot, 'manifest.webmanifest');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const swCore = new Set(extractSwCoreEntries(fs.readFileSync(path.join(repoRoot, 'sw.js'), 'utf8')));
@@ -157,58 +174,66 @@ assert.throws(
 );
 
 // Published examples must match the files downloaded directly from the library.
-const { blockLayouts, blockLibrary, squareCubes, store } = ctx.Q;
+const { blockLayouts } = await import('../js/block-layouts.js');
+const { blockLibrary } = await import('../js/block-library.js');
+const { sampleQuiltFiles } = await import('../js/sample-quilt-files.js');
+const { squareCubes } = await import('../js/square-cubes.js');
 function checkExample(filename, state) {
   const expected = fs.readFileSync(path.join(repoRoot, 'examples', filename), 'utf8');
   assert.deepEqual(JSON.parse(store.exportProjectFile(state)), JSON.parse(expected), filename);
 }
-const sampler = blockLayouts.sampler(blockLibrary.samples()).state;
+const sampler = blockLayouts.sampler(blockLibrary.samples(sampleQuiltFiles), sampleQuiltFiles).state;
 checkExample('Mixed-sampler.quilt', sampler);
-checkExample('Mixed-sampler-44.quilt', blockLayouts.framedSampler(sampler, false));
-checkExample('Mixed-sampler-48.quilt', blockLayouts.framedSampler(sampler, true));
+checkExample('Mixed-sampler-44.quilt', blockLayouts.framedSampler(sampler, false, sampleQuiltFiles));
+checkExample('Mixed-sampler-48.quilt', blockLayouts.framedSampler(sampler, true, sampleQuiltFiles));
 checkExample('Tumbling-HST.quilt', squareCubes.example(squareCubes.blocks()[0]));
 
-// 4. Q.cuttingPage 21 exports, Q.editor static source / exports, and Q.geo vector helpers
-for (const name of CUTTING_PAGE_MODULES) {
-  loadIntoContext(ctx, name);
+// The public guide entry points must still share the calculation module.
+const { cuttingPage } = await import('../js/cutting-page.js');
+const { production } = await import('../js/production.js');
+for (const name of ['build', 'rowKey', 'neededTextByFabric']) {
+  assert.equal(cuttingPage[name], production[name], `cuttingPage.${name} must come from production`);
 }
 assert.equal(EXPECTED_CUTTING_PAGE_EXPORTS.length, 21);
-assert.deepEqual(Object.keys(ctx.Q.cuttingPage).sort(), EXPECTED_CUTTING_PAGE_EXPORTS);
+assert.deepEqual(Object.keys(cuttingPage).sort(), EXPECTED_CUTTING_PAGE_EXPORTS);
 for (const fnName of EXPECTED_CUTTING_PAGE_EXPORTS) {
-  assert.equal(typeof ctx.Q.cuttingPage[fnName], 'function', `Q.cuttingPage.${fnName} must be a function`);
+  assert.equal(typeof cuttingPage[fnName], 'function', `cuttingPage.${fnName} must be a function`);
 }
 
-for (const name of EDITOR_MODULES) {
-  loadIntoContext(ctx, name);
-}
-assert.equal(typeof ctx.Q.editorStage.createStage, 'function', 'Q.editorStage.createStage must be exported');
-assert.ok(ctx.Q.editor && typeof ctx.Q.editor === 'object', 'Q.editor must be exported');
-assert.equal(vm.runInContext('Q.editor.selection instanceof Set', ctx), true, 'Q.editor.selection must be a Set');
-assert.equal(typeof ctx.Q.editor.multiSelect, 'boolean');
-assert.deepEqual(Object.keys(ctx.Q.editor.view).sort(), ['scale', 'x', 'y']);
+const { editorStage } = await import('../js/editor-stage.js');
+const { editor } = await import('../js/editor.js');
+assert.equal(typeof editorStage.createStage, 'function', 'editorStage.createStage must be exported');
+assert.ok(editor && typeof editor === 'object', 'editor must be exported');
+assert.ok(editor.selection instanceof Set, 'editor.selection must be a Set');
+assert.equal(typeof editor.multiSelect, 'boolean');
+assert.deepEqual(Object.keys(editor.view).sort(), ['scale', 'x', 'y']);
 for (const fnName of EXPECTED_EDITOR_FUNCTIONS) {
-  assert.equal(typeof ctx.Q.editor[fnName], 'function', `Q.editor.${fnName} must be a function`);
+  assert.equal(typeof editor[fnName], 'function', `editor.${fnName} must be a function`);
 }
 
+const { geo } = await import('../js/geometry.js');
 for (const helper of ['dot', 'cross', 'cross3', 'dist', 'unit']) {
-  assert.equal(typeof ctx.Q.geo[helper], 'function', `Q.geo.${helper} must be a function`);
+  assert.equal(typeof geo[helper], 'function', `geo.${helper} must be a function`);
 }
-assert.equal(ctx.Q.geo.dot([3, 4], [2, -1]), 2);
-assert.equal(ctx.Q.geo.cross([1, 0], [0, 1]), 1);
-assert.equal(ctx.Q.geo.cross3([1, 1], [3, 1], [1, 4]), 6);
-assert.equal(ctx.Q.geo.dist([1, 2], [4, 6]), 5);
-assert.deepEqual(Array.from(ctx.Q.geo.unit([3, 4])), [0.6, 0.8]);
-assert.deepEqual(Array.from(ctx.Q.geo.unit([0, 0])), [0, 0]);
+assert.equal(geo.dot([3, 4], [2, -1]), 2);
+assert.equal(geo.cross([1, 0], [0, 1]), 1);
+assert.equal(geo.cross3([1, 1], [3, 1], [1, 4]), 6);
+assert.equal(geo.dist([1, 2], [4, 6]), 5);
+assert.deepEqual(Array.from(geo.unit([3, 4])), [0.6, 0.8]);
+assert.deepEqual(Array.from(geo.unit([0, 0])), [0, 0]);
+
+const { cutPlan } = await import('../js/cut-plan.js');
+const { quiltChecks } = await import('../js/quilt-checks.js');
+const { yardage } = await import('../js/yardage.js');
+for (const fn of ['arcFromBulge', 'shapeBulgeWire', 'transformBulgeWire', 'bulgeWireBounds', 'signedBulgeArea', 'tessellateBulgeWire', 'offsetBulgeWire']) {
+  assert.equal(typeof geo[fn], 'function', `geo.${fn} must be exported in pure Node`);
+}
+assert.equal(typeof yardage.biasSquareYield, 'function');
+assert.equal(typeof yardage.biasBinding, 'function');
+assert.equal(typeof quiltChecks.advisories, 'function');
+assert.equal(cutPlan.maxAngleDrift, 0.015);
 
 console.log(
-  `headless invariants OK: ${DOMAIN_MODULES.length} domain modules + ${CUTTING_PAGE_MODULES.length} cutting-page + ${EDITOR_MODULES.length} editor modules, startup 36x36, manifest/sw.js icons, 21 Q.cuttingPage exports, Q.geo vector helpers`
+  `headless invariants OK: ${headless.length} native modules, startup 36x36, release map, manifest/sw.js icons, ` +
+  '21 cuttingPage exports, shared production functions, editor and geometry helpers'
 );
-
-// 5. P4 pure-Node geometry, bias-binding, and advisory exports
-for (const fn of ['arcFromBulge', 'shapeBulgeWire', 'transformBulgeWire', 'bulgeWireBounds', 'signedBulgeArea', 'tessellateBulgeWire', 'offsetBulgeWire']) {
-  assert.equal(typeof ctx.Q.geo[fn], 'function', `Q.geo.${fn} must be exported in pure Node`);
-}
-assert.equal(typeof ctx.Q.yardage.biasSquareYield, 'function');
-assert.equal(typeof ctx.Q.yardage.biasBinding, 'function');
-assert.equal(typeof ctx.Q.quiltChecks.advisories, 'function');
-assert.equal(ctx.Q.cutPlan.maxAngleDrift, 0.015);

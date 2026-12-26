@@ -1,205 +1,217 @@
 /* Assembly for one quilt top. The layout supplies the sewing order. Finished
  * dimensions grow by one seam allowance on each raw edge, once per unit. */
-(function (Q) {
-  'use strict';
 
-  const edges = Object.freeze(['left', 'right', 'top', 'bottom']);
-  const { size } = Q.measurements;
+import { blockMath } from './block-math.js';
+import { borderAssembly } from './border-assembly.js';
+import { cutAllocation } from './cut-allocation.js';
+import { cutPlan } from './cut-plan.js';
+import { edgeFit } from './edge-fit.js';
+import { geo } from './geometry.js';
+import { guideFields } from './guide-fields.js';
+import { laying } from './laying.js';
+import { layout as layoutApi } from './layout.js';
+import { measurements } from './measurements.js';
+import { mixedGrids } from './mixed-grids.js';
+import { productionCuts } from './production-cuts.js';
+import { quiltChecks } from './quilt-checks.js';
+import { sectionAssembly } from './section-assembly.js';
 
-  // A linked definition can have holes or overlapping patches. Check each
-  // design once in its own frame, before treating its copies as rectangles.
-  function fillsBlock(definition, shapes) {
-    const { minimumGap, hasOverlap, outside, uncertain } = Q.quiltChecks.blockCoverage(definition, shapes);
-    return minimumGap <= Q.cutPlan.tolerance && !hasOverlap && !outside && !uncertain;
+const edges = Object.freeze(['left', 'right', 'top', 'bottom']);
+const { size } = measurements;
+
+// A linked definition can have holes or overlapping patches. Check each
+// design once in its own frame, before treating its copies as rectangles.
+function fillsBlock(definition, shapes) {
+  const { minimumGap, hasOverlap, outside, uncertain } = quiltChecks.blockCoverage(definition, shapes);
+  return minimumGap <= cutPlan.tolerance && !hasOverlap && !outside && !uncertain;
+}
+
+// Flips are local to a block, before its clockwise turn. Two flips are a half turn.
+function pose(copy, turn) {
+  const x = copy.flipX === -1, y = copy.flipY === -1;
+  if (x && y) return { mirror: '', turn: (turn + 180) % 360 };
+  return { mirror: x ? 'left to right' : y ? 'top to bottom' : '', turn };
+}
+
+function blockRows(state, fabric, seam, names) {
+  const { centre } = state.layout, [grid] = centre.grids;
+  if (!grid) return { note: 'The centre has no linked rows. Check the layout and piece the centre before adding borders.' };
+  if (centre.grids.length !== 1 || centre.pieces.length || grid.arrangement === 'pieced')
+    return { note: 'The centre includes separate grids or loose pieces. Check their placement by eye before joining rows.' };
+  if (grid.arrangement === 'onPoint')
+    return { note: 'These blocks are on point. Check the diagonal rows and how you will fill the edges before sewing.' };
+
+  const { across, down, sashing } = grid;
+  const definitions = new Map(state.blocks.map((d) => [d.id, d]));
+  const base = definitions.get(grid.block);
+  const incomplete = { note: 'Check for missing, unlinked or overlapping pieces. A row plan needs complete rectangular blocks throughout the centre.' };
+  if (!base || grid.cells.length !== across * down || !mixedGrids.validSpan(grid, state.blocks)) return incomplete;
+  const { width, height } = base, gap = sashing?.width || 0;
+
+  // Read each visible patch once, whether the centre is sewn in straight
+  // rows or as sections. A gap, unlinked cell or duplicate id stops both.
+  const slots = layoutApi.gridSlots(grid, base), items = [], counts = new Map();
+  const patches = state.pieces.filter((p) => p.origin?.kind !== 'border');
+  const remaining = new Set(patches.map((p) => p.id));
+  if (remaining.size !== patches.length) return incomplete;
+  const bands = { uprights: 0, strips: 0, cornerstones: 0 };
+  const bounds = { w: 0, h: 0 };
+  for (const { kind, ids, box, index, role, fabricId, blockId } of slots) {
+    if (!ids.length || !ids.every((id) => remaining.delete(id))) return incomplete;
+    let item, key;
+    if (kind === 'strip' || kind === 'cornerstone') {
+      if (role === 'upright') bands.uprights++;
+      else if (role === 'across') bands.strips++;
+      else if (role === 'cornerstone') bands.cornerstones++;
+      else return incomplete;
+      item = { kind, fabricId, name: fabric(fabricId) };
+    } else if (kind === 'plain') {
+      key = 'plain:' + fabricId;
+      item = { kind, fabricId, name: 'Plain block in ' + fabric(fabricId) };
+    } else if (kind === 'block') {
+      const block = definitions.get(blockId), cell = grid.cells[index];
+      if (!mixedGrids.sameSize(block, { width: box.w, height: box.h }) ||
+          ids.length !== block.parts.length || block.parts.some((part) => !cell.ids?.[part.id])) return incomplete;
+      key = blockId;
+      if (!counts.has(key) && !fillsBlock(block, state.shapes)) return incomplete;
+      const turn = blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
+      if (turn === null) return incomplete;
+      item = { kind, name: names.get(blockId), ...pose(cell.copy, turn) };
+    } else return incomplete;
+    const { left, top, w, h } = box;
+    bounds.w = Math.max(bounds.w, left + w);
+    bounds.h = Math.max(bounds.h, top + h);
+    items.push({ left, top, w, h, ids, ...item });
+    if (key === undefined) continue;
+    if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
+    const count = counts.get(key);
+    count.count++;
+    if (item.mirror) count.mirrored++;
+  }
+  if (remaining.size) return incomplete;
+  if (!layoutApi.fillsCentre(centre, grid, bounds))
+    return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
+  const block = size(width, height, seam);
+  // A saved feature keeps its frame when used as an ordinary block. Measure
+  // each design once after verifying its coverage and every linked copy.
+  const framed = new Map(), shapes = new Map(state.shapes.map(s => [s.id, s]));
+  const measure = (w, h) => size(geo.round(w), geo.round(h), seam);
+  for (const [id, count] of counts) {
+    const definition = definitions.get(id);
+    const frame = definition && sectionAssembly.frameOf(shapes, definition, measure, fabric);
+    if (frame) framed.set(id, { ...count, frame });
+  }
+  if (grid.span) {
+    const anchor = slots.find((slot) => slot.kind === 'block' && slot.index === grid.span.index);
+    if (!anchor) return incomplete;
+    const frame = framed.get(anchor.blockId)?.frame || null;
+    framed.delete(anchor.blockId); // The feature has its own illustrated step.
+    const sections = sectionAssembly.build(state, anchor, items, { seam, size, frame, block, bands });
+    return sections ? { sections, framed } : incomplete;
   }
 
-  // Flips are local to a block, before its clockwise turn. Two flips are a half turn.
-  function pose(copy, turn) {
-    const x = copy.flipX === -1, y = copy.flipY === -1;
-    if (x && y) return { mirror: '', turn: (turn + 180) % 360 };
-    return { mirror: x ? 'left to right' : y ? 'top to bottom' : '', turn };
+  // Read rows from the same physical boxes as the diagrams. Keep the
+  // unrounded placements even when the as-cut measurements change.
+  const lines = sectionAssembly.rowsOf({ left: 0, top: 0, width: centre.width, height: centre.height },
+    items, (w, h) => size(w, h, seam));
+  if (!lines) return incomplete;
+  const rows = [], diagrams = [], continuous = new Map();
+  let blockRow = 0, band = 0;
+  for (const line of lines) {
+    const frames = line.items.filter((item) => item.kind === 'block' || item.kind === 'plain')
+      .map(({ left, w }) => ({ left, w }));
+    const label = frames.length ? 'Row ' + (++blockRow) : 'Sashing ' + (++band);
+    if (!frames.length && line.items.length === 1) continuous.set(line.items[0].ids[0], label);
+    rows.push({ label, items: line.items.map(({ ids, left, top, w, h, ...item }) => item) });
+    diagrams.push({ top: line.top, height: line.size.height, units: line.items.map((item) => item.ids), frames });
   }
+  return { continuous, framed, grid: {
+    across, down, block, row: size(centre.width, height, seam),
+    counts: [...counts.values()], rows, drawing: { width, gap, diagrams },
+    sashing: sashing && { width: gap, band: size(centre.width, gap, seam), ...bands },
+  } };
+}
 
-  function blockRows(state, fabric, seam, names) {
-    const { centre } = state.layout, [grid] = centre.grids;
-    if (!grid) return { note: 'The centre has no linked rows. Check the layout and piece the centre before adding borders.' };
-    if (centre.grids.length !== 1 || centre.pieces.length || grid.arrangement === 'pieced')
-      return { note: 'The centre includes separate grids or loose pieces. Check their placement by eye before joining rows.' };
-    if (grid.arrangement === 'onPoint')
-      return { note: 'These blocks are on point. Check the diagonal rows and how you will fill the edges before sewing.' };
-
-    const { across, down, sashing } = grid;
-    const definitions = new Map(state.blocks.map((d) => [d.id, d]));
-    const base = definitions.get(grid.block);
-    const incomplete = { note: 'Check for missing, unlinked or overlapping pieces. A row plan needs complete rectangular blocks throughout the centre.' };
-    if (!base || grid.cells.length !== across * down || !Q.mixedGrids.validSpan(grid, state.blocks)) return incomplete;
-    const { width, height } = base, gap = sashing?.width || 0;
-
-    // Read each visible patch once, whether the centre is sewn in straight
-    // rows or as sections. A gap, unlinked cell or duplicate id stops both.
-    const slots = Q.layout.gridSlots(grid, base), items = [], counts = new Map();
-    const patches = state.pieces.filter((p) => p.origin?.kind !== 'border');
-    const remaining = new Set(patches.map((p) => p.id));
-    if (remaining.size !== patches.length) return incomplete;
-    const bands = { uprights: 0, strips: 0, cornerstones: 0 };
-    const bounds = { w: 0, h: 0 };
-    for (const { kind, ids, box, index, role, fabricId, blockId } of slots) {
-      if (!ids.length || !ids.every((id) => remaining.delete(id))) return incomplete;
-      let item, key;
-      if (kind === 'strip' || kind === 'cornerstone') {
-        if (role === 'upright') bands.uprights++;
-        else if (role === 'across') bands.strips++;
-        else if (role === 'cornerstone') bands.cornerstones++;
-        else return incomplete;
-        item = { kind, fabricId, name: fabric(fabricId) };
-      } else if (kind === 'plain') {
-        key = 'plain:' + fabricId;
-        item = { kind, fabricId, name: 'Plain block in ' + fabric(fabricId) };
-      } else if (kind === 'block') {
-        const block = definitions.get(blockId), cell = grid.cells[index];
-        if (!Q.mixedGrids.sameSize(block, { width: box.w, height: box.h }) ||
-            ids.length !== block.parts.length || block.parts.some((part) => !cell.ids?.[part.id])) return incomplete;
-        key = blockId;
-        if (!counts.has(key) && !fillsBlock(block, state.shapes)) return incomplete;
-        const turn = Q.blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
-        if (turn === null) return incomplete;
-        item = { kind, name: names.get(blockId), ...pose(cell.copy, turn) };
-      } else return incomplete;
-      const { left, top, w, h } = box;
-      bounds.w = Math.max(bounds.w, left + w);
-      bounds.h = Math.max(bounds.h, top + h);
-      items.push({ left, top, w, h, ids, ...item });
-      if (key === undefined) continue;
-      if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
-      const count = counts.get(key);
-      count.count++;
-      if (item.mirror) count.mirrored++;
-    }
-    if (remaining.size) return incomplete;
-    if (!Q.editCore.fillsCentre(centre, grid, bounds))
-      return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
-    const block = size(width, height, seam);
-    // A saved feature keeps its frame when used as an ordinary block. Measure
-    // each design once after verifying its coverage and every linked copy.
-    const framed = new Map(), shapes = new Map(state.shapes.map(s => [s.id, s]));
-    const measure = (w, h) => size(Q.geo.round(w), Q.geo.round(h), seam);
-    for (const [id, count] of counts) {
-      const definition = definitions.get(id);
-      const frame = definition && Q.sectionAssembly.frameOf(shapes, definition, measure, fabric);
-      if (frame) framed.set(id, { ...count, frame });
-    }
-    if (grid.span) {
-      const anchor = slots.find((slot) => slot.kind === 'block' && slot.index === grid.span.index);
-      if (!anchor) return incomplete;
-      const frame = framed.get(anchor.blockId)?.frame || null;
-      framed.delete(anchor.blockId); // The feature has its own illustrated step.
-      const sections = Q.sectionAssembly.build(state, anchor, items, { seam, size, frame, block, bands });
-      return sections ? { sections, framed } : incomplete;
-    }
-
-    // Read rows from the same physical boxes as the diagrams. Keep the
-    // unrounded placements even when the as-cut measurements change.
-    const lines = Q.sectionAssembly.rowsOf({ left: 0, top: 0, width: centre.width, height: centre.height },
-      items, (w, h) => size(w, h, seam));
-    if (!lines) return incomplete;
-    const rows = [], diagrams = [], continuous = new Map();
-    let blockRow = 0, band = 0;
-    for (const line of lines) {
-      const frames = line.items.filter((item) => item.kind === 'block' || item.kind === 'plain')
-        .map(({ left, w }) => ({ left, w }));
-      const label = frames.length ? 'Row ' + (++blockRow) : 'Sashing ' + (++band);
-      if (!frames.length && line.items.length === 1) continuous.set(line.items[0].ids[0], label);
-      rows.push({ label, items: line.items.map(({ ids, left, top, w, h, ...item }) => item) });
-      diagrams.push({ top: line.top, height: line.size.height, units: line.items.map((item) => item.ids), frames });
-    }
-    return { continuous, framed, grid: {
-      across, down, block, row: size(centre.width, height, seam),
-      counts: [...counts.values()], rows, drawing: { width, gap, diagrams },
-      sashing: sashing && { width: gap, band: size(centre.width, gap, seam), ...bands },
-    } };
+// Keep one instruction per distinct joined cut, naming the affected rows
+// when different prints or precuts are used between block rows.
+function sashingJoins(continuous, fabrics) {
+  const cuts = cutAllocation.cutsForPieces(fabrics, continuous), joins = new Map();
+  for (const [id, label] of continuous) {
+    const cut = cuts.get(id);
+    if (!cut?.joinWidth) continue;
+    if (!joins.has(cut)) joins.set(cut, { ...cut, labels: [] });
+    joins.get(cut).labels.push(label);
   }
+  return [...joins.values()];
+}
 
-  // Keep one instruction per distinct joined cut, naming the affected rows
-  // when different prints or precuts are used between block rows.
-  function sashingJoins(continuous, fabrics) {
-    const cuts = Q.cutAllocation.cutsForPieces(fabrics, continuous), joins = new Map();
-    for (const [id, label] of continuous) {
-      const cut = cuts.get(id);
-      if (!cut?.joinWidth) continue;
-      if (!joins.has(cut)) joins.set(cut, { ...cut, labels: [] });
-      joins.get(cut).labels.push(label);
-    }
-    return [...joins.values()];
+// Duplicate names need the letters from this guide. A stand-alone plan
+// without a guide uses library numbers, as block names use design numbers.
+function fabricLabels(fabrics, guide) {
+  const counts = new Map();
+  for (const { name } of fabrics) counts.set(name, (counts.get(name) || 0) + 1);
+  const onPage = new Map(guide?.fabrics.map((f) => [f.fabricId, f]));
+  const labels = new Map(fabrics.map(({ id, name }, i) => {
+    if (counts.get(name) === 1) return [id, name];
+    const label = onPage.has(id) ? guideFields.fabricWords(onPage.get(id)) : name + ' (#' + (i + 1) + ')';
+    return [id, label];
+  }));
+  return (id) => labels.get(id) || guideFields.NO_FABRIC_NAME;
+}
+
+function build(state, guide) {
+  const layout = state.layout;
+  if (!layout || (!layout.centre.grids.length && !layout.borders.length)) return null;
+  const settings = guide?.settings || cutPlan.settings(state.quilt), { seam } = settings;
+  const fabric = fabricLabels(state.fabrics, guide);
+  const combined = layout.centre.grids.length > 1 && mixedGrids.combine(state);
+  // A temporary join can prune unused defaults. Keep the original design
+  // numbers so duplicate names still agree with the cutting list.
+  const names = blockMath.blockNames(state.blocks);
+  const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, seam, names);
+  const result = guide || productionCuts.stock(state, settings);
+  if (continuous?.size) {
+    const fabrics = guide ? guide.fabrics : [{ rows: result.planned }];
+    grid.sashing.joins = sashingJoins(continuous, fabrics);
   }
-
-  // Duplicate names need the letters from this guide. A stand-alone plan
-  // without a guide uses library numbers, as block names use design numbers.
-  function fabricLabels(fabrics, guide) {
-    const counts = new Map();
-    for (const { name } of fabrics) counts.set(name, (counts.get(name) || 0) + 1);
-    const onPage = new Map(guide?.fabrics.map((f) => [f.fabricId, f]));
-    const labels = new Map(fabrics.map(({ id, name }, i) => {
-      if (counts.get(name) === 1) return [id, name];
-      const label = onPage.has(id) ? Q.guideFields.fabricWords(onPage.get(id)) : name + ' (#' + (i + 1) + ')';
-      return [id, label];
-    }));
-    return (id) => labels.get(id) || Q.guideFields.NO_FABRIC_NAME;
+  const sizing = edgeFit.sizing(result.checks);
+  const sewn = result.asCut;
+  const centre = sewn ? size(sewn.width, sewn.height, seam) : size(layout.centre.width, layout.centre.height, seam);
+  // A verified uniform repeat has whole patches in every block. Use the
+  // finished repeat dimensions, then add two outer seam allowances once.
+  if (grid && sewn) {
+    const x = sewn.width / layout.centre.width, y = sewn.height / layout.centre.height;
+    grid.block = size(grid.block.width * x, grid.block.height * y, seam);
+    grid.row = size(sewn.width, grid.block.height, seam);
+    if (grid.sashing) {
+      grid.sashing.width *= x;
+      grid.sashing.band = size(sewn.width, grid.sashing.band.height * y, seam);
+    }
   }
-
-  function build(state, guide) {
-    const layout = state.layout;
-    if (!layout || (!layout.centre.grids.length && !layout.borders.length)) return null;
-    const settings = guide?.settings || Q.cutPlan.settings(state.quilt), { seam } = settings;
-    const fabric = fabricLabels(state.fabrics, guide);
-    const combined = layout.centre.grids.length > 1 && Q.mixedGrids.combine(state);
-    // A temporary join can prune unused defaults. Keep the original design
-    // numbers so duplicate names still agree with the cutting list.
-    const names = Q.blockMath.blockNames(state.blocks);
-    const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, seam, names);
-    const result = guide || Q.productionCuts.stock(state, settings);
-    if (continuous?.size) {
-      const fabrics = guide ? guide.fabrics : [{ rows: result.planned }];
-      grid.sashing.joins = sashingJoins(continuous, fabrics);
-    }
-    const sizing = Q.edgeFit.sizing(result.checks);
-    const sewn = result.asCut;
-    const centre = sewn ? size(sewn.width, sewn.height, seam) : size(layout.centre.width, layout.centre.height, seam);
-    // A verified uniform repeat has whole patches in every block. Use the
-    // finished repeat dimensions, then add two outer seam allowances once.
-    if (grid && sewn) {
-      const x = sewn.width / layout.centre.width, y = sewn.height / layout.centre.height;
-      grid.block = size(grid.block.width * x, grid.block.height * y, seam);
-      grid.row = size(sewn.width, grid.block.height, seam);
-      if (grid.sashing) {
-        grid.sashing.width *= x;
-        grid.sashing.band = size(sewn.width, grid.sashing.band.height * y, seam);
-      }
-    }
-    const cuts = Q.cutAllocation.borderCuts(layout, guide);
-    const strips = layout.borders.map(() => new Map());
-    for (const slot of Q.layout.borderSlots(layout)) {
-      if (!layout.borders[slot.border].pattern) strips[slot.border].set(slot.side, slot);
-    }
-    const sizes = Q.laying.borderSizes({ centre, borders: layout.borders });
-    let inner = centre;
-    const borders = layout.borders.map((border, i) => {
-      const { width, height } = sizes[i + 1];
-      const outer = size(width, height, seam);
-      if (border.pattern) {
-        const layer = Q.borderAssembly.build(state, i, inner, outer, { size, seam, cuts, fabric });
-        inner = outer;
-        return layer;
-      }
-      const sides = edges.map((side) => strips[i].get(side));
-      const fabricIds = sides.map((slot) => slot.fabricId);
-      const layer = { number: i + 1, width: border.width, ...(border.endWidth ? { endWidth: border.endWidth } : {}), mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
-        inner, outer, fabricIds, sides: fabricIds.map(fabric), cuts: sides.map((slot) => cuts.get(slot.id)) };
+  const cuts = cutAllocation.borderCuts(layout, guide);
+  const strips = layout.borders.map(() => new Map());
+  for (const slot of layoutApi.borderSlots(layout)) {
+    if (!layout.borders[slot.border].pattern) strips[slot.border].set(slot.side, slot);
+  }
+  const sizes = laying.borderSizes({ centre, borders: layout.borders });
+  let inner = centre;
+  const borders = layout.borders.map((border, i) => {
+    const { width, height } = sizes[i + 1];
+    const outer = size(width, height, seam);
+    if (border.pattern) {
+      const layer = borderAssembly.build(state, i, inner, outer, { size, seam, cuts, fabric });
       inner = outer;
       return layer;
-    });
-    return { seam, centre, grid, borders, note, ...(sections && { sections }),
-      ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
-  }
+    }
+    const sides = edges.map((side) => strips[i].get(side));
+    const fabricIds = sides.map((slot) => slot.fabricId);
+    const layer = { number: i + 1, width: border.width, ...(border.endWidth ? { endWidth: border.endWidth } : {}), mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
+      inner, outer, fabricIds, sides: fabricIds.map(fabric), cuts: sides.map((slot) => cuts.get(slot.id)) };
+    inner = outer;
+    return layer;
+  });
+  return { seam, centre, grid, borders, note, ...(sections && { sections }),
+    ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
+}
 
-  Q.assemblyPlan = { build, edges };
-})((globalThis.Q = globalThis.Q || {}));
+export const assemblyPlan = { build, edges };

@@ -4,7 +4,7 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 
 | Group | What it checks |
 | --- | --- |
-| `static` | JavaScript syntax, dependency order, the test inventory, saved examples, project conversion, offline cache and release stamp |
+| `static` | JavaScript syntax, native module linking and dependency checks, the test inventory, saved examples, project conversion, offline cache and release stamp |
 | `production` | Every sample and example quilt, seven sampler edits, linked Sawtooth Star and linked Pinwheel at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
 | `modules` | Functional tests in Chromium over local HTTP. Install `playwright-core` and set `CHROME_PATH` if necessary. |
 | `ui` | Full application workflows at desktop and phone widths. Install Python Playwright and its Chromium browser. Set `PYTHON` to the interpreter in your environment. |
@@ -12,9 +12,17 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 
 ## Add an application module
 
-Register each new file in [the ordered module list](../scripts/module-manifest.mjs) after its dependencies. The group determines which tests load it. Run `node scripts/sync-modules.mjs` and commit the updated script lists in `index.html`, `tests/index.html` and `sw.js`. Node checks import the list directly. GitHub Pages continues to serve ordinary script tags.
+Use a named export and a relative import such as `import { layout } from './layout.js'`.
+Register the module by purpose in [the manifest](../scripts/module-manifest.mjs). Run
+`node scripts/sync-modules.mjs` and commit the generated changes to `index.html`, `sw.js`
+and `tests/module-fixtures.js`. The classic browser test files get a test-only namespace.
+The UI runner adds the equivalent exports to its temporary copy. Production uses direct imports.
 
-Run `node scripts/sync-modules.mjs --check` to detect missing files or stale generated lists without writing anything. The static suite also checks dependency order, offline coverage, test registration and release stamping independently.
+Run `npm ci` then `npm run check:types` for the typed JavaScript measurements.
+Run `node scripts/check-module-dag.mjs` to catch missing imports, cycles and accidental
+dependencies on browser state or rendering in the production calculation.
+
+Run `node scripts/sync-modules.mjs --check` to detect missing files or stale generated lists without writing anything. The static suite also checks module linking, offline coverage, test registration and release stamping independently.
 
 ## Check the sample picker and legacy files
 

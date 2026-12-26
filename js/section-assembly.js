@@ -1,94 +1,94 @@
 /* A rectangular feature divides the centre into at most five rectangles.
  * Adjacent sashing belongs to the outer sections, so every section can be
  * made with straight seams. Join the sides before adding the full-width ends. */
-(function (Q) {
-  'use strict';
 
-  const near = (a, b) => Math.abs(a - b) <= 0.0005;
+import { geo } from './geometry.js';
+import { guideFields } from './guide-fields.js';
 
-  // Confirm both edges of a frame against the actual outlines. A part name
-  // alone is no guarantee that a user-edited block still has a frame.
-  function frameOf(shapes, definition, measure, fabric) {
-    const boxes = {};
-    for (const part of definition.parts) {
-      const side = /^frame_(left|right|top|bottom)$/.exec(part.id)?.[1];
-      if (!side) continue;
-      const shape = shapes.get(part.shapeId);
-      if (shape?.type !== 'rectangle' || part.rotation % 90) return null;
-      const box = Q.geo.bounds(Q.geo.pieceWorldPoints(part, shape));
-      boxes[side] = { ...box, name: fabric(part.fabricId) };
-    }
-    const { width, height } = definition, { left, right, top, bottom } = boxes;
-    const x = left?.w || 0, y = top?.h || 0;
-    const fits = (box, l, t, w, h) => box && near(box.minX, l) && near(box.minY, t) && near(box.w, w) && near(box.h, h);
-    if ((!x && !y) || x * 2 >= width || y * 2 >= height) return null;
-    if ((left || right) && !(fits(left, 0, y, x, height - 2 * y) && fits(right, width - x, y, x, height - 2 * y))) return null;
-    if ((top || bottom) && !(fits(top, 0, 0, width, y) && fits(bottom, 0, height - y, width, y))) return null;
-    return {
-      core: measure(width - 2 * x, height - 2 * y),
-      sides: x > 0 && { strip: measure(x, height - 2 * y), after: measure(width, height - 2 * y), names: [left.name, right.name] },
-      ends: y > 0 && { strip: measure(width, y), after: measure(width, height), names: [top.name, bottom.name] },
-    };
+const near = (a, b) => Math.abs(a - b) <= 0.0005;
+
+// Confirm both edges of a frame against the actual outlines. A part name
+// alone is no guarantee that a user-edited block still has a frame.
+function frameOf(shapes, definition, measure, fabric) {
+  const boxes = {};
+  for (const part of definition.parts) {
+    const side = /^frame_(left|right|top|bottom)$/.exec(part.id)?.[1];
+    if (!side) continue;
+    const shape = shapes.get(part.shapeId);
+    if (shape?.type !== 'rectangle' || part.rotation % 90) return null;
+    const box = geo.bounds(geo.pieceWorldPoints(part, shape));
+    boxes[side] = { ...box, name: fabric(part.fabricId) };
   }
+  const { width, height } = definition, { left, right, top, bottom } = boxes;
+  const x = left?.w || 0, y = top?.h || 0;
+  const fits = (box, l, t, w, h) => box && near(box.minX, l) && near(box.minY, t) && near(box.w, w) && near(box.h, h);
+  if ((!x && !y) || x * 2 >= width || y * 2 >= height) return null;
+  if ((left || right) && !(fits(left, 0, y, x, height - 2 * y) && fits(right, width - x, y, x, height - 2 * y))) return null;
+  if ((top || bottom) && !(fits(top, 0, 0, width, y) && fits(bottom, 0, height - y, width, y))) return null;
+  return {
+    core: measure(width - 2 * x, height - 2 * y),
+    sides: x > 0 && { strip: measure(x, height - 2 * y), after: measure(width, height - 2 * y), names: [left.name, right.name] },
+    ends: y > 0 && { strip: measure(width, y), after: measure(width, height), names: [top.name, bottom.name] },
+  };
+}
 
-  // Grid slots stay in physical order even when filtered to one section.
-  // Each item must begin at its neighbour's edge and fill the row's height.
-  function rowsOf(part, items, measure) {
-    const rows = [];
-    let row, y = part.top;
-    for (const item of items) {
-      if (!row || !near(row.top, item.top)) {
-        if (!near(item.top, y)) return null;
-        y += item.h;
-        row = { top: item.top, items: [], widths: [], size: measure(part.width, item.h), joined: measure(part.width, y - part.top) };
-        rows.push(row);
-      }
-      const previous = row.items.at(-1);
-      if (!near(item.left, previous ? previous.left + previous.w : part.left) || !near(item.h, row.size.height)) return null;
-      row.items.push(item);
-      if (previous) row.widths.push(measure(item.left + item.w - part.left, item.h).unfinishedWidth);
+// Grid slots stay in physical order even when filtered to one section.
+// Each item must begin at its neighbour's edge and fill the row's height.
+function rowsOf(part, items, measure) {
+  const rows = [];
+  let row, y = part.top;
+  for (const item of items) {
+    if (!row || !near(row.top, item.top)) {
+      if (!near(item.top, y)) return null;
+      y += item.h;
+      row = { top: item.top, items: [], widths: [], size: measure(part.width, item.h), joined: measure(part.width, y - part.top) };
+      rows.push(row);
     }
-    if (!near(y, part.top + part.height) || !rows.length) return null;
-    return rows.every((r) => {
-      const last = r.items.at(-1);
-      return near(last.left + last.w, part.left + part.width);
-    }) ? rows : null;
+    const previous = row.items.at(-1);
+    if (!near(item.left, previous ? previous.left + previous.w : part.left) || !near(item.h, row.size.height)) return null;
+    row.items.push(item);
+    if (previous) row.widths.push(measure(item.left + item.w - part.left, item.h).unfinishedWidth);
   }
+  if (!near(y, part.top + part.height) || !rows.length) return null;
+  return rows.every((r) => {
+    const last = r.items.at(-1);
+    return near(last.left + last.w, part.left + part.width);
+  }) ? rows : null;
+}
 
-  function build(state, anchor, items, { seam, size, frame, block, bands }) {
-    const measure = (w, h) => size(Q.geo.round(w), Q.geo.round(h), seam);
-    const { left, top, w, h } = anchor.box, { width, height } = state.layout.centre;
-    const parts = [], joins = [];
-    let joinedW = w, joinedH = h;
-    function add(position, x, y, width, height) {
-      if (near(width, 0) || near(height, 0)) return;
-      const letter = Q.guideFields.letterFor(parts.length);
-      parts.push({ position, letter, left: x, top: y, ...measure(width, height), items: [] });
-      if (position === 'feature') return;
-      if (position === 'left' || position === 'right') joinedW += width;
-      else joinedH += height;
-      joins.push({ letter, position, size: measure(joinedW, joinedH) });
-    }
-    add('feature', left, top, w, h);
-    add('left', 0, top, left, h);
-    add('right', left + w, top, width - left - w, h);
-    add('top', 0, 0, width, top);
-    add('bottom', 0, top + h, width, height - top - h);
-
-    for (const item of items) {
-      const { left: x, top: y, w, h } = item;
-      const part = parts.find((p) => x + w / 2 >= p.left && x + w / 2 < p.left + p.width &&
-        y + h / 2 >= p.top && y + h / 2 < p.top + p.height);
-      if (!part) return null;
-      part.items.push(item);
-    }
-    for (const part of parts) {
-      part.rows = rowsOf(part, part.items, measure);
-      if (!part.rows) return null;
-      delete part.items;
-    }
-    return { parts, joins, frame, cornerstones: bands.cornerstones, strips: bands.uprights + bands.strips, block };
+function build(state, anchor, items, { seam, size, frame, block, bands }) {
+  const measure = (w, h) => size(geo.round(w), geo.round(h), seam);
+  const { left, top, w, h } = anchor.box, { width, height } = state.layout.centre;
+  const parts = [], joins = [];
+  let joinedW = w, joinedH = h;
+  function add(position, x, y, width, height) {
+    if (near(width, 0) || near(height, 0)) return;
+    const letter = guideFields.letterFor(parts.length);
+    parts.push({ position, letter, left: x, top: y, ...measure(width, height), items: [] });
+    if (position === 'feature') return;
+    if (position === 'left' || position === 'right') joinedW += width;
+    else joinedH += height;
+    joins.push({ letter, position, size: measure(joinedW, joinedH) });
   }
+  add('feature', left, top, w, h);
+  add('left', 0, top, left, h);
+  add('right', left + w, top, width - left - w, h);
+  add('top', 0, 0, width, top);
+  add('bottom', 0, top + h, width, height - top - h);
 
-  Q.sectionAssembly = { rowsOf, frameOf, build };
-})((globalThis.Q = globalThis.Q || {}));
+  for (const item of items) {
+    const { left: x, top: y, w, h } = item;
+    const part = parts.find((p) => x + w / 2 >= p.left && x + w / 2 < p.left + p.width &&
+      y + h / 2 >= p.top && y + h / 2 < p.top + p.height);
+    if (!part) return null;
+    part.items.push(item);
+  }
+  for (const part of parts) {
+    part.rows = rowsOf(part, part.items, measure);
+    if (!part.rows) return null;
+    delete part.items;
+  }
+  return { parts, joins, frame, cornerstones: bands.cornerstones, strips: bands.uprights + bands.strips, block };
+}
+
+export const sectionAssembly = { rowsOf, frameOf, build };

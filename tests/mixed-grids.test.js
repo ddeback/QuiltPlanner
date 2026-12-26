@@ -6,7 +6,7 @@
   const { assignFabric, clipboardOf, paste, unlinkPieces } = Q.quiltEdits;
   const { uid } = Q.store;
   const { sampler, cloth, applyBlockEdit: applied } = fx;
-  const framed = (withSashing) => Q.blockLayouts.framedSampler(sampler(), withSashing);
+  const framed = fx.framedSampler;
   const file = (state) => JSON.parse(Q.store.exportProjectFile(state));
   const grids = (state) => state.layout.centre.grids;
   const grid = (state) => grids(state)[0];
@@ -46,7 +46,7 @@
   });
 
   test('mixed grids: joining drops only unused defaults and the result remains a library source', () => {
-    const samples = Q.blockLibrary.samples();
+    const samples = fx.sampleBlocks();
     const first = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
     const ohio = samples.find((e) => e.slug === 'ohio-star');
     const resize = (s, across) => applied(s, Q.blocks.changeBlocks(s, grid(s).id, { across, down: 1 }, uid));
@@ -65,7 +65,7 @@
   });
 
   test('mixed grids: resize back to 12″, join with another 12″ design and keep the links through sashing and reopening', () => {
-    const samples = Q.blockLibrary.samples(), nine = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
+    const samples = fx.sampleBlocks(), nine = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
     const card = samples.find((e) => e.slug === 'card-trick');
     const resize = (state, width) => applied(state, Q.resizeDesign.resize(state, width));
     const back = resize(resize(nine, 11.75), 12);
@@ -214,7 +214,7 @@
     assert.equal(saved.pieces.find((p) => p.id === second[0]).fabricId, mustard);
     const entry = Q.blockLibrary.fromSelection(saved, second);
     assert.deepEqual([entry.name, entry.width, entry.height, entry.clipboard.pieces.length], ['Ohio Star', 12, 12, 21]);
-    const target = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((e) => e.slug === 'churn-dash'));
+    const target = Q.blockLibrary.stateOf(fx.sampleBlocks().find((e) => e.slug === 'churn-dash'));
     const pasted = applied(target, paste(target, entry.clipboard, { corner: [12, 0] }, uid));
     const transferred = pasted.pieces.filter((p) => p.block.id === pasted.blocks[1].id);
     assert.equal(pasted.blocks[1].name, 'Ohio Star');
@@ -223,7 +223,7 @@
   });
 
   test('mixed grids: removing the only shape of the default design preserves the other design and its position', () => {
-    const samples = Q.blockLibrary.samples();
+    const samples = fx.sampleBlocks();
     const nine = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
     const card = samples.find((e) => e.slug === 'card-trick');
     const state = combine(applied(nine, paste(nine, card.clipboard, { corner: [12, 0] }, uid)));
