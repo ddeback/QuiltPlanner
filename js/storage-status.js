@@ -89,7 +89,10 @@
   // asked again once the browser has measured, because a save can fail in the meantime.
   async function fillStorageLine(el, storage = navigator.storage, store = Q.store) {
     if (!el) return;
-    const isSaving = () => saveStatusOf(store).ok;
+    const isSaving = () => {
+      const status = saveStatusOf(store);
+      return status.ok && !status.pending;
+    };
     const measuredLine = isSaving() ? await storageLine(storage) : '';
     const line = isSaving() ? measuredLine : '';
     el.textContent = line;
@@ -127,6 +130,7 @@
     let fabrics = store.state.fabrics;
     const maybeAsk = makePersistAsker({ storage, memory, initialFabrics: fabrics });
     renderBanner(banner, status(), save);
+    store.onPending?.(() => fillStorageLine(document.getElementById('storage-line'), storage, store));
     store.subscribe((reason) => {
       if (reason === 'save-status') {
         renderBanner(banner, status(), save);

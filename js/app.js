@@ -793,6 +793,11 @@
     Q.ui.initNotice();
     Q.swStatus.init();
     await store.load();
+    // Browsers can freeze a hidden app before a debounced write fires.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) void store.flushPending();
+    });
+    window.addEventListener('pagehide', () => { void store.flushPending(); });
     initToolbar();
     initKeyboard();
     document.body.inert = false;

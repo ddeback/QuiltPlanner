@@ -69,6 +69,48 @@
     assert.deepEqual(store().saveStatus(), { ok: true });
   });
 
+  storeTest('store: loading immediately after resizing Pinwheel from 40″ to 55″ saves the resize first', async () => {
+    await fresh();
+    store().importProjectFile(JSON.stringify(Q.sampleQuiltFiles.files.pinwheel));
+    await store().saveNow();
+    assert.equal(S().quilt.width, 40);
+    assert.deepEqual(Q.quiltEdits.applyChange(Q.resizeDesign.resize(S(), 55)), { applied: true });
+    assert.equal(store().saveStatus().pending, true);
+    await store().load();
+    assert.deepEqual([S().quilt.width, S().pieces.length, store().canUndo()], [55, 128, false]);
+    assert.equal((await stored()).project.layout.centre.width, 55);
+    assert.deepEqual(store().saveStatus(), { ok: true });
+  });
+
+  storeTest('store: a quota failure before load keeps the unsaved quilt and its undo step for retry', async () => {
+    await fresh();
+    const piece = addPiece(null), local = store().exportProjectFile();
+    db().setFailWriteOn(() => true);
+    try { await store().load(); } finally { db().setFailWriteOn(null); }
+    const status = store().saveStatus();
+    assert.deepEqual([status.ok, status.pending, status.reason], [false, true, 'quota']);
+    assert.equal(store().exportProjectFile(), local);
+    assert.equal(store().canUndo(), true);
+    assert.deepEqual((await stored()).project.order, [], 'the failed write left the previous save intact');
+    await store().flushPending();
+    assert.deepEqual((await stored()).project.order, [piece.id]);
+    assert.deepEqual(store().saveStatus(), { ok: true });
+  });
+
+  storeTest('store: finishing an earlier save leaves a newer edit pending until it is flushed', async () => {
+    await fresh();
+    const first = addPiece(null), saving = store().saveNow();
+    const second = addPiece(null);
+    await saving;
+    assert.deepEqual((await stored()).project.order, [first.id]);
+    assert.equal(store().saveStatus().pending, true);
+    await store().flushPending();
+    assert.deepEqual((await stored()).project.order, [first.id, second.id]);
+    assert.deepEqual(store().saveStatus(), { ok: true });
+    const clean = await writesDuring(() => store().flushPending());
+    assert.deepEqual(clean.transactions, [], 'flushing again without edits does not write');
+  });
+
   storeTest('a quota abort fails saving with reason quota and emits save-status once', async () => {
     await fresh();
     const emits = recordEmits();
