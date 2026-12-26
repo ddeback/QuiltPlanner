@@ -272,6 +272,8 @@ Precut planning sizes when `boughtAs` is set:
 | `imgH` | `integer` (`>= 0`) | Yes | Encoded image height in pixels. Same note as `imgW`. |
 | `widthIn` | `number` (`> 0`) | Yes | Real-world width of fabric shown across the image, in inches (defaults to `8″` on upload; UI minimum `0.25″`). A value that is missing or does not read as a number above `0` opens as `6″`, silently; a quoted number is read as its number. |
 
+A valid raster data URL can still contain truncated bytes. Before opening a project or restoring an autosave, the browser decodes the pictures. A failed decode increments `picturesLost` and replaces the picture with a grey solid (`#bdbdbd`) while keeping its ID, name and valid purchasing and direction settings. Library import refuses a project that needs this repair. The file format is unchanged.
+
 ---
 
 ## Pieces and print placement (`fill`)

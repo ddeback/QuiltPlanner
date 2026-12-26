@@ -187,14 +187,11 @@ function putOpened({ name, quilt, shapes, fabrics, tree, locked }) {
   putTree(tree, shapes);
 }
 
-function openStoredQuilt(project, fabrics) {
+async function prepareRecord(stored) {
+  if (!stored.ok || stored.project === undefined) return stored;
   try {
-    const { opened, repairs, shapesAdded, isLevelBehind } = storedState(project, fabrics);
-    putOpened(opened);
-    repairsAtOpen = repairs;
-    shapesAddedAtOpen = shapesAdded;
-    isLevelBehindAtOpen = isLevelBehind;
-    return { ok: true };
+    const record = storedState(stored.project, stored.fabrics);
+    return { ok: true, ...await fabricAssets.checkPictures(record) };
   } catch (error) {
     return { ok: false, error };
   }
@@ -210,20 +207,23 @@ function openBlankQuilt(keepLibrary) {
   isLevelBehindAtOpen = false;
 }
 
-const load = () => persistence.read(openRecord);
+const load = () => persistence.read(prepareRecord, openRecord);
 
-function openRecord(stored) {
-  if (stored.ok && stored.project === undefined) {
-    return newProject(true);
-  } else {
-    const opened = stored.ok ? openStoredQuilt(stored.project, stored.fabrics) : stored;
-    if (!opened.ok) {
-      holdWrites(opened.error);
-      openBlankQuilt(true);
-    }
-    if (opened.ok && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
-      saveProject({ rewriteFabrics: wasRepaired(repairsAtOpen) });
-    }
+function openRecord(record) {
+  if (record.ok && !record.opened) return newProject(true);
+  try {
+    if (!record.ok) throw record.error;
+    putOpened(record.opened);
+    repairsAtOpen = record.repairs;
+    shapesAddedAtOpen = record.shapesAdded;
+    isLevelBehindAtOpen = record.isLevelBehind;
+  } catch (error) {
+    // Keep storage protected even if deriving the visible layout fails.
+    holdWrites(error);
+    openBlankQuilt(true);
+  }
+  if (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen) {
+    saveProject({ rewriteFabrics: wasRepaired(repairsAtOpen) });
   }
   resetHistory();
   emit('load');
@@ -237,8 +237,19 @@ function newProject(keepLibrary) {
   emit('load');
 }
 
-function importProjectFile(text) {
-  const { opened, repairs } = readProjectFile(JSON.parse(text));
+// The synchronous reader also runs in Node. Browser file pickers must
+// finish decoding the detached file before publishing any of its records.
+const readBrowserFile = (data) => fabricAssets.checkPictures(readProjectFile(data));
+const importProjectFile = (text) => openFile(readProjectFile(JSON.parse(text)));
+
+async function openBrowserFile(text, isCurrent) {
+  const record = await readBrowserFile(JSON.parse(text));
+  if (!isCurrent()) return false;
+  openFile(record);
+  return true;
+}
+
+function openFile({ opened, repairs }) {
   putOpened(opened);
   repairsAtOpen = repairs;
   shapesAddedAtOpen = 0;
@@ -468,6 +479,8 @@ export const store = {
   closeDatabase: persistence.closeDatabase,
   exportProjectFile,
   readProjectFile,
+  readBrowserFile,
+  openBrowserFile,
   importProjectFile,
   shapeById,
   fabricById,

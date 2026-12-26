@@ -154,6 +154,27 @@
     assert.equal(rejected.message, 'The picture could not be made.');
   });
 
+  test('export: refuse an unreadable print in use, but ignore damaged pictures outside the top', async () => {
+    const saved = Q.store.exportProjectFile();
+    try {
+      const file = JSON.parse(Q.blockLibrary.toFile(fx.sampleBlocks().find((b) => b.slug === 'nine-patch')));
+      const damaged = { name: 'Damaged print', kind: 'image', widthIn: 6, imgW: 1, imgH: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' };
+      file.fabrics.push({ ...damaged, id: 'unused' });
+      Q.store.importProjectFile(JSON.stringify(file));
+      assert.ok(await Q.exporter.renderCanvas({ dpi: 20 }));
+      const id = Q.store.state.pieces[0].fabricId;
+      file.fabrics = file.fabrics.map((f) => f.id === id ? { ...damaged, id } : f);
+      // Simulate an asset failing after Open, before rendering a picture or PDF.
+      Q.store.importProjectFile(JSON.stringify(file));
+      for (const render of [Q.exporter.renderCanvas, Q.exporter.buildPdf]) {
+        const error = await render({ dpi: 20 }).then(() => null, (e) => e);
+        assert.ok(error?.message.includes('Damaged print'), 'identify the affected fabric instead of drawing a placeholder');
+      }
+    } finally {
+      Q.store.importProjectFile(saved);
+    }
+  });
+
   test('renderCanvas caches one CanvasPattern per image fabric across multiple pieces and applies distinct transforms per piece', async () => {
     // 2×2 multi-color PNG tile: (0,0)=red, (1,0)=green, (0,1)=blue, (1,1)=yellow
     const tile = document.createElement('canvas');

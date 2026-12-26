@@ -11,7 +11,9 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from common import BOOTED
 from page_state import CLEAR_TOAST, FINISH_READ, HOLD_READ, NOTICE_AND_QUILT, TWO_FRAMES
+from sections.block_library import FILE, open_library
 from sections.canvas import LOG_EVENTS, LOG_POINTER, MIDDLE, POINTER_MOVED_TO, open_touch_app, release
+from sections.fabric import PHOTO
 from sections.shapes import IMPORT_LINE, open_import_with_picture
 
 NAME = "files_and_storage"
@@ -191,6 +193,59 @@ def repaired_library(run):
               and after_unpictured["drawn"] == 1 and reloaded == after_unpictured and start_notice == "",
               kept=kept, garbled=garbled, after_garbled=after_garbled, unpictured=unpictured,
               after_unpictured=after_unpictured, booted=booted, reloaded=reloaded, start_notice=start_notice)
+
+
+# One inch inside the first Navy square, away from seams and the edges of the print tile.
+NINE_PATCH_PIXEL = """async () => {
+  const canvas = await Q.exporter.renderCanvas({ dpi: 10 });
+  return [...canvas.getContext('2d').getImageData(10, 10, 1, 1).data];
+}"""
+
+
+def damaged_picture(run):
+    project = json.loads((REPO / "samples" / "nine-patch.quilt").read_text())
+    navy = next(f for f in project["fabrics"] if f["id"] == "fabric-navy")
+    del navy["color"]
+    navy.update(kind="image", imgW=30, imgH=20, widthIn=6, dataUrl="data:image/png;base64," + run.js(PHOTO))
+    opened = open_file(run, json.dumps(project), "Opened")
+    pixel = run.js(NINE_PATCH_PIXEL)
+    run.check("files: a valid Nine Patch print opens without repairs and exports its blue pixels",
+              not opened["notice"] and pixel == [21, 67, 96, 255], opened=opened, pixel=pixel)
+
+    # Let a newer Open finish while the first file is still decoding.
+    run.js("() => { delete window.finishRead; }")
+    run.js(HOLD_READ, "decode")
+    run.page.set_input_files("#open-input", {"name": "late.quilt", "mimeType": "application/json",
+                                             "buffer": json.dumps(project).encode()})
+    run.wait_until("() => !!window.finishRead")
+    open_file(run, quilt_file("Newer quilt"), "Newer quilt")
+    newer = run.js(FILE)
+    run.js(FINISH_READ, False)
+    run.js(TWO_FRAMES)
+    run.check("files: a late image decode cannot publish a superseded project",
+              run.js(FILE) == newer and run.toast() == "Opened “Newer quilt”")
+
+    # Valid base64 and PNG signature, but no image beyond the eight-byte header.
+    navy["dataUrl"] = "data:image/png;base64,iVBORw0KGgo="
+    broken = json.dumps(project)
+    before = run.js(FILE)
+    open_library(run)
+    run.page.set_input_files("#bl-file", {"name": "broken.quilt", "mimeType": "application/json",
+                                          "buffer": broken.encode()})
+    run.wait_until("() => document.querySelector('#bl-status.error, #block-library[data-source=import]')")
+    status = run.page.inner_text("#bl-status")
+    run.check("files: library import refuses a truncated PNG and preserves the open quilt",
+              "needs repairs" in status and run.js(FILE) == before
+              and run.page.get_attribute("#block-library", "data-source") == "samples", status=status)
+    run.page.keyboard.press("Escape")
+
+    repaired = open_file(run, broken, "Opened")
+    fabric = run.js("() => Q.store.state.fabrics.find(f => f.id === 'fabric-navy')")
+    pixel = run.js(NINE_PATCH_PIXEL)
+    run.check("files: Open reports the missing picture and exports the repaired Navy patch in grey",
+              repaired == {"toast": "", "notice": f"{REPAIRED}: 1 picture missing (now grey)"}
+              and fabric == {"id": "fabric-navy", "name": "Navy", "kind": "color", "color": "#bdbdbd"}
+              and pixel == [189, 189, 189, 255], repaired=repaired, fabric=fabric, pixel=pixel)
 
 
 # Opens the app's database beside the app's own connection, at the version it is at, to write or read the stored quilt
@@ -484,6 +539,7 @@ def run_quilt_file_safety(run):
     superseded_file_reads(run)
     repaired_library(run)
     format_1_file_refused(run)
+    damaged_picture(run)
     repaired_at_start_up(run)
     named_5_saves_untitled(run)
     old_library_topped_up(run)

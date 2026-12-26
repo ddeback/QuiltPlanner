@@ -35,6 +35,67 @@
     return apply(state, Q.blocks.changeBlocks(state, grid(state).id, { across, down, ...options }, uid));
   }
 
+  function layeredBlock() {
+    const shapes = [12, 6].map((size) => fx.shape('square', { size }));
+    const fabrics = [fx.fabric('Blue', 'blue'), { ...fx.fabric('Red', 'red'), color: '#ff0000' }];
+    const pieces = shapes.map((shape, i) => fx.piece(shape, { x: 6, y: 6, fabricId: fabrics[i].id }));
+    const state = fx.v2(fx.state({ shapes, fabrics, pieces }));
+    return fromFile(toFile(fromSelection(state, state.order, 'Layered squares')))[0];
+  }
+
+  test.each('grid edits: reapply a saved block only in its original drawing slots', [
+    { label: 'same pose' }, { label: 'new turn and mirror', copy: turn },
+  ], async ({ copy }) => {
+    const saved = layeredBlock(), pair = repeat(saved, 2, 1);
+    const [blue, red] = ids(pair, 0), [otherBlue, otherRed] = ids(pair, 1);
+    const entry = copy ? { ...saved, copy } : saved;
+    // Bring the background in front of the red square, leaving both
+    // patches of another linked copy between the target's patches.
+    const changed = apply(pair, Q.quiltEdits.reorder(pair, [blue], 'front'));
+    const { state } = Q.store;
+    Q.store.importProjectFile(exportProjectFile(changed));
+    try {
+      const before = exportProjectFile(), g = grid(state);
+      assert.deepEqual(state.order, [red, otherBlue, otherRed, blue]);
+      assert.ok(place(state, g.id, 0, g.block, uid).unchanged, 'a local id has no saved layer order');
+      const edit = place(state, g.id, 0, entry, uid);
+      assert.deepEqual([edit.count, edit.added], [1, []]);
+      const preview = Q.editCore.preview(state, edit);
+      assert.deepEqual(preview.order, [blue, otherBlue, otherRed, red]);
+      assert.deepEqual(preview.pieces.map((p) => p.fabricId), ['blue', 'blue', 'red', 'red']);
+      assert.deepEqual(grid(preview).cells[0].ids, g.cells[0].ids);
+      assert.deepEqual(grid(preview).cells[0].copy, entry.copy);
+      assert.deepEqual(grid(preview).cells[1], g.cells[1]);
+      assert.equal(exportProjectFile(), before);
+      assert.deepEqual(Q.quiltEdits.applyChange(edit), { applied: true });
+      assert.equal(exportProjectFile(), exportProjectFile(preview));
+      checkFile(state);
+      assert.ok(place(state, g.id, 0, entry, uid).unchanged);
+      assert.deepEqual(Q.store.undo(), { applied: true });
+      assert.equal(exportProjectFile(), before);
+      assert.equal(Q.store.canUndo(), false);
+    } finally { await Q.store.saveNow(); }
+  });
+
+  test('grid edits: a saved checkerboard design can have a different order from its definition', () => {
+    const entry = layeredBlock(), row = repeat(entry, 3, 1), { id } = grid(row);
+    const mixed = apply(row, place(row, id, 1, solid('Green'), uid));
+    const [a, b] = ids(mixed, 0), [c] = ids(mixed, 1), [d, e] = ids(mixed, 2);
+    const start = reopen({ ...mixed, order: [a, d, c, b, e] });
+    const file = JSON.parse(toFile(entry));
+    file.order.reverse();
+    const [reversed] = fromFile(JSON.stringify(file));
+    const alternate = design(start, 1);
+    const edit = checkerboard(start, id, reversed, alternate, uid);
+    assert.deepEqual([edit.count, edit.added], [2, []]);
+    const next = Q.editCore.preview(start, edit);
+    assert.deepEqual(next.order, [b, e, c, a, d]);
+    assert.deepEqual(next.layout, start.layout);
+    assert.ok(checkerboard(next, id, reversed, alternate, uid).unchanged);
+    assert.ok(checkerboard(next, id, design(next, 0), alternate, uid).unchanged);
+    checkFile(next);
+  });
+
   test('grid edits: moving into a hole carries ids, print, turn and mirror without disturbing the other copies', () => {
     const entry = solid('Blue');
     entry.copy = turn;

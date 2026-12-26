@@ -2,6 +2,28 @@
 
 import { recordChecks } from './record-checks.js';
 
+// Validate detached records only after the reader has checked the raster MIME
+// type and base64. A valid data URL can still contain a truncated picture.
+// Decode one at a time without borrowing the active quilt's cache by fabric ID.
+async function checkPictures(record) {
+  const { opened, repairs } = record;
+  for (const [i, fabric] of opened.fabrics.entries()) {
+    if (fabric.kind !== 'image') continue;
+    const image = new Image();
+    image.src = fabric.dataUrl;
+    try {
+      await image.decode();
+    } catch (error) {
+      if (error.name !== 'EncodingError') throw error;
+      opened.fabrics[i] = recordChecks.repairFabric({
+        ...fabric, kind: 'color', color: recordChecks.FALLBACK_FABRIC_COLOUR,
+      });
+      repairs.picturesLost++;
+    }
+  }
+  return record;
+}
+
 function create() {
   const { dataUrlToBlob } = recordChecks;
   const fabricAssets = new Map();
@@ -40,6 +62,6 @@ function create() {
   }
   return { fabricAsset, releaseFabricAsset, clear };
 }
-const fabricAssetsApi = { create };
+const fabricAssetsApi = { create, checkPictures };
 
 export { fabricAssetsApi as fabricAssets };

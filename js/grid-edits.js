@@ -78,7 +78,7 @@ function replace(state, targets, entries, uid, keepPoses = false) {
   const library = resolve(state, entries, uid);
   if (!library.ok) return library;
   const { shapes, fabrics, blocks, designs } = library, blockId = designs[0].block.id;
-  const edits = new Map();
+  const edits = new Map(), layers = new Map();
   let count = 0, adding = 0, removing = 0;
   for (const { grid, index, pick = 0 } of targets) {
     const { block, order, copy } = designs[pick], size = definitionOf(state, grid.block);
@@ -87,9 +87,17 @@ function replace(state, targets, entries, uid, keepPoses = false) {
       return refused('Choose a block that finishes at ' + f(size.width) + ' × ' + f(size.height) + ' to fit this grid.');
     }
     const cell = grid.cells[index], same = designOf(grid, cell) === block.id;
-    // A local design id carries no explicit turn. Choosing it again should
-    // leave a hand-turned or mirrored copy exactly as it was.
-    if (same && (keepPoses || entries.length === 2 || typeof entries[pick] === 'string' || store.sameValue(copy, cell.copy))) continue;
+    if (same) {
+      // A local id carries neither a pose nor a drawing order. A saved
+      // copy has both, even when its definition is already in the quilt.
+      if (typeof entries[pick] === 'string') continue;
+      const keepPose = keepPoses || entries.length === 2 || store.sameValue(copy, cell.copy);
+      if (order.length > 1) {
+        const placement = { ids: order.map((part) => cell.ids[part]), next: 0, counted: !keepPose };
+        for (const id of placement.ids) layers.set(id, placement);
+      }
+      if (keepPose) continue;
+    }
     const gone = same ? [] : cell.plain ? [cell.plain.id] : Object.values(cell.ids || {});
     if (!same) adding += order.length;
     removing += gone.length;
@@ -97,14 +105,27 @@ function replace(state, targets, entries, uid, keepPoses = false) {
     edits.get(grid).push({ index, block, order, same, gone, copy: keepPoses ? cell.copy : copy });
     count++;
   }
+  // Fill only this copy's existing slots in back-to-front order. Other
+  // copies and loose pieces can be interleaved anywhere in the drawing.
+  let order = state.order;
+  if (layers.size) order = order.map((id) => {
+    const placement = layers.get(id);
+    if (!placement) return id;
+    const next = placement.ids[placement.next++];
+    if (next !== id && !placement.counted) {
+      placement.counted = true;
+      count++;
+    }
+    return next;
+  });
   if (!count) return unchanged(state, blockId);
+  if (!edits.size) return changeWith(state, { tree: { ...editCore.treeOf(state), order }, count, blockId });
   const tooMany = editCore.newPiecesRefusal(adding);
   if (tooMany) return tooMany;
   const message = editCore.pieceCountRefusal(state.pieces.length + adding - removing, state);
   if (message) return refused(message);
 
   const { centre } = state.layout, added = [];
-  let order = state.order;
   const grids = centre.grids.map((grid) => {
     if (!edits.has(grid)) return grid;
     const cells = grid.cells.slice(), ids = { added: [], gone: [] };

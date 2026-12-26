@@ -90,8 +90,7 @@ function fromSelection(state, ids, name) {
   return selected[0].block ? linked(state, selected, name) : loose(state, selected, name);
 }
 
-function read(data) {
-  const { opened, repairs } = store.readProjectFile(data);
+function read(data, { opened, repairs } = store.readProjectFile(data)) {
   // Normal Open may repair a quilt. A library import must not silently drop
   // a definition, a patch or an image and offer the result as a whole block.
   if (recordChecks.wasRepaired(repairs) || (data.blocks?.length ?? 0) !== opened.tree.blocks.length)
@@ -100,8 +99,14 @@ function read(data) {
   return { ...opened.tree, name: opened.name, quilt: { ...opened.quilt, width, height }, pieces, shapes, fabrics: opened.fabrics };
 }
 
-function fromFile(text) {
-  const state = read(JSON.parse(text));
+const fromFile = (text) => entries(read(JSON.parse(text)));
+
+async function fromBrowserFile(text) {
+  const data = JSON.parse(text);
+  return entries(read(data, await store.readBrowserFile(data)));
+}
+
+function entries(state) {
   if (!state.blocks.length) {
     if (!state.pieces.length) throw new Error('This quilt has no pieces.');
     return [{ ...loose(state, state.pieces, state.name), fromLoose: true }];
@@ -160,4 +165,4 @@ function repeatExample(entry) {
 }
 
 const toFile = (entry) => store.exportProjectFile(stateOf(entry));
-export const blockLibrary = { samples, fromFile, fromSelection, stateOf, toFile, repeatExample };
+export const blockLibrary = { samples, fromFile, fromBrowserFile, fromSelection, stateOf, toFile, repeatExample };

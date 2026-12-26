@@ -174,7 +174,7 @@ async function savedEntries() {
   const entries = [], failed = [];
   for (const row of rows.reverse()) {
     try {
-      const [entry] = blockLibrary.fromFile(row.text);
+      const [entry] = await blockLibrary.fromBrowserFile(row.text);
       entries.push({ ...entry, id: row.id, savedRow: row });
     } catch { failed.push(row.name); }
   }
@@ -197,9 +197,16 @@ async function importFile() {
   input.value = '';
   if (!file) return;
   const request = ++generation;
-  const text = await file.text();
+  let entries;
+  try {
+    const text = await file.text();
+    if (request !== generation) return;
+    entries = await blockLibrary.fromBrowserFile(text);
+  } catch (error) {
+    if (request !== generation) return;
+    throw error;
+  }
   if (request !== generation) return;
-  const entries = blockLibrary.fromFile(text);
   const description = entries[0].fromLoose ? 'Loose pieces grouped into one block.' : 'One copy per linked design.';
   browse('import', entries, file.name + ' · ' + description + ' Your open quilt is unchanged.');
 }

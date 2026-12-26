@@ -42,6 +42,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Open reports damaged fabric pictures and marks their swatches grey. Block import refuses a file that needs repair. Picture and PDF exports identify an unavailable print instead of silently substituting a color.
+- Reapplying a saved block restores its overlapping pieces in their saved order without disturbing neighboring layers.
 - A stale tab can no longer overwrite a newer autosave. A blocked upgrade holds writes until reload, and a stale removal confirmation cannot delete a different saved block.
 - Changing a draft to match another design preserves the two independent sets of linked copies.
 - Section joins and centre measurements use the same sewn dimensions as the cutting list. The size finder rejects layouts that would sew to a different size.

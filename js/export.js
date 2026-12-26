@@ -25,12 +25,19 @@ function snapshot() {
 function fabricAssets(st) {
   const used = new Set(st.pieces.map((p) => p.fabricId));
   return st.fabrics.filter((f) => used.has(f.id) && f.kind === 'image')
-    .map((f) => [f.id, store.fabricAsset(f)]);
+    .map((f) => [f, store.fabricAsset(f)]);
 }
+
+const missingPrint = (fabric) =>
+  new Error('The picture for “' + fabric.name + '” is unavailable. Check the fabric and try again.');
 
 async function renderCanvas(options = {}, st = snapshot()) {
   const assets = fabricAssets(st);
-  const images = new Map(await Promise.all(assets.map(async ([id, asset]) => [id, await asset?.ready])));
+  const images = new Map(await Promise.all(assets.map(async ([fabric, asset]) => {
+    const image = await asset?.ready;
+    if (!image) throw missingPrint(fabric);
+    return [fabric.id, image];
+  })));
   return drawCanvas(st, images, options);
 }
 
@@ -70,17 +77,14 @@ function drawCanvas(st, images, { dpi = 100, seams = true, transparent = false }
     if (wire) geo.traceBulgeWire(ctx, wire);
     else trace(shape.points);
     const fabric = p.fabricId && fabricsById.get(p.fabricId);
-    const img = fabric && images.get(fabric.id);
-    if (fabric && fabric.kind === 'image' && img) {
-      const { w, h } = geo.fabricTile(p, fabric);
+    if (fabric?.kind === 'image') {
+      const img = images.get(fabric.id);
       const pattern = patternFor(fabric, img);
-      if (pattern) {
-        const pm = M.multiply(geo.fabricMatrix(p, shape), M.scale(w / img.naturalWidth, h / img.naturalHeight));
-        pattern.setTransform(new DOMMatrix(pm));
-        ctx.fillStyle = pattern;
-      } else {
-        ctx.fillStyle = '#e4ded3';
-      }
+      if (!pattern) throw missingPrint(fabric);
+      const { w, h } = geo.fabricTile(p, fabric);
+      const pm = M.multiply(geo.fabricMatrix(p, shape), M.scale(w / img.naturalWidth, h / img.naturalHeight));
+      pattern.setTransform(new DOMMatrix(pm));
+      ctx.fillStyle = pattern;
     } else if (fabric && fabric.kind === 'color') {
       ctx.fillStyle = fabric.color;
     } else {
@@ -294,16 +298,18 @@ function showPicture(st, picture, caption, cleanup) {
 // images and the normal renderer. Never silently omit a pending print.
 function preparePicture() {
   const st = store.state, images = new Map();
-  for (const [id, asset] of fabricAssets(st)) {
-    if (!asset?.img.naturalWidth || !asset.img.complete) {
-      const note = document.createElement('p');
-      note.textContent = 'A fabric image is unavailable. Check the fabric and use the quilt’s Print button to try again.';
-      return showPicture(st, note, true);
+  try {
+    for (const [fabric, asset] of fabricAssets(st)) {
+      if (!asset?.img.naturalWidth || !asset.img.complete) throw missingPrint(fabric);
+      images.set(fabric.id, asset.img);
     }
-    images.set(id, asset.img);
+    const dpi = Math.min(150, 2400 / Math.max(st.quilt.width, st.quilt.height));
+    showPicture(st, drawCanvas(st, images, { dpi, seams: st.quilt.seams }), true);
+  } catch (error) {
+    const note = document.createElement('p');
+    note.textContent = error.message;
+    showPicture(st, note, true);
   }
-  const dpi = Math.min(150, 2400 / Math.max(st.quilt.width, st.quilt.height));
-  showPicture(st, drawCanvas(st, images, { dpi, seams: st.quilt.seams }), true);
 }
 
 async function print({ dpi = 150, seams = true, caption = true } = {}) {

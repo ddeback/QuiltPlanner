@@ -329,6 +329,23 @@
     await store().saveNow();
   });
 
+  storeTest('store: a truncated raster in browser storage is repaired once and keeps its purchasing settings', async () => {
+    await fresh();
+    const print = printFabric({ dataUrl: 'data:image/png;base64,iVBORw0KGgo=', boughtAs: 'fatQuarter', directional: true });
+    store().importProjectFile(libraryFile(goodShapes(), [print, printFabric({ id: 'valid' })]));
+    await store().saveNow();
+    await store().load();
+    assert.deepEqual(store().lastRepairs(), repairs({ picturesLost: 1 }));
+    assert.deepEqual(store().fabricById('f2'), {
+      id: 'f2', name: 'Print', kind: 'color', color: '#bdbdbd', boughtAs: 'fatQuarter', directional: true,
+    });
+    assert.equal(store().fabricById('valid').dataUrl, PNG);
+    await store().flushPending();
+    await store().load();
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
+    assert.equal(store().fabricById('f2').color, '#bdbdbd');
+  });
+
   storeTest('store: an image fabric whose picture cannot be shown, or a fabric of no known kind, opens as a grey solid', async () => {
     await fresh();
     const withFabric = (fabric) =>

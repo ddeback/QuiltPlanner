@@ -308,6 +308,32 @@
     assert.deepEqual([S().name, S().fabrics, project.name, project.fabricOrder, fabrics], ['File', [], 'File', [], []]);
   });
 
+  storeTest('store: a late photo decode during reload cannot displace a newly opened quilt', async () => {
+    await fresh();
+    store().addFabric({ name: 'Photo', kind: 'image', widthIn: 8, dataUrl: PNG, imgW: 1, imgH: 1 });
+    await store().saveNow();
+    const proto = HTMLImageElement.prototype, decode = proto.decode;
+    let release;
+    const started = new Promise((resolve) => {
+      proto.decode = function () {
+        proto.decode = decode;
+        return new Promise((done) => { release = done; resolve(); });
+      };
+    });
+    try {
+      const load = store().load();
+      await started;
+      store().importProjectFile(projectFile());
+      release();
+      await load;
+      assert.ok((await store().saveNow()).ok);
+      const { project, fabrics } = await stored();
+      assert.deepEqual([S().name, S().fabrics, project.name, fabrics], ['File', [], 'File', []]);
+    } finally {
+      proto.decode = decode;
+    }
+  });
+
   storeTest('missing IndexedDB means saving is unavailable, and the store keeps working in memory', async () => {
     await fresh();
     let status, added;

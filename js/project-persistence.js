@@ -267,7 +267,7 @@ function create(storeOptions, snapshot, onStatus) {
 
   // A newer load, New, Open or edit supersedes the read, including during a flush.
   let loadId = 0;
-  async function read(accept) {
+  async function read(prepare, accept) {
     const id = ++loadId, started = generation;
     const superseded = () => id !== loadId || started !== generation;
     if (dirty()) {
@@ -275,6 +275,10 @@ function create(storeOptions, snapshot, onStatus) {
       if (superseded() || !result.ok || result.pending) return null;
     }
     const stored = await readStored();
+    if (superseded()) return null;
+    // Decoding photos may outlive the read. Keep the current revision and
+    // pending edits intact until the replacement project is ready.
+    const record = await prepare(stored);
     if (superseded()) return null;
     clearTimeout(saveTimer);
     saveTimer = null;
@@ -286,7 +290,7 @@ function create(storeOptions, snapshot, onStatus) {
       writesHeld = false;
       setSaveStatus({ ok: true });
     }
-    if (!superseded()) accept(stored);
+    if (!superseded()) accept(record);
   }
 
   return { read, holdWrites, resumeWrites, scheduleSave, saveProject, markFabric,

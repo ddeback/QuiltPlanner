@@ -538,7 +538,7 @@ function initToolbar() {
     try {
       const text = await file.text();
       if (request !== fileGeneration) return;
-      store.importProjectFile(text);
+      if (!await store.openBrowserFile(text, () => request === fileGeneration)) return;
       const repaired = ui.repairNotice(store.lastRepairs());
       if (repaired) noticeAfterOpen(repaired);
       else ui.toast(`Opened “${S().name}”`);
