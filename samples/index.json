@@ -1,19 +1,15 @@
 [
-  { "file": "patchwork-squares", "line": "A good first quilt: squares only." },
-  { "file": "nine-patch", "line": "Squares only: nine make a block." },
-  { "file": "rail-fence", "line": "Strips only, and no seams to match between blocks." },
-  { "file": "log-cabin", "line": "Strips sewn round a square: nothing to match." },
-  { "file": "half-log-cabin", "line": "Turned half log cabins: strips build four nested squares." },
-  { "file": "pinwheel", "line": "Triangles only: four half-square triangles spin into a pinwheel." },
-  { "file": "churn-dash", "line": "Adds triangles: two triangles make a square." },
-  { "file": "sawtooth-star", "line": "Adds flying geese: one big triangle with two small ones." },
-  { "file": "hunters-star", "line": "Two colours, turned blocks: squares and triangles form eight-point stars." },
-  { "file": "ohio-star", "line": "Harder: four triangles meet in the middle of a square." },
-  { "file": "card-trick", "line": "Four overlapping cards: mixes half- and quarter-square triangles." },
-  { "file": "irish-chain-on-point", "line": "Blocks turned on point, with setting triangles along the edges." },
-  {
-    "file": "tumbling-blocks",
-    "line": "Hard, not a first quilt: three seams meet at a point.",
-    "guideNotes": ["info: 4 pieces need a template (Quarter diamond): print it at full size with Print templates"]
-  }
+  {"file": "patchwork-squares", "line": "A good first quilt: squares only.", "block": {"side": 9}},
+  {"file": "nine-patch", "line": "Squares only: nine make a block.", "block": {"side": 12}},
+  {"file": "rail-fence", "line": "Strips only, and no seams to match between blocks.", "block": {"side": 6}},
+  {"file": "log-cabin", "line": "Strips sewn round a square: nothing to match.", "block": {"side": 12}},
+  {"file": "half-log-cabin", "line": "Turned half log cabins: strips build four nested squares.", "block": {"side": 10}},
+  {"file": "pinwheel", "line": "Triangles only: four half-square triangles spin into a pinwheel.", "block": {"side": 10, "featureDefault": true}},
+  {"file": "churn-dash", "line": "Adds triangles: two triangles make a square.", "block": {"side": 12}},
+  {"file": "sawtooth-star", "line": "Adds flying geese: one big triangle with two small ones.", "block": {"side": 12}},
+  {"file": "hunters-star", "line": "Two colours, turned blocks: squares and triangles form eight-point stars.", "block": {"side": 12}},
+  {"file": "ohio-star", "line": "Harder: four triangles meet in the middle of a square.", "block": {"side": 12}},
+  {"file": "card-trick", "line": "Four overlapping cards: mixes half- and quarter-square triangles.", "block": {"side": 12}},
+  {"file": "irish-chain-on-point", "line": "Blocks turned on point, with setting triangles along the edges.", "block": {"side": 10, "onPoint": true, "name": "Irish Chain"}},
+  {"file": "tumbling-blocks", "line": "Hard, not a first quilt: three seams meet at a point.", "guideNotes": ["info: 4 pieces need a template (Quarter diamond): print it at full size with Print templates"], "block": null}
 ]

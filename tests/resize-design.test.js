@@ -156,6 +156,40 @@
   // The state with the change applied, as Q.quiltEdits.applyChange applies it.
   const resized = (state, change) => fx.applied(state, change);
 
+  test.each('Pinwheel: preview and packet flag the same short row for every triangle method',
+    fx.seams.map(seam => ({ label: Q.cutPlan.formatTarget(seam), seam })), ({ seam }) => {
+      const unit = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'));
+      const grid = fx.applyBlockEdit(unit, Q.blocks.changeBlocks(unit, unit.layout.centre.grids[0].id,
+        { across: 16, down: 2 }, Q.store.uid));
+      const row = Q.cutPlan.formatTarget(32 * 2.5 + 2 * seam), target = Q.cutPlan.formatTarget(80.125 + 2 * seam);
+      for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+        const base = { ...grid, quilt: { ...grid.quilt, seamAllowance: seam, sewing: { triangles } } };
+        const preview = Q.resizeDesign.preview(base, 80.125);
+        const state = Q.editCore.preview(base, Q.resizeDesign.resize(base, 80.125));
+        const guide = Q.cuttingPage.build(state), warning = Q.edgeFit.sizing(guide.checks);
+        assert.equal(warning?.kind, 'sizeDrift', triangles);
+        assert.ok(warning.text.includes(row + ' unfinished (target ' + target + ')'), warning.text);
+        assert.equal(preview.edgeFit, warning.text);
+        assert.ok(Q.assemblyPlan.html(state, guide).includes(warning.text));
+        assert.equal(Q.resizeDesign.preview(base, 80).edgeFit, undefined);
+      }
+    });
+
+  test('Pinwheel: a same-fabric pair contributes to the row even when other pairs are sewn first', () => {
+    const unit = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'));
+    const raw = JSON.parse(Q.store.exportProjectFile(unit)), parts = raw.blocks[0].parts;
+    parts[0].fabricId = parts[4].fabricId;
+    parts[2].fabricId = parts[6].fabricId;
+    const recoloured = fx.viewFile(raw);
+    const grid = fx.applyBlockEdit(recoloured, Q.blocks.changeBlocks(recoloured,
+      recoloured.layout.centre.grids[0].id, { across: 16, down: 2 }, Q.store.uid));
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const base = { ...grid, quilt: { ...grid.quilt, sewing: { triangles } } };
+      const preview = Q.resizeDesign.preview(base, 80.125);
+      assert.ok(preview.edgeFit?.includes('32 pieces to measure 80½″ unfinished (target 80⅝″)'), triangles);
+    }
+  });
+
   const fitWarnings = (guide) => guide.checks.filter((c) => c.kind === 'edgeFit');
   const linkedNine = () => repeated(fx.v2(fx.ninePatch(12)), 3, 4, { layout: 'alternate', plainFabricId: 'cream' });
   const atWidth = (state, width) => width === state.quilt.width ? state : resized(state, Q.resizeDesign.resize(state, width));

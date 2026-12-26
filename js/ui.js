@@ -129,6 +129,8 @@
   let confirmSeq = 0;
   function confirmDialog(message, okLabel = 'OK', danger = false) {
     return new Promise((resolve) => {
+      // The close event is queued, so even a Yes click may finish after Open.
+      const layout = Q.store.state.layout;
       const msgId = `confirm-msg-${++confirmSeq}`;
       const label = String(okLabel ?? '').trim();
       const d = document.createElement('dialog');
@@ -144,7 +146,7 @@
         if (b) d.close(b.value);
       });
       d.addEventListener('close', () => {
-        resolve(d.returnValue === 'yes');
+        resolve(d.returnValue === 'yes' && layout === Q.store.state.layout);
         d.remove();
       });
       d.showModal();

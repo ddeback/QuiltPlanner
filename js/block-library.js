@@ -118,14 +118,6 @@
     });
   }
 
-  // Finished repeat widths of the built-in samples. Tumbling Blocks is a
-  // continuous field of interlocking diamonds without a rectangular cell.
-  const sides = {
-    'patchwork-squares': 9, 'nine-patch': 12, 'rail-fence': 6, 'log-cabin': 12, 'half-log-cabin': 10,
-    pinwheel: 10, 'churn-dash': 12, 'sawtooth-star': 12, 'hunters-star': 12, 'ohio-star': 12,
-    'card-trick': 12, 'irish-chain-on-point': 10,
-  };
-
   // Turn the first Irish Chain diamond upright before selecting the block.
   // Undo the sample's four-decimal rounding on its 2-inch patch grid.
   function upright(piece, side) {
@@ -136,14 +128,13 @@
   }
 
   function samples() {
-    return Object.entries(sides).map(([slug, side]) => {
+    return Object.entries(Q.sampleQuiltFiles.blocks).map(([slug, { side, name, onPoint, featureDefault }]) => {
       const state = read(Q.sampleQuiltFiles.files[slug]);
-      const diamond = slug === 'irish-chain-on-point';
-      if (diamond) state.pieces = state.pieces.map((p) => upright(p, side));
+      if (onPoint) state.pieces = state.pieces.map((p) => upright(p, side));
       const inside = Q.quiltChecks.readable(state).filter(({ box }) =>
         box.minX >= -0.001 && box.minY >= -0.001 && box.maxX <= side + 0.001 && box.maxY <= side + 0.001);
-      const entry = loose(state, inside.map(({ piece }) => piece), diamond ? 'Irish Chain' : state.name, slug);
-      return { ...entry, slug };
+      const entry = loose(state, inside.map(({ piece }) => piece), name || state.name, slug);
+      return { ...entry, slug, featureDefault };
     });
   }
 

@@ -45,10 +45,15 @@
     }
     if (ids.length !== fit.count)
       return { ...layer, note: 'Check the missing border patches before joining the sides.' };
+    // Each role follows the pattern around all four edges. Equal totals
+    // alone can hide a swapped pair or a change on just one side.
+    const [main] = groups.primary.keys(), [contrast] = groups.secondary.keys();
+    const twoFabricRepeat = groups.primary.size === 1 && groups.secondary.size === 1 &&
+      main != null && contrast != null && main !== contrast;
     const outside = borders.slice(index + 1);
     const { across, down, pitch } = fit;
     return {
-      ...layer, across, down, units: 2 * (across + down), sewn, loose,
+      ...layer, across, down, units: 2 * (across + down), sewn, loose, twoFabricRepeat,
       groups: Object.values(groups).flatMap((group) => [...group.values()].map((g) => ({ ...g, refs: [...g.refs] }))),
       unit: size(pitch, width, seam), side: size(width, inner.height, seam),
       afterSides: size(outer.width, inner.height, seam), end: size(inner.width, width, seam),
@@ -57,24 +62,28 @@
     };
   }
 
-  function instructions({ pattern, sewn, loose }) {
+  function instructions({ pattern, sewn, loose, twoFabricRepeat }) {
     const reverse = pattern.direction === 'counterclockwise';
     const start = reverse ? 'contrast' : 'main';
     const method = sewn ? 'Use the matched sets in Sew first. ' : '';
     switch (pattern.style) {
       case 'sawtooth':
         return method + (loose ? 'Join loose triangles along the long edges. ' : '') +
-          'On the top edge, keep the main triangle at the upper ' + (reverse ? 'right' : 'left') + '. Turn the layout a quarter turn at each corner.';
+          (twoFabricRepeat
+            ? 'On the top edge, keep the main triangle at the upper ' + (reverse ? 'right' : 'left') + '. Turn the layout a quarter turn at each corner.'
+            : 'On the top edge, run the diagonal seams from ' + (reverse ? 'upper left to lower right.' : 'upper right to lower left.'));
       case 'geese':
         return method + (loose ? 'Sew one wing to each short edge of the large triangle, pressing after each seam. ' : '') +
           'Aim the points ' + (reverse ? 'away from' : 'toward') + ' the quilt centre on every edge.';
       case 'checkerboard':
+        if (!twoFabricRepeat) return 'Sew each outer square to the square directly inside it. Press adjacent pairs in opposite directions to nest the seams.';
         return 'Sew pairs of squares, one of each fabric. Start with the ' + start +
           ' square on the outside. Alternate the colours and press toward the main fabric to nest the seams.';
       case 'keys':
+        if (!twoFabricRepeat) return 'Join the long edges of adjacent keys.';
         return 'Start with a ' + start + ' key. Alternate colours, joining the long edges of the keys.';
       case 'diamond':
-        return method + (loose ? 'Centre a loose triangle on each side of the main square. Sew opposite sides first, press, then add the other two. ' : '') +
+        return method + (loose ? 'Centre a loose triangle on each side of the square. Sew opposite sides first, press, then add the other two. ' : '') +
           'Test one unit. Square up evenly, leaving a seam allowance beyond each point.';
     }
   }
@@ -83,6 +92,7 @@
     const { number, width, pattern, note, units, groups, drawing, unit, side, end, afterSides, fullEnd, outer, across, down } = layer;
     if (note) return html`<p class="as-note">Border ${number} · ${note}</p>`;
     const [name, unitName] = styles[pattern.style];
+    const layout = layer.twoFabricRepeat ? 'like the top one' : 'to match its own edge in the diagram';
     const counts = groups.map((g) => {
       const patches = g.role === 'corner' ? Q.cuttingSvg.plural(g.count, 'corner square')
         : Q.cuttingSvg.plural(g.count, g.label + ' patch', g.label + ' patches');
@@ -97,12 +107,12 @@
           ${instructions(layer)}
           <p>Check one unit along the top edge at <strong>${unfinished(unit)} unfinished</strong>.</p></figcaption>
       </figure>
-      <p>Lay out each run like the top one, with the outside edge away from you. Work left to right and press after each join.</p>
+      <p>Lay out each run ${layout}, with the outside edge away from you. Work left to right and press after each join.</p>
       <p><strong>1. Left and right · ${down} per side</strong><br>
         Check each side at ${unfinished(side)} unfinished. Sew both to the centre.
         Check for ${unfinished(afterSides)} unfinished.</p>
       <p><strong>2. Top and bottom · ${across} per end</strong><br>
-        Check each run at ${unfinished(end)} unfinished. Add one corner square at each end.
+        Check each run at ${unfinished(end)} unfinished. Add one corner square at each end as shown in the diagram.
         Check for ${unfinished(fullEnd)} unfinished. Match corner seams and sew to the quilt.</p>
       <p class="as-check">After border ${number}, check for ${checkpoint(outer)}.</p>
     </div>`;

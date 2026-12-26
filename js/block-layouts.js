@@ -3,15 +3,10 @@
 (function (Q) {
   'use strict';
 
-  const samplerRows = [
-    ['churn-dash', 'sawtooth-star', 'ohio-star'],
-    ['log-cabin', 'card-trick', 'hunters-star'],
-    ['ohio-star', 'nine-patch', 'churn-dash'],
-  ];
-
   function sampler(samples) {
     const bySlug = new Map(samples.map((entry) => [entry.slug, entry]));
-    const size = 12, side = 3 * size;
+    const { rows: samplerRows } = Q.sampleQuiltFiles.sampler;
+    const size = 12, side = samplerRows.length * size;
     let serial = 0;
     const uid = (prefix) => prefix + '_sampler_' + (++serial);
     const name = 'Mixed block sampler';
@@ -37,14 +32,22 @@
   function framedSampler(base, withSashing) {
     let serial = 0, state = base;
     const uid = (prefix) => prefix + '_frame_' + (++serial);
-    const fabric = (name) => base.fabrics.find((f) => f.name === name).id;
+    // Paste remaps local ids. Match the source record using the same rule
+    // so a renamed fabric still has its assigned role in the sampler.
+    const roles = Q.sampleQuiltFiles.sampler.fabrics;
+    function fabric(role) {
+      const source = Q.sampleQuiltFiles.files[roles.source]?.fabrics.find(f => f.id === roles[role]);
+      const match = source && base.fabrics.find(f => Q.patchLibrary.sameRecord(f, source));
+      if (!match) throw new Error('Missing sampler ' + role + ' fabric from ' + roles.source + '.');
+      return match.id;
+    }
     function apply(change) {
       state = Q.editCore.preview(state, change);
     }
     if (withSashing) {
-      apply(Q.borders.addSashing(state, { width: 2, cornerstones: true, fabricId: fabric('Cream'), cornerFabricId: fabric('Mustard') }, uid));
+      apply(Q.borders.addSashing(state, { width: 2, cornerstones: true, fabricId: fabric('sashing'), cornerFabricId: fabric('cornerstones') }, uid));
     } else state = Q.mixedGrids.combine(state);
-    apply(Q.borders.addBorder(state, { width: 4, fabricId: fabric('Navy') }, uid));
+    apply(Q.borders.addBorder(state, { width: 4, fabricId: fabric('border') }, uid));
     return { ...state, name: base.name + ' ' + state.quilt.width + 'in' };
   }
 

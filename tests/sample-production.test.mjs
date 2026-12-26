@@ -1,6 +1,6 @@
 // Check each sample at three sizes, four seams and three cutting methods.
 // Geometry, strip capacity and purchases are derived independently from the
-// placed outlines. Use --focus for the sampler and Sawtooth Star only.
+// placed outlines. Use --focus for the sampler, Sawtooth Star and Pinwheel.
 // Write a CSV only when requested with --csv <path>.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,8 +18,12 @@ if (focus) args.splice(args.indexOf('--focus'), 1);
 if (args.length && (args.length !== 2 || args[0] !== '--csv' || args[1].startsWith('--')))
   throw new Error('Usage: node tests/sample-production.test.mjs [--focus] [--csv path]');
 const sampler = 'examples/Mixed-sampler-48.quilt';
-const star = 'samples/sawtooth-star.quilt', linkedStar = 'Linked Sawtooth Star';
-const roundTrips = [sampler, star, linkedStar];
+const repeats = [
+  { slug: 'sawtooth-star', linked: 'Linked Sawtooth Star', side: 3, patches: 17, check: checkReferenceStars },
+  { slug: 'pinwheel', linked: 'Linked Pinwheel', side: 4, patches: 8, check: checkReferencePinwheels },
+];
+const looseFile = repeat => 'samples/' + repeat.slug + '.quilt';
+const roundTrips = [sampler, ...repeats.flatMap(r => [looseFile(r), r.linked])];
 const s = Q.store.state;
 const files = dir => fs.readdirSync(path.join(root, dir)).filter(f => f.endsWith('.quilt')).sort().map(f => dir + '/' + f);
 const samples = files('samples'), examples = files('examples');
@@ -34,7 +38,6 @@ const modes = ['cut','sew','sewAndTrim'], seams = [0.125,0.25,0.375,0.5], scales
 const perDesign = scales.length * seams.length * modes.length;
 // Exercise the editor's output after a real apply → save → reopen cycle.
 const variants = new Map([
-  [linkedStar, () => Q.blocks.changeBlocks(s, s.layout.centre.grids[0].id, { across: 3, down: 3 }, Q.store.uid)],
   ['Sampler with longer ends', () => {
     const option = Q.targetSize.options(s, { width: 48, height: 52 }).find(p => p.gap === 2);
     return Q.targetSize.change(s, option, {}, Q.store.uid);
@@ -43,6 +46,9 @@ const variants = new Map([
     index: 0, across: 2, down: 2, entry: Q.blockLibrary.samples().find(b => b.slug === 'pinwheel'),
   }, Q.store.uid)],
 ]);
+for (const { linked, side } of repeats) {
+  variants.set(linked, () => Q.blocks.changeBlocks(s, s.layout.centre.grids[0].id, { across: side, down: side }, Q.store.uid));
+}
 const borderCounts = {sawtooth:84, geese:64, checkerboard:164, keys:84, diamond:204};
 for (const style of Object.keys(borderCounts)) {
   variants.set('Sampler with ' + style + ' border', () => {
@@ -618,9 +624,10 @@ function reopen(snapshot) {
 
 function load(file,scale) {
   const variant = variants.get(file);
-  if (file === linkedStar) {
-    const entry = Q.blockLibrary.samples().find(b => b.slug === 'sawtooth-star');
-    Q.store.importProjectFile(Q.store.exportProjectFile(Q.blockLibrary.stateOf(entry)));
+  const repeat = repeats.find(r => r.linked === file);
+  if (repeat) {
+    const entry = Q.blockLibrary.samples().find(b => b.slug === repeat.slug);
+    Q.store.importProjectFile(Q.blockLibrary.toFile(entry));
   } else Q.store.importProjectFile(read(variant ? sampler : file));
   assert(!Object.values(Q.store.lastRepairs()).some(Boolean),'file needs repairs');
   if (variant) {
@@ -684,8 +691,7 @@ function guideFor({ before, width, pieces }, seam, mode) {
 
 // The sampler contains one Sawtooth Star. Both Star layouts contain nine.
 // Checking just the groups we receive would miss a fallback to loose triangles.
-function checkReferenceStars(file, scale, seam, mode, guide) {
-  const stars = file === sampler ? 1 : 9;
+function checkGeese(stars, scale, seam, mode, guide) {
   const batches = guide.sewing.groups.filter((g) => g.set === 'geese');
   assert.equal(batches.length, mode === 'cut' ? 0 : 1, 'flying geese group');
   if (mode !== 'cut') {
@@ -693,7 +699,10 @@ function checkReferenceStars(file, scale, seam, mode, guide) {
     assert.deepEqual([geese.sewings, geese.needed, geese.made], [stars, 4 * stars, 4 * stars], 'four geese per Star');
     assert.deepEqual(geese.trimTo, [6 * scale + 2 * seam, 3 * scale + 2 * seam], 'unfinished goose');
   }
-  if (file === sampler) return;
+}
+
+function checkReferenceStars(scale, seam, mode, guide) {
+  checkGeese(9, scale, seam, mode, guide);
   // A Star spans two corner squares and the centre width, with two seams.
   // Joining three Stars consumes two more seams along the top.
   const squares = guide.fabrics.flatMap((f) => f.rows).filter((r) => r.recipe.kind === 'rect' && !r.recipe.sewn);
@@ -707,21 +716,50 @@ function checkReferenceStars(file, scale, seam, mode, guide) {
   near(3 * unfinished - 4 * seam, s.quilt.width + 2 * seam, 'sewn Star row from raw squares');
 }
 
-// The shipped Star is loose patchwork. Its nine linked copies should add a
-// three-row assembly plan without changing any fabric's cuts or purchases.
-const starCases = new Map();
-function compareStars(file, scale, seam, mode, guide) {
-  const key = [scale, seam, mode].join('/');
+// Four half-square triangle units per Pinwheel. Two at a time uses one
+// starting square of each fabric per pair, just as cutting diagonally does.
+function checkReferencePinwheels(scale, seam, mode, guide) {
+  const { groups } = guide.sewing;
+  assert.equal(groups.length, mode === 'cut' ? 0 : 1, 'Pinwheel sewing groups');
+  if (mode !== 'cut') {
+    const [g] = groups;
+    assert.deepEqual([g.set, g.way, g.sewings, g.needed, g.made], ['triangleSquares', 'twoAtATime', 32, 64, 64]);
+  }
+  assert.equal(guide.fabrics.length, 2);
+  for (const { rows } of guide.fabrics) {
+    assert.equal(rows.length, 1);
+    const [{ recipe, cuts, pieceIds }] = rows;
+    assert.deepEqual([cuts, pieceIds.length], [32, 64], 'Pinwheel squares and triangles per fabric');
+    // The rounded starting square includes extra fabric for the diagonal.
+    // Use its exact size before rounding, or the pressed unit's trim target.
+    const unit = mode === 'cut' ? recipe.exactW - Math.SQRT2 * seam : recipe.sewn.trimTo[0];
+    const block = 2 * unit - 2 * seam;
+    near(block, 10 * scale + 2 * seam, 'unfinished Pinwheel');
+    near(4 * block - 6 * seam, s.quilt.width + 2 * seam, 'sewn Pinwheel row');
+  }
+}
+
+// Linking the sample blocks adds assembly rows without changing any
+// fabric's cuts or purchases. Both runs visit the loose sample first.
+const looseCases = new Map();
+function checkReference(file, scale, seam, mode, guide) {
+  if (file === sampler) return checkGeese(1, scale, seam, mode, guide);
+  const repeat = repeats.find(r => file === looseFile(r) || file === r.linked);
+  const { slug, side, patches } = repeat;
+  repeat.check(scale, seam, mode, guide);
+  const key = [slug, scale, seam, mode].join('/');
   const usage = guide.fabrics.map(f => ({
     fabric: f.fabricId, inches: f.amount.usedInches, purchase: f.buy.toBuy,
     rows: f.rows.map(r => [r.recipe.key, r.pieceIds.length, r.cuts, r.strips]),
   }));
-  assert.equal(s.pieces.length, 9 * 17, 'nine 17-patch stars');
-  if (file === star) starCases.set(key, usage);
-  else {
-    assert.deepEqual(usage, starCases.get(key), 'linked and loose Sawtooth Star');
-    const [grid] = s.layout.centre.grids;
-    assert.deepEqual([grid.across, grid.down], [3, 3], 'linked star layout');
+  assert.equal(s.pieces.length, side * side * patches, slug + ' patch count');
+  if (file === repeat.linked) {
+    assert.deepEqual(usage, looseCases.get(key), 'linked and loose ' + slug);
+    assert(s.pieces.every(p => p.block), 'linked ' + slug);
+    assert.deepEqual(s.layout.centre.grids.map(g => [g.across, g.down]), [[side, side]], slug + ' grid');
+  } else {
+    assert.equal(s.layout.centre.pieces.length, s.pieces.length, 'loose ' + slug);
+    looseCases.set(key, usage);
   }
 }
 
@@ -730,7 +768,7 @@ function fail(context,error) {
   const detail=context+' — '+message+' '+(error.stack?.split('\n')[1] || '').trim();
   failures.push(detail);
 }
-const scope = focus ? '48″ sampler, loose and linked Sawtooth Star' :
+const scope = focus ? '48″ sampler, loose and linked Sawtooth Star and Pinwheel' :
   samples.length + ' samples and ' + examples.length + ' examples, plus ' + variants.size + ' edited layouts';
 console.log(scope + '. ' + perDesign + ' combinations each, at 40″ usable width with 10% waste.');
 output.push('design,scale,seam_inches,triangle_mode,width,height,patches,cut_rows,top_yd,binding_yd,backing_40_yd,backing_106_yd,notices');
@@ -746,8 +784,7 @@ for (const file of designs) {
         const guide=guideFor(design,seam,mode);
         checkGuide(guide,items,seam,mode);
         checkAssembly(items,seam,guide);
-        if (roundTrips.includes(file)) checkReferenceStars(file, scale, seam, mode, guide);
-        if (file === star || file === linkedStar) compareStars(file, scale, seam, mode, guide);
+        if (roundTrips.includes(file)) checkReference(file, scale, seam, mode, guide);
         checkFinishing(guide,items,seam);
         const {backing,binding}=guide.finishing;
         const top=sum(guide.fabrics,f=>f.amount.value);

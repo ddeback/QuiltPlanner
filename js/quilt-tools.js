@@ -689,7 +689,9 @@
   function onTyping() {
     ui.typed = true;
     clearTimeout(ui.timer);
-    ui.timer = setTimeout(refreshLine, LINE_DELAY);
+    ui.timer = setTimeout(() => {
+      if (part(ui.tool, 'dialog').open) refreshLine();
+    }, LINE_DELAY);
   }
 
   // Applies a change the open dialog made, saying what it did by DONE[done]: the dialog closes and the app follows the
@@ -708,20 +710,19 @@
   }
 
   function apply() {
-    if (!refreshLine().canApply) return;
+    if (!part(ui.tool, 'dialog').open || !refreshLine().canApply) return;
     applyFromDialog(ui.tool, TOOLS[ui.tool].change(Q.store.state));
   }
 
   // Remove this border and Remove sashing apply at once, in one undo step (design §9.3).
   const removeNode = () => applyFromDialog(TOOLS[ui.tool].removed, TOOLS[ui.tool].remove(Q.store.state));
 
-  // Unlink… asks first, in the words of its change's line ("9 linked blocks and the sashing become plain pieces.
-  // Unlink?", "Borders 1 to 3 become plain pieces. Unlink?"), then applies in one undo step. The question is modal over the dialog, so the quilt cannot change while
-  // it is asked.
+  // Unlink applies in one undo step only while the original tool is open.
   async function unlinkNode() {
     const change = TOOLS[ui.tool].unlink(Q.store.state);
     if (change.unchanged) return;
-    if (await Q.ui.confirm(`${change.line} Unlink?`, 'Unlink')) applyFromDialog('unlink', change);
+    const dialog = part(ui.tool, 'dialog');
+    if (await Q.ui.confirm(`${change.line} Unlink?`, 'Unlink') && dialog.open) applyFromDialog('unlink', change);
   }
 
   // The focus goes to the first field shown that can be answered, its typed text selected: Add sashing on a grid hides

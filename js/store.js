@@ -99,6 +99,13 @@
     listeners.add(fn);
     return () => listeners.delete(fn);
   }
+  // Previews capture the design and its libraries. Saving, selection and
+  // cutting preferences leave those inputs intact, replacing a project does not.
+  function onDesignChange(fn) {
+    return subscribe((reason) => {
+      if (!['save-status', 'selection', 'cutting', 'cut-progress'].includes(reason)) fn(reason);
+    });
+  }
   function emit(reason) {
     for (const fn of listeners) fn(reason);
   }
@@ -841,6 +848,7 @@
     uid,
     RASTER_IMAGE_MIMES,
     subscribe,
+    onDesignChange,
     emit,
     putTree,
     putPrepared,

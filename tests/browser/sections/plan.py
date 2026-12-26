@@ -1,12 +1,105 @@
 """Exercise the preview and commit boundary with the saved 48-inch sampler."""
+import json
 from pathlib import Path
+
+from page_state import FINISH_READ, HOLD_READ, NAME_IS
 from sections.block_library import FILE, LAYOUT, open_library
 
 NAME = "plan"
-SAMPLER = (Path(__file__).resolve().parents[3] / "examples/Mixed-sampler-48.quilt").read_text(encoding="utf-8")
+REPO = Path(__file__).resolve().parents[3]
+SAMPLER = (REPO / "examples/Mixed-sampler-48.quilt").read_text(encoding="utf-8")
+PINWHEEL = REPO / "samples/pinwheel.quilt"
 
 
-def run(run):
+def delayed_open(run):
+    page = run.open_app()
+    run.js("s => Q.store.importProjectFile(s)", SAMPLER)
+    run.js(HOLD_READ, "text")
+    page.set_input_files("#open-input", PINWHEEL)
+    run.click("#q-target")
+    page.fill("#target-height", "52")
+    run.check("plan: the sampler has an applicable 48 × 52 preview during the read",
+              "48″ × 52″" in page.inner_text("#plan-status") and page.is_enabled("#plan-apply"))
+    run.js(FINISH_READ, False)
+    run.wait_until(NAME_IS, arg="Pinwheel")
+    run.check("plan: opening Pinwheel dismisses the sampler preview", not page.is_visible("#plan-apply"))
+    # Try the old button even if it is hidden, then flush the autosave before reopening.
+    page.eval_on_selector("#plan-apply", "button => button.click()")
+    expected = json.loads(PINWHEEL.read_text(encoding="utf-8"))
+    run.check("plan: the old Apply cannot change Pinwheel", json.loads(run.js(FILE)) == expected)
+    saved = run.save_and_reopen()
+    page = run.page
+    state = run.state()
+    run.check("plan: Pinwheel reopens with all 128 pieces, fabrics and dimensions intact",
+              saved["ok"] and state["pieces"] == 128 and state["quilt"] == [40, 40]
+              and json.loads(run.js(FILE)) == expected, state=state)
+
+    # A confirmation above the border dialog can also outlive the project.
+    run.js("s => Q.store.importProjectFile(s)", SAMPLER)
+    run.js("() => Q.quiltTools.open('changeBorder', {node: 'border:0'})")
+    run.click("#border-unlink")
+    page.locator("dialog[open] [value=yes]").wait_for()
+    run.js("s => Q.store.importProjectFile(s)", PINWHEEL.read_text(encoding="utf-8"))
+    run.check("plan: opening a quilt cancels the old border tool and Unlink question",
+              not page.locator("dialog[open]").count() and json.loads(run.js(FILE)) == expected)
+
+
+# Hold the real library writes until the next draft opens. Wait for all submitted
+# writes so a repeated Save cannot hide behind the first completion.
+HOLD_BLOCK_SAVE = """() => {
+  const add = Q.savedBlocks.add, writes = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  Q.savedBlocks.add = (...args) => {
+    const write = gate.then(fail => {
+      if (fail) throw new Error('First write failed');
+      return add(...args);
+    });
+    writes.push(write);
+    return write;
+  };
+  window.finishBlockSave = async fail => {
+    Q.savedBlocks.add = add;
+    release(fail);
+    return (await Promise.allSettled(writes)).map(write => write.status);
+  };
+}"""
+
+
+def delayed_draft_saves(run):
+    page = run.open_app()
+    open_library(run)
+    for fail, outcome in [(True, "rejected"), (False, "fulfilled")]:
+        run.click("#bl-draft")
+        page.fill("#draft-name", "First")
+        run.js(HOLD_BLOCK_SAVE)
+        run.click("#draft-apply")
+        # An input event used to render the preview again and re-enable Save.
+        page.focus("#draft-name")
+        page.keyboard.type("!")
+        disabled = page.is_disabled("#draft-apply")
+        page.eval_on_selector("#draft-apply", "button => button.click()")
+        page.keyboard.press("Escape")
+        run.click("#bl-draft")
+        page.fill("#draft-name", "Second")
+        status = page.inner_text("#draft-status")
+        writes = run.js("fail => window.finishBlockSave(fail)", fail)
+        run.check(f"plan: only one save of First is submitted ({outcome})",
+                  disabled and writes == [outcome], writes=writes)
+        visible = page.is_visible("#draft-dialog")
+        run.check(f"plan: a late {outcome} save leaves Second open with its own status",
+                  visible and page.input_value("#draft-name") == "Second"
+                  and page.inner_text("#draft-status") == status and page.is_enabled("#draft-apply"))
+        if visible:
+            page.fill("#draft-name", "Second edited")
+            run.check(f"plan: Second remains editable after the first save is {outcome}",
+                      page.input_value("#draft-name") == "Second edited" and page.is_enabled("#draft-apply"))
+            page.keyboard.press("Escape")
+    run.check("plan: the library contains only the completed First draft",
+              run.js("async () => (await Q.savedBlocks.list()).map(row => row.name)") == ["First"])
+
+
+def plan_tools(run):
     page = run.open_app()
     run.js("s => Q.store.importProjectFile(s)", SAMPLER)
     page.locator("#q-arrange").wait_for(state="attached")
@@ -161,3 +254,7 @@ def run(run):
               }"""))
     run.click("#btn-undo")
     run.check("plan: one undo returns to the plain border", run.js(FILE) == original)
+
+
+def run(run):
+    run.isolated_groups(plan_tools, delayed_open, delayed_draft_saves)

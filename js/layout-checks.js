@@ -206,16 +206,17 @@
   // A damaged repeat must never silently turn into four plain strips. Check
   // dimensions and the cumulative slot budget before generating any patches.
   function checkPatterns({ centre, borders }) {
-    let { width, height } = centre, count = 0;
-    for (const border of borders) {
+    const sizes = Q.laying.borderSizes({ centre, borders });
+    let count = 0;
+    for (const [i, border] of borders.entries()) {
       if (border.pattern) {
+        const { width, height } = sizes[i];
         const plan = Q.borderPattern.describe(width, height, border.width, border.pattern);
         if (!plan.ok || border.mitred || border.diagonalJoin || border.endWidth)
           return 'A pieced border does not fit this quilt. Check the saved border and centre dimensions.';
         count += plan.count;
         if (count > Q.layout.MAX_LAID_PIECES) return TOO_MANY;
       }
-      ({ width, height } = Q.layout.quiltSize({ centre: { width, height }, borders: [border] }));
     }
     return null;
   }

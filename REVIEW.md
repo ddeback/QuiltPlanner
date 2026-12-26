@@ -1,5 +1,40 @@
 # QuiltPlanner multi-axis review
 
+## Development review follow-up
+
+All six recommendations from the review of [`b36e2c6`](https://github.com/ddeback/QuiltPlanner/commit/b36e2c6d92b9917df68c9054b72b677b64a0a7b9) have been implemented. The six defects and two maintenance limitations are listed below. Earlier reviews retain their original test counts.
+
+| Order | Status | Change and regression evidence |
+| --- | --- | --- |
+| 1. Protect the active quilt | **Fixed** | [Open](js/app.js) dismisses stale tools and confirmations. [Layout previews](js/layout-dialog.js) and paste use the same design-change notification. The [delayed file test](tests/browser/sections/plan.py) opens Pinwheel during a 48″ × 52″ sampler preview, tries the old Apply button and checks the complete file after autosave and reload. All 128 Pinwheel pieces survive. |
+| 1. Protect the active draft | **Fixed** | [Block studio](js/block-studio.js) locks editing during a save and checks which draft owns the completion. Cancel and Escape remain available. Delayed success, rejection and a second click cannot close or overwrite the next draft. |
+| 2. Keep cuts stable through unlink and paste | **Fixed** | [Patterned patches](js/layout.js) retain [exactCut](QUILT_FORMAT.md) when promoted into the library. [Cut planning](js/cut-plan.js) applies that precision per patch. [Regression cases](tests/border-assembly.test.js) compare cuts, trim targets and purchases after unlink, paste and reopen. |
+| 2. Resize whole border repeats | **Fixed** | [Shared layer dimensions](js/laying.js) and [proportional resizing](js/resize-design.js) keep intermediate lengths at full precision. All 120 combinations of width and border style passed. [Nested cases](tests/pieced-borders.test.js) cover a second resize, recoloring, turning, adding layers, unlinking an inner border and rejecting real partial repeats. |
+| 3. Report triangle sizing drift | **Fixed** | [Edge checks](js/edge-fit.js) measure paired halves and quarter-square units left in the cutting list, including same-fabric pairs. The [Pinwheel tests](tests/resize-design.test.js) check preview, guide and assembly. At 80⅛″ with ¼″ seams, all three methods flag an 80½″ unfinished row against the 80⅝″ target. |
+| 3. Honor individual border colors | **Fixed** | [Border assembly](js/border-assembly.js) checks the fabrics actually assigned to each role. With 25 Navy and 23 Cream checkerboard squares the quilter follows each edge's diagram. Regular repeats keep their simple instructions. |
+| 4. Retain frame construction | **Complete** | [Assembly](js/assembly-plan.js) recognizes each validated frame by block definition. The [reuse test](tests/section-assembly.test.js) saves a framed Pinwheel, reopens it, repeats it four times and checks the frame at every seam. At ¼″ the core measures 22½″ unfinished, the sides 1½″ × 22½″ and the ends 24½″ × 1½″. Damaged frames lose those instructions. |
+| 5. Remove sample-specific lookups | **Complete** | [Block metadata](samples/index.json) and [sampler roles](samples/sampler.json) supply repeat geometry and fabrics. The [generator](scripts/sync-samples.mjs) checks the library and reopens the 44″ and 48″ downloads before writing. [Tests](tests/sync-samples.test.mjs) rename Mustard to Maize and reject missing roles, invalid repeats and absent blocks. |
+| 6. Broaden production verification | **Complete** | [The verifier](tests/sample-production.test.mjs) compares preview, Apply and reopen for five reference layouts. Both loose and linked Star and Pinwheel versions must produce the same cuts and purchases. Linked Star gives three assembly rows, linked Pinwheel four, and the sashed sampler has three block rows plus two sashing rows. |
+
+### Production results
+
+The [three-quilt comparison](#checks-on-the-three-reference-quilts) shows the yardage for cut-first triangles. The [architecture guide](ARCHITECTURE.md#worked-designs-and-verification) compares all three triangle methods at ¼″ seams.
+
+- **180 of 180 reference cases passed.** Five layouts × three sizes × four seams × three triangle methods. The checks covered 26,676 patches, 1,728 cut rows, 432 purchases and 432 assembly rows. No reference case produced a guide warning.
+- **936 of 936 cases passed across 26 designs.** This includes the 180 above. The verifier checked 202,896 patches, 15,000 cut rows, 2,844 fabric purchases and 1,836 assembly rows. Each case also checks finishing supplies, including backing and binding.
+- **120 of 120 proportional resizes passed.** Starting from the 48″ sampler, each of five 4″ border styles was tested at every whole inch from 49″ to 72″. The old implementation refused 80 cases. The repeat fit tolerance is unchanged.
+- **420 additional comparisons** covered all five styles at 48.12″, 49″, 50″, 50½″, 53″, 61″ and 71″ across all four seams and three triangle methods. Unlinking and reopening preserved the cuts and purchases. Several widths still need trimming or a test block. Matching purchase totals alone cannot establish that a row will fit.
+
+For the 48.12″ piano-key case, 20 keys each finish at 2.005″ to span 40.1″. At a ¼″ seam the cut is 2⅝″ wide with a 2.505″ trim target. Cream remains 1⅝ yd after unlink. At ⅜″ it stays at 2 yd. The previous implementation changed these purchases to 1¾ yd and 1⅞ yd respectively.
+
+### Verification and limits
+
+- **Browser tests.** All 1,933 module checks passed. During integration, 758 desktop and 364 phone workflow checks passed with no console messages or timed-out waits. After adding coverage for a pending Unlink confirmation, the desktop planning section passed all 44 checks.
+- **Files and dependencies.** All 27 sample generation and 23 conversion checks passed. Twenty project files passed independent schema validation, including a detached border saved to My blocks. The 71 application modules have no dependency cycles or forward references. The offline cache includes 78 files.
+- **Installation.** Chromium reported no manifest or installability errors for the local development build. The block library reopened offline after the first online visit.
+
+These checks ran locally. A physical test block and a printed calibration square remain appropriate before cutting fabric. Older readers may drop the optional precision field on detached pieces. A file that depends on rounding an intermediate dimension to hide an incomplete repeat can fail the fit check. Keep a backup of the original project.
+
 ## Architecture review
 
 See the [development architecture and design guide](ARCHITECTURE.md) for the current data flow, module boundaries, production calculations, example yardage and maintenance commands.
@@ -16,7 +51,7 @@ All three items identified after [`f2b6e95`](https://github.com/ddeback/QuiltPla
 
 ### Verification after the three changes
 
-- **Reference quilts.** All 108 cases passed for the 48″, 60″ and 72″ sampler and the loose and linked 36″, 45″ and 54″ Sawtooth Star. Four seam allowances and three triangle methods covered 17,460 patches, 1,584 cut rows, 288 fabric purchases and 288 assembly rows. Each case compared preview, Apply and reopening. See [the cut-first table](#checks-on-the-two-reference-quilts) and [all three methods at ¼″](ARCHITECTURE.md#worked-designs-and-verification).
+- **Reference quilts.** All 108 cases passed for the 48″, 60″ and 72″ sampler and the loose and linked 36″, 45″ and 54″ Sawtooth Star. Four seam allowances and three triangle methods covered 17,460 patches, 1,584 cut rows, 288 fabric purchases and 288 assembly rows. Each case compared preview, Apply and reopening. See [the cut-first table](#checks-on-the-three-reference-quilts) and [all three methods at ¼″](ARCHITECTURE.md#worked-designs-and-verification).
 - **Assembly checks.** [The verifier](tests/sample-production.test.mjs) counts four flying geese per Star in both sew-first modes. It reconstructs a Star row from the actual corner and centre cuts, subtracting both allowances at each join. Loose and linked layouts agree on cuts and purchases. Only linked Stars have a three-row assembly plan.
 - **Extra sizes.** A local comparison matched loose and linked Star cuts and purchases in 48 pairs at 36.03″, 36½″, 42¼″ and 48⅛″. At 36.03″, rounding can make the sewn width 0.03″ shorter. [Edge checks](js/edge-fit.js) now flag smaller rectangles even when triangles interrupt the edge. All 24 affected outputs warned. [Guide tests](tests/cutting-guide.test.js) check the warning on screen and paper. The calculation still uses the existing 0.005″ ruler tolerance.
 - **Regression checks.** The full matrix passed all 900 cases. All 1,911 browser module checks passed. The 71 application modules have no dependency cycles or forward references. The offline manifest covers all 78 assets.
@@ -56,7 +91,7 @@ The follow-up review found six issues. All six have regression coverage in this 
 
 ### Verification and limits
 
-- The [production matrix](tests/sample-production.test.mjs) passed all 900 cases. It covered 25 designs at three sizes, four seam allowances and three triangle methods. It checked 198,288 patches, 14,928 cut rows, 2,772 fabric purchases, 1,692 assembly rows and 108 save/reopen cases. The [reference quilt table](#checks-on-the-two-reference-quilts) below gives the cut-first amounts.
+- The [production matrix](tests/sample-production.test.mjs) passed all 900 cases. It covered 25 designs at three sizes, four seam allowances and three triangle methods. It checked 198,288 patches, 14,928 cut rows, 2,772 fabric purchases, 1,692 assembly rows and 108 save/reopen cases. The [reference quilt table](#checks-on-the-three-reference-quilts) below gives the cut-first amounts.
 - The [36½″ Sawtooth Star test](tests/cutting-guide.test.js) checks trim targets on screen and on paper. A separate local comparison matched the loose and linked stars after saving and reopening at 36½″, 42¼″ and 48⅛″ across all 12 seam and triangle-method combinations per size. Cut counts, dimensions, written rows and fabric amounts agreed. All three linked block rows remained in the assembly plan.
 - A local 48″ sampler check opened the three editable block designs unchanged, then tried all 34 individual cell recolors. Each edit preserved IDs and drawing order. All 179 patches and seven library designs survived reopening.
 - Chromium kept the picture and caption on one page for both orientations, Letter and A4, using both browser Print and the app button.
@@ -105,9 +140,9 @@ All four recommendations were implemented in the order below. The [refactoring c
 
 The [production verifier](tests/sample-production.test.mjs) passed **900 of 900 cases** on `525b7fc`. It checked 13 samples, four examples and eight additional layouts at 100%, 125% and 150% with four seam allowances and three triangle methods.
 
-### Checks on the two reference quilts
+### Checks on the three reference quilts
 
-The latest 108-case verification reproduced this table. Figures are top fabrics in yards, using cut-first triangles, 40″ usable width and 10% waste. Each fabric is rounded separately. Binding and backing are separate purchases. The full check uses all three triangle methods.
+The latest 180-case verification produced this table. Figures are top fabrics in yards, using cut-first triangles, 40″ usable width and 10% waste. Each fabric is rounded separately. Binding and backing are separate purchases. The full check uses all three triangle methods.
 
 | Quilt | Finished size | ⅛″ seam | ¼″ seam | ⅜″ seam | ½″ seam |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -117,6 +152,9 @@ The latest 108-case verification reproduced this table. Figures are top fabrics 
 | Sawtooth Star | 36″ | 1⅜ | 1¾ | 2 | 2⅜ |
 | Sawtooth Star | 45″ | 2 | 2⅜ | 2⅞ | 3 |
 | Sawtooth Star | 54″ | 2⅞ | 3⅜ | 3⅞ | 4⅛ |
+| Pinwheel | 40″ | 1¾ | 2¼ | 2½ | 3 |
+| Pinwheel | 50″ | 3 | 3¼ | 3½ | 3½ |
+| Pinwheel | 60″ | 3½ | 4¼ | 4½ | 4¾ |
 
 The original Star is a collection of 153 loose patches. A second case groups the design into nine linked blocks. The verifier compares their patches, cuts and purchases, then checks the assembly rows on the linked design. Run `node tests/sample-production.test.mjs --focus` to repeat the 108 cases.
 

@@ -62,6 +62,8 @@ A project holds shape and fabric libraries plus a construction tree made of `blo
 
 A tool builds a proposed change. `Q.editCore.prepare` validates the proposal and constructs the new view. The dialog can display a refusal or preview that view. On Apply, `Q.quiltEdits.applyChange` checks the lock, prepares against the current project, and commits a changed project as one history step. A refused or unchanged proposal leaves history alone. Selection and focus belong to the UI.
 
+The [sample catalogue](samples/index.json) supplies finished repeat widths, any on-point extraction and the default feature design. A continuous field can omit a rectangular repeat by specifying `block: null`. The [sampler recipe](samples/sampler.json) selects nine library placements and a source fabric ID for each frame role. The generator builds the library and reopens both sampler downloads before it replaces the offline bundle.
+
 ## From a patch to a production packet
 
 ### Cutting and sewing
@@ -70,7 +72,7 @@ A tool builds a proposed change. `Q.editCore.prepare` validates the proposal and
 
 **Finished size** is the dimension after assembly. **Unfinished size** includes the two outer seam allowances. **Starting cut** may be larger to allow rounding or trimming. A 12″ finished block with a ¼″ seam should measure 12½″ before joining. With a ⅜″ seam it should measure 12¾″. Inside that block every join consumes two seam allowances.
 
-The [measurement rules](js/cut-measures.js) allow measurements within 0.005″ of a ruler eighth to snap to that mark where applicable. A rounded rectangle requiring an exact trim carries a target in its recipe. [Edge fit](js/edge-fit.js) checks the accumulated length of adjoining runs. Only a verified uniform repeat can supply an alternative complete size from untrimmed cuts. An unresolved mismatch needs a visible warning. Preserve the distinction between the design target and the measured edge in the inspector, guide and assembly plan.
+The [measurement rules](js/cut-measures.js) allow measurements within 0.005″ of a ruler eighth to snap to that mark where applicable. A rounded rectangle requiring an exact trim carries a target in its recipe. Pieced-border patches carry `exactCut` through unlinking, copying, saving and reuse in a block. The same library shape can still be rounded normally elsewhere. [Border sizes](js/laying.js) retain full intermediate dimensions for quilts with pieced layers so proportional scaling preserves whole repeats. [Edge fit](js/edge-fit.js) checks the accumulated length of adjoining runs. Only a verified uniform repeat can supply an alternative complete size from untrimmed cuts. An unresolved mismatch needs a visible warning. Preserve the distinction between the design target and the measured edge in the inspector, guide and assembly plan.
 
 For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares after snapping. A cut-first plan may have triangles interrupting every outer edge. In that case the app warns about the smaller patches without predicting a complete sewn size. Make a test block before cutting the rest.
 
@@ -84,6 +86,8 @@ For a top fabric bought by the yard, add the greater of 2″ or the configured w
 
 [Cut allocation](js/cut-allocation.js) connects each combined row to the physical patches that consume it. [Assembly](js/assembly-plan.js) uses these references, actual joins, cell orientation, sashing and border order. Complete linked layouts can supply rows or sections. Loose patchwork can have valid cuts and purchases without a linked sewing sequence. The app should explain any layout it cannot resolve.
 
+A pair of compatible half-square triangles or a complete hourglass can form a measurable edge even when the fabrics preclude a sew-first batch. The guide measures these units after joining. A framed design retains its verified strip sequence when saved and reused as an ordinary linked block. Border directions follow each edge's diagram if fabric edits break the original repeat.
+
 [Print area](js/print-area.js) manages a single print surface and page style. Browser Print and explicit print controls share that surface. [Picture export](js/export.js) captures project state before images finish decoding. [Templates](js/cutting-templates.js) include a calibration square. Check the printed square at actual size before cutting templates. On phones the guide keeps navigation available while settings can collapse.
 
 ## Events, saving and recovery
@@ -93,8 +97,10 @@ For a top fabric bought by the yard, add the greater of 2″ or the configured w
 | Check, clear or restore cutting rows | `cut-progress` | Persist progress and update the open guide. Keep the inspector controls, fabric tiles and canvas in place. |
 | Change seam, copies, binding, sewing method or stock | `cutting` | Recalculate affected figures and guide settings. A batch with both progress and stock still follows this path. |
 | Apply a quilt or shape edit | `quilt` or `shapes` | Publish the prepared layout, refresh affected views and record the change. |
-| Open or start a project | `load` | Replace the project, reset history and refit. Pending photos for a previous project no longer apply. |
+| Open or start a project | `load` | Replace the project, reset history and refit. Dismiss outstanding tools and confirmations. Ignore pending photos from the previous project. |
 | Autosave succeeds or fails and status changes | `save-status` | Update storage feedback independently of the design. |
+
+[Design change notifications](js/store.js) invalidate open previews whenever their layout or libraries change. Each block draft owns its save handler. A delayed success or failure can only affect the draft that initiated the save.
 
 Cutting progress lives in `quilt.cutDone`. Each opaque key identifies a physical cut and the value records the count. A trim target or a straight binding strip's usable length can change the key. If an older mark lacks required measurements, recheck the cut. Undoing a design edit can bring an earlier matching mark back. The guide provides its own undo for clearing marks.
 
@@ -108,6 +114,8 @@ The browser reads Format 2. For Format 1, copy [the standalone converter](script
 
 **[Sawtooth Star](samples/sawtooth-star.quilt).** The sample has 153 loose patches. The verifier also places the block nine times in a 3 × 3 linked grid. Both versions need the same cuts and purchases. The linked version adds three assembly rows. At 36″ with ¼″ seams the two corner squares measure 3½″ each before joining and the centre measures 6½″. Subtract four seam allowances to get a 12½″ unfinished block. Joining three gives a 36½″ unfinished row. In sew-first modes, nine batches supply 36 flying geese.
 
+**[Pinwheel](samples/pinwheel.quilt).** The 40″ sample contains 128 triangles. Its 4 × 4 linked counterpart makes 64 half-square triangle units. At ¼″ seams each 5″ finished unit measures 5½″ before joining. Two units make a 10½″ unfinished block. Four blocks make a 40½″ unfinished row. The same calculation uses the selected seam at every size.
+
 The table gives **yards for top fabrics** at ¼″ seams, 40″ usable width, 10% waste and one quilt. Each fabric is rounded separately. Binding and backing are separate. Changing the sewing method can change a purchase even when the finished drawing stays the same.
 
 | Design | Finished width | Cut first | Sew first | Sew and trim |
@@ -118,11 +126,14 @@ The table gives **yards for top fabrics** at ¼″ seams, 40″ usable width, 10
 | Sawtooth Star | 36″ | 1¾ | 1¾ | 1⅞ |
 | Sawtooth Star | 45″ | 2⅜ | 2⅜ | 2½ |
 | Sawtooth Star | 54″ | 3⅜ | 3⅜ | 3⅜ |
+| Pinwheel | 40″ | 2¼ | 2¼ | 2¼ |
+| Pinwheel | 50″ | 3¼ | 3¼ | 3¼ |
+| Pinwheel | 60″ | 4¼ | 4¼ | 4¼ |
 
-See the [four-seam comparison](REVIEW.md#checks-on-the-two-reference-quilts) for cut-first figures at ⅛″, ¼″, ⅜″ and ½″. Generate all 108 combinations locally with the command below. Each case compares the prepared, applied and reopened project and independently checks cuts, assembly where linked, and fabric purchases.
+See the [four-seam comparison](REVIEW.md#checks-on-the-three-reference-quilts) for cut-first figures at ⅛″, ¼″, ⅜″ and ½″. Generate all 180 combinations locally with the command below. Each case compares the prepared, applied and reopened project and independently checks cuts, assembly where linked, and fabric purchases.
 
 ```sh
-node tests/sample-production.test.mjs --focus --csv /tmp/sampler-and-star.csv
+node tests/sample-production.test.mjs --focus --csv /tmp/reference-quilts.csv
 ```
 
 ## Maintaining the application

@@ -27,7 +27,7 @@
       <p id="feature-details" class="hint"></p>`;
     const { set, view, dialog } = Q.layoutDialog.open('Add a feature block', controls, 'Replace blocks');
     const compare = Q.layoutDialog.compare(state), pick = $('design');
-    pick.value = String(designs.findIndex((b) => b.slug === 'pinwheel'));
+    pick.value = String(Math.max(0, designs.findIndex((b) => b.featureDefault)));
     const number = (name) => Number($(name).value);
     function show() {
       const inset = $('inset').value.trim();

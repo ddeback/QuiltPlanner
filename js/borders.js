@@ -61,12 +61,19 @@
 
   // Plain and pieced borders share the same size limits, snap steps and
   // clearance checks. Do these before generating any patches or ids.
-  function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, mitred = false, diagonalJoin = false }) {
+  function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, mitred = false, diagonalJoin = false }, replacing) {
     const limit = bordersRefusal(state.layout.borders);
     if (limit) return limit;
-    if (!isWidth(typed)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
-    if (!isWidth(end)) return { ok: false, message: END_WIDTH_REFUSAL };
-    const old = state.quilt, width = storedWidth(typed), endWidth = storedWidth(end);
+    // Keep a scaled repeat's full width when reusing it. Only changing the
+    // existing pattern in place can retain a width outside the input range.
+    const existing = replacing || state.layout.borders.at(-1);
+    const keep = existing && typed === existing.width && end === typed &&
+      (existing.pattern || state.layout.borders.some(border => border.pattern));
+    if (!(keep && replacing)) {
+      if (!isWidth(typed)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
+      if (!isWidth(end)) return { ok: false, message: END_WIDTH_REFUSAL };
+    }
+    const old = state.quilt, width = keep ? typed : storedWidth(typed), endWidth = keep ? end : storedWidth(end);
     if (mitred === true && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
     const newW = Q.geo.round(old.width + 2 * width), newH = Q.geo.round(old.height + 2 * endWidth);
     const refusal = tooBig(newW, newH) || outsideRefusal(Q.quiltChecks.readable(state), old);
@@ -503,7 +510,7 @@
       const { origin, ...piece } = strip, { x, y } = poseOf.get(slotOf(origin.node, origin.slot));
       return { ...piece, x, y, shapeId: shapeIdOf(strip), fill: piece.fill || {} };
     });
-    const size = Q.layout.quiltSize({ centre, borders: inner });
+    const size = Q.laying.borderSizes(state.layout)[index + 1];
     const grown = {
       ...centre, width: size.width, height: size.height,
       pieces: centre.pieces.map((piece) => ({ ...piece, x: Q.layout.toQuilt(inner, piece.x), y: Q.layout.toQuilt(inner, piece.y, 'y') })).concat(freed),

@@ -5,7 +5,7 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 | Group | What it checks |
 | --- | --- |
 | `static` | JavaScript syntax, dependency order, the test inventory, saved examples, project conversion, offline cache and release stamp |
-| `production` | Every sample and example quilt, plus seven edited layouts and a linked Sawtooth Star, at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
+| `production` | Every sample and example quilt, seven sampler edits, linked Sawtooth Star and linked Pinwheel at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
 | `modules` | Functional tests in Chromium over local HTTP. Install `playwright-core` and set `CHROME_PATH` if necessary. |
 | `ui` | Full application workflows at desktop and phone widths. Install Python Playwright and its Chromium browser. Set `PYTHON` to the interpreter in your environment. |
 | `all` | All four groups |
@@ -18,7 +18,9 @@ Run `node scripts/sync-modules.mjs --check` to detect missing files or stale gen
 
 ## Check the sample picker and legacy files
 
-Edit the ordered cards in `samples/index.json` and the matching `.quilt` files in `samples/`. Run `node scripts/sync-samples.mjs` to regenerate `js/sample-quilt-files.js`. The command reads source quilts without changing them. Run `node scripts/sync-samples.mjs --check` for the same read-only comparison Pages uses. Run `node tests/sync-samples.test.mjs` to exercise failures on temporary copies, including missing, reordered and changed samples.
+Edit the ordered cards and block repeats in `samples/index.json` and the matching `.quilt` files in `samples/`. Set `block` to `null` for a design without a rectangular repeat. The rows in `samples/sampler.json` define the sampler layout. Its fabric roles specify the source quilt and fabrics for sashing, cornerstones and the border.
+
+Run `node scripts/sync-samples.mjs` to regenerate `js/sample-quilt-files.js`. It builds every library block and reopens both framed sampler downloads (44″ and 48″) before writing the bundle. The source quilts stay unchanged. Run `node scripts/sync-samples.mjs --check` for the same read-only comparison Pages uses. Run `node tests/sync-samples.test.mjs` to exercise failures on temporary copies, including missing, reordered and changed samples.
 
 The standalone Format 1 converter has no application dependency. When a shared cutting setting, binding choice, stock unit or progress rule changes, run `node tests/upgrade-v1-quilt.test.mjs`. The suite compares the converter with the current Format 2 reader and runs a copy of the converter outside the checkout.
 
@@ -26,10 +28,12 @@ The standalone Format 1 converter has no application dependency. When a shared c
 
 ```sh
 node tests/sample-production.test.mjs --csv /tmp/quilt-guides.csv
-node tests/sample-production.test.mjs --focus --csv /tmp/sampler-and-star.csv
+node tests/sample-production.test.mjs --focus --csv /tmp/reference-quilts.csv
 ```
 
-The focused check covers the 48″, 60″ and 72″ sampler and the 36″, 45″ and 54″ Sawtooth Star. It repeats the Star with nine linked blocks so the assembly rows can be checked alongside the original loose pieces. Each of the 108 cases compares the preview with the applied and reopened project. The check counts the expected flying geese in sew-first modes and reconstructs the unfinished Star width from the cut or trim measurements.
+The full run checks 936 cases across 26 designs. Use `--focus` for the 180 cases that compare the preview with the applied and reopened project. These cover the 48″, 60″ and 72″ sampler, the 36″, 45″ and 54″ Sawtooth Star and the 40″, 50″ and 60″ Pinwheel.
+
+The Star and Pinwheel each run as loose patches and as linked library blocks. The cuts and purchases must agree, with three assembly rows for the linked Star and four for the linked Pinwheel. The check reconstructs unfinished block and row widths from the exact cut or trim measurements. It also checks four flying geese per Star in sew-first modes and 32 starting squares per fabric for the Pinwheel’s 64 half-square triangle units.
 
 The test starts with placed patch outlines. It checks that every edge meets its neighbors or the perimeter exactly once, including T joints and borders. It checks cut dimensions, strip ends and joins, starting squares and yield, separate purchase rounding for each fabric, backing options, binding, and batting. For linked blocks it compares the assembly plan with the positions of blocks, sashing, cornerstones and borders. Loose sample quilts use the patch checks and have no linked assembly rows. A correct result is a mathematical check. Make a test block before cutting a whole quilt.
 

@@ -174,7 +174,7 @@
   const isQuotedNumber = (value) => typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value));
   const unquoted = (value) => (isQuotedNumber(value) ? Number(value) : value);
 
-  const PIECE_FIELDS = Object.freeze(['id', 'shapeId', 'fabricId', 'x', 'y', 'rotation', 'scale', 'flipX', 'flipY', 'fill']);
+  const PIECE_FIELDS = Object.freeze(['id', 'shapeId', 'fabricId', 'x', 'y', 'rotation', 'scale', 'flipX', 'flipY', 'fill', 'exactCut']);
   const DEFINITION_FIELDS = Object.freeze(['id', 'name', 'width', 'height', 'parts']);
 
   const FILL_FIELDS = ['zoom', 'rotation', 'offsetX', 'offsetY'];
@@ -209,6 +209,7 @@
   const isStoredPiece = (piece) =>
     hasOwn(piece, 'shapeId') &&
     hasOwn(piece, 'fabricId') &&
+    (!hasOwn(piece, 'exactCut') || piece.exactCut === true) &&
     (!hasOwn(piece, 'fill') || isPlainObject(piece.fill)) &&
     Object.keys(piece).every((key) => PIECE_FIELDS.includes(key));
 
@@ -217,6 +218,7 @@
     const stored = knownFieldsOf(piece, PIECE_FIELDS);
     for (const key of ['shapeId', 'fabricId']) if (!hasOwn(stored, key)) stored[key] = null;
     if (!isPlainObject(stored.fill)) delete stored.fill;
+    if (stored.exactCut !== true) delete stored.exactCut;
     return stored;
   }
 

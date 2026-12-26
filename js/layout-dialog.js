@@ -34,6 +34,10 @@
   let afterChange;
   function init(options) {
     afterChange = options.afterChange;
+    const dialog = $('layout-dialog');
+    Q.store.onDesignChange(() => {
+      if (dialog.open) dialog.close();
+    });
   }
 
   // Inspector tools return to the quilt. The block library supplies its own
@@ -52,8 +56,8 @@
       message.classList.toggle('plan-error', error || change?.ok === false);
     }
     set(null);
-    apply.onclick = () => {
-      if (!pending) return;
+    apply.onclick = function commit() {
+      if (!dialog.open || apply.onclick !== commit || !pending) return;
       const result = Q.quiltEdits.applyChange(pending);
       if (!result.applied) return set(null, result.message || 'Unlock the layout to continue.', true);
       dialog.close();

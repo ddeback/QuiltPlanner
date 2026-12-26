@@ -72,7 +72,18 @@ test('report a changed source by name and regenerate only the bundle', () => {
   check();
 });
 
+test('a renamed cornerstone fabric still builds and reopens both downloads', () => {
+  edit('samples/card-trick.quilt', data => { data.fabrics.find(f => f.id === 'fabric-mustard').name = 'Maize'; });
+  generate();
+  assert.ok(read(output).includes('Maize'));
+  check();
+});
+
 for (const [label, change, error] of [
+  ['missing block metadata', () => edit(index, cards => { delete cards[1].block; }), /nine-patch/],
+  ['wrong repeat', () => edit(index, cards => { cards[1].block.side = 11; }), /nine-patch/],
+  ['missing sampler role', () => edit('samples/sampler.json', data => { delete data.fabrics.cornerstones; }), /cornerstones/],
+  ['missing sampler entry', () => edit('samples/sampler.json', data => { data.rows[0][0] = 'missing'; }), /12″ block from missing/],
   ['missing', () => remove(sample), /nine-patch/],
   ['extra', () => write('samples/extra.quilt', read(sample)), /extra.quilt/],
   ['duplicate', () => edit(index, (list) => list.push(list[0])), /patchwork-squares.*twice/],

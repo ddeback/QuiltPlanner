@@ -72,16 +72,35 @@
   // scaled down it would round to no width, which the next open would drop.
   const NARROWEST_BORDER = 0.0001;
 
-  // The borders scaled, each width rounded, and the centre the size those leave of the quilt's (design §9.2): scaling
+  // A complete run of repeats and its unit must scale by exactly the same factor.
+  // Start with the measured width, so a second resize never scales up the
+  // rounding of the previous quilt's outside dimensions.
+  function targetSize({ layout: { centre, borders }, quilt }, newWidth) {
+    const pieced = borders.some((b) => b.pattern), width = Q.geo.round(newWidth);
+    const measured = (side, axis) => centre[side] + 2 * Q.layout.bordersWidth(borders, axis);
+    const factor = pieced ? width / measured('width', 'x') : newWidth / quilt.width;
+    const height = Q.geo.round((pieced ? measured('height', 'y') : quilt.height) * factor);
+    return { factor, width, height, pieced };
+  }
+
+  // Remove only floating-point noise when a resize lands back on the original size.
+  function preciseLength(value) {
+    const rounded = Q.geo.round(value);
+    return Math.abs(value - rounded) <= 16 * Number.EPSILON * value ? rounded : value;
+  }
+
+  // Plain borders scale with each width rounded, and the centre the size those leave of the quilt's (design §9.2): scaling
   // each border and the centre on its own would round the whole a hair off the size typed (v0.7.1 made 399.9997″ of 400″).
-  function resizedLayout({ centre, borders }, factor, width, height) {
-    const scaled = (value) => Math.max(NARROWEST_BORDER, Q.geo.round(value * factor));
+  function resizedLayout({ centre, borders }, { factor, width, height, pieced }) {
+    const scaled = (value) => pieced ? preciseLength(value * factor) : Math.max(NARROWEST_BORDER, Q.geo.round(value * factor));
     const resizedBorders = borders.map(({ width: side, endWidth: end = side, ...other }) => {
       const width = scaled(side), endWidth = scaled(end);
       return { width, ...(endWidth !== width ? { endWidth } : {}), ...other };
     });
     const inside = (side, axis) => Q.geo.round(side - 2 * Q.layout.bordersWidth(resizedBorders, axis));
-    return { centre: resizedCentre(centre, factor, inside(width, 'x'), inside(height, 'y')), borders: resizedBorders };
+    const w = pieced ? scaled(centre.width) : inside(width, 'x');
+    const h = pieced ? scaled(centre.height) : inside(height, 'y');
+    return { centre: resizedCentre(centre, factor, w, h), borders: resizedBorders };
   }
 
   // The refusal of a resize that leaves the centre a side under Q.editCore.MIN_CENTRE_SIDE inside the borders, as a
@@ -102,13 +121,16 @@
   // out of reach, in Apply's words (Q.editCore.applyChange), so the dialog's line never promises any of them.
   function propose(state, newWidth) {
     if (!isSide(newWidth)) return refusal('New width: ' + sideRange());
-    const factor = newWidth / state.quilt.width;
+    const target = targetSize(state, newWidth), { factor, height } = target;
     if (Math.abs(factor - 1) <= SAME_WIDTH) return refusal('The quilt is already that wide');
-    const height = Q.geo.round(state.quilt.height * factor);
     if (!isSide(height)) return refusal('That would make the quilt ' + sizeText(newWidth, height) + ': each side must be ' + sideRange());
-    const layout = { ...state.layout, ...resizedLayout(state.layout, factor, Q.geo.round(newWidth), height) };
+    const layout = { ...state.layout, ...resizedLayout(state.layout, target) };
     const tooSmall = centreRefusal(state, layout);
     if (tooSmall) return tooSmall;
+    // A plain strip inside a pieced layout cannot be widened independently
+    // to the minimum stored width without changing the repeat.
+    if (layout.borders.some(({ width, endWidth = width }) => !Q.recordChecks.isCuttable(width) || !Q.recordChecks.isCuttable(endWidth)))
+      return refusal('That would make a border too narrow to save. Choose a larger width.');
     const blocks = state.blocks.length ? Q.blockMath.scaledDefinitions(state.blocks, factor) : state.blocks;
     const tooBig = tooBigDefinition(blocks);
     if (tooBig) {
@@ -148,7 +170,7 @@
       ok: true,
       width,
       height,
-      factor: newWidth / state.quilt.width,
+      factor: targetSize(state, newWidth).factor,
       sizes: cuts.length,
       offRuler: cuts.filter((recipe) => !recipe.finished.every(isOnRuler)).length,
       templates: rows.some((row) => row.flags.template),

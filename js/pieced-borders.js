@@ -13,11 +13,15 @@
     const removal = old && Q.editCore.prepare(state, Q.borders.removeBorder(state, borders.length - 1));
     if (removal && !removal.ok) return removal;
     const inside = removal ? removal.project : state;
-    const prepared = Q.borders.prepareBorder(inside, { width, fabricId });
+    const prepared = Q.borders.prepareBorder(inside, { width, fabricId }, old);
     if (!prepared.ok) return prepared;
     const { settings, quilt } = prepared;
-    const pattern = { style, direction };
-    const args = [inside.quilt.width, inside.quilt.height, settings.width, pattern];
+    const pattern = { style, direction }, own = {};
+    const unit = settings.width;
+    const border = { ...settings, pattern, own };
+    const layout = { ...inside.layout, borders: inside.layout.borders.concat(border) };
+    const inner = Q.laying.borderSizes(layout).at(-2);
+    const args = [inner.width, inner.height, unit, pattern];
     const fit = Q.borderPattern.describe(...args);
     if (!fit.ok) return fit;
     const message = Q.editCore.pieceCountRefusal(inside.pieces.length + fit.count, state);
@@ -30,8 +34,8 @@
     };
     // Turning or recolouring the same units keeps their selection, stacking
     // order and any print placement on patches that keep their fabric.
-    const reuse = old && old.width === settings.width && old.pattern?.style === style;
-    const own = {}, added = [];
+    const reuse = old && old.width === unit && old.pattern?.style === style;
+    const added = [];
     for (const [key, { role }] of Q.borderPattern.entries(...args)) {
       const id = reuse ? old.own[key].id : Q.layout.freshId(state, uid);
       if (!reuse) added.push(id);
@@ -39,9 +43,7 @@
       if (reuse && old.own[key].fill && Q.layout.slotFabric(old, 'fabric', key) === fabric[role])
         own[key].fill = old.own[key].fill;
     }
-    const border = { ...settings, pattern, own };
     if (reuse && Q.store.sameValue(old, border)) return { ...Q.editCore.unchangedChange(state), ...fit };
-    const layout = { ...inside.layout, borders: inside.layout.borders.concat(border) };
     const order = reuse ? state.order : inside.order.concat(added);
     return Q.editCore.changeWith(state, { ...fit, tree: { blocks: state.blocks, layout, order }, quilt, added });
   }

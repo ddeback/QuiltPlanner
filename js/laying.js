@@ -224,13 +224,31 @@
   const borderWidth = (border, axis) => axis === 'y' ? border.endWidth ?? border.width : border.width;
   const inBorders = (borders, length, axis) => borders.reduce((at, border) => Q.geo.round(at + borderWidth(border, axis)), length);
 
+  // The rectangle inside each border, followed by the size of the quilt.
+  // A proportional resize can leave a repeating decimal inside a pieced
+  // border. Keep the full lengths through the layers so both runs still
+  // measure whole units. Plain layouts keep Add border's rounding.
+  function borderSizes({ centre, borders }) {
+    let width = Number(centre?.width), height = Number(centre?.height);
+    const sizes = [{ width, height }], pieced = borders.some((b) => b.pattern);
+    for (const [index, border] of borders.entries()) {
+      width += 2 * border.width;
+      height += 2 * borderWidth(border, 'y');
+      if (!pieced || index === borders.length - 1) {
+        width = Q.geo.round(width);
+        height = Q.geo.round(height);
+      }
+      sizes.push({ width, height });
+    }
+    return sizes;
+  }
+
   // Every border's strips or patches, innermost border first, each { border, key, shape, pose }. A border goes round the
-  // centre and the borders inside it, and the borders outside it move it out by their widths. The size inside each
-  // border is rounded as Add border rounded the quilt's.
+  // centre and the borders inside it, and the borders outside it move it out by their widths.
   function borderPlaces({ centre, borders }) {
-    const strips = [];
-    let width = centre.width, height = centre.height;
+    const strips = [], sizes = borderSizes({ centre, borders });
     borders.forEach((border, i) => {
+      const { width, height } = sizes[i];
       const outside = borders.slice(i + 1);
       const diagExtra = border.diagonalJoin === true ? { diagonalJoin: true } : {};
       const entries = border.pattern ? Q.borderPattern.entries(width, height, border.width, border.pattern)
@@ -242,8 +260,6 @@
         strips.push({ border: i, key, role, side, shape: border.diagonalJoin === true ? { ...shape, ...diagExtra } : shape,
           pose: { ...laid, x: inBorders(outside, laid.x), y: inBorders(outside, laid.y, 'y') } });
       }
-      width = Q.geo.round(width + 2 * border.width);
-      height = Q.geo.round(height + 2 * borderWidth(border, 'y'));
     });
     return strips;
   }
@@ -273,5 +289,5 @@
   }
 
   Q.laying = { cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlock, plainBlocks,
-    triangleKeys, triangles, sashingPlaces, sashing, borderWidth, inBorders, borderPlaces, borderStrips, layoutShape };
+    triangleKeys, triangles, sashingPlaces, sashing, borderWidth, inBorders, borderSizes, borderPlaces, borderStrips, layoutShape };
 })((globalThis.Q = globalThis.Q || {}));

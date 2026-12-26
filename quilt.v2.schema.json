@@ -1363,6 +1363,10 @@
           "default": 1,
           "description": "Uniform size multiplier applied to the shape's outline. A value over 1000 opens as 1, with a notice."
         },
+        "exactCut": {
+          "const": true,
+          "description": "Keep the exact finished dimensions of a pieced repeat before calculating its cutting and trim sizes."
+        },
         "fill": {
           "$ref": "#/$defs/PrintPlacement",
           "default": {}
@@ -1492,6 +1496,10 @@
             }
           ],
           "description": "ID of a fabric in fabrics[], or null for no fabric yet."
+        },
+        "exactCut": {
+          "const": true,
+          "description": "Keep the exact finished dimensions of a pieced repeat before calculating its cutting and trim sizes."
         },
         "fill": {
           "$ref": "#/$defs/PrintPlacement",

@@ -13,6 +13,45 @@
     return Q.editCore.preview(base, edit);
   }
 
+  test.each('a pieced repeat keeps the same cuts and purchases after unlink and paste', [
+    { label: 'keys', style: 'keys', width: 48.12 },
+    { label: 'checkerboard', style: 'checkerboard', width: 48.12 },
+    { label: 'sawtooth', style: 'sawtooth', width: 48.048 },
+  ], ({ style, width }) => {
+    const base = pieced(sampler(), { style });
+    const source = Q.editCore.preview(base, Q.resizeDesign.resize(base, width));
+    const uid = Q.store.uid, clip = Q.quiltEdits.clipboardOf(source, source.pieces.map(p => p.id));
+    const blank = fx.v2({ quilt: { width, height: width } });
+    const unlinked = Q.editCore.preview(source, Q.borders.unlinkBorder(source, 0, uid));
+    const copy = Q.editCore.preview(blank, Q.quiltEdits.paste(blank, clip, { corner: [0, 0] }, uid));
+    const reopen = (s) => fx.viewFile(JSON.parse(Q.store.exportProjectFile(s)));
+    const states = [unlinked, reopen(unlinked), copy, reopen(copy)];
+    for (const seamAllowance of [0.125, 0.25, 0.375, 0.5]) {
+      const cuts = (s) => {
+        const guide = Q.cuttingPage.build({ ...s, quilt: { ...s.quilt, seamAllowance } });
+        return guide.fabrics.map(f => [f.name, f.buy.toBuy, f.rows.map(r =>
+          [r.recipe.key, r.count, r.recipe.trimTo, r.recipe.exactW, r.recipe.exactH]).sort()]).sort();
+      };
+      const before = cuts(source);
+      for (const state of states) assert.deepEqual(cuts(state), before, style + ' at ' + seamAllowance);
+    }
+  });
+
+  test('a detached run saved to My blocks keeps exact cuts through the file and definition', () => {
+    const base = pieced(sampler(), { style: 'keys' });
+    const source = Q.editCore.preview(base, Q.resizeDesign.resize(base, 48.12));
+    const ids = Q.layout.borderSlots(source.layout).filter(slot => slot.side === 'top').map(slot => slot.id);
+    const loose = Q.editCore.preview(source, Q.borders.unlinkBorder(source, 0, Q.store.uid));
+    const entry = Q.blockLibrary.fromSelection(loose, ids, 'Piano key strip');
+    const [saved] = Q.blockLibrary.fromFile(Q.blockLibrary.toFile(entry));
+    const block = Q.blockLibrary.stateOf(saved);
+    assert.equal(block.pieces.length, 20);
+    for (const fabric of Q.cuttingPage.build(block).fabrics) {
+      assert.equal(fabric.rows.length, 1);
+      assert.deepEqual(fabric.rows[0].recipe.trimTo, [4.51, 2.505]);
+    }
+  });
+
   test('piano keys: flag the untrimmed run even when the adjacent pinwheel has no rectangular edges', () => {
     const base = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find(e => e.slug === 'pinwheel'));
     const s = Q.editCore.preview(base, Q.resizeDesign.resize(base, 36));
@@ -165,5 +204,45 @@
     const page = document.createElement('div');
     page.innerHTML = Q.assemblyPlan.html(state, guide);
     assert.equal(page.querySelector('.as-pieced-border .as-diagram').getAttribute('viewBox'), '1 3 56 60');
+  });
+
+  test('checkerboard: a recoloured outer square makes one all-Navy pair', () => {
+    const nine = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((e) => e.slug === 'nine-patch'));
+    const cream = fx.cloth(nine, 'Cream'), navy = fx.cloth(nine, 'Navy');
+    const base = Q.editCore.preview(nine, Q.piecedBorders.change(nine, {
+      width: 4, style: 'checkerboard', fabricId: cream, accentId: navy, cornerId: cream,
+    }, Q.store.uid));
+    const id = base.layout.borders[0].own['top:0:0'].id;
+    const state = Q.editCore.preview(base, Q.quiltEdits.assignFabric(base, [id], navy));
+    const guide = Q.cuttingPage.build(state);
+    for (const print of [false, true]) {
+      const page = document.createElement('div');
+      page.innerHTML = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      const words = page.querySelector('.as-pieced-border').textContent;
+      for (const part of ['24 pairs of squares', '1 main patch in Navy', '23 main patches in Cream',
+        '24 contrast patches in Navy', 'each outer square', 'its own edge in the diagram']) assert.ok(words.includes(part), part);
+      for (const part of ['one of each fabric', 'Alternate', 'press toward the main fabric', 'like the top one'])
+        assert.ok(!words.includes(part), part);
+    }
+  });
+
+  test.each('pieced borders: follow each edge after repainting a side patch', [
+    { label: 'keys', keep: 'long edges', omit: 'Alternate colours' },
+    { label: 'sawtooth', keep: 'diagonal', omit: 'main triangle' },
+    { label: 'geese', keep: 'away from the quilt centre' },
+    { label: 'diamond', keep: 'Square up evenly' },
+  ], ({ label, keep, omit }) => {
+    const base = pieced(sampler(), { style: label, direction: 'counterclockwise' });
+    const id = base.layout.borders[0].own['left:0:0'].id;
+    const state = Q.editCore.preview(base, Q.quiltEdits.assignFabric(base, [id], fx.cloth(base, 'Terracotta')));
+    const words = Q.assemblyPlan.html(state, Q.cuttingPage.build(state));
+    assert.ok(words.includes('its own edge in the diagram') && words.includes(keep));
+    assert.ok(!words.includes('like the top one') && (!omit || !words.includes(omit)));
+  });
+
+  test('piano keys: a single fabric for both roles cannot alternate', () => {
+    const base = sampler(), state = pieced(base, { style: 'keys', accentId: fx.cloth(base, 'Navy') });
+    const words = Q.assemblyPlan.html(state, Q.cuttingPage.build(state));
+    assert.ok(words.includes('long edges') && !words.includes('Alternate colours'));
   });
 })();

@@ -167,18 +167,11 @@
     const shapes = new Map(state.shapes.map((s) => [s.id, s]));
     const recipes = new Map();
     const fabrics = new Map(state.fabrics.filter((f) => f.directional).map((f) => [f.id, f]));
-    // A repeated border cannot absorb even a small change to each patch.
-    // Its pieces can share a shape with another part of the quilt, so keep
-    // the precision choice in the recipe cache key, not on the shared shape.
-    const repeats = new Set();
-    for (const border of state.layout?.borders || []) {
-      if (border.pattern) for (const entry of Object.values(border.own)) repeats.add(entry.id);
-    }
     return (piece) => {
       const shape = shapes.get(piece.shapeId);
       if (!shape) return null;
       const scale = Q.geo.pieceScale(piece), fabric = fabrics.get(piece.fabricId);
-      const fixed = repeats.has(piece.id);
+      const fixed = piece.exactCut === true;
       let memo = piece.shapeId + '|' + scale + (fixed ? '|repeat' : '');
       if (fabric) {
         const fillRot = Math.round(fillRotationFor(piece, fabric) * 100) / 100;
@@ -363,19 +356,18 @@
     return { triangles, bases };
   }
 
-  // What the passes share: the triangles they may sew (none to trim), halves and quarters, the ones already taken, and
-  // the half-square triangles filed by their long edges' midpoints.
-  function sewingSearch(triangles, fabricOrder) {
-    const sewable = triangles.filter((t) => !t.recipe.trim);
+  // Joining edges depends on geometry. Sew-first batches additionally require
+  // assigned fabrics, with groups ordered by their library positions.
+  function triangleSearch(triangles, fabricOrder) {
     const taken = new Set();
-    const isFree = (t) => !taken.has(t), freeWithFabric = (t) => isFree(t) && t.fabricId !== null;
-    const halves = sewable.filter((t) => t.recipe.diagonal === 'once');
+    const isFree = (t) => !taken.has(t), available = (t) => isFree(t) && (!fabricOrder || t.fabricId !== null);
+    const halves = triangles.filter((t) => t.recipe.diagonal === 'once');
     const byLongEdge = pointFile();
     halves.forEach((t) => byLongEdge.add(midpoint(t.long), t));
-    // A free half-square triangle with a fabric whose long edge is edge, and that fits accepts.
-    const halfOn = (edge, fits) => byLongEdge.around(midpoint(edge)).find((o) => freeWithFabric(o) && sameEdge(o.long, edge) && fits(o));
+    // An available half-square triangle whose long edge is edge, and that fits accepts.
+    const halfOn = (edge, fits) => byLongEdge.around(midpoint(edge)).find((o) => available(o) && sameEdge(o.long, edge) && fits(o));
     return {
-      halves, quarters: sewable.filter((t) => t.recipe.diagonal === 'twice'), taken, isFree, freeWithFabric, halfOn,
+      halves, quarters: triangles.filter((t) => t.recipe.diagonal === 'twice'), taken, isFree, available, halfOn,
       take: (list) => list.forEach((t) => taken.add(t)),
       inLibraryOrder: (fabricIds) => inLibraryOrder(fabricOrder, fabricIds),
       // halfOn's triangle, on the side of edge away from point.
@@ -385,19 +377,54 @@
 
   const pieceIdsOf = (triangles) => triangles.map((t) => t.piece.id);
 
-  // 1. Hourglass squares: four quarter-square triangles of one recipe key round one point, of two fabrics alternating
-  // or of three with the opposite two alike.
-  function hourglassSets(search) {
-    const hourglasses = [], threeFabricHourglasses = [];
+  function* quarterSquares(search) {
     const byCorner = pointFile();
     search.quarters.forEach((t) => byCorner.add(t.corner, t));
     for (const t of search.quarters) {
       if (!search.isFree(t)) continue;
       const four = byCorner.around(t.corner).filter((o) => search.isFree(o) && o.recipe.key === t.recipe.key && meets(o.corner, t.corner));
       const turn = four.length === ROUND_THE_TURN ? roundThePoint(four, t.corner) : null;
-      const fabrics = turn && hourglassFabrics(turn.map((o) => o.fabricId));
+      if (turn) yield turn;
+    }
+  }
+
+  function* halfSquares(search, accepts) {
+    for (const t of search.halves) {
+      if (!search.available(t)) continue;
+      const partner = search.halfAcross(t.long, t.corner, (o) => o !== t && o.recipe.key === t.recipe.key && accepts(t, o));
+      if (partner) yield [t, partner];
+    }
+  }
+
+  // Even when two halves use the same fabric, the unit still contributes
+  // its pressed size to the row. Only index triangles left in the cut list.
+  function* looseSquares(rows, pieces, shapes) {
+    const triangles = [];
+    for (const { recipe, pieceIds } of rows) {
+      if (recipe.kind !== 'square-cut' || recipe.sewn) continue;
+      for (const id of pieceIds) {
+        const piece = pieces.get(id);
+        const points = Q.geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
+        triangles.push(placedTriangle(piece, recipe, points, piece.fabricId));
+      }
+    }
+    if (!triangles.length) return;
+    const search = triangleSearch(triangles);
+    for (const groups of [halfSquares(search, () => true), quarterSquares(search)]) {
+      for (const group of groups) {
+        search.take(group);
+        yield { pieceIds: pieceIdsOf(group), side: group[0].recipe.finished[0] };
+      }
+    }
+  }
+
+  // 1. Hourglass squares: two fabrics alternating or three with the opposite two alike.
+  function hourglassSets(search) {
+    const hourglasses = [], threeFabricHourglasses = [];
+    for (const turn of quarterSquares(search)) {
+      const fabrics = hourglassFabrics(turn.map((o) => o.fabricId));
       if (!fabrics) continue;
-      const set = { pieceIds: pieceIdsOf(turn), finished: t.recipe.finished.slice() };
+      const set = { pieceIds: pieceIdsOf(turn), finished: turn[0].recipe.finished.slice() };
       if (fabrics.pair) hourglasses.push({ ...set, fabricIds: search.inLibraryOrder(fabrics.pair) });
       else threeFabricHourglasses.push({ ...set, sharedFabricId: fabrics.shared, fabricIds: search.inLibraryOrder(fabrics.others) });
       search.take(turn);
@@ -409,10 +436,7 @@
   // side of it. The pieces are named in the order of their fabrics.
   function triangleSquareSets(search) {
     const sets = [];
-    for (const t of search.halves) {
-      if (!search.freeWithFabric(t)) continue;
-      const partner = search.halfAcross(t.long, t.corner, (o) => o !== t && o.recipe.key === t.recipe.key && o.fabricId !== t.fabricId);
-      if (!partner) continue;
+    for (const [t, partner] of halfSquares(search, (a, b) => a.fabricId !== b.fabricId)) {
       const pair = search.inLibraryOrder([t.fabricId, partner.fabricId]).map((id) => (id === t.fabricId ? t : partner));
       sets.push({ pieceIds: pieceIdsOf(pair), fabricIds: pair.map((o) => o.fabricId), finished: t.recipe.finished.slice() });
       search.take(pair);
@@ -425,7 +449,7 @@
   function gooseSets(search) {
     const sets = [];
     for (const goose of search.quarters) {
-      if (!search.freeWithFabric(goose)) continue;
+      if (!search.available(goose)) continue;
       const w = goose.recipe.finished[0], h = w / 2;
       const sides = goose.short.map((edge) => search.halfAcross(edge, pointOff(goose, edge), (o) => Math.abs(o.recipe.finished[0] - h) <= SAME_LENGTH));
       if (!sides[0] || !sides[1] || sides[0] === sides[1]) continue;
@@ -475,7 +499,7 @@
   function findSewnSets(state, settings) {
     const fabricOrder = fabricOrderOf(state);
     const { triangles, bases } = placedPieces(state, settings, fabricOrder);
-    const search = sewingSearch(triangles, fabricOrder);
+    const search = triangleSearch(triangles.filter((t) => !t.recipe.trim), fabricOrder);
     const { hourglasses, threeFabricHourglasses } = hourglassSets(search);
     const triangleSquares = triangleSquareSets(search);
     const geese = gooseSets(search);
@@ -860,7 +884,7 @@
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatTarget, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
     mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
     templateWire, templateLines,
-    sewnSets, sewnCut, sewnPieces, piecesOfSet,
+    sewnSets, sewnCut, sewnPieces, piecesOfSet, looseSquares,
     angleSlack: ANGLE_SLACK, maxAngleDrift: MAX_ANGLE_DRIFT, withinAngleAndDrift,
     bindingGrains: BINDING_GRAINS, bindingGrainOf,
     sewingRules: SEWING_RULES, sewingOf, isCuttingFirst, sewingOptions, sewingAlternatives,

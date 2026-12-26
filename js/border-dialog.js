@@ -13,8 +13,8 @@
   function open() {
     const state = Q.store.state;
     if (state.locked) return;
-    const { borders, centre } = state.layout, outer = borders.at(-1);
-    const inner = Q.layout.quiltSize({ centre, borders: borders.slice(0, -1) });
+    const { borders } = state.layout, outer = borders.at(-1);
+    const inner = Q.laying.borderSizes(state.layout).at(-2);
     const roles = {};
     if (outer?.pattern) {
       for (const [key, { role }] of Q.borderPattern.entries(inner.width, inner.height, outer.width, outer.pattern)) {

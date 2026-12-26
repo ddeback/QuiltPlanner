@@ -134,7 +134,7 @@
     // Format 2: a part carries its fabric, as a piece does, and may carry a print placement.
     const PART_FIELDS = ['fabricId', 'flipX', 'flipY', 'id', 'rotation', 'scale', 'shapeId', 'x', 'y'];
     assert.deepEqual([BlockPart.type, BlockPart.additionalProperties, [...BlockPart.required].sort(), Object.keys(BlockPart.properties).sort()],
-      ['object', false, PART_FIELDS, [...PART_FIELDS, 'fill'].sort()]);
+      ['object', false, PART_FIELDS, [...PART_FIELDS, 'fill', 'exactCut'].sort()]);
     const part = BlockPart.properties, piece = window.QUILT_SCHEMA.$defs.Piece.properties;
     assert.deepEqual([ruleOf(part.id), ruleOf(part.shapeId)], [OWN_IDENTIFIER, IDENTIFIER]);
     assert.deepEqual([ruleOf(part.fabricId), ruleOf(part.fill)], [ruleOf(piece.fabricId), ruleOf(piece.fill)], 'a piece\'s rules for fabric and print placement');
@@ -142,6 +142,7 @@
     for (const key of ['flipX', 'flipY']) assert.deepEqual(ruleOf(part[key]), { type: 'integer', enum: [-1, 1] }, key);
     assert.deepEqual(ruleOf(part.scale), { $ref: '#/$defs/PositiveNumber', maximum: 1000 }, 'scale');
     assert.deepEqual(ruleOf(part.rotation), { type: 'number' }, 'rotation');
+    for (const record of [part, piece]) assert.deepEqual(ruleOf(record.exactCut), { const: true });
     assert.deepEqual([piece.x.maximum, piece.scale.maximum], [Q.geo.MAX_COORDINATE, Q.geo.MAX_PIECE_SCALE], 'the limits a piece has, which the repair keeps a part to');
   });
 

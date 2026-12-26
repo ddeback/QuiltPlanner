@@ -21,6 +21,8 @@
     return { findOrMake, made };
   }
 
+  const sameRecord = (a, b) => Q.store.sameValue(a, { ...b, id: a.id });
+
   // A record's local id isn't its identity across projects. Prefer the original
   // id on a tie so duplicate, deliberately separate swatches stay separate.
   function resolveRecords(source, destination, prefix, uid) {
@@ -36,7 +38,7 @@
     for (const record of source) {
       if (ids.has(record.id)) continue;
       const target = destination.find((other) => known.has(other.id) &&
-        Q.store.sameValue(other, { ...record, id: other.id }));
+        sameRecord(other, record));
       if (target) {
         known.delete(target.id);
         ids.set(record.id, target.id);
@@ -106,5 +108,5 @@
     return { ok: true, pieces, shapes: shapes.made, fabrics: fabrics.made, blocks: blocks.made };
   }
 
-  Q.patchLibrary = { capture, missing, resolve, solids };
+  Q.patchLibrary = { capture, missing, resolve, sameRecord, solids };
 })((globalThis.Q = globalThis.Q || {}));

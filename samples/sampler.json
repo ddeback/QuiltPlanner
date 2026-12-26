@@ -1,0 +1,13 @@
+{
+  "rows": [
+    ["churn-dash", "sawtooth-star", "ohio-star"],
+    ["log-cabin", "card-trick", "hunters-star"],
+    ["ohio-star", "nine-patch", "churn-dash"]
+  ],
+  "fabrics": {
+    "source": "card-trick",
+    "sashing": "fabric-cream",
+    "cornerstones": "fabric-mustard",
+    "border": "fabric-navy"
+  }
+}

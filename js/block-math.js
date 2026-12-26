@@ -40,6 +40,7 @@
   function definitionFrom(pieces, box, { id, name }) {
     const parts = pieces.map((piece, i) => ({
       id: 'p' + (i + 1),
+      ...(piece.exactCut ? { exactCut: true } : {}),
       shapeId: piece.shapeId,
       x: Q.geo.round(piece.x - box.minX),
       y: Q.geo.round(piece.y - box.minY),
@@ -65,6 +66,7 @@
     const [ox, oy] = partOffset(definition, part, { rotation, flipX, flipY });
     return {
       shapeId: part.shapeId,
+      ...(part.exactCut ? { exactCut: true } : {}),
       x: Q.geo.round(placement.x + ox),
       y: Q.geo.round(placement.y + oy),
       rotation: Q.geo.normAngle(flipX * flipY * angleOf(part) + rotation),

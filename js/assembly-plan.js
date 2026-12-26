@@ -83,10 +83,22 @@
     if (!Q.editCore.fillsCentre(centre, grid, bounds))
       return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
     const block = size(width, height, seam);
+    // A saved feature keeps its frame when used as an ordinary block. Measure
+    // each design once after verifying its coverage and every linked copy.
+    const framed = new Map(), shapes = new Map(state.shapes.map(s => [s.id, s]));
+    const measure = (w, h) => size(Q.geo.round(w), Q.geo.round(h), seam);
+    for (const [id, count] of counts) {
+      const definition = definitions.get(id);
+      const frame = definition && Q.sectionAssembly.frameOf(shapes, definition, measure, fabric);
+      if (frame) framed.set(id, { ...count, frame });
+    }
     if (grid.span) {
       const anchor = slots.find((slot) => slot.kind === 'block' && slot.index === grid.span.index);
-      const sections = anchor && Q.sectionAssembly.build(state, anchor, items, { seam, size, fabric, block, bands });
-      return sections ? { sections } : incomplete;
+      if (!anchor) return incomplete;
+      const frame = framed.get(anchor.blockId)?.frame || null;
+      framed.delete(anchor.blockId); // The feature has its own illustrated step.
+      const sections = Q.sectionAssembly.build(state, anchor, items, { seam, size, frame, block, bands });
+      return sections ? { sections, framed } : incomplete;
     }
 
     // Read rows from the same physical boxes as the diagrams. Keep the
@@ -104,7 +116,7 @@
       rows.push({ label, items: line.items.map(({ ids, left, top, w, h, ...item }) => item) });
       diagrams.push({ top: line.top, height: line.size.height, units: line.items.map((item) => item.ids), frames });
     }
-    return { continuous, grid: {
+    return { continuous, framed, grid: {
       across, down, block, row: size(centre.width, height, seam),
       counts: [...counts.values()], rows, drawing: { width, gap, diagrams },
       sashing: sashing && { width: gap, band: size(centre.width, gap, seam), ...bands },
@@ -147,7 +159,7 @@
     // A temporary join can prune unused defaults. Keep the original design
     // numbers so duplicate names still agree with the cutting list.
     const names = Q.blockMath.blockNames(state.blocks);
-    const { grid = null, sections, continuous, note = '' } = blockRows(combined || state, fabric, seam, names);
+    const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, seam, names);
     const cut = guide ? null : Q.cutPlan.rows(state, settings, Q.cutPlan.sewingOf(state.quilt));
     const checks = guide ? guide.checks : Q.edgeFit.checks(state, settings, cut);
     if (continuous?.size) {
@@ -174,9 +186,10 @@
     for (const slot of Q.layout.borderSlots(layout)) {
       if (!layout.borders[slot.border].pattern) strips[slot.border].set(slot.side, slot);
     }
+    const sizes = Q.laying.borderSizes({ centre, borders: layout.borders });
     let inner = centre;
     const borders = layout.borders.map((border, i) => {
-      const { width, height } = Q.layout.quiltSize({ centre: inner, borders: [border] });
+      const { width, height } = sizes[i + 1];
       const outer = size(width, height, seam);
       if (border.pattern) {
         const layer = Q.borderAssembly.build(state, i, inner, outer, { size, seam, cuts, fabric });
@@ -190,7 +203,8 @@
       inner = outer;
       return layer;
     });
-    return { seam, centre, grid, borders, note, ...(sections && { sections }), ...(sizing ? { sizing } : {}) };
+    return { seam, centre, grid, borders, note, ...(sections && { sections }),
+      ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
   }
 
   const dimensions = (w, h) => F(w) + ' × ' + F(h);
@@ -325,6 +339,12 @@
         ${sizing.asCut ? 'The checkpoints below use the listed cuts.' :
           'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
       ${(grid || sections) && Q.draftAssembly.html(state, guide, seam)}
+      ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">
+        <h3>Frame each block · ${count} × ${name}</h3>
+        ${mirrored && html`<p>For mirrored copies, mirror the frame fabrics with the inner block.</p>`}
+        ${Q.sectionAssembly.frameHtml(frame, unfinished)}
+        <p>Turn the completed block as shown in the layout.</p>
+      </section>`)}
       ${sections && Q.sectionAssembly.html(state, sections, { draw, rowText, unfinished })}
       ${grid && rowsHtml(plan, diagramsHtml(state, grid, picture))}
       ${note && html`<p class="as-note">${note}</p>`}

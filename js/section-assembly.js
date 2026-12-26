@@ -10,8 +10,7 @@
 
   // Confirm both edges of a frame against the actual outlines. A part name
   // alone is no guarantee that a user-edited block still has a frame.
-  function frameOf(state, definition, measure, fabric) {
-    const shapes = new Map(state.shapes.map((s) => [s.id, s]));
+  function frameOf(shapes, definition, measure, fabric) {
     const boxes = {};
     for (const part of definition.parts) {
       const side = /^frame_(left|right|top|bottom)$/.exec(part.id)?.[1];
@@ -58,7 +57,7 @@
     }) ? rows : null;
   }
 
-  function build(state, anchor, items, { seam, size, fabric, block, bands }) {
+  function build(state, anchor, items, { seam, size, frame, block, bands }) {
     const measure = (w, h) => size(Q.geo.round(w), Q.geo.round(h), seam);
     const { left, top, w, h } = anchor.box, { width, height } = state.layout.centre;
     const parts = [], joins = [];
@@ -90,8 +89,6 @@
       if (!part.rows) return null;
       delete part.items;
     }
-    const definition = state.blocks.find((b) => b.id === anchor.blockId);
-    const frame = frameOf(state, definition, measure, fabric);
     return { parts, joins, frame, cornerstones: bands.cornerstones, strips: bands.uprights + bands.strips, block };
   }
 
@@ -104,12 +101,17 @@
     </svg>`;
   }
 
-  function sectionHtml(state, sections, { draw, rowText, unfinished }) {
-    const { centre, borders } = state.layout;
-    const { parts, joins, frame, block, strips, cornerstones } = sections;
+  function frameHtml(frame, unfinished) {
     const frameStep = (pair, edges) => pair && html`<p>Sew the ${edges} frame strips
       (${pair.names[0] === pair.names[1] ? pair.names[0] : pair.names.join(' and ')}, ${unfinished(pair.strip)} each).
       Check for ${unfinished(pair.after)} unfinished.</p>`;
+    return html`<p>Piece the inner block to ${unfinished(frame.core)} unfinished.</p>
+      ${frameStep(frame.sides, 'left and right')}${frameStep(frame.ends, 'top and bottom')}`;
+  }
+
+  function sectionHtml(state, sections, { draw, rowText, unfinished }) {
+    const { centre, borders } = state.layout;
+    const { parts, joins, frame, block, strips, cornerstones } = sections;
     function article(part) {
       const x = Q.layout.toQuilt(borders, part.left), y = Q.layout.toQuilt(borders, part.top, 'y');
       const units = part.rows.flatMap((row) => row.items.map((item) => item.ids));
@@ -118,8 +120,7 @@
         <h3>Section ${part.letter} · ${feature ? rowText(part.rows[0].items) : part.position} · ${unfinished(part)} unfinished</h3>
         <div class="as-section-work" style="--section-ratio:${part.width / part.height}">
           ${draw(x, y, part.width, part.height, units)}
-          <div>${feature && frame && html`<p>Piece the inner block to ${unfinished(frame.core)} unfinished.</p>
-            ${frameStep(frame.sides, 'left and right')}${frameStep(frame.ends, 'top and bottom')}`}
+          <div>${feature && frame && frameHtml(frame, unfinished)}
           ${!feature && part.rows.map((row, i) => html`<p><strong>Row ${i + 1}</strong> · ${rowText(row.items)}.
             Check for ${unfinished(row.size)}.
             ${row.widths.length > 1 && html`Widths after each seam · ${row.widths.map(F).join(' → ')}.`}
@@ -143,5 +144,5 @@
     </section>`;
   }
 
-  Q.sectionAssembly = { rowsOf, build, html: sectionHtml };
+  Q.sectionAssembly = { rowsOf, frameOf, frameHtml, build, html: sectionHtml };
 })((globalThis.Q = globalThis.Q || {}));

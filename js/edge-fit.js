@@ -13,7 +13,7 @@
   function unitsOf(state, settings, cut, pieces) {
     const shapes = new Map(state.shapes.map((shape) => [shape.id, shape]));
     const units = [], slots = Q.layout.slotsByPiece(state);
-    function add(ids, width, height) {
+    function add(ids, width, height, needsTrim = false) {
       const outlines = ids.map((id) => {
         const piece = pieces.get(id);
         return Q.geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
@@ -25,11 +25,15 @@
       if ((box.w > box.h) !== (width > height)) [width, height] = [height, width];
       const slot = slots.get(ids[0]);
       const sash = ids.length === 1 && slot?.kind === 'strip';
-      units.push({ box, ids, width, height, sash, slot });
+      units.push({ box, ids, width, height, sash, slot, needsTrim });
     }
     for (const { recipe, pieceIds } of cut.rows) {
       if (recipe.kind !== 'rect' || recipe.mitredBorder || recipe.sewn) continue;
-      for (const id of pieceIds) add([id], recipe.cutW, recipe.cutH);
+      for (const id of pieceIds) add([id], recipe.cutW, recipe.cutH, !!recipe.trimTo);
+    }
+    for (const { pieceIds, side } of Q.cutPlan.looseSquares(cut.rows, pieces, shapes)) {
+      const unfinished = side + 2 * settings.seam;
+      add(pieceIds, unfinished, unfinished);
     }
     if (!cut.sewn) return units;
 
@@ -121,7 +125,7 @@
   }
 
   function check({ across, at, long, short, difference }, pieces) {
-    const F = Q.cutPlan.formatInches;
+    const F = Q.cutPlan.formatTarget;
     const name = ({ edges }) => {
       if (edges.length > 1) return edges.length + '-piece ' + (across ? 'row' : 'column');
       const { unit } = edges[0];
@@ -136,8 +140,10 @@
     const advice = edges.some(({ unit }) => unit.sash)
       ? ' Measure the sewn ' + (across ? 'row' : 'column') + ' before cutting sashing to length.'
       : ' Check the sewn edges before joining them.';
-    const text = 'At ' + where + ', the ' + name(long) + ' measures ' + F(long.length) + ' unfinished and the adjoining ' +
-      name(short) + ' measures ' + F(short.length) + ' (' + F(difference) + ' difference).' + advice;
+    const trim = edges.some(({ unit }) => unit.needsTrim);
+    const text = (trim ? 'Before trimming, at ' : 'At ') + where + ', the ' + name(long) + ' measures ' +
+      F(long.length) + ' unfinished and the adjoining ' + name(short) + ' measures ' + F(short.length) +
+      ' (' + F(difference) + ' difference).' + (trim ? ' Follow the trim targets in the cutting list before sewing.' : '') + advice;
     return { kind: 'edgeFit', level: 'warn', text, pieceIds, fabricIds };
   }
 

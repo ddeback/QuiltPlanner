@@ -75,9 +75,7 @@
     for (const button of dialog.querySelectorAll('[data-place]'))
       button.addEventListener('click', () => place(button.dataset.place), options);
     // A different edit invalidates the proposed tree, even if the selection is unchanged.
-    const stop = Q.store.subscribe((reason) => {
-      if (!['save-status', 'selection', 'cutting', 'cut-progress'].includes(reason)) dialog.close();
-    });
+    const stop = Q.store.onDesignChange(() => dialog.close());
     dispose = () => {
       listeners.abort();
       stop();
@@ -88,7 +86,7 @@
       if (!dialog.open) dispose();
     }, options);
     submit.addEventListener('click', () => {
-      if (!candidate) return;
+      if (!dialog.open || !candidate) return;
       dialog.close();
       apply(candidate);
     }, options);

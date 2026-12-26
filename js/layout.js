@@ -22,12 +22,8 @@
     order: [],
   });
 
-  // The quilt's width and height are never stored: each border wraps the centre and the borders inside it, the size
-  // rounded once per border as Add border rounded it.
-  function quiltSize({ centre, borders }) {
-    const wrapped = (side, axis) => borders.reduce((inside, border) => Q.geo.round(inside + 2 * Q.laying.borderWidth(border, axis)), side);
-    return { width: wrapped(centre.width, 'x'), height: wrapped(centre.height, 'y') };
-  }
+  // The quilt's width and height are never stored: each border wraps the centre and the borders inside it.
+  const quiltSize = (layout) => Q.laying.borderSizes(layout).at(-1);
 
   // ---------------------------------------------------------------- the centre's frame
   // The tree keeps the centre's loose pieces and grids measured from the centre's own corner; the view lays them inside
@@ -216,14 +212,17 @@
   // Kept by the slot's own entry while what laid it, where, on which shape and in which fabric stay.
   const slotViews = new WeakMap();
 
-  function slotView({ entry, shape, pose, fabricId }, origin) {
+  function slotView({ entry, shape, pose, fabricId }, origin, exactCut = false) {
     const kept = slotViews.get(entry);
     if (kept && kept.node === origin.node && kept.slot === origin.slot && kept.shape === shape && kept.fabricId === fabricId &&
-      kept.fill === entry.fill && isSamePose(kept.shown, pose)) {
+      kept.exactCut === exactCut && kept.fill === entry.fill && isSamePose(kept.shown, pose)) {
       return kept;
     }
     const shown = { origin, id: entry.id, shapeId: shape.id, ...pose, fabricId, fill: entry.fill || {} };
-    const made = { node: origin.node, slot: origin.slot, shape, fabricId, fill: entry.fill, shown };
+    // Unlink and copy carry the repeat's precision with the patch, even when
+    // an ordinary patch shares its shape and scale.
+    if (exactCut) shown.exactCut = true;
+    const made = { node: origin.node, slot: origin.slot, shape, fabricId, fill: entry.fill, exactCut, shown };
     slotViews.set(entry, made);
     return made;
   }
@@ -365,7 +364,7 @@
     for (const slot of physical) {
       if (!slot.ids.length) continue;
       const origin = { node: BORDER_NODE + slot.border, kind: BORDER_KIND, slot: slot.key };
-      const { shown, shape } = slotView(slot, origin);
+      const { shown, shape } = slotView(slot, origin, !!layout.borders[slot.border].pattern);
       pieces.push(shown);
       slots.push({ piece: shown, shape });
     }
@@ -711,13 +710,12 @@
     const definitions = definitionsById(blocks);
     let count = 0;
     for (const grid of recordsOf(grids)) count += unbackedInGrid(grid, definitions, stored);
-    let width = Number(centre?.width), height = Number(centre?.height);
-    for (const border of recordsOf(borders)) {
+    const layers = recordsOf(borders), sizes = Q.laying.borderSizes({ centre, borders: layers });
+    for (const [i, border] of layers.entries()) {
+      const { width, height } = sizes[i];
       const unit = Number(border.width);
       const pattern = border.pattern && Q.borderPattern.describe(width, height, unit, border.pattern);
       count += unbackedSlots(pattern?.ok ? pattern.count : BORDER_STRIPS, border);
-      width = Q.geo.round(width + 2 * unit);
-      height = Q.geo.round(height + 2 * Number(border.endWidth ?? unit));
     }
     return count;
   }
@@ -725,11 +723,12 @@
   // An edit inside a border can still give an exact fit but leave too many
   // or too few units on a particular side. Check each key before committing.
   function validBorders({ centre, borders }) {
-    let size = centre;
+    const sizes = Q.laying.borderSizes({ centre, borders });
     const seen = new Set();
-    for (const b of borders) {
+    for (const [i, b] of borders.entries()) {
       if (Object.hasOwn(b, 'pattern')) {
         if (b.mitred || b.diagonalJoin || b.endWidth !== undefined || !Q.geo.isPlainObject(b.own)) return false;
+        const size = sizes[i];
         const args = [size.width, size.height, b.width, b.pattern];
         const fit = Q.borderPattern.describe(...args);
         if (!fit.ok || seen.size + fit.count > MAX_LAID_PIECES || fit.count !== Object.keys(b.own).length) return false;
@@ -739,7 +738,6 @@
           seen.add(id);
         }
       }
-      size = quiltSize({ centre: size, borders: [b] });
     }
     return true;
   }

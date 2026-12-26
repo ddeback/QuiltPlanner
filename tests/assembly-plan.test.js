@@ -171,7 +171,9 @@
     assert.deepEqual(dimensions(grid.block), [13.25, 13.25]);
     assert.ok(html(resized).includes('as-rows'));
     const guide = Q.cuttingPage.build(resized);
-    assert.ok(Q.edgeFit.sizing(guide.checks).text.includes('trim targets'));
+    const warning = Q.edgeFit.sizing(guide.checks).text;
+    assert.ok(warning.includes('Before trimming') && warning.includes('trim targets'), warning);
+    assert.ok(warning.includes('13⅜″') && warning.includes('13¼″'), warning);
     for (const print of [false, true]) {
       const page = Q.cuttingPage.guideHtml(guide, resized, () => '', { print });
       assert.ok(page.includes('trim to 3 11/16″ before sewing'));

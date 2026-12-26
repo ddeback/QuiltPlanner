@@ -115,7 +115,12 @@
       Q.layoutDialog.arrows(board, across);
       render();
     };
-    save.onclick = async () => {
+    const controls = dialog.querySelector('.modal-body');
+    controls.inert = false;
+    // The same dialog can reopen before a previous IndexedDB request settles.
+    save.onclick = async function submit() {
+      const current = () => dialog.open && save.onclick === submit;
+      if (!current() || save.disabled) return;
       save.disabled = true;
       try {
         if (action()) {
@@ -129,15 +134,28 @@
           Q.ui.toast('Linked blocks updated');
         } else {
           const next = Q.blockDraft.entry(draft());
+          controls.inert = true;
+          message('Saving block…');
           const id = await Q.savedBlocks.add(next.name, Q.blockLibrary.toFile(next));
-          if (!dialog.open) return;
+          if (!current()) return;
           dialog.close();
           await Q.blockPicker.saved(id);
         }
-      } catch (err) { message(err.message, true); save.disabled = false; }
+      } catch (err) {
+        if (!current()) return;
+        controls.inert = false;
+        save.disabled = false;
+        message(err.message, true);
+      }
     };
     begin();
     dialog.showModal();
   }
-  Q.blockStudio = { init: () => { document.getElementById('bl-draft').onclick = open; } };
+  function init() {
+    document.getElementById('bl-draft').onclick = open;
+    Q.store.onDesignChange(() => {
+      if ($('dialog').open) $('dialog').close();
+    });
+  }
+  Q.blockStudio = { init };
 })((globalThis.Q = globalThis.Q || {}));

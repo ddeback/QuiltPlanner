@@ -38,6 +38,32 @@
     assert.equal(pieces.size, 0);
   }
 
+  test('reuse a framed Pinwheel from My blocks and sew each frame once per copy', () => {
+    const unit = Q.blockLibrary.stateOf(sample('nine-patch'));
+    const repeat = (s) => fx.applyBlockEdit(s, Q.blocks.changeBlocks(s, s.layout.centre.grids[0].id,
+      { across: 2, down: 2 }, Q.store.uid));
+    const original = feature(repeat(unit), { inset: 1 });
+    const saved = Q.blockLibrary.fromSelection(original, original.order, 'Framed Pinwheel');
+    const [entry] = Q.blockLibrary.fromFile(Q.blockLibrary.toFile(saved));
+    const block = Q.blockLibrary.stateOf(entry);
+    const repeated = fx.viewFile(JSON.parse(Q.store.exportProjectFile(repeat(block))));
+    for (const seamAllowance of fx.seams) {
+      const plan = (state) => Q.assemblyPlan.build({ ...state, quilt: { ...state.quilt, seamAllowance } });
+      const frame = plan(original).sections.frame;
+      assert.deepEqual(plan(block).frames[0].frame, frame);
+      const frames = plan(repeated).frames;
+      assert.deepEqual(frames.map(f => [f.name, f.count, f.frame]), [['Framed Pinwheel', 4, frame]]);
+    }
+    for (const state of [original, block, repeated]) {
+      const text = Q.assemblyPlan.html(state, Q.cuttingPage.build(state));
+      assert.equal(text.split('Piece the inner block').length, 2);
+      for (const line of ['22½″ × 22½″', '1½″ × 22½″', '24½″ × 1½″']) assert.ok(text.includes(line), line);
+    }
+    const damaged = JSON.parse(Q.store.exportProjectFile(block));
+    damaged.blocks[0].parts.find(p => p.id === 'frame_left').x += 0.5;
+    assert.ok(!Q.assemblyPlan.html(fx.viewFile(damaged)).includes('Piece the inner block'));
+  });
+
   test.each('sections: frame a 24″ Ohio Star to fill four spaces in the 48″ sampler',
     fx.seams.map((seam) => ({ label: Q.cutPlan.formatTarget(seam), seam })), ({ seam }) => {
       const base = sampler();

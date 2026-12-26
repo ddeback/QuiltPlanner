@@ -54,9 +54,9 @@ function collect() {
   const entries = read(index);
   if (!Array.isArray(entries) || !entries.length) throw new Error(index + ' needs a list of samples.');
   const present = new Set(readdirSync(at('samples/')).filter((f) => f.endsWith('.quilt')));
-  const list = [], files = Object.create(null);
+  const list = [], files = Object.create(null), blocks = Object.create(null);
   for (const entry of entries) {
-    const { file, line, guideNotes } = entry ?? {};
+    const { file, line, guideNotes, block } = entry ?? {};
     if (typeof file !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(file) || typeof line !== 'string' || !line.trim())
       throw new Error(index + ' has an invalid file or card line at entry ' + (list.length + 1));
     if (Object.hasOwn(files, file)) throw new Error(file + ' is listed twice in ' + index);
@@ -68,11 +68,46 @@ function collect() {
     } catch (error) {
       throw new Error(path + ' — ' + error.message);
     }
+    // A continuous field such as Tumbling Blocks deliberately has no rectangular repeat.
+    if (block !== null) {
+      if (!Number.isFinite(block?.side) || block.side <= 0 ||
+          Object.keys(block).some(key => !['side', 'onPoint', 'name', 'featureDefault'].includes(key)) ||
+          (block.name !== undefined && (typeof block.name !== 'string' || !block.name.trim())) ||
+          ['onPoint', 'featureDefault'].some(key => block[key] !== undefined && typeof block[key] !== 'boolean'))
+        throw new Error(index + ' needs a valid block or null for ' + file);
+      blocks[file] = block;
+    }
     list.push({ file, line });
     files[file] = data;
   }
   if (present.size) throw new Error([...present].join(', ') + ' missing from ' + index);
-  return { list, files };
+  return { list, files, blocks, sampler: read('samples/sampler.json') };
+}
+
+// Exercise the actual library and download paths before replacing a good bundle.
+function validateLibrary(data) {
+  const { Q } = globalThis;
+  Q.sampleQuiltFiles = data;
+  const { rows, fabrics } = data.sampler;
+  if (!Array.isArray(rows) || rows.length !== 3 || rows.some(row => !Array.isArray(row) || row.length !== 3) ||
+      !fabrics || !rows.flat().includes(fabrics.source))
+    throw new Error('samples/sampler.json needs three rows of three blocks and a fabric source in those rows.');
+  const entries = Q.blockLibrary.samples();
+  if (entries.filter(entry => entry.featureDefault).length > 1)
+    throw new Error(index + ' has more than one default feature block.');
+  for (const entry of entries) {
+    const state = Q.blockLibrary.stateOf(entry), side = data.blocks[entry.slug].side;
+    const coverage = Q.quiltChecks.coverage(state, side, side);
+    if (entry.width !== side || entry.height !== side || coverage.minimumGap || coverage.hasOverlap || coverage.uncertain)
+      throw new Error(entry.slug + ' cannot fill its declared ' + side + ' inch repeat.');
+  }
+  const base = Q.blockLayouts.sampler(entries).state;
+  for (const side of [44, 48]) {
+    const state = Q.blockLayouts.framedSampler(base, side === 48);
+    const { repairs } = Q.store.readProjectFile(JSON.parse(Q.store.exportProjectFile(state)));
+    if (state.quilt.width !== side || state.quilt.height !== side || Q.recordChecks.wasRepaired(repairs))
+      throw new Error('Cannot build and reopen the ' + side + ' inch sampler.');
+  }
 }
 
 // Diagnose stale cards and files as data. The final comparison also covers
@@ -97,6 +132,7 @@ async function main(args) {
     if (name !== 'sample-quilt-files') await import('../js/' + name + '.js');
   }
   const data = collect();
+  validateLibrary(data);
   const expected = header + '\n' + prefix + json(data) + ';\n';
   if (check) {
     const actual = readFileSync(at(output));

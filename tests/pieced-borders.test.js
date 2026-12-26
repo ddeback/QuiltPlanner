@@ -48,6 +48,98 @@
     }
   });
 
+  test('pieced border: proportional resizes keep every repeat, slot and fabric after reopening', () => {
+    for (const style of ['sawtooth', 'geese', 'keys', 'checkerboard', 'diamond']) {
+      const base = sampler(), opts = { ...options(base), style };
+      const edit = change(base, opts, uid), original = preview(base, edit);
+      let s = original;
+      for (const width of [49, 53, 61.125, 72, 47, 48]) {
+        const proposal = Q.resizeDesign.preview(s, width);
+        assert.ok(proposal.ok, style + ' ' + width + '″ ' + proposal.message);
+        const resized = preview(s, Q.resizeDesign.resize(s, width));
+        s = fx.viewFile(JSON.parse(exportProjectFile(resized)));
+        const b = outer(s), { centre } = s.layout;
+        const fit = Q.borderPattern.describe(centre.width, centre.height, b.width, b.pattern);
+        assert.deepEqual([proposal.width, proposal.height, s.quilt.width, s.quilt.height], [width, width, width, width]);
+        assert.deepEqual([fit.ok, fit.across, fit.down, fit.count], [true, edit.across, edit.down, edit.count]);
+        assert.near(b.width, width / 12);
+        assert.deepEqual(b.own, outer(original).own);
+        assert.deepEqual(s.order, original.order);
+        assert.ok(change(s, { ...opts, width: b.width }, withoutIds).unchanged);
+      }
+    }
+  });
+
+  test('pieced border: unlink an inner border without rounding the enclosing repeat', () => {
+    const base = sampler(), opts = { ...options(base), replace: false };
+    const nested = preview(base, change(base, opts, uid));
+    const sized = preview(nested, Q.resizeDesign.resize(nested, 53.125));
+    const released = preview(sized, Q.borders.unlinkBorder(sized, 0, uid));
+    const opened = fx.viewFile(JSON.parse(exportProjectFile(released)));
+    assert.equal(opened.quilt.width, 53.125);
+    assert.deepEqual(outer(opened), outer(sized));
+    assert.deepEqual(opened.order, sized.order);
+    assert.equal(Q.assemblyPlan.build(opened).borders[0].across, 12);
+  });
+
+  test('pieced border: reuse a scaled width without rounding and limit only newly entered widths', () => {
+    const base = sampler(), opts = options(base), first = preview(base, change(base, opts, uid));
+    for (const side of [4, 49, 300]) {
+      const sized = preview(first, Q.resizeDesign.resize(first, side));
+      const width = outer(sized).width;
+      const turned = preview(sized, change(sized, { ...opts, direction: 'counterclockwise', width }, withoutIds));
+      assert.equal(outer(turned).width, width);
+      const extra = change(sized, { ...opts, replace: false, width }, uid);
+      if (side === 49) {
+        assert.equal(extra.across, 12);
+        assert.equal(outer(preview(sized, extra)).width, width);
+      } else assert.ok(!extra.ok);
+    }
+  });
+
+  test('pieced border: replace a scaled plain layer above a pattern at its existing width', () => {
+    const base = sampler(), opts = options(base);
+    const first = preview(base, change(base, opts, uid));
+    const nested = preview(first, Q.borders.addBorder(first, { width: 4, fabricId: opts.fabricId }, uid));
+    const scaled = preview(nested, Q.resizeDesign.resize(nested, 53));
+    const width = outer(scaled).width;
+    for (const replace of [true, false]) {
+      const next = preview(scaled, change(scaled, { ...opts, width, replace }, uid));
+      assert.equal(outer(next).width, width);
+      assert.ok(valid(next.layout));
+    }
+  });
+
+  test('pieced border: nested repeats on a rectangle scale together without allowing partial repeats', () => {
+    const base = sampler(), rect = preview(base, Q.borders.changeBorder(base, 0, { endWidth: 6 }));
+    const opts = { ...options(rect), replace: false };
+    const inner = preview(rect, change(rect, opts, uid));
+    const original = preview(inner, change(inner, { ...opts, style: 'keys' }, uid));
+    const resized = Q.resizeDesign.resize(original, 57.125);
+    assert.ok(resized.ok, resized.message);
+    const raw = JSON.parse(exportProjectFile(preview(original, resized))), s = fx.viewFile(raw);
+    assert.deepEqual([s.quilt.width, s.quilt.height], [57.125, Q.geo.round(68 * 57.125 / 64)]);
+    assert.deepEqual(s.order, original.order);
+    assert.deepEqual(Q.assemblyPlan.build(s).borders.slice(1).map((b) => [b.across, b.down]), [[12, 13], [28, 30]]);
+    const restored = preview(s, Q.resizeDesign.resize(s, 64));
+    assert.deepEqual(restored.layout.borders, original.layout.borders);
+    assert.equal(restored.quilt.height, 68);
+    raw.layout.borders[1].width += 0.000001;
+    assert.ok(!valid(raw.layout));
+    assert.ok(!Q.layoutChecks.readTree(raw, raw.shapes, { ...Q.store.NO_REPAIRS }).ok);
+  });
+
+  test('pieced border: refuse to shrink an inner strip below the width a file can keep', () => {
+    const base = sampler(), framed = preview(base, change(base, { ...options(base), replace: false }, uid));
+    const raw = JSON.parse(exportProjectFile(framed));
+    raw.layout.borders[0].width = 0.0001;
+    raw.layout.centre.width = raw.layout.centre.height = 47.9998;
+    const s = fx.viewFile(raw);
+    const refused = Q.resizeDesign.resize(s, 12);
+    assert.ok(!refused.ok && refused.message.includes('too narrow'), refused.message);
+    assert.deepEqual(Q.resizeDesign.preview(s, 12), refused);
+  });
+
   test('pieced border: report the exact shortfall and refuse oversized repeats before allocating IDs', () => {
     const s = sampler(), opts = options(s);
     const bad = change(s, { ...opts, width: 3 }, withoutIds);

@@ -480,6 +480,9 @@
       if (reason === 'load') {
         projectGeneration++;
         fileGeneration++;
+        // A file can finish opening underneath a tool or its confirmation.
+        // Dismiss the old project's dialogs before accepting another action.
+        for (const dialog of $$('dialog[open]').reverse()) dialog.close('no');
       }
     });
     $('#btn-undo').addEventListener('click', undoStep);

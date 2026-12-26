@@ -74,8 +74,12 @@
   function shapeMaker(shapes, uid) {
     const known = Q.layout.libraryOf(shapes).slice();
     const made = [];
-    function findOrMake(points, makeShape) {
-      let shape = known.find((s) => Array.isArray(s.points) && Q.geo.sameOutline(s.points, points));
+    function findOrMake(points, makeShape, exact) {
+      // An almost identical outline can have a different trim target or a
+      // different cutting method. A repeat needs the original typed dimensions.
+      let shape = known.find((s) => exact
+        ? s.type === exact.type && Q.store.sameValue(s.params, exact.params)
+        : Array.isArray(s.points) && Q.geo.sameOutline(s.points, points));
       if (!shape) {
         shape = { id: freshRecordId('shp', known, uid), ...makeShape(points) };
         known.push(shape);
@@ -83,8 +87,9 @@
       }
       return shape;
     }
-    const shapeFor = (type, params, nameOf) =>
-      findOrMake(Q.geo.buildShape(type, params), (points) => ({ name: nameOf(points), type, params, points }));
+    const shapeFor = (type, params, nameOf, exact = false) =>
+      findOrMake(Q.geo.buildShape(type, params), (points) => ({ name: nameOf(points), type, params, points }),
+        exact && { type, params });
     const outlineFor = (points, name) =>
       findOrMake(Q.geo.normalize(points), (normalized) => ({ name, type: 'custom', params: null, points: normalized }));
     return { shapeFor, outlineFor, made };
@@ -100,7 +105,7 @@
     const { shapeFor, made } = shapeMaker(state.shapes, uid), ids = new Map();
     for (const piece of pieces) {
       const outline = piece.outline || layoutOutline(state, piece.shapeId);
-      if (outline) ids.set(piece, shapeFor(outline.type, { ...outline.params }, () => outline.name).id);
+      if (outline) ids.set(piece, shapeFor(outline.type, { ...outline.params }, () => outline.name, piece.exactCut).id);
     }
     return { shapeIdOf: (piece) => (ids.has(piece) ? ids.get(piece) : piece.shapeId), made };
   }

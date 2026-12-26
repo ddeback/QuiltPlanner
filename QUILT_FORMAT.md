@@ -68,7 +68,7 @@ The browser's own saved copy of the open quilt is a separate record, not a `.qui
 **Worked out, never stored** (a tool that draws or counts the quilt does the same sums):
 
 - the flat list of pieces, each with its `x`, `y`, `rotation`, flips and `scale` on the quilt;
-- the quilt's width and height, calculated by adding twice each border's side width to the centre width and twice its end width to the centre height, rounding to `0.0001″` after each border.
+- the quilt's width and height, calculated by adding twice each border's side width to the centre width and twice its end width to the centre height, rounding to `0.0001″` after each plain layer on plain-only quilts or at the outside edge on quilts with pieced borders.
 - the place of every cell, copy, plain block, sashing strip, cornerstone, setting triangle and border strip, from the counts, sizes, and the grid's Setting and Layout;
 - the **layout shapes** those strips, plain blocks and triangles are cut from (see [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes)). They are never in `shapes`.
 
@@ -295,6 +295,7 @@ A piece the layout *lays* (a copy of a block, a plain block, sashing, a border, 
 | `flipX` | `-1 \| 1` | Yes | `1` | Horizontal mirror before rotation (`1` normal, `-1` mirrored). |
 | `flipY` | `-1 \| 1` | Yes | `1` | Vertical mirror before rotation (`1` normal, `-1` mirrored). |
 | `scale` | `number` (`> 0`, `<= 1000`) | Yes | `1` | Uniform size multiplier applied to the shape (the Size box takes `5%`–`100,000%`, that is `0.05`–`1000`). A value over `1000` in a file opens as `1`, with a notice. |
+| `exactCut` | `true` | No | Omitted | Preserve the finished dimensions of a pieced repeat before calculating cut and trim sizes. Patterned borders supply this flag when laid out. An unlinked or copied piece and a block part retain it. Older readers may drop it and round the repeat. |
 | `fill` | `object` | No | `{}` | Optional print-placement overrides (ignored for solid fabrics). |
 
 There is no `block` field. A linked block is a cell's `copy` of a definition; unlinking a block turns its cell into a cell of loose `pieces`. A `block` field, or any other field the table does not list, is dropped on open.
@@ -485,7 +486,9 @@ A pieced layer uses `sawtooth`, `geese`, `checkerboard`, `keys` or `diamond`, wi
 
 The dialogs take `½″`–`24″` for each width. Resize can scale either outside this range. Both strip pairs must leave room for the centre within the quilt's `1000″` limit on each side.
 
-Each border surrounds a rectangle of size `W × H`. Let `w` be the side width and `e` the end width, defaulting to `w`. The outside dimensions are `fullW = round(W + 2w)` and `fullH = round(H + 2e)`.
+Each border surrounds a rectangle of size `W × H`. Let `w` be the side width and `e` the end width, defaulting to `w`. For plain-only layouts, the outside dimensions are `fullW = round(W + 2w)` and `fullH = round(H + 2e)`.
+
+If any layer has a pattern, keep the centre and intermediate widths and heights at full precision. Scale the centre and every layer by the same factor. Round the final outside dimensions to four decimal places. For example, resizing a 48″ sampler to 50″ leaves a 4⅙″ border and a 41⅔″ centre. Ten sawtooth repeats fit across that centre. Rounding the unit width to 4.1667″ before the fit check would incorrectly reject the quilt. Files that rely on rounding an intermediate length to conceal a partial repeat can fail this check.
 
 - **Butted corners (default, `mitred` omitted):** the `left` and `right` strips are as high as what is inside them, and the `top` and `bottom` strips span the full width, corners included. Their boxes in the border's own frame are:
 
@@ -507,7 +510,7 @@ Each butted strip lies centred on its box, laid as a `rectangle` turned `90°` w
 | `top` | `{ "top": W, "bottom": W + 2w, "h": w }` | `(round(fullW / 2), round(w / 2))` | `180°` |
 | `bottom` | `{ "top": W, "bottom": W + 2w, "h": w }` | `(round(fullW / 2), round(w + H + w / 2))` | `0°` |
 
-For both corner styles, round each size and position to `0.0001″` after adding each border. See [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes).
+For both corner styles, round positions to `0.0001″`. Use the layer dimensions above for sizes. See [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes).
 
 **Compatibility.** Earlier Format 2 readers ignore `endWidth` and assume equal widths. Open quilts with unequal widths in a version that supports this field before checking measurements, cutting or saving changes.
 
