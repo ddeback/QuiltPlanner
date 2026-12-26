@@ -1,13 +1,43 @@
 # QuiltPlanner multi-axis review
 
-The highest-risk change in this app is adding a new kind of layout. A single placement affects the saved project, canvas, cutting list, sewing order and fabric purchases. This review prioritizes changes that prevent a single edit from giving different results in those places.
+**All findings and recommendations in this review are closed on `development`.** The status below covers the code through [`525b7fc`](https://github.com/ddeback/QuiltPlanner/commit/525b7fcce3ef0a75017a74bfa9788bdee81c0a89). Deployment to GitHub Pages is a separate step.
+
+| Review area | Status | Included in |
+| --- | --- | --- |
+| [Integration defects](#defects-reproduced-during-integration) | **4 of 4 fixed** | [`9d71a12`](https://github.com/ddeback/QuiltPlanner/commit/9d71a1262a982e513dd053ba251812b848299c63) |
+| [Follow-up findings](#pre-push-review-of-the-four-refactors) | **2 of 2 resolved** | [`525b7fc`](https://github.com/ddeback/QuiltPlanner/commit/525b7fcce3ef0a75017a74bfa9788bdee81c0a89) |
+| [Refactoring recommendations](#recommended-order) | **4 of 4 complete** | [`525b7fc`](https://github.com/ddeback/QuiltPlanner/commit/525b7fcce3ef0a75017a74bfa9788bdee81c0a89) |
+
+## Defects reproduced during integration
+
+| Status | Impact | Original defect | Correction and verification |
+| --- | --- | --- | --- |
+| **Fixed** | High · placement | Rotating a patch in a 26″ Ohio Star moved its center from 25.6667″ to 11.6667″ on both axes. | [`copiesOf`](js/blocks.js#L735) uses the base grid spacing so the feature block expands only once. The [rotation test](tests/feature-block.test.js#L25) checks that the center stays put at both the first and an offset position. |
+| **Fixed** | High · cutting | On a 36″ Pinwheel center with a 1⅛″ piano-key border, 64 untrimmed keys would produce a 40½″ unfinished run instead of 36½″. The adjoining triangles provided no straight edge to check. | [`borderDrift`](js/edge-fit.js#L234) checks each measurable run independently. The [Pinwheel test](tests/border-assembly.test.js#L16) confirms the guide flags the excess and tells the quilter to trim the short side to 1 1/16″ at a ¼″ seam. |
+| **Fixed** | Medium · sizing | The size finder missed a 24¾″ square made from four 12″ blocks because ¾″ sashing was absent from the presets. | [`options`](js/target-size.js#L68) searches the remaining allowed ⅛″ increments after the presets. The [sizing test](tests/target-size.test.js#L97) applies ¾″ sashing and confirms the exact size without a border. |
+| **Fixed** | Medium · reopening files | One loose piece with a missing shape prevented the entire quilt preview from loading. | [`picture`](js/block-picker.js#L17) skips the missing outline. The [preview test](tests/browser/sections/plan.py#L14) checks that all 179 valid patches remain visible. The [guide still warns about the missing shape](tests/quilt-checks.test.js#L21). |
 
 ## Pre-push review of the four refactors
 
-The changes since `1bef64a` include the five design workflows in `9d71a12` and the [refactoring checklist](FEATURE_PRIORITIES.md#refactoring-checklist). The independent review compared the application with the default branch at `70b398f`, then checked the two unpublished sets of changes separately. It found two issues in the five workflows.
+The follow-up review found two additional issues in the five design workflows. Both were resolved in `525b7fc`.
 
-- **Undersized repeats.** A 48″ sampler with a 4″ piano-key border resized to 48.12″ has twenty 2.005″ keys per side. At a ¼″ seam, snapping each unfinished key to 2½″ would leave the run ⅒″ short. [Recipe lookup](js/cut-plan.js) keeps the exact repeat separate from ordinary patches that share its shape. The [rectangle recipe](js/cut-recipes.js) now cuts 2⅝″ and gives a 2.505″ trim target. Joining the twenty trimmed keys uses nineteen ½″ seam pairs and gives the 40.6″ unfinished run. Screen and print guides, assembly measurements and purchases for this resize matched after reopening at all four seam allowances. [Tests](tests/border-assembly.test.js) also cover directional keys, checkerboard and sawtooth.
-- **Project format.** The pieced-border explanation divided the sashing table in two. [Borders](QUILT_FORMAT.md#borders) now documents the pattern fields and patch keys together.
+- **Fixed · undersized cuts after resizing.** Resizing a 48″ sampler with a 4″ piano-key border to 48.12″ produces twenty 2.005″ keys per side. At a ¼″ seam, cutting each key at 2½″ would leave the run ⅒″ short. [Recipe lookup](js/cut-plan.js#L166) preserves the exact repeat. The [rectangle recipe](js/cut-recipes.js#L173) gives a 2⅝″ cut and a 2.505″ trim target, producing the required 40.6″ unfinished run. Screen and print guides, assembly measurements and purchases matched after reopening at all four seam allowances. [Regression tests](tests/border-assembly.test.js#L33) also cover directional keys, checkerboard and sawtooth.
+- **Corrected · project format documentation.** The pieced-border explanation interrupted the [sashing table](QUILT_FORMAT.md#sashing). The table is intact and the [Borders section](QUILT_FORMAT.md#borders) now documents the pattern fields and patch keys together.
+
+## Recommended order
+
+All four recommendations were implemented in the order below. The [refactoring checklist](FEATURE_PRIORITIES.md#refactoring-checklist) records the results at each step.
+
+| Priority | Status | Recommendation | What changed and how it was checked |
+| --- | --- | --- | --- |
+| 1 | **Complete** | Prepare edits once | [Preview and Apply](js/edit-core.js#L305) use the same preparation function as the [sampler](js/block-layouts.js#L28). The [writer](js/quilt-edits.js#L21) handles locks and undo. All 108 reference cases matched across preview, committed project and reopened file for placement, cuts and purchases. |
+| 2 | **Complete** | Share physical layout positions | [Layout](js/layout.js#L268) supplies ordered positions, patch IDs, dimensions and roles to drawing, [assembly](js/assembly-plan.js#L45), [edge checks](js/edge-fit.js#L15) and [cut allocation](js/cut-allocation.js#L38). The [independent coverage check](tests/sample-production.test.mjs#L126) compares positions with actual outlines and detects missing or repeated patches. |
+| 3 | **Complete** | Separate calculations, instructions and controls | The guide and previews share [material summaries](js/guide-materials.js#L83). [Printable sewing steps](js/sewing-instructions.js) are separate from [interactive controls](js/cutting-views.js). [Material tests](tests/guide-materials.test.js) and [recipe tests](tests/recipe-goldens.test.js) cover purchases, half-square pairs, quarter squares, directional prints and templates. All 144 reference guides matched the earlier output byte for byte. |
+| 4 | **Complete** | Generate module lists from one source | The [manifest](scripts/module-manifest.mjs) drives the [generated script lists](scripts/sync-modules.mjs) for the app, offline cache and browser tests. Node tests read it directly. The checks confirmed dependency order for 70 scripts, offline coverage for 77 files and GitHub Pages release stamping. |
+
+## Verification
+
+The [production verifier](tests/sample-production.test.mjs) passed **900 of 900 cases** on `525b7fc`. It checked 13 samples, four examples and eight additional layouts at 100%, 125% and 150% with four seam allowances and three triangle methods.
 
 ### Checks on the two reference quilts
 
@@ -30,30 +60,15 @@ The original Star is a collection of 153 loose patches. A second case groups the
 - **Yardage and print.** Checks covered 2,772 fabric purchases, both backing widths, batting, straight binding and bias binding. At the three reference sizes the original sampler and Star produced 144 byte-identical screen and print guides before and after refactoring. The two reference quilts had no guide warnings. The wider set also exercises templates and informational ruler-rounding notices.
 - **Editing and storage.** All 108 reference cases compared previews, committed layouts and reopened files. Conversion checks covered 14 Format 1 scenarios. The editor keeps locks and undo in the writer. Preparation runs without changing the project.
 - **Structure and delivery.** The [ordered manifest](scripts/module-manifest.mjs) supplies 70 scripts. The graph check found no cycles or forward references. The offline check accounted for 77 files. A scratch test verified the generator rejected six damaged inventories and regenerated each of the three lists exactly. Pages release stamping still works.
-- **Interaction and accessibility.** The layout dialog has a default heading before it takes the active tool’s name. Grid checks include Arrange blocks and verify focus when editing is enabled and when locked. All 28 planning interactions passed at both 1280 px and 390 px. The local Chromium suite passed 1,890 functional checks. The initial full desktop run flagged several UI expectations and browser timeouts. Focused runs verified the corrected controls, keyboard focus, border changes and the guide’s fabric colours.
+- **Interaction and accessibility.** The layout dialog has a default heading before it takes the active tool’s name. Grid checks include Arrange blocks and verify focus when editing is enabled and when locked. All 28 planning interactions passed at both 1280 px and 390 px. The local Chromium suite passed 1,890 functional checks. The initial full desktop run flagged several UI expectations and browser timeouts. All 12 flagged desktop checks passed on focused reruns. The phone run passed all 334 checks.
 
 The checks ran locally in Chromium and Node. They do not establish physical printer scale, seam accuracy on a sewing machine or screen reader behavior.
 
 ## Earlier review of the five design workflows
 
-Reviewed the application and its changes from the default-branch merge base `70b398f`, including the development branch through `1bef64a` and the five new workflows in the working tree. The review covered layout geometry, sewing instructions, yardage, saved projects, editing, accessibility, delivery and test structure. An independent read-only pass reproduced four issues. All four were addressed during integration.
+The original review covered changes from the default-branch merge base `70b398f` through `1bef64a` and the five workflows in `9d71a12`. One placement affects the saved project, canvas, cutting list, sewing order and fabric purchases. The four completed refactors above keep these results consistent while preserving the existing quilting rules.
 
-**Keep the module boundaries and make targeted refactors.** A rewrite would put the accumulated cutting and yardage rules at risk. Start with grid placement and ruler rounding, where the review reproduced defects. Use the sample matrix as a release check for every extraction.
-
-## Defects reproduced during integration
-
-| Impact | Evidence | Correction and regression test |
-| --- | --- | --- |
-| High · placement | Turning one patch of a 26″ Ohio Star moved its center from 25.6667″ to 11.6667″ on both axes. The caller expanded an already enlarged cell a second time. | [copiesOf](js/blocks.js#L735) now takes the cell spacing from the base design. [Feature tests](tests/feature-block.test.js) check the first and an offset position. |
-| High · cutting | With a 36″ Pinwheel center, 1⅛″ piano keys and a ¼″ seam, 64 cuts rounded to the ruler would produce a 40½″ unfinished run instead of 36½″. The adjacent triangles supplied no straight edge to compare. | [borderDrift](js/edge-fit.js#L235) independently checks each measurable run. The guide instructs the quilter to trim the short side to 1 1/16″. [Test](tests/border-assembly.test.js) |
-| Medium · sizing | The solver could miss 24¾″ with four 12″ blocks. A ¾″ gap fits exactly, but it was absent from the presets. | [options](js/target-size.js#L68) keeps familiar choices first and searches the remaining eighth-inch widths. [Test](tests/target-size.test.js) |
-| Medium · reopening files | One loose piece with a missing shape stopped the preview for the entire quilt. | [picture](js/block-picker.js#L17) skips that outline and preserves the guide warning, in line with [the saved project format](QUILT_FORMAT.md#L121). [Browser test](tests/browser/sections/plan.py) |
-
-## Verification
-
-The [production verifier](tests/sample-production.test.mjs) starts with placed outlines. It checks coverage and seam joins, reconciles patches with cutting rows and purchases, and checks assembly dimensions for linked designs. The matrix comprises 13 samples, four examples and seven edited projects reopened from saved files. Each runs at 100%, 125% and 150%, with ⅛″, ¼″, ⅜″ and ½″ seams and three cutting methods. All 864 combinations passed.
-
-The Chromium module suite passed 1,868 checks. The planning workflow passed 28 checks each at 1280 px and 390 px. The seven edited sampler files passed independent JSON schema validation. All checks ran locally in the Cloud environment. Physical sewing and printer scaling remain unverified.
+**Historical baseline.** The first run passed 864 production cases and 1,868 Chromium module checks. Seven edited sampler files passed independent JSON schema validation. Adding the linked Sawtooth Star brought the production matrix to the [current 900 cases](#verification).
 
 At original size with ¼″ seams, 40″ usable width and 10% waste, the top fabric totals are as follows. Fabric purchases round up separately. Binding and backing are separate.
 
@@ -65,16 +80,7 @@ At original size with ¼″ seams, 40″ usable width and 10% waste, the top fab
 | Sawtooth Star, 36″ | 153 | 1¾ yd | 1¾ yd |
 | Tumbling Cubes, 36″ | 540 | 2⅜ yd | 2⅜ yd |
 
-The personal Cloud preview served the same application modules together in one page after the original multi-request page showed inactive controls. The user confirmed that the bundled version responded. The original browser request log was unavailable, so the exact cause remains unconfirmed. The repository and GitHub Pages source still use separate files. If introducing a deployment bundle, generate it from the checked module order and run the same workflow against the resulting artifact. Keep the local source readable.
-
-## Recommended order
-
-| Priority | Location | Observation and consequence | Refactoring and acceptance check |
-| --- | --- | --- | --- |
-| 1 | [Layout preview](js/edit-core.js), [commit](js/quilt-edits.js), [sampler](js/block-layouts.js) | The editor constructs the proposed view for a preview, then assembles it again for validation and commit. The sampler has its own versions. Changes to shape replacement, library cleanup or fabric handling can leave a preview showing something Apply will refuse. | Extract one pure change preparation function. Use it in previews and commit. Keep lock checks and undo in the writer. Compare preview, committed and reopened projects for identical cuts, purchases and placements. |
-| 2 | [Layout](js/laying.js), [assembly](js/assembly-plan.js), [edge checks](js/edge-fit.js), [allocation](js/cut-allocation.js) | The drawing knows where each slot goes. Assembly reconstructs strip and cornerstone names and counts. New joins require keeping both descriptions in sync. | Have layout return an ordered list of physical slots with identifiers, finished boxes and roles. Use that list for assembly and fabric allocation. Keep an independent coverage test that visits every physical patch exactly once. |
-| 3 | [Guide](js/cutting-views.js), [guide model](js/cutting-page.js), [cut rules](js/cut-plan.js) | Recipe selection, shop quantities, print markup and instructions change for different reasons. The guide renderer also calculates totals and formatting for the editor. | Move purchase and finishing summaries behind a single tested guide API. Split printable instructions from interactive controls. Isolate recipe families one at a time with goldens for HST pairs, quarter squares, directional prints and templates. |
-| 4 | [Module inventories](index.html), [offline cache](sw.js), [browser tests](tests/index.html), [module manifest](scripts/module-manifest.mjs) | A new domain module requires synchronized edits in four places. Missing a registration can break offline use or leave a working feature outside the tests. | Generate lists from one ordered manifest, preserving the current script tags and GitHub Pages deployment. Retain the existing dependency order and cache checks. |
+The personal Cloud preview served the application modules together in one page after the original multi-request page showed inactive controls. The user confirmed that the bundled version responded. The original browser request log was unavailable, so the exact cause remains unconfirmed. The repository and GitHub Pages source still use separate files.
 
 ## Safety criteria
 
