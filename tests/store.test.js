@@ -1659,20 +1659,11 @@
     await store().saveNow();
   });
 
-  // How many times Q.store.commit is called while fn runs; the store's own commit is restored after.
+  // Observe completed writes through the public revision, including no-ops.
   function countCommits(fn) {
-    const real = store().commit;
-    let count = 0;
-    store().commit = (...args) => {
-      count++;
-      return real(...args);
-    };
-    try {
-      fn();
-    } finally {
-      store().commit = real;
-    }
-    return count;
+    const before = store().revisionOf(S());
+    fn();
+    return store().revisionOf(S()) - before;
   }
 
   storeTest('edits: a change that changes nothing makes no commit, notice or undo step', async () => {

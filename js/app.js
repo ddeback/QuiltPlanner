@@ -549,8 +549,7 @@
 
     const name = $('#project-name');
     name.addEventListener('change', () => {
-      S().name = name.value.trim() || 'Untitled quilt';
-      store.commit('name');
+      store.rename(name.value);
     });
     name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
 
@@ -559,14 +558,12 @@
     $('#btn-fit').addEventListener('click', fitBelowNotes);
     $('#zoom-readout').addEventListener('click', fitBelowNotes);
     $('#btn-grid').addEventListener('click', () => {
-      S().quilt.showGrid = !S().quilt.showGrid;
-      store.commit('quilt');
+      store.setViewSettings({ showGrid: !S().quilt.showGrid });
     });
     $('#btn-snap').addEventListener('click', () => {
       const q = S().quilt;
       const on = !(q.snapGrid || q.snapPieces);
-      q.snapGrid = q.snapPieces = on;
-      store.commit('quilt');
+      store.setViewSettings({ snapGrid: on, snapPieces: on });
       Q.ui.toast(on ? 'Snapping on' : 'Snapping off');
     });
     editor.onViewChange = (v) => {

@@ -207,7 +207,13 @@
   let lastEntry = null;
   let pieceOrLibraryEdits = 0;
 
+  // Local edit identity, independent of IndexedDB revisions and cutting progress.
+  // New/Open invalidate old proposals even if both files contain identical records.
+  let designRevision = 0;
+  const revisionOf = (project) => project === state ? designRevision : null;
+
   function resetHistory() {
+    designRevision++;
     history.past = [];
     history.future = [];
     lastEntry = captureEntry();
@@ -217,6 +223,7 @@
     const next = captureEntry();
     if (!lastEntry) {
       lastEntry = next;
+      designRevision++;
       scheduleSave(reason);
       emit(reason);
       return;
@@ -228,6 +235,7 @@
     history.future = [];
     if (piecesOrLibrariesChanged) pieceOrLibraryEdits += 1;
     lastEntry = next;
+    designRevision++;
     scheduleSave(reason);
     emit(reason);
   }
@@ -239,6 +247,7 @@
     const prev = lastEntry;
     lastEntry = entry;
     if (!samePiecesAndLibraries(entry, prev)) pieceOrLibraryEdits += 1;
+    designRevision++;
     scheduleSave();
     emit('history');
   }
@@ -694,6 +703,38 @@
   }
 
   // ---------------- mutations used by the UI ----------------
+  function applyDesign(change, prepare) {
+    if (state.locked && change.layout !== false) return { applied: false, reason: 'locked' };
+    if (change.ok && change.baseRevision !== designRevision) {
+      return { applied: false, reason: 'stale', message: 'The quilt changed. Preview this edit again.' };
+    }
+    const prepared = prepare(state, change);
+    if (!prepared.ok) return { applied: false, reason: 'refused', message: prepared.message };
+    if (!prepared.unchanged) {
+      putPrepared(prepared.project);
+      commit(prepared.changesLibrary ? 'shapes' : 'quilt');
+    }
+    return { applied: true };
+  }
+
+  function rename(name) {
+    state.name = nameOrUntitled(name.trim());
+    commit('name');
+  }
+
+  function setViewSettings(fields) {
+    for (const key of ['showGrid', 'snapGrid', 'snapPieces', 'seams']) {
+      if (typeof fields[key] === 'boolean') state.quilt[key] = fields[key];
+    }
+    for (const key of ['gridSize', 'snapStep']) {
+      if (isSize(fields[key])) state.quilt[key] = fields[key];
+    }
+    for (const key of ['background', 'seamColor']) {
+      if (hasOwn(fields, key)) state.quilt[key] = colourOr(fields[key], state.quilt[key]);
+    }
+    commit('quilt');
+  }
+
   function setLocked(locked) {
     state.locked = !!locked;
     saveProject();
@@ -850,8 +891,10 @@
     subscribe,
     onDesignChange,
     emit,
-    putTree,
-    putPrepared,
+    revisionOf,
+    applyDesign,
+    rename,
+    setViewSettings,
     fabricsAfter,
     sameValue,
     commit,

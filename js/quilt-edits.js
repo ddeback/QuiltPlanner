@@ -12,23 +12,11 @@
     pieceRefusal, pieceCountRefusal, countRefusal, shapeMaker, libraryShapes, withoutEmptyNodes,
   } = Q.editCore;
 
-  const refused = (message) => ({ applied: false, reason: 'refused', message });
   const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const isLaidId = (id) => typeof id === 'string';
 
-  // Recheck against the current project, including edits made since a
-  // preview opened. Write the prepared view without laying it out again.
-  function applyChange(change) {
-    const state = Q.store.state;
-    if (state.locked && change.layout !== false) return { applied: false, reason: 'locked' };
-    const prepared = Q.editCore.prepare(state, change);
-    if (!prepared.ok) return refused(prepared.message);
-    if (!prepared.unchanged) {
-      Q.store.putPrepared(prepared.project);
-      Q.store.commit(prepared.changesLibrary ? 'shapes' : 'quilt');
-    }
-    return { applied: true };
-  }
+  // The store enforces revision and lock rules before publishing a validated proposal.
+  const applyChange = (change) => Q.store.applyDesign(change, Q.editCore.prepare);
 
   const isSide = (side) => Number.isFinite(side) && side >= Q.editCore.CANVAS_SIDE.min && side <= Q.editCore.CANVAS_SIDE.max;
 
@@ -401,7 +389,7 @@
     if (!change.ok) return change;
     if (change.added.length !== source.pieces.length)
       return { ok: false, message: 'The copied selection could not be placed in full.' };
-    return { ...change, shapes: incoming.shapes.concat(change.shapes), fabrics: incoming.fabrics };
+    return changeWith(state, { ...change, shapes: incoming.shapes.concat(change.shapes), fabrics: incoming.fabrics });
   }
 
   // The ids of the grids whose every laid piece is among `ids` (design §9.1): a selection holding all of a grid stands for

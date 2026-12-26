@@ -20,7 +20,7 @@
     `The borders ${verb} ${bordersTake}: the quilt must be at least ${side} ${word}`;
 
   const treeOf = (state) => ({ blocks: state.blocks, layout: state.layout, order: state.order });
-  const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], tree: treeOf(state), added: [], ...fields });
+  const changeWith = (state, fields) => ({ ok: true, quilt: {}, shapes: [], tree: treeOf(state), added: [], ...fields, baseRevision: Q.store.revisionOf(state) });
   const unchangedChange = (state) => changeWith(state, { layout: false, unchanged: true, line: NO_CHANGE, pieceIds: [] });
   const withCentre = (state, centre, order = state.order) => ({ blocks: state.blocks, layout: { ...state.layout, centre }, order });
 

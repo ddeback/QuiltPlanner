@@ -1367,9 +1367,11 @@
     assert.deepEqual([S().layout.borders[0].width, S().quilt.snapStep], [2.5, 0.5]);
     assert.deepEqual(Q.store.undo(), { applied: true });
     assert.deepEqual([S().layout, S().quilt.snapStep], [before, 1]);
-    for (const change of [Q.borders.removeBorder(S(), 0), Q.borders.unlinkBorder(S(), 0, Q.store.uid)]) {
+    for (const propose of [() => Q.borders.removeBorder(S(), 0), () => Q.borders.unlinkBorder(S(), 0, Q.store.uid)]) {
+      const change = propose();
       assert.deepEqual([Q.quiltEdits.applyChange(change), S().layout.borders], [{ applied: true }, []]);
       assert.deepEqual(Q.store.undo(), { applied: true });
+      assert.equal(Q.quiltEdits.applyChange(change).reason, 'stale', 'undo invalidates old edits');
       assert.deepEqual(S().layout, before);
     }
   });

@@ -719,7 +719,6 @@
     assert.deepEqual([999, 5616, 20001].map((count) => Q.quiltEdits.figureText(count)), ['999', '5,616', '20,001']);
   });
 
-  // Linked blocks (D3a-3)
   // These apply changes to the test page's store, so each waits for the store's writes before the next test.
   const storeTest = (name, fn) => test(name, async () => {
     try { fn(); } finally {
@@ -727,6 +726,46 @@
       await Q.store.saveNow();
     }
   });
+
+  function assertStale(change) {
+    const history = () => [Q.store.canUndo(), Q.store.canRedo(), Q.store.pieceOrLibraryEdits()];
+    const before = history(), result = untouched(S(), () => apply(change));
+    assert.deepEqual([result.applied, result.reason], [false, 'stale']);
+    assert.deepEqual(history(), before, 'the undo and redo lists and edit count stay as they were');
+  }
+
+  storeTest('edits: a pending Pinwheel resize cannot overwrite the 48″ sampler opened after it', () => {
+    Q.store.importProjectFile(JSON.stringify(Q.sampleQuiltFiles.files.pinwheel));
+    const resize = Q.resizeDesign.resize(S(), 50);
+    assert.ok(resize.ok, resize.message);
+    Q.store.importProjectFile(Q.store.exportProjectFile(Q.blockLayouts.framedSampler(fx.sampler(), true)));
+    assert.deepEqual([S().quilt.width, S().pieces.length], [48, 179]);
+    assertStale(resize);
+  });
+
+  storeTest('edits: a pending resize cannot undo a later move in the same quilt', () => {
+    openNine();
+    const original = Q.store.exportProjectFile(), resize = Q.resizeDesign.resize(S(), 48);
+    assert.ok(resize.ok, resize.message);
+    assert.deepEqual(apply(Q.quiltEdits.moveBy(S(), ['n1'], 12, 0)), { applied: true });
+    assertStale(resize);
+    assert.deepEqual(Q.store.undo(), { applied: true });
+    assert.equal(Q.store.exportProjectFile(), original, 'one undo takes back the move');
+    assert.equal(Q.store.canUndo(), false);
+  });
+
+  storeTest('edits: recording cutting progress keeps a pending resize valid and the tick survives undo', () => {
+    openNine();
+    const resize = Q.resizeDesign.resize(S(), 48);
+    const row = Q.cuttingPage.build(S()).fabrics[0].rows[0], cutDone = { [row.key]: row.count };
+    Q.store.setGuideState({ cutDone });
+    assert.deepEqual(apply(resize), { applied: true });
+    assert.deepEqual([S().quilt.width, S().quilt.cutDone], [48, cutDone]);
+    assert.deepEqual(Q.store.undo(), { applied: true });
+    assert.deepEqual([S().quilt.width, S().quilt.cutDone, Q.store.canUndo()], [36, cutDone, false]);
+  });
+
+  // Linked blocks (D3a-3)
   // The pieces of the copy v0.7's placed id b<n> named: Repeat lays its copies in the n-th cell of the store's grid.
   const cellOfPlaced = (placed) => Number(placed.slice(1)) - 1;
   const isInPlaced = (p, placed) => Boolean(p.block) && p.origin.cell === cellOfPlaced(placed);

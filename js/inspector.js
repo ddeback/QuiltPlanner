@@ -201,10 +201,7 @@
     });
     Q.storageStatus.fillStorageLine($('#storage-line'));
     const q = () => S().quilt;
-    const set = (changes) => {
-      Object.assign(q(), changes);
-      store.commit('quilt');
-    };
+    const set = store.setViewSettings;
     const onNum = (id, key, min) =>
       $('#' + id).addEventListener('change', (e) => {
         const v = +e.target.value;
@@ -232,8 +229,9 @@
     $('#q-snap').addEventListener('change', (e) => set({ snapStep: +e.target.value }));
     const pickInto = (id, key, title) =>
       $('#' + id).addEventListener('click', async () => {
+        const revision = store.revisionOf(S());
         const c = await Q.colourPicker.pick(q()[key], title);
-        if (c) set({ [key]: c });
+        if (c && revision === store.revisionOf(S())) set({ [key]: c });
       });
     pickInto('q-bg', 'background', 'Background colour');
     pickInto('q-seam-color', 'seamColor', 'Seam colour');
