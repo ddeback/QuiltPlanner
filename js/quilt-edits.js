@@ -27,6 +27,8 @@
     if (state.locked && change.layout !== false) return { applied: false, reason: 'locked' };
     if (!change.ok) return refused(change.message);
     const tree = change.tree || treeOf(state);
+    if (Q.mixedGrids.storedCount(tree.layout.centre.grids) > Q.layout.MAX_GRIDS)
+      return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
     // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
     const stateLibrary = Q.layout.libraryOf(state.shapes);
     const shapeError = shapeChangeRefusal(stateLibrary, change);
@@ -206,7 +208,7 @@
     };
     const { centre } = state.layout, isSameList = (list, was) => list.every((item, i) => item === was[i]);
     const cutGrids = centre.grids.map((grid) => {
-      const cells = grid.cells.map((cell) => cellWithout(cell, partsCut.get(grid.block)));
+      const cells = grid.cells.map((cell) => cellWithout(cell, partsCut.get(cell.block || grid.block)));
       return isSameList(cells, grid.cells) ? grid : { ...grid, cells };
     });
     const tidy = withoutEmptyNodes(Q.blocks.withoutShapeParts(state.blocks, shapeId), isSameList(cutGrids, centre.grids) ? centre.grids : cutGrids);
@@ -312,7 +314,7 @@
     const [left, top] = groupCorner(state, box, place);
     const moved = movePieces(copies, left - box.minX, top - box.minY);
     const tree = treeOf(state), idOf = new Map(moved.map((piece) => [piece, Q.layout.freshId(tree, uid)]));
-    const { centre } = state.layout, grids = [], linked = new Set(), room = Q.layout.MAX_GRIDS - centre.grids.length;
+    const { centre } = state.layout, grids = [], linked = new Set(), room = Q.layout.MAX_GRIDS - Q.mixedGrids.storedCount(centre.grids);
     let pastLimit = 0;
     for (const { definition, pieces: block } of wholeBlocks(state, moved)) {
       if (grids.length >= room) {

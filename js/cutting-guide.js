@@ -180,8 +180,10 @@
   function drawPage() {
     try {
       const state = Q.store.state;
+      const expanded = new Set(Array.from(ui.page.querySelectorAll('.cg-layout[open]'), (el) => el.dataset.section));
       ui.guide = Q.cuttingPage.build(state);
       ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, { picture: ui.picture, refusal: ui.refusal });
+      for (const el of ui.page.querySelectorAll('.cg-layout')) el.open = expanded.has(el.dataset.section);
       showBindingList(state, ui.guide);
       showBindingGrain(state, ui.guide);
       showSewingLists(ui.guide);
@@ -421,7 +423,10 @@
   function showPicture() {
     const place = ui.page.querySelector('.cg-picture-slot');
     if (!place) return;
-    place.innerHTML = Q.cuttingPage.pictureHtml(ui.guide, Q.store.state, ui.swatchStyle, ui.picture);
+    const image = document.createElement('img');
+    image.src = ui.picture;
+    image.alt = 'Picture of the quilt';
+    place.replaceChildren(image);
     place.hidden = false;
   }
 

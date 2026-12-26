@@ -138,7 +138,8 @@
     if (!change.ok) return refusalLine(change.kind === Q.borders.CROSSING ? `${blocks()}: ${change.message}` : change.message, change.pieceIds);
     const tooMany = Q.quiltEdits.countRefusal(Q.layout.view(change.tree, state.shapes), state);
     if (tooMany) return refusalLine(tooMany);
-    return plainLine(`${blocks()}. ${cutText(state, 'sashing', answers.width, change.tree.layout)}`);
+    const join = state.layout.centre.grids.length > 1 ? 'Join these blocks in one grid and keep their links. ' : '';
+    return plainLine(join + `${blocks()}. ${cutText(state, 'sashing', answers.width, change.tree.layout)}`);
   }
 
   // The Repeat dialog's answers, read for Q.blocks.repeat: a count that cannot be read is null, the name as typed, the
@@ -314,7 +315,10 @@
       if (!grid) return quiltSizeText(state, layout, form.setting === ON_POINT).trimStart();
       const definition = blocks.find((d) => d.id === grid.block), laid = laidCounts(grid);
       const coverage = laid.placedCount && change.layout !== false ? blockCoverageText(state, definition) : '';
-      return laidText(laid, sizeText(definition.width, definition.height)) + quiltSizeText(state, layout, laid.isOnPoint) + coverage;
+      const before = gridOf(state, gridId);
+      const grows = grid.across > before.across || grid.down > before.down;
+      const extra = grows && Q.mixedGrids.mixed(before) ? ' New positions use ' + Q.blockMath.blockNames(state.blocks).get(before.block) + '.' : '';
+      return laidText(laid, sizeText(definition.width, definition.height)) + quiltSizeText(state, layout, laid.isOnPoint) + extra + coverage;
     }, lockedText);
   }
 
@@ -348,6 +352,7 @@
   // linked blocks" for a grid that lays only plain blocks.
   function blocksName(definition, grid) {
     const copies = grid.cells.filter((cell) => cell.copy).length;
+    if (Q.mixedGrids.mixed(grid)) return 'Mixed grid · ' + grid.across + ' × ' + grid.down + ' · ' + countText(copies, 'linked block');
     return `${definition.name}: ${copies ? countText(copies, 'linked block') : 'no linked blocks'}`;
   }
 

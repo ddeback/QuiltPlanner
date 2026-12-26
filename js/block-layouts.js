@@ -34,6 +34,24 @@
     return { name, width: side, height: side, state, clipboard, rows, slug: 'mixed-sampler' };
   }
 
+  // Both versions use the same cuts and normal layout operations as the editor.
+  // Their files start at the default sewing settings, independently of the open quilt.
+  function framedSampler(base, withSashing) {
+    let serial = 0, state = base;
+    const uid = (prefix) => prefix + '_frame_' + (++serial);
+    const fabric = (name) => base.fabrics.find((f) => f.name === name).id;
+    function apply(change) {
+      if (!change.ok) throw new Error(change.message);
+      const { pieces, shapes, width, height } = Q.layout.view(change.tree, state.shapes);
+      state = { ...state, ...change.tree, shapes, pieces, quilt: { ...state.quilt, ...change.quilt, width, height } };
+    }
+    if (withSashing) {
+      apply(Q.borders.addSashing(state, { width: 2, cornerstones: true, fabricId: fabric('Cream'), cornerFabricId: fabric('Mustard') }, uid));
+    } else state = Q.mixedGrids.combine(state);
+    apply(Q.borders.addBorder(state, { width: 4, fabricId: fabric('Navy') }, uid));
+    return { ...state, name: base.name + ' ' + state.quilt.width + 'in' };
+  }
+
   // Look for an empty rectangle, from left to right in each row. Skip occupied
   // spans up to the next bottom edge. The preview still checks the actual
   // polygons, and its controls let the quilter override this suggestion.
@@ -58,5 +76,5 @@
     return [centre.width, 0];
   }
 
-  Q.blockLayouts = { sampler, nextSpace };
+  Q.blockLayouts = { sampler, framedSampler, nextSpace };
 })((globalThis.Q = globalThis.Q || {}));

@@ -12,6 +12,23 @@ is included in the cutting rows, printed instructions and shopping list. When ch
 methods, recheck **BUY** even if **NEEDED** stays the same. Whole strips have to fit on
 one full-width length on hand or the new length.
 
+## Reading the fabric requirements
+
+Choose the quilt size and triangle method first. Check the seam allowance and usable width after removing the selvages. The swatch, letter and name identify one fabric throughout the guide. Its roles explain where it goes. A single purchase can supply blocks, sashing, borders and binding.
+
+- **Needed** gives the full requirement. The yardage estimate rounds each fabric up to an eighth of a yard after including the allowance. A minimum marked **at least** means you still have a cut to check. Keep fat quarters and other precuts in their own units.
+- Enter stock in **Have**. **To buy** accounts for which whole strips fit the cloth on hand. Buy one backing option at the stated width. Batting is listed by dimensions. Check any extra margin your longarm quilter needs.
+- The [48″ example](examples/SAMPLER-48.md) uses 1¼ yd of Cream for blocks and sashing combined with *Cut from squares*. The 3½ yd total covers all four top fabrics. A separate binding requires ½ yd. The A1 cutting row and A1 in **Cuts by block and fabric** refer to the same twelve strips.
+
+### Sources for the layout
+
+These are examples of published conventions. They do not establish a single industry rule for fabric width, rounding or waste.
+
+- [Electric Quilt, Printing Fabric Yardage Estimates](https://support.electricquilt.com/articles/printing-fabric-yardage-estimates/) puts a swatch, name and quantity together and asks for fabric width and seam allowance.
+- [Robert Kaufman, Starry Bloom, page 2](https://www.robertkaufman.com/assets/pdf/StarryBloom-COTY2027.pdf#page=2) pairs letters with fabric names and fractional yardage. It identifies the fabric reused for binding and gives backing separately. Quilt Designer combines the purchase when binding is assigned.
+- [Moda, Slice of Cake, page 1](https://my.modafabrics.com/sites/default/files/fp_paper_trails_slice_of_cake_moda.pdf#page=1) shows the finished size, fabric roles, precut counts, binding and backing before listing cuts.
+- [Suzy Quilts, How to Read a Quilt Pattern](https://suzyquilts.com/how-to-read-a-quilt-pattern-7-tips-for-beginners-and-pros/) separates fabric requirements from cutting instructions, diagrams and assembly.
+
 ## Cutting charts
 
 Open **Cutting guide → Cutting charts** in any quilt. Pick the unit, find its **finished**

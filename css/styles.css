@@ -746,6 +746,9 @@ body.locked .piece { cursor: pointer; }
 #bl-actions .btn { height: 38px; }
 .bl-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 #bl-remove { color: var(--danger); }
+#bl-framed { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+#bl-framed h4 { margin: 0 0 5px; font-size: 14px; }
+#bl-framed .link-btn { display: block; text-align: left; margin-top: 8px; white-space: normal; }
 #block-library[data-source=selection] .bl-sources, #block-library[data-source=selection] .bl-browse { display: none; }
 #block-library[data-source=selection] .bl-body { grid-template-columns: 100%; }
 #block-library[data-source=selection] #bl-detail { border: 0; }
@@ -802,6 +805,7 @@ body.locked .piece { cursor: pointer; }
 .cg-fabric .cg-name { text-transform: uppercase; }
 .cg-dir { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 7px; flex: none; }
 .cg-rows { list-style: none; margin: 0; padding: 0; }
+.cg-ref { display: inline-block; margin-right: .5em; color: var(--accent); font-variant-numeric: tabular-nums; }
 .cg-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; align-items: start; padding: 7px 0; border-top: 1px solid var(--line); }
 .cg-detail { color: var(--muted); }
 .cg-outline { width: 1.5em; height: 1.5em; margin: 0 6px -0.35em 0; overflow: visible; }
@@ -879,9 +883,17 @@ body.locked .piece { cursor: pointer; }
 .cg-check.warn .cg-sign, .cg-warn { color: var(--danger); }
 .cg-check.info .cg-sign { color: var(--muted); }
 .cg-picture { display: flex; align-items: flex-start; gap: 20px; margin: 0; }
+.cg-picture-slot:not([hidden]) { display: contents; }
 .cg-picture img { display: block; flex: none; width: auto; height: auto; max-width: min(50%, 320px); max-height: 280px; border-radius: 4px; box-shadow: var(--shadow-sm); }
-.cg-key { flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; align-content: start; }
-.cg-key li { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.cg-requirements { flex: 1; min-width: 0; align-self: stretch; font-variant-numeric: tabular-nums; }
+.cg-requirements h2 { font-size: 1.12em; line-height: 1.25; margin: 0; font-weight: 600; }
+.cg-requirements > span, .cg-key small { display: block; font-size: .92em; color: var(--muted); }
+.cg-key { list-style: none; margin: .6em 0 0; padding: 0; }
+.cg-key li, .cg-subtotal { display: flex; align-items: center; gap: .6em; overflow-wrap: anywhere; padding: .5em 0; border-top: 1px solid var(--line); break-inside: avoid; }
+.cg-key li > span, .cg-subtotal span { flex: 1; min-width: 0; }
+.cg-key strong, .cg-subtotal strong { text-align: right; max-width: 45%; }
+.cg-key .mini-swatch { width: 2em; height: 2em; }
+.cg-subtotal { font-weight: 600; border-color: var(--line-strong); }
 .cg-key .cg-letter { min-width: 0; }
 @media (max-width: 760px) {
   .cg-rows li { grid-template-columns: auto minmax(0, 1fr); }
@@ -914,7 +926,35 @@ body.locked .piece { cursor: pointer; }
 
 /* ---------------------------------------------------------------- ticks */
 /* On screen the tick is the browser's own checkbox, not the paper's box drawn by .cg-tick above. */
-input.cg-tick { width: 16px; height: 16px; margin: 2px 0 0; border: 0; border-radius: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+input.cg-tick { width: 24px; height: 24px; margin: 0; border: 0; border-radius: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+@media screen and (pointer: coarse) {
+  input.cg-tick { width: 44px; height: 44px; }
+  .cg-have-box, .cg-check button.btn { min-height: 44px; }
+}
+/* On a phone keep each fabric's quantities and stock together. Leave the
+   column headings in the table for screen readers, repeat them visually. */
+@media screen and (max-width: 580px) {
+  .cg-table, .cg-table tbody { display: block; }
+  .cg-table tr:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cg-table tr:not(:first-child) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px;
+    padding: 12px 0; border-top: 1px solid var(--line);
+  }
+  .cg-table td, .cg-table tr.cg-finishing td { padding: 0; border: 0; overflow-wrap: anywhere; }
+  .cg-table td:first-child, .cg-table td[colspan] { grid-column: 1 / -1; }
+  .cg-table td:first-child { font-weight: 600; }
+  .cg-table .cg-note { font-weight: 400; }
+  .cg-table .num, .cg-have { white-space: normal; text-align: left; }
+  .cg-have { flex-wrap: wrap; }
+  .cg-table td:empty, .cg-table td:has(.cg-box) { display: none; }
+  .cg-table td:not(:first-child)::before {
+    display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+  .cg-table td:nth-child(2)::before { content: "Cuts use"; }
+  .cg-table td:nth-child(3)::before, .cg-table td[colspan="2"]::before { content: "Needed"; }
+  .cg-table td:nth-child(4)::before { content: "Have"; }
+  .cg-table td:nth-child(5)::before { content: "Buy"; }
+}
 /* The line heads the fabric sections, so it stands further from To buy than from the first of them. */
 .cg-progress { display: flex; align-items: baseline; gap: 12px; margin-top: 10px; }
 .cg-progress p { margin: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -946,10 +986,47 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 .cg-see:hover { color: var(--text); }
 
 
+/* Quilt-specific rows and combined cuts, also included in Print guide. */
+.cg-layout {
+  padding: 0 14px; border: 1px solid var(--line); border-radius: 8px;
+  font-size: 13.5px; overflow-wrap: anywhere;
+}
+.cg-layout + .cg-layout { margin-top: -8px; }
+.cg-layout > summary { color: var(--accent); font-size: 14px; font-weight: 600; padding: 12px 0; cursor: pointer; }
+.cg-layout[open] { padding-bottom: 14px; }
+.cg-layout[open] > summary { border-bottom: 1px solid var(--line); }
+.cg-layout .as-plan > h2 { display: none; }
+.as-plan h3, .ca-fabric h3 { font-weight: 600; font-size: 1.04em; margin: 1em 0 .3em; break-after: avoid; }
+.as-plan p, .ca-section p { margin: .55em 0; }
+.as-rows { list-style: none; padding: 0; margin: .7em 0; }
+.as-rows li { border-top: 1px solid var(--line); padding: .45em 0; break-inside: avoid; }
+.as-check { font-weight: 600; }
+.as-note { color: var(--accent-hover); }
+.ca-table { table-layout: fixed; border-collapse: collapse; width: 100%; font-size: .96em; }
+.ca-table th, .ca-table td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: .45em .55em; overflow-wrap: anywhere; }
+.ca-table th { font-weight: 600; }
+.ca-table th:first-child { width: 37%; }
+.ca-table th[scope=col] { background: var(--panel-2); }
+.ca-table small { display: block; font-size: .95em; color: var(--muted); }
+.ca-table tr, .as-border { break-inside: avoid; }
+@media print {
+  .ca-table small, .as-note { color: #333; }
+  .ca-table tr:first-child, .ca-total, .as-plan h2, .cg-allocation h2 { break-after: avoid; }
+  .as-plan, .cg-allocation { overflow-wrap: anywhere; }
+  .as-plan, .as-plan + .cg-allocation { break-before: page; }
+  .ca-table th, .ca-table td { padding: .22em .5em; }
+}
+
 /* ---------------------------------------------------------------- templates */
 /* On screen the guide's two print buttons sit together in .cg-print-actions on the right of their row. */
 
 /* Consolidated flat-selector print stylesheet (picture print, cutting guide, and 1:1 templates). */
+@page quilt-guide {
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font: 10pt system-ui, sans-serif;
+  }
+}
 @media print {
   body { background: #fff; display: block; overflow: visible; height: auto; }
   body > *:not(#print-area) { display: none !important; }
@@ -960,6 +1037,7 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 
   /* Cutting guide on paper: overrides picture-print rules with flat descendant selectors (no CSS nesting). */
   #print-area.cutting-guide {
+    page: quilt-guide;
     --print-ink: var(--text);
     --print-muted: #4a443d;
     --print-rule: #8a8178;
@@ -981,14 +1059,16 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area .cut-chart a { color: inherit; }
   #print-area.cutting-guide .cg-page { display: block; max-width: none; font-size: 10.5pt; }
   #print-area.cutting-guide .cg-page > * + * { margin-top: 5mm; }
-  #print-area.cutting-guide .cg-picture { flex-direction: row; break-inside: avoid; gap: 6mm; }
-  #print-area.cutting-guide img { max-width: 55%; max-height: 40vh; border-radius: 0; box-shadow: none; }
-  #print-area.cutting-guide .cg-key { grid-template-columns: repeat(auto-fill, minmax(40mm, 1fr)); gap: 1.5mm 5mm; }
+  #print-area.cutting-guide .cg-picture { flex-direction: row; gap: 6mm; }
+  #print-area.cutting-guide img { max-width: 48%; max-height: 40vh; border-radius: 0; box-shadow: none; }
+  #print-area.cutting-guide .cg-key li, #print-area.cutting-guide .cg-subtotal { border-color: #cfc8bd; }
+  #print-area.cutting-guide .cg-requirements > span, #print-area.cutting-guide .cg-key small { color: var(--print-muted); }
   #print-area.cutting-guide .cg-table th { font-size: 10pt; color: var(--print-muted); border-bottom-color: var(--print-rule); }
   #print-area.cutting-guide .cg-table td { padding: 1.6mm 3mm 1.6mm 0; border-bottom-color: #cfc8bd; }
   #print-area.cutting-guide .cg-table tr { break-inside: avoid; }
   #print-area.cutting-guide .cg-legend { margin-top: 2mm; color: var(--print-muted); }
   #print-area.cutting-guide .cg-fabric h2 { font-size: 11.5pt; margin: 0 0 1.5mm; }
+  #print-area.cutting-guide .cg-ref { color: var(--print-ink); }
   #print-area.cutting-guide .cg-dir { font-size: 8.5pt; border: 0.25mm solid var(--print-rule); background: none; color: var(--print-muted); padding: 0.3mm 2mm; }
   #print-area.cutting-guide .cg-keep { break-inside: avoid; }
   #print-area.cutting-guide .cg-rows li { grid-template-columns: 4mm minmax(0, 1fr) minmax(0, 1fr); gap: 1mm 4mm; padding: 1.8mm 0; border-top-color: #cfc8bd; break-inside: avoid; }

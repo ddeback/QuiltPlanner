@@ -230,14 +230,14 @@
   // Everything a grid lays, { pieces, slots }: its cells in laying order (each copy's parts, a cell's own pieces), then
   // its plain blocks, setting triangles and sashing; slots holds those last, each { piece, shape }, cut from layout
   // shapes. A slot with no id lays nothing.
-  function layGrid(grid, definition) {
+  function layGrid(grid, definition, definitions) {
     const size = cellSizeOf(grid, definition), pieces = [], slots = [];
     if (!size) return { pieces, slots };
     const node = grid.id, places = Q.laying.cellPlaces(grid, size.w, size.h);
     for (const place of places) {
       const cell = grid.cells[place.index];
       if (!cell) continue;
-      if (cell.copy && definition) pieces.push(...copyPieces(node, place, cell, definition));
+      if (cell.copy && definition) pieces.push(...copyPieces(node, place, cell, cell.block ? definitions.get(cell.block) : definition));
       else if (cell.pieces) for (const piece of cell.pieces) pieces.push(cellPieceView(node, place, piece));
     }
     const lay = (entry, origin, laid, fabricId) => {
@@ -264,11 +264,14 @@
   // widths (`frame`) stay.
   const gridLayings = new WeakMap();
 
-  function gridLaying(grid, definition, borders, frame) {
-    const kept = gridLayings.get(grid);
-    if (kept && kept.definition === definition && kept.frame === frame) return kept.laying;
-    const laying = layGrid(gridInQuilt(borders, grid), definition);
-    gridLayings.set(grid, { definition, frame, laying });
+  function gridLaying(grid, definitions, borders, frame) {
+    const definition = definitions.get(grid.block), kept = gridLayings.get(grid);
+    // Recolouring a secondary design must also invalidate the whole mixed grid.
+    const mixed = kept ? kept.mixed : grid.cells.some((cell) => cell.block);
+    const source = mixed ? definitions : definition;
+    if (kept && kept.frame === frame && kept.source === source) return kept.laying;
+    const laying = layGrid(gridInQuilt(borders, grid), definition, definitions);
+    gridLayings.set(grid, { source, frame, laying, mixed });
     return laying;
   }
 
@@ -332,7 +335,7 @@
     const { centre, borders } = tree.layout, definitions = definitionMap(tree.blocks), frame = frameOf(borders);
     const looseView = borders.length ? (piece) => framedPieceView(piece, borders, frame) : centrePieceView;
     const lists = [{ items: centre.pieces, viewOf: looseView }], slots = [];
-    const layings = centre.grids.map((grid) => gridLaying(grid, definitions.get(grid.block), borders, frame));
+    const layings = centre.grids.map((grid) => gridLaying(grid, definitions, borders, frame));
     if (borders.length) layings.push(borderLaying(tree.layout));
     for (const laying of layings) {
       lists.push({ items: laying.pieces, viewOf: asLaid });

@@ -21,6 +21,7 @@ const DOMAIN_MODULES = [
   'block-math',
   'laying',
   'layout',
+  'mixed-grids',
   'layout-checks',
   'store',
   'edit-core',
@@ -39,6 +40,8 @@ const DOMAIN_MODULES = [
 const CUTTING_PAGE_MODULES = [
   'cutting-svg',
   'cutting-templates',
+  'assembly-plan',
+  'cut-allocation',
   'cutting-views',
   'cutting-page',
   'cutting-charts',
@@ -143,7 +146,7 @@ function validateManifestIcons(manifest, coreSet, existsOnDisk) {
 }
 
 // 1. All 26 browser-independent domain & persistence modules load cleanly with typeof window === 'undefined'
-assert.equal(DOMAIN_MODULES.length, 26);
+assert.equal(DOMAIN_MODULES.length, 27);
 const ctx = vm.createContext({ console, structuredClone, setTimeout, clearTimeout });
 assert.equal(vm.runInContext('typeof window', ctx), 'undefined');
 assert.equal(vm.runInContext('typeof document', ctx), 'undefined');
@@ -187,7 +190,10 @@ function checkExample(filename, state) {
   const expected = fs.readFileSync(path.join(repoRoot, 'examples', filename), 'utf8');
   assert.deepEqual(JSON.parse(store.exportProjectFile(state)), JSON.parse(expected), filename);
 }
-checkExample('Mixed-sampler.quilt', blockLayouts.sampler(blockLibrary.samples()).state);
+const sampler = blockLayouts.sampler(blockLibrary.samples()).state;
+checkExample('Mixed-sampler.quilt', sampler);
+checkExample('Mixed-sampler-44.quilt', blockLayouts.framedSampler(sampler, false));
+checkExample('Mixed-sampler-48.quilt', blockLayouts.framedSampler(sampler, true));
 for (const entry of squareCubes.blocks()) {
   checkExample(entry.slug === 'tumbling-hst' ? 'Tumbling-HST.quilt' : 'Tumbling-squares.quilt', squareCubes.example(entry));
 }

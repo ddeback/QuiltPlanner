@@ -101,6 +101,7 @@
     $('bl-remove').hidden = !saved;
     const cube = entry.slug === 'tumbling-hst' || entry.slug === 'tumbling-squares';
     $('bl-example').hidden = !cube;
+    $('bl-framed').hidden = !entry.rows;
     $('bl-download').textContent = cube ? 'Download 12″ block' : 'Download .quilt';
     detail.hidden = false;
     dialog.classList.toggle('bl-show-detail', focus || draft);
@@ -246,6 +247,10 @@
       Q.exporter.download(new Blob([text], { type: 'application/json' }), Q.exporter.safeFilename(name) + '.quilt');
     }
     action('bl-download', () => download(snapshot()));
+    for (const size of [44, 48]) action('bl-' + size, () => {
+      const state = Q.blockLayouts.framedSampler(selected.state, size === 48);
+      download({ name: state.name, text: Q.store.exportProjectFile(state) });
+    });
     action('bl-example', () => {
       const state = Q.squareCubes.example(selected);
       download({ name: state.name + ' 36in', text: Q.store.exportProjectFile(state) });

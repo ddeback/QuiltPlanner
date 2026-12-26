@@ -29,6 +29,14 @@
   const isNameShortEnough = (name) => name.length <= 2 * LIMITS.nameLength && Array.from(name).length <= LIMITS.nameLength;
   const isBlockName = (name) => typeof name === 'string' && isNameShortEnough(name) && /\S/.test(name);
 
+  // Different designs can share a name after import. Keep their numbers the
+  // same across the cutting list and assembly plan, regardless of placement.
+  function blockNames(blocks = []) {
+    const counts = new Map();
+    for (const { name } of blocks) counts.set(name, (counts.get(name) || 0) + 1);
+    return new Map(blocks.map(({ id, name }, i) => [id, counts.get(name) > 1 ? name + ' (#' + (i + 1) + ')' : name]));
+  }
+
   function definitionFrom(pieces, box, { id, name }) {
     const parts = pieces.map((piece, i) => ({
       id: 'p' + (i + 1),
@@ -306,6 +314,7 @@
     isSquareBlock,
     isNameShortEnough,
     isBlockName,
+    blockNames,
     areAnglesNear,
     definitionsOf,
     definitionFrom,

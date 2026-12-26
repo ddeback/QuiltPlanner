@@ -381,6 +381,12 @@
             <button class="link-btn" id="bl-example" hidden>Download 36″ quilt</button>
             <button class="link-btn" id="bl-remove">Remove</button>
           </div>
+          <div id="bl-framed" hidden>
+            <h4>With a 4″ border</h4>
+            <p class="hint">Open either download as a separate quilt to change the blocks, sashing or border.</p>
+            <button class="link-btn" id="bl-44">Download 44″ · no sashing</button>
+            <button class="link-btn" id="bl-48">Download 48″ · 2″ sashing and cornerstones</button>
+          </div>
         </div>
       </section>
     </div>
@@ -594,6 +600,7 @@
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body stack">
+      <p class="hint">Sashing adds strips between blocks. Cornerstones are squares where the strips meet. Leave them off for a continuous strip between rows.</p>
       <div class="row gap">
         <label class="field"><span>Blocks across</span>
           <input type="text" inputmode="numeric" id="sashing-cols" autocomplete="off" aria-describedby="sashing-line">
@@ -726,6 +733,19 @@
         <p><strong>Starting with a built-in sample?</strong> Its patches are loose. Select the pieces of one block, choose <strong>Repeat as a block</strong> and set 1 across and 1 down. Choose <strong>Repeat</strong>, then copy the whole block. A partial selection pastes as loose pieces.</p>
         <p>Whole blocks bring their shapes and fabrics. Matching blocks can share edits within the new quilt. Use <strong>Unlink</strong> to change one independently. <strong>Undo</strong> reverses the whole paste.</p>
       </section>
+      <section class="help-reference" aria-labelledby="help-mixed-title">
+        <h3 id="help-mixed-title">Mix blocks and add optional sashing</h3>
+        <p>Place equal-size blocks side by side in complete rows. With nothing selected, open the <strong>Quilt</strong> panel. Choose <strong>Join as one block grid</strong> to keep the blocks touching, or choose <strong>Add sashing</strong> to join and space them in one step. Repeated designs stay linked.</p>
+        <p>Sashing is fabric between blocks. Set the finished width and pick a fabric. For small squares at the crossings, choose <strong>Cornerstones</strong>. Otherwise, mark the positions of the vertical strips with pins on the long horizontal strips so the rows line up.</p>
+        <p>Use <strong>Change sashing</strong> to change the width, change fabrics or remove the strips. Borders go around the outside. Measure through the sewn center before trimming opposite borders to length.</p>
+        <p>In the cutting guide, <strong>Assembly plan</strong> shows the row order and unfinished sizes for a complete grid. <strong>Cuts by block and fabric</strong> shows how the cut list supplies your blocks and borders. Buy from the combined totals, which account for shared cuts.</p>
+      </section>
+      <section class="help-reference" aria-labelledby="help-materials-title">
+        <h3 id="help-materials-title">Shop from the cutting guide</h3>
+        <p>Choose the triangle method and check the usable fabric width first. <strong>Fabric requirements</strong> lists each fabric once. A fabric used in blocks and sashing already includes both. If you assign the binding to a fabric, its amount includes the binding too.</p>
+        <p><strong>Cuts use</strong> measures strip length. <strong>Needed</strong> includes the allowance and rounding. Enter the full-width yardage or precuts you already <strong>Have</strong>. Use <strong>To buy</strong> for the remaining amounts. Choose one backing width and check the batting size separately.</p>
+        <p>For a block grid or border, match labels such as <strong>A1</strong> on the cutting rows to <strong>Cuts by block and fabric</strong>. Both describe the same cuts. Mark each row as you cut it.</p>
+      </section>
       <p class="hint pointer-coarse touch-tips">On a touch screen: drag a piece with one finger to move it, drag empty space to pan, and pinch to zoom. The bar under a selected piece rotates, mirrors, duplicates and deletes it, and the ☑ button lets you tap several pieces to select them together.</p>
       <h3 id="help-words">Quilting words</h3>
       <dl class="shortcuts words">
@@ -816,6 +836,7 @@
   <script src="js/block-math.js?v=dev"></script>
   <script src="js/laying.js?v=dev"></script>
   <script src="js/layout.js?v=dev"></script>
+  <script src="js/mixed-grids.js?v=dev"></script>
   <script src="js/layout-checks.js?v=dev"></script>
   <script src="js/store.js?v=dev"></script>
   <script src="js/storage-status.js?v=dev"></script>
@@ -833,6 +854,8 @@
   <script src="js/saved-blocks.js?v=dev"></script>
   <script src="js/cutting-svg.js?v=dev"></script>
   <script src="js/cutting-templates.js?v=dev"></script>
+  <script src="js/assembly-plan.js?v=dev"></script>
+  <script src="js/cut-allocation.js?v=dev"></script>
   <script src="js/cutting-views.js?v=dev"></script>
   <script src="js/cutting-page.js?v=dev"></script>
   <script src="js/cutting-charts.js?v=dev"></script>

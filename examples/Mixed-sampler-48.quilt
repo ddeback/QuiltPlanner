@@ -1,0 +1,2304 @@
+{
+ "app": "quilt-designer",
+ "version": 2,
+ "name": "Mixed block sampler 48in",
+ "quilt": {
+  "background": "#fbfaf7",
+  "gridSize": 1,
+  "snapStep": 0.5,
+  "showGrid": true,
+  "snapGrid": true,
+  "snapPieces": true,
+  "seams": true,
+  "seamColor": "#2b2b2b",
+  "seamAllowance": 0.25,
+  "fabricWidth": 40,
+  "wastePercent": 10,
+  "backingOverage": 4,
+  "bindingStripWidth": 2.5,
+  "copies": 1
+ },
+ "locked": false,
+ "shapes": [
+  {
+   "id": "shp_sampler_1",
+   "name": "Square 4″",
+   "type": "square",
+   "params": {
+    "size": 4
+   }
+  },
+  {
+   "id": "shp_sampler_2",
+   "name": "Half-square triangle 4″",
+   "type": "hst",
+   "params": {
+    "size": 4
+   }
+  },
+  {
+   "id": "shp_sampler_3",
+   "name": "Rectangle 4″ × 2″",
+   "type": "rectangle",
+   "params": {
+    "w": 4,
+    "h": 2
+   }
+  },
+  {
+   "id": "shp_sampler_25",
+   "name": "Square 3″",
+   "type": "square",
+   "params": {
+    "size": 3
+   }
+  },
+  {
+   "id": "shp_sampler_26",
+   "name": "Half-square triangle 3″",
+   "type": "hst",
+   "params": {
+    "size": 3
+   }
+  },
+  {
+   "id": "shp_sampler_27",
+   "name": "Flying geese 6″ × 3″",
+   "type": "isoTriangle",
+   "params": {
+    "w": 6,
+    "h": 3
+   }
+  },
+  {
+   "id": "shp_sampler_28",
+   "name": "Square 6″",
+   "type": "square",
+   "params": {
+    "size": 6
+   }
+  },
+  {
+   "id": "shp_sampler_48",
+   "name": "Quarter-square triangle 4″",
+   "type": "qst",
+   "params": {
+    "size": 4
+   }
+  },
+  {
+   "id": "shp_sampler_72",
+   "name": "Log 4″ × 2″",
+   "type": "rectangle",
+   "params": {
+    "w": 4,
+    "h": 2
+   }
+  },
+  {
+   "id": "shp_sampler_73",
+   "name": "Log 6″ × 2″",
+   "type": "rectangle",
+   "params": {
+    "w": 6,
+    "h": 2
+   }
+  },
+  {
+   "id": "shp_sampler_74",
+   "name": "Log 8″ × 2″",
+   "type": "rectangle",
+   "params": {
+    "w": 8,
+    "h": 2
+   }
+  },
+  {
+   "id": "shp_sampler_75",
+   "name": "Log 10″ × 2″",
+   "type": "rectangle",
+   "params": {
+    "w": 10,
+    "h": 2
+   }
+  },
+  {
+   "id": "shp_sampler_76",
+   "name": "Log 12″ × 2″",
+   "type": "rectangle",
+   "params": {
+    "w": 12,
+    "h": 2
+   }
+  }
+ ],
+ "fabrics": [
+  {
+   "id": "fab_sampler_4",
+   "name": "Cream",
+   "kind": "color",
+   "color": "#f3ead8"
+  },
+  {
+   "id": "fab_sampler_5",
+   "name": "Navy",
+   "kind": "color",
+   "color": "#22344f"
+  },
+  {
+   "id": "fab_sampler_77",
+   "name": "Terracotta",
+   "kind": "color",
+   "color": "#c8664a"
+  },
+  {
+   "id": "fab_sampler_89",
+   "name": "Mustard",
+   "kind": "color",
+   "color": "#d9a441"
+  }
+ ],
+ "blocks": [
+  {
+   "id": "blk_sampler_6",
+   "name": "Churn Dash",
+   "width": 12,
+   "height": 12,
+   "parts": [
+    {
+     "id": "p1",
+     "shapeId": "shp_sampler_1",
+     "x": 6,
+     "y": 6,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p2",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 2,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p3",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 2,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p4",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 10,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p5",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 10,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p6",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 2,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p7",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 2,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p8",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 10,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p9",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 10,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p10",
+     "shapeId": "shp_sampler_3",
+     "x": 6,
+     "y": 1,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p11",
+     "shapeId": "shp_sampler_3",
+     "x": 11,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p12",
+     "shapeId": "shp_sampler_3",
+     "x": 6,
+     "y": 11,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p13",
+     "shapeId": "shp_sampler_3",
+     "x": 1,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p14",
+     "shapeId": "shp_sampler_3",
+     "x": 6,
+     "y": 3,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p15",
+     "shapeId": "shp_sampler_3",
+     "x": 9,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p16",
+     "shapeId": "shp_sampler_3",
+     "x": 6,
+     "y": 9,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p17",
+     "shapeId": "shp_sampler_3",
+     "x": 3,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    }
+   ]
+  },
+  {
+   "id": "blk_sampler_29",
+   "name": "Sawtooth Star",
+   "width": 12,
+   "height": 12,
+   "parts": [
+    {
+     "id": "p1",
+     "shapeId": "shp_sampler_28",
+     "x": 6,
+     "y": 6,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p2",
+     "shapeId": "shp_sampler_25",
+     "x": 1.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p3",
+     "shapeId": "shp_sampler_25",
+     "x": 10.5,
+     "y": 1.5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p4",
+     "shapeId": "shp_sampler_25",
+     "x": 10.5,
+     "y": 10.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p5",
+     "shapeId": "shp_sampler_25",
+     "x": 1.5,
+     "y": 10.5,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p6",
+     "shapeId": "shp_sampler_27",
+     "x": 6,
+     "y": 1.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p7",
+     "shapeId": "shp_sampler_27",
+     "x": 10.5,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p8",
+     "shapeId": "shp_sampler_27",
+     "x": 6,
+     "y": 10.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p9",
+     "shapeId": "shp_sampler_27",
+     "x": 1.5,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p10",
+     "shapeId": "shp_sampler_26",
+     "x": 4.5,
+     "y": 1.5,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p11",
+     "shapeId": "shp_sampler_26",
+     "x": 10.5,
+     "y": 4.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p12",
+     "shapeId": "shp_sampler_26",
+     "x": 7.5,
+     "y": 10.5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p13",
+     "shapeId": "shp_sampler_26",
+     "x": 1.5,
+     "y": 7.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p14",
+     "shapeId": "shp_sampler_26",
+     "x": 7.5,
+     "y": 1.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p15",
+     "shapeId": "shp_sampler_26",
+     "x": 10.5,
+     "y": 7.5,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p16",
+     "shapeId": "shp_sampler_26",
+     "x": 4.5,
+     "y": 10.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p17",
+     "shapeId": "shp_sampler_26",
+     "x": 1.5,
+     "y": 4.5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    }
+   ]
+  },
+  {
+   "id": "blk_sampler_49",
+   "name": "Ohio Star",
+   "width": 12,
+   "height": 12,
+   "parts": [
+    {
+     "id": "p1",
+     "shapeId": "shp_sampler_1",
+     "x": 6,
+     "y": 6,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p2",
+     "shapeId": "shp_sampler_1",
+     "x": 2,
+     "y": 2,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p3",
+     "shapeId": "shp_sampler_1",
+     "x": 10,
+     "y": 2,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p4",
+     "shapeId": "shp_sampler_1",
+     "x": 10,
+     "y": 10,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p5",
+     "shapeId": "shp_sampler_1",
+     "x": 2,
+     "y": 10,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p6",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 1,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p7",
+     "shapeId": "shp_sampler_48",
+     "x": 11,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p8",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 11,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p9",
+     "shapeId": "shp_sampler_48",
+     "x": 1,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p10",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 3,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p11",
+     "shapeId": "shp_sampler_48",
+     "x": 9,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p12",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 9,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p13",
+     "shapeId": "shp_sampler_48",
+     "x": 3,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p14",
+     "shapeId": "shp_sampler_48",
+     "x": 5,
+     "y": 2,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p15",
+     "shapeId": "shp_sampler_48",
+     "x": 10,
+     "y": 5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p16",
+     "shapeId": "shp_sampler_48",
+     "x": 7,
+     "y": 10,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p17",
+     "shapeId": "shp_sampler_48",
+     "x": 2,
+     "y": 7,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p18",
+     "shapeId": "shp_sampler_48",
+     "x": 7,
+     "y": 2,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p19",
+     "shapeId": "shp_sampler_48",
+     "x": 10,
+     "y": 7,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p20",
+     "shapeId": "shp_sampler_48",
+     "x": 5,
+     "y": 10,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p21",
+     "shapeId": "shp_sampler_48",
+     "x": 2,
+     "y": 5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    }
+   ]
+  },
+  {
+   "id": "blk_sampler_78",
+   "name": "Log Cabin",
+   "width": 12,
+   "height": 12,
+   "parts": [
+    {
+     "id": "p1",
+     "shapeId": "shp_sampler_1",
+     "x": 6,
+     "y": 6,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_77",
+     "fill": {}
+    },
+    {
+     "id": "p2",
+     "shapeId": "shp_sampler_72",
+     "x": 6,
+     "y": 3,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p3",
+     "shapeId": "shp_sampler_73",
+     "x": 9,
+     "y": 5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p4",
+     "shapeId": "shp_sampler_73",
+     "x": 7,
+     "y": 9,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p5",
+     "shapeId": "shp_sampler_74",
+     "x": 3,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p6",
+     "shapeId": "shp_sampler_74",
+     "x": 6,
+     "y": 1,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p7",
+     "shapeId": "shp_sampler_75",
+     "x": 11,
+     "y": 5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p8",
+     "shapeId": "shp_sampler_75",
+     "x": 7,
+     "y": 11,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p9",
+     "shapeId": "shp_sampler_76",
+     "x": 1,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    }
+   ]
+  },
+  {
+   "id": "blk_sampler_90",
+   "name": "Card Trick",
+   "width": 12,
+   "height": 12,
+   "parts": [
+    {
+     "id": "p1",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 2,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p2",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 2,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p3",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 2,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p4",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 2,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_77",
+     "fill": {}
+    },
+    {
+     "id": "p5",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 10,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p6",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 10,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p7",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 10,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_89",
+     "fill": {}
+    },
+    {
+     "id": "p8",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 10,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p9",
+     "shapeId": "shp_sampler_2",
+     "x": 6,
+     "y": 2,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_77",
+     "fill": {}
+    },
+    {
+     "id": "p10",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 1,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p11",
+     "shapeId": "shp_sampler_48",
+     "x": 5,
+     "y": 2,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p12",
+     "shapeId": "shp_sampler_2",
+     "x": 10,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p13",
+     "shapeId": "shp_sampler_48",
+     "x": 10,
+     "y": 5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_77",
+     "fill": {}
+    },
+    {
+     "id": "p14",
+     "shapeId": "shp_sampler_48",
+     "x": 11,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p15",
+     "shapeId": "shp_sampler_2",
+     "x": 6,
+     "y": 10,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_89",
+     "fill": {}
+    },
+    {
+     "id": "p16",
+     "shapeId": "shp_sampler_48",
+     "x": 7,
+     "y": 10,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p17",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 11,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p18",
+     "shapeId": "shp_sampler_2",
+     "x": 2,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p19",
+     "shapeId": "shp_sampler_48",
+     "x": 2,
+     "y": 7,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_89",
+     "fill": {}
+    },
+    {
+     "id": "p20",
+     "shapeId": "shp_sampler_48",
+     "x": 1,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p21",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_77",
+     "fill": {}
+    },
+    {
+     "id": "p22",
+     "shapeId": "shp_sampler_48",
+     "x": 7,
+     "y": 6,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p23",
+     "shapeId": "shp_sampler_48",
+     "x": 6,
+     "y": 7,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_89",
+     "fill": {}
+    },
+    {
+     "id": "p24",
+     "shapeId": "shp_sampler_48",
+     "x": 5,
+     "y": 6,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    }
+   ]
+  },
+  {
+   "id": "blk_sampler_116",
+   "name": "Hunter's Star",
+   "width": 12,
+   "height": 12,
+   "parts": [
+    {
+     "id": "p1",
+     "shapeId": "shp_sampler_25",
+     "x": 1.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p2",
+     "shapeId": "shp_sampler_26",
+     "x": 4.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p3",
+     "shapeId": "shp_sampler_26",
+     "x": 4.5,
+     "y": 1.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p4",
+     "shapeId": "shp_sampler_26",
+     "x": 7.5,
+     "y": 1.5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p5",
+     "shapeId": "shp_sampler_26",
+     "x": 7.5,
+     "y": 1.5,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p6",
+     "shapeId": "shp_sampler_25",
+     "x": 10.5,
+     "y": 1.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p7",
+     "shapeId": "shp_sampler_26",
+     "x": 1.5,
+     "y": 4.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p8",
+     "shapeId": "shp_sampler_26",
+     "x": 1.5,
+     "y": 4.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p9",
+     "shapeId": "shp_sampler_25",
+     "x": 4.5,
+     "y": 4.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p10",
+     "shapeId": "shp_sampler_25",
+     "x": 7.5,
+     "y": 4.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p11",
+     "shapeId": "shp_sampler_26",
+     "x": 10.5,
+     "y": 4.5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p12",
+     "shapeId": "shp_sampler_26",
+     "x": 10.5,
+     "y": 4.5,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p13",
+     "shapeId": "shp_sampler_26",
+     "x": 1.5,
+     "y": 7.5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p14",
+     "shapeId": "shp_sampler_26",
+     "x": 1.5,
+     "y": 7.5,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p15",
+     "shapeId": "shp_sampler_25",
+     "x": 4.5,
+     "y": 7.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p16",
+     "shapeId": "shp_sampler_25",
+     "x": 7.5,
+     "y": 7.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p17",
+     "shapeId": "shp_sampler_26",
+     "x": 10.5,
+     "y": 7.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p18",
+     "shapeId": "shp_sampler_26",
+     "x": 10.5,
+     "y": 7.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p19",
+     "shapeId": "shp_sampler_25",
+     "x": 1.5,
+     "y": 10.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p20",
+     "shapeId": "shp_sampler_26",
+     "x": 4.5,
+     "y": 10.5,
+     "rotation": 90,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p21",
+     "shapeId": "shp_sampler_26",
+     "x": 4.5,
+     "y": 10.5,
+     "rotation": 270,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p22",
+     "shapeId": "shp_sampler_26",
+     "x": 7.5,
+     "y": 10.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p23",
+     "shapeId": "shp_sampler_26",
+     "x": 7.5,
+     "y": 10.5,
+     "rotation": 180,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p24",
+     "shapeId": "shp_sampler_25",
+     "x": 10.5,
+     "y": 10.5,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    }
+   ]
+  },
+  {
+   "id": "blk_sampler_164",
+   "name": "Nine Patch",
+   "width": 12,
+   "height": 12,
+   "parts": [
+    {
+     "id": "p1",
+     "shapeId": "shp_sampler_1",
+     "x": 2,
+     "y": 2,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p2",
+     "shapeId": "shp_sampler_1",
+     "x": 6,
+     "y": 2,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p3",
+     "shapeId": "shp_sampler_1",
+     "x": 10,
+     "y": 2,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p4",
+     "shapeId": "shp_sampler_1",
+     "x": 2,
+     "y": 6,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p5",
+     "shapeId": "shp_sampler_1",
+     "x": 6,
+     "y": 6,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p6",
+     "shapeId": "shp_sampler_1",
+     "x": 10,
+     "y": 6,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p7",
+     "shapeId": "shp_sampler_1",
+     "x": 2,
+     "y": 10,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    },
+    {
+     "id": "p8",
+     "shapeId": "shp_sampler_1",
+     "x": 6,
+     "y": 10,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_4",
+     "fill": {}
+    },
+    {
+     "id": "p9",
+     "shapeId": "shp_sampler_1",
+     "x": 10,
+     "y": 10,
+     "rotation": 0,
+     "flipX": 1,
+     "flipY": 1,
+     "scale": 1,
+     "fabricId": "fab_sampler_5",
+     "fill": {}
+    }
+   ]
+  }
+ ],
+ "layout": {
+  "centre": {
+   "width": 40,
+   "height": 40,
+   "pieces": [],
+   "grids": [
+    {
+     "id": "grd_sampler_24",
+     "left": 0,
+     "top": 0,
+     "block": "blk_sampler_6",
+     "across": 3,
+     "down": 3,
+     "arrangement": "straight",
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_7",
+        "p2": "pc_sampler_8",
+        "p3": "pc_sampler_9",
+        "p4": "pc_sampler_10",
+        "p5": "pc_sampler_11",
+        "p6": "pc_sampler_12",
+        "p7": "pc_sampler_13",
+        "p8": "pc_sampler_14",
+        "p9": "pc_sampler_15",
+        "p10": "pc_sampler_16",
+        "p11": "pc_sampler_17",
+        "p12": "pc_sampler_18",
+        "p13": "pc_sampler_19",
+        "p14": "pc_sampler_20",
+        "p15": "pc_sampler_21",
+        "p16": "pc_sampler_22",
+        "p17": "pc_sampler_23"
+       }
+      },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_175",
+        "p2": "pc_sampler_176",
+        "p3": "pc_sampler_177",
+        "p4": "pc_sampler_178",
+        "p5": "pc_sampler_179",
+        "p6": "pc_sampler_180",
+        "p7": "pc_sampler_181",
+        "p8": "pc_sampler_182",
+        "p9": "pc_sampler_183",
+        "p10": "pc_sampler_184",
+        "p11": "pc_sampler_185",
+        "p12": "pc_sampler_186",
+        "p13": "pc_sampler_187",
+        "p14": "pc_sampler_188",
+        "p15": "pc_sampler_189",
+        "p16": "pc_sampler_190",
+        "p17": "pc_sampler_191"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": {
+      "width": 2,
+      "fabric": "fab_sampler_4",
+      "cornerstones": true,
+      "cornerFabric": "fab_sampler_89",
+      "own": {
+       "u:r0:c0": {
+        "id": "pc_frame_1"
+       },
+       "u:r0:c1": {
+        "id": "pc_frame_2"
+       },
+       "u:r1:c0": {
+        "id": "pc_frame_3"
+       },
+       "u:r1:c1": {
+        "id": "pc_frame_4"
+       },
+       "u:r2:c0": {
+        "id": "pc_frame_5"
+       },
+       "u:r2:c1": {
+        "id": "pc_frame_6"
+       },
+       "a:r0:c0": {
+        "id": "pc_frame_7"
+       },
+       "a:r0:c1": {
+        "id": "pc_frame_8"
+       },
+       "a:r0:c2": {
+        "id": "pc_frame_9"
+       },
+       "a:r1:c0": {
+        "id": "pc_frame_10"
+       },
+       "a:r1:c1": {
+        "id": "pc_frame_11"
+       },
+       "a:r1:c2": {
+        "id": "pc_frame_12"
+       },
+       "k:r0:c0": {
+        "id": "pc_frame_13"
+       },
+       "k:r0:c1": {
+        "id": "pc_frame_14"
+       },
+       "k:r1:c0": {
+        "id": "pc_frame_15"
+       },
+       "k:r1:c1": {
+        "id": "pc_frame_16"
+       }
+      }
+     },
+     "members": {
+      "1": "grd_member_1_grd_sampler_24",
+      "2": "grd_member_2_grd_sampler_24",
+      "3": "grd_member_3_grd_sampler_24",
+      "4": "grd_member_4_grd_sampler_24",
+      "5": "grd_member_5_grd_sampler_24",
+      "6": "grd_member_6_grd_sampler_24",
+      "7": "grd_member_7_grd_sampler_24"
+     }
+    },
+    {
+     "id": "grd_member_1_grd_sampler_24",
+     "left": 14,
+     "top": 0,
+     "block": "blk_sampler_29",
+     "arrangement": "straight",
+     "across": 1,
+     "down": 1,
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_30",
+        "p2": "pc_sampler_31",
+        "p3": "pc_sampler_32",
+        "p4": "pc_sampler_33",
+        "p5": "pc_sampler_34",
+        "p6": "pc_sampler_35",
+        "p7": "pc_sampler_36",
+        "p8": "pc_sampler_37",
+        "p9": "pc_sampler_38",
+        "p10": "pc_sampler_39",
+        "p11": "pc_sampler_40",
+        "p12": "pc_sampler_41",
+        "p13": "pc_sampler_42",
+        "p14": "pc_sampler_43",
+        "p15": "pc_sampler_44",
+        "p16": "pc_sampler_45",
+        "p17": "pc_sampler_46"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null
+    },
+    {
+     "id": "grd_member_2_grd_sampler_24",
+     "left": 28,
+     "top": 0,
+     "block": "blk_sampler_49",
+     "arrangement": "straight",
+     "across": 1,
+     "down": 1,
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_50",
+        "p2": "pc_sampler_51",
+        "p3": "pc_sampler_52",
+        "p4": "pc_sampler_53",
+        "p5": "pc_sampler_54",
+        "p6": "pc_sampler_55",
+        "p7": "pc_sampler_56",
+        "p8": "pc_sampler_57",
+        "p9": "pc_sampler_58",
+        "p10": "pc_sampler_59",
+        "p11": "pc_sampler_60",
+        "p12": "pc_sampler_61",
+        "p13": "pc_sampler_62",
+        "p14": "pc_sampler_63",
+        "p15": "pc_sampler_64",
+        "p16": "pc_sampler_65",
+        "p17": "pc_sampler_66",
+        "p18": "pc_sampler_67",
+        "p19": "pc_sampler_68",
+        "p20": "pc_sampler_69",
+        "p21": "pc_sampler_70"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null
+    },
+    {
+     "id": "grd_member_3_grd_sampler_24",
+     "left": 0,
+     "top": 14,
+     "block": "blk_sampler_78",
+     "arrangement": "straight",
+     "across": 1,
+     "down": 1,
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_79",
+        "p2": "pc_sampler_80",
+        "p3": "pc_sampler_81",
+        "p4": "pc_sampler_82",
+        "p5": "pc_sampler_83",
+        "p6": "pc_sampler_84",
+        "p7": "pc_sampler_85",
+        "p8": "pc_sampler_86",
+        "p9": "pc_sampler_87"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null
+    },
+    {
+     "id": "grd_member_4_grd_sampler_24",
+     "left": 14,
+     "top": 14,
+     "block": "blk_sampler_90",
+     "arrangement": "straight",
+     "across": 1,
+     "down": 1,
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_91",
+        "p2": "pc_sampler_92",
+        "p3": "pc_sampler_93",
+        "p4": "pc_sampler_94",
+        "p5": "pc_sampler_95",
+        "p6": "pc_sampler_96",
+        "p7": "pc_sampler_97",
+        "p8": "pc_sampler_98",
+        "p9": "pc_sampler_99",
+        "p10": "pc_sampler_100",
+        "p11": "pc_sampler_101",
+        "p12": "pc_sampler_102",
+        "p13": "pc_sampler_103",
+        "p14": "pc_sampler_104",
+        "p15": "pc_sampler_105",
+        "p16": "pc_sampler_106",
+        "p17": "pc_sampler_107",
+        "p18": "pc_sampler_108",
+        "p19": "pc_sampler_109",
+        "p20": "pc_sampler_110",
+        "p21": "pc_sampler_111",
+        "p22": "pc_sampler_112",
+        "p23": "pc_sampler_113",
+        "p24": "pc_sampler_114"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null
+    },
+    {
+     "id": "grd_member_5_grd_sampler_24",
+     "left": 28,
+     "top": 14,
+     "block": "blk_sampler_116",
+     "arrangement": "straight",
+     "across": 1,
+     "down": 1,
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_117",
+        "p2": "pc_sampler_118",
+        "p3": "pc_sampler_119",
+        "p4": "pc_sampler_120",
+        "p5": "pc_sampler_121",
+        "p6": "pc_sampler_122",
+        "p7": "pc_sampler_123",
+        "p8": "pc_sampler_124",
+        "p9": "pc_sampler_125",
+        "p10": "pc_sampler_126",
+        "p11": "pc_sampler_127",
+        "p12": "pc_sampler_128",
+        "p13": "pc_sampler_129",
+        "p14": "pc_sampler_130",
+        "p15": "pc_sampler_131",
+        "p16": "pc_sampler_132",
+        "p17": "pc_sampler_133",
+        "p18": "pc_sampler_134",
+        "p19": "pc_sampler_135",
+        "p20": "pc_sampler_136",
+        "p21": "pc_sampler_137",
+        "p22": "pc_sampler_138",
+        "p23": "pc_sampler_139",
+        "p24": "pc_sampler_140"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null
+    },
+    {
+     "id": "grd_member_6_grd_sampler_24",
+     "left": 0,
+     "top": 28,
+     "block": "blk_sampler_49",
+     "arrangement": "straight",
+     "across": 1,
+     "down": 1,
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_142",
+        "p2": "pc_sampler_143",
+        "p3": "pc_sampler_144",
+        "p4": "pc_sampler_145",
+        "p5": "pc_sampler_146",
+        "p6": "pc_sampler_147",
+        "p7": "pc_sampler_148",
+        "p8": "pc_sampler_149",
+        "p9": "pc_sampler_150",
+        "p10": "pc_sampler_151",
+        "p11": "pc_sampler_152",
+        "p12": "pc_sampler_153",
+        "p13": "pc_sampler_154",
+        "p14": "pc_sampler_155",
+        "p15": "pc_sampler_156",
+        "p16": "pc_sampler_157",
+        "p17": "pc_sampler_158",
+        "p18": "pc_sampler_159",
+        "p19": "pc_sampler_160",
+        "p20": "pc_sampler_161",
+        "p21": "pc_sampler_162"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null
+    },
+    {
+     "id": "grd_member_7_grd_sampler_24",
+     "left": 14,
+     "top": 28,
+     "block": "blk_sampler_164",
+     "arrangement": "straight",
+     "across": 1,
+     "down": 1,
+     "cells": [
+      {
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_165",
+        "p2": "pc_sampler_166",
+        "p3": "pc_sampler_167",
+        "p4": "pc_sampler_168",
+        "p5": "pc_sampler_169",
+        "p6": "pc_sampler_170",
+        "p7": "pc_sampler_171",
+        "p8": "pc_sampler_172",
+        "p9": "pc_sampler_173"
+       }
+      }
+     ],
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null
+    }
+   ]
+  },
+  "borders": [
+   {
+    "width": 4,
+    "fabric": "fab_sampler_5",
+    "own": {
+     "left": {
+      "id": "pc_frame_17"
+     },
+     "right": {
+      "id": "pc_frame_18"
+     },
+     "top": {
+      "id": "pc_frame_19"
+     },
+     "bottom": {
+      "id": "pc_frame_20"
+     }
+    }
+   }
+  ]
+ },
+ "order": [
+  "pc_sampler_7",
+  "pc_sampler_8",
+  "pc_sampler_9",
+  "pc_sampler_10",
+  "pc_sampler_11",
+  "pc_sampler_12",
+  "pc_sampler_13",
+  "pc_sampler_14",
+  "pc_sampler_15",
+  "pc_sampler_16",
+  "pc_sampler_17",
+  "pc_sampler_18",
+  "pc_sampler_19",
+  "pc_sampler_20",
+  "pc_sampler_21",
+  "pc_sampler_22",
+  "pc_sampler_23",
+  "pc_sampler_30",
+  "pc_sampler_31",
+  "pc_sampler_32",
+  "pc_sampler_33",
+  "pc_sampler_34",
+  "pc_sampler_35",
+  "pc_sampler_36",
+  "pc_sampler_37",
+  "pc_sampler_38",
+  "pc_sampler_39",
+  "pc_sampler_40",
+  "pc_sampler_41",
+  "pc_sampler_42",
+  "pc_sampler_43",
+  "pc_sampler_44",
+  "pc_sampler_45",
+  "pc_sampler_46",
+  "pc_sampler_50",
+  "pc_sampler_51",
+  "pc_sampler_52",
+  "pc_sampler_53",
+  "pc_sampler_54",
+  "pc_sampler_55",
+  "pc_sampler_56",
+  "pc_sampler_57",
+  "pc_sampler_58",
+  "pc_sampler_59",
+  "pc_sampler_60",
+  "pc_sampler_61",
+  "pc_sampler_62",
+  "pc_sampler_63",
+  "pc_sampler_64",
+  "pc_sampler_65",
+  "pc_sampler_66",
+  "pc_sampler_67",
+  "pc_sampler_68",
+  "pc_sampler_69",
+  "pc_sampler_70",
+  "pc_sampler_79",
+  "pc_sampler_80",
+  "pc_sampler_81",
+  "pc_sampler_82",
+  "pc_sampler_83",
+  "pc_sampler_84",
+  "pc_sampler_85",
+  "pc_sampler_86",
+  "pc_sampler_87",
+  "pc_sampler_91",
+  "pc_sampler_92",
+  "pc_sampler_93",
+  "pc_sampler_94",
+  "pc_sampler_95",
+  "pc_sampler_96",
+  "pc_sampler_97",
+  "pc_sampler_98",
+  "pc_sampler_99",
+  "pc_sampler_100",
+  "pc_sampler_101",
+  "pc_sampler_102",
+  "pc_sampler_103",
+  "pc_sampler_104",
+  "pc_sampler_105",
+  "pc_sampler_106",
+  "pc_sampler_107",
+  "pc_sampler_108",
+  "pc_sampler_109",
+  "pc_sampler_110",
+  "pc_sampler_111",
+  "pc_sampler_112",
+  "pc_sampler_113",
+  "pc_sampler_114",
+  "pc_sampler_117",
+  "pc_sampler_118",
+  "pc_sampler_119",
+  "pc_sampler_120",
+  "pc_sampler_121",
+  "pc_sampler_122",
+  "pc_sampler_123",
+  "pc_sampler_124",
+  "pc_sampler_125",
+  "pc_sampler_126",
+  "pc_sampler_127",
+  "pc_sampler_128",
+  "pc_sampler_129",
+  "pc_sampler_130",
+  "pc_sampler_131",
+  "pc_sampler_132",
+  "pc_sampler_133",
+  "pc_sampler_134",
+  "pc_sampler_135",
+  "pc_sampler_136",
+  "pc_sampler_137",
+  "pc_sampler_138",
+  "pc_sampler_139",
+  "pc_sampler_140",
+  "pc_sampler_142",
+  "pc_sampler_143",
+  "pc_sampler_144",
+  "pc_sampler_145",
+  "pc_sampler_146",
+  "pc_sampler_147",
+  "pc_sampler_148",
+  "pc_sampler_149",
+  "pc_sampler_150",
+  "pc_sampler_151",
+  "pc_sampler_152",
+  "pc_sampler_153",
+  "pc_sampler_154",
+  "pc_sampler_155",
+  "pc_sampler_156",
+  "pc_sampler_157",
+  "pc_sampler_158",
+  "pc_sampler_159",
+  "pc_sampler_160",
+  "pc_sampler_161",
+  "pc_sampler_162",
+  "pc_sampler_165",
+  "pc_sampler_166",
+  "pc_sampler_167",
+  "pc_sampler_168",
+  "pc_sampler_169",
+  "pc_sampler_170",
+  "pc_sampler_171",
+  "pc_sampler_172",
+  "pc_sampler_173",
+  "pc_sampler_175",
+  "pc_sampler_176",
+  "pc_sampler_177",
+  "pc_sampler_178",
+  "pc_sampler_179",
+  "pc_sampler_180",
+  "pc_sampler_181",
+  "pc_sampler_182",
+  "pc_sampler_183",
+  "pc_sampler_184",
+  "pc_sampler_185",
+  "pc_sampler_186",
+  "pc_sampler_187",
+  "pc_sampler_188",
+  "pc_sampler_189",
+  "pc_sampler_190",
+  "pc_sampler_191",
+  "pc_frame_1",
+  "pc_frame_2",
+  "pc_frame_3",
+  "pc_frame_4",
+  "pc_frame_5",
+  "pc_frame_6",
+  "pc_frame_7",
+  "pc_frame_8",
+  "pc_frame_9",
+  "pc_frame_10",
+  "pc_frame_11",
+  "pc_frame_12",
+  "pc_frame_13",
+  "pc_frame_14",
+  "pc_frame_15",
+  "pc_frame_16",
+  "pc_frame_17",
+  "pc_frame_18",
+  "pc_frame_19",
+  "pc_frame_20"
+ ]
+}

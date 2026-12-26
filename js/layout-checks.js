@@ -33,7 +33,7 @@
   // file holds. The fields each record of the tree holds, but a definition's and a piece's, which Q.store keeps for the
   // v1 upgrade's tree too:
   const fieldsOf = (record, known) => Q.recordChecks.knownFieldsOf(record, known);
-  const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'plainFabric', 'triangles', 'sashing']);
+  const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'members', 'plainFabric', 'triangles', 'sashing']);
   const CELL_FIELDS = Object.freeze({ copy: Object.freeze(['copy', 'ids']), plain: Object.freeze(['plain']), pieces: Object.freeze(['pieces']) });
   const TURN_FIELDS = Object.freeze(['rotation', 'flipX', 'flipY']);
   const SASHING_FIELDS = Object.freeze(['width', 'fabric', 'cornerstones', 'cornerFabric', 'own']);
@@ -567,7 +567,7 @@
       .filter(Boolean);
     const { centre, borders, ids } = withUniqueIds({ ...fitted.centre, grids }, fitted.borders, context);
     const tree = { blocks: definitionsInUse(definitions, grids), layout: { centre, borders }, order: readOrder(raw.order, ids) };
-    return { tree, shapes, fabrics };
+    return { tree: Q.mixedGrids.restore(tree), shapes, fabrics };
   }
 
   // A v2 file or stored record read for opening: { ok: true, tree, shapes, fabrics }, or { ok: false, error } when §11.1

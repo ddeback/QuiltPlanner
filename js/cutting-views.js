@@ -419,10 +419,17 @@
   const hasButtedJoinedRow = (guide) => guide.fabrics.some((f) => f.rows.some((row) => row.join && !(row.recipe && row.recipe.mitredBorder)));
   const hasGivingRow = (guide) => guide.fabrics.some((f) => f.rows.some((row) => row.gives));
 
-  function headerHtml(guide, state) {
+  function triangleMethod(guide) {
+    return guide.sewing.offered
+      ? Q.cutPlan.sewingOptions('triangles').find((o) => o.value === guide.sewing.choice.triangles).label
+      : '';
+  }
+
+  function headerHtml(guide, state, print) {
     const s = guide.settings, q = state.quilt, fq = Q.yardage.units.fatQuarter;
+    const method = print && triangleMethod(guide);
     return `<header class="cg-head">
-        <h1>${esc(state.name)} <small>${F(q.width)} × ${F(q.height)}</small></h1>
+        <h1>${esc(state.name)} <small>${F(q.width)} × ${F(q.height)}${method ? ' · ' + esc(method) : ''}</small></h1>
         <p>Cut sizes include a ${F(s.seam)} seam allowance. Amounts assume ${F(s.width)} of usable fabric width.</p>${isCountedIn(guide, 'fatQuarter') ? `
         <p>Fat quarters are counted at ${F(fq.length)} × ${F(fq.width)} usable (they are sold as ${FAT_QUARTER_AS_SOLD}): measure yours before you cut.</p>` : ''}
         ${s.copies > 1 ? `<p>Amounts are for ${s.copies} copies of this design.</p>` : ''}
@@ -607,7 +614,10 @@
     const f = guide.finishing;
     if (!f) return [];
     const binding = bindingCountedIn(guide) ? [] : ['Binding: ' + yards(f.binding.yards)];
-    return ['Backing: ' + yards(f.backing.standard.yards), ...binding, 'Batting: ' + battingNeeded(f.batting)];
+    const { standard, wide } = f.backing;
+    const backing = yards(standard.yards) + ' at ' + F(guide.settings.width) + ' wide' +
+      (wide.yards < standard.yards ? ' or ' + yards(wide.yards) + ' of ' + WIDE_BACKING_LABEL : '');
+    return ['Backing: ' + backing, ...binding, 'Batting: ' + battingNeeded(f.batting)];
   }
 
   // What is left to buy, on screen and on paper.
@@ -658,12 +668,13 @@
 
   // medium: SCREEN_ROW or PAPER_ROW, how a row's tick and detail are drawn. The row's strip picture comes last, under its
   // text, on screen and on paper alike.
-  function rowItemsHtml(fabric, guide, outlineOf, medium) {
+  function rowItemsHtml(fabric, guide, outlineOf, medium, showRefs) {
     const fabricIndex = guide.fabrics.indexOf(fabric), widest = widestBand(guide);
     return fabric.rows.map((row, rowIndex) => {
       const t = rowText(row, guide.settings), changed = changedCountText(row.tick);
       const detailId = changed ? medium.detailId(fabricIndex, rowIndex) : '';
-      return `<li${takesClass(row)}>${medium.boxHtml(row, t.main, detailId)}<span class="cg-main">${outlineOf(row)}${esc(t.main)}</span><span class="cg-detail"${
+      const ref = showRefs ? `<b class="cg-ref">${esc(Q.cutAllocation.reference(fabric, rowIndex))}</b>` : '';
+      return `<li${takesClass(row)}>${medium.boxHtml(row, t.main, detailId)}<span class="cg-main">${ref}${outlineOf(row)}${esc(t.main)}</span><span class="cg-detail"${
         detailId ? ` id="${detailId}"` : ''}>${medium.detailHtml(row, t.detail + changed)}</span>${stripSvg(row, widest)}</li>`;
     });
   }
@@ -691,11 +702,13 @@
     return `<p>From the fabric on hand, cut ${andList(stock)}. From the new fabric, cut ${andList(fresh)}.</p>`;
   }
 
+  const hasLayout = (state) => Boolean(state.layout && (state.layout.centre.grids.length || state.layout.borders.length));
+
   // On screen a fabric's rows are one list, so a screen reader announces them together.
   function sectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
     return `<section class="cg-fabric">
         ${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
-        <ul class="cg-rows">${rowItemsHtml(fabric, guide, outlineOf, SCREEN_ROW).join('')}</ul>
+        <ul class="cg-rows">${rowItemsHtml(fabric, guide, outlineOf, SCREEN_ROW, hasLayout(state)).join('')}</ul>
       </section>`;
   }
 
@@ -703,7 +716,7 @@
   // foot: Firefox and Safari ignore break-after on the heading itself. Only paper splits the list: the print area
   // is display: none on screen, so no screen reader reaches it.
   function printSectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
-    const lines = rowItemsHtml(fabric, guide, outlineOf, PAPER_ROW), rest = lines.slice(1).join('');
+    const lines = rowItemsHtml(fabric, guide, outlineOf, PAPER_ROW, hasLayout(state)), rest = lines.slice(1).join('');
     return `<section class="cg-fabric">
         <div class="cg-keep">${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
         <ul class="cg-rows">${lines[0]}</ul></div>${rest ? `
@@ -1016,31 +1029,55 @@
       </section>`;
   }
 
-  // A small picture of the quilt beside the key that ties each letter to its swatch; '' while there is no picture.
-  function pictureHtml(guide, state, swatchStyle, picture) {
-    if (!picture) return '';
-    const key = guide.fabrics.map((f) => `<li>${swatchHtml(f, state, swatchStyle)}${letteredNameHtml(f)}</li>`).join('');
-    return `<figure class="cg-picture">
-        <img src="${esc(picture)}" alt="Picture of the quilt">
-        <ul class="cg-key">${key}</ul>
+  // Sum only like units, after each fabric's allowance and rounding. Binding
+  // is included only if the active plan assigns its cuts to a listed fabric.
+  function requirementsTotal(guide) {
+    if (!guide.fabrics.every((f) => f.amount.unit === 'yd')) return '';
+    const total = guide.fabrics.reduce((n, f) => n + f.amount.value, 0);
+    const minimum = guide.fabrics.some((f) => f.amount.atLeast);
+    const label = bindingCountedIn(guide) ? 'Quilt top and binding' : 'Quilt top';
+    return `<div class="cg-subtotal"><span>${label}</span><strong>${minimum ? 'at least ' : ''}${yards(total)}</strong></div>`;
+  }
+
+  // The requirements stay available even if the picture hasn't loaded or can't be drawn.
+  function pictureHtml(guide, state, swatchStyle, picture, print = false) {
+    if (!guide.fabrics.length) return '';
+    const key = Q.cutAllocation.requirements(state, guide).map(({ fabric: f, roles }) =>
+      `<li>${swatchHtml(f, state, swatchStyle)}
+        <span><span class="cg-key-name">${letteredNameHtml(f)}</span><small>${esc(roles.join(' · '))}</small></span>
+        <strong>${esc(needed(f.amount))}</strong></li>`).join('');
+    const method = !print && triangleMethod(guide);
+    const image = picture ? `<img src="${esc(picture)}" alt="Picture of the quilt">` : '';
+    const slot = print ? image : `<div class="cg-picture-slot"${picture ? '' : ' hidden'}>${image}</div>`;
+    return `<figure class="cg-picture">${slot}
+        <figcaption class="cg-requirements">
+          <h2>Fabric requirements</h2>
+          ${method ? `<span>${esc(method)}</span>` : ''}
+          <ul class="cg-key">${key}</ul>
+          ${requirementsTotal(guide)}
+        </figcaption>
       </figure>`;
   }
 
-  // On screen the picture has a place of its own, which the dialog fills when the picture arrives without drawing the
-  // page again; hidden while empty, so it takes no gap. Paper has no empty place.
-  const picturePlaceHtml = (guide, state, swatchStyle, picture) =>
-    `<div class="cg-picture-slot"${picture ? '' : ' hidden'}>${pictureHtml(guide, state, swatchStyle, picture)}</div>`;
+  function layoutSections(state, guide, print) {
+    if (!guide.fabrics.length || !hasLayout(state)) return '';
+    const assembly = Q.assemblyPlan.html(state);
+    const cuts = Q.cutAllocation.html(state, guide, (row) => joinText(row, guide.settings));
+    if (print) return assembly + (cuts ? '<section class="cg-allocation"><h2>CUTS BY BLOCK AND FABRIC</h2>' + cuts + '</section>' : '');
+    const section = (key, title, body) => body ? `<details class="cg-layout" data-section="${key}"><summary>${title}</summary>${body}</details>` : '';
+    return section('assembly', 'Assembly plan', assembly) + section('allocation', 'Cuts by block and fabric', cuts);
+  }
 
-  // options: { print, picture, refusal }; refusal, { fabricId, message } or null, is the HAVE box refused last, which says
-  // so, and the message its line shows. The printed page puts its header in the only <thead>, which Chrome repeats on
-  // every page.
+  // A refusal names the last refused HAVE box. The printed header occupies
+  // the only <thead>, which Chrome repeats on every page.
   function guideHtml(guide, state, swatchStyle, options) {
     const { print = false, picture = '', refusal = null } = options || {};
-    const head = headerHtml(guide, state), outlineOf = outlineFinder(state), sectionOf = print ? printSectionHtml : sectionHtml;
-    const pictured = (print ? pictureHtml : picturePlaceHtml)(guide, state, swatchStyle, picture);
+    const head = headerHtml(guide, state, print), outlineOf = outlineFinder(state), sectionOf = print ? printSectionHtml : sectionHtml;
+    const pictured = pictureHtml(guide, state, swatchStyle, picture, print);
+    const layout = layoutSections(state, guide, print);
     const body = checksHtml(guide, print) + (guide.fabrics.length
-      ? pictured + fabricTableHtml(guide, { print, refusal }) + toBuyHtml(guide) + progressHtml(guide, print) +
-        guide.fabrics.map((f) => sectionOf(f, guide, state, swatchStyle, outlineOf)).join('') + sewFirstHtml(guide, print) + advisoriesHtml(guide, print)
+      ? pictured + fabricTableHtml(guide, { print, refusal }) + toBuyHtml(guide) + (print ? '' : layout) + progressHtml(guide, print) +
+        guide.fabrics.map((f) => sectionOf(f, guide, state, swatchStyle, outlineOf)).join('') + sewFirstHtml(guide, print) + advisoriesHtml(guide, print) + (print ? layout : '')
       : '<p class="cg-empty">Add pieces to the quilt to see what to cut.</p>');
     if (!print) return `<div class="cg-page">${head}${body}</div>`;
     return `<table class="cg-print"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td><div class="cg-page">${body}</div></td></tr></tbody></table>`;

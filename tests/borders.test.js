@@ -481,7 +481,7 @@
     const state = nineGrid(), [grid] = state.layout.centre.grids;
     const centre = { ...state.layout.centre, width: 60, grids: [grid, { ...grid, id: 'grd_second', left: 30, cells: grid.cells.map(() => ({})) }] };
     const twoGrids = fx.fromTree({ blocks: state.blocks, layout: { ...state.layout, centre }, order: state.order }, { shapes: Q.layout.libraryOf(state.shapes) });
-    assert.deepEqual(ask(twoGrids), { ok: false, message: 'Sashing goes on one grid of blocks: Unlink the others first' });
+    assert.deepEqual(ask(twoGrids), { ok: false, message: 'Align equal-size blocks edge to edge in complete rows before adding sashing.' });
     const sashed = fx.applied(state, ask(state));
     assert.deepEqual(ask(sashed), { ok: false, message: 'These blocks have sashing already: to change it, click Change sashing' });
   });

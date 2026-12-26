@@ -1650,6 +1650,12 @@
         "block": {
           "$ref": "#/$defs/Identifier"
         },
+        "members": {
+          "type": "object",
+          "description": "Optional mixed grid links from an empty cell index to the id of a separate, aligned single-copy grid.",
+          "propertyNames": { "pattern": "^(0|[1-9][0-9]*)$" },
+          "additionalProperties": { "$ref": "#/$defs/Identifier" }
+        },
         "cellWidth": {
           "$ref": "#/$defs/CuttableLength",
           "maximum": 1000

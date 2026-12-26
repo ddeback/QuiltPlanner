@@ -147,6 +147,9 @@
   function wholeQuiltHtml(changes) {
     const { locked } = S();
     if (locked && !changes.length) return '';
+    const joined = !locked && Q.mixedGrids.combine(S());
+    const join = joined ? html`<button class="btn block" id="q-join">Join as one block grid</button>
+        <p class="hint">Keep designs linked. You can add sashing now or later.</p>` : '';
     const list = changes.length
       ? html`<ul class="change-list">${changes.map((change) => html`<li>${changeRowHtml(change, `q-${change.tool}-${change.node}`)}</li>`)}</ul>`
       : '';
@@ -156,7 +159,7 @@
         <button class="btn block" id="q-resize" data-tool="resize">Resize the quilt</button>`;
     return html`<section class="insp-section whole-quilt-section">
         <h4>Whole quilt</h4>
-        ${list}${tools}
+        ${join}${list}${tools}
       </section>`;
   }
 
@@ -178,6 +181,14 @@
 
   function bindQuilt() {
     $('#q-paste')?.addEventListener('click', editor.paste);
+    $('#q-join')?.addEventListener('click', () => {
+      const joined = Q.mixedGrids.combine(S());
+      if (!joined) return;
+      const change = Q.editCore.changeWith(S(), { tree: Q.editCore.treeOf(joined) });
+      const result = Q.quiltEdits.applyChange(change);
+      if (result.reason === 'locked') editor.layoutLocked();
+      else Q.ui.toast(result.applied ? 'Joined the blocks in one grid' : result.message);
+    });
     Q.storageStatus.fillStorageLine($('#storage-line'));
     const q = () => S().quilt;
     const set = (changes) => {

@@ -62,7 +62,7 @@ const runtimeCtx = vm.createContext({
 });
 for (const rel of [
   'js/geometry.js', 'js/cut-plan.js', 'js/record-checks.js', 'js/block-math.js',
-  'js/laying.js', 'js/layout.js', 'js/layout-checks.js', 'js/quilt-checks.js',
+  'js/laying.js', 'js/layout.js', 'js/mixed-grids.js', 'js/layout-checks.js', 'js/quilt-checks.js',
   'js/edit-core.js', 'js/borders.js', 'js/store.js',
 ]) {
   vm.runInContext(fs.readFileSync(path.join(repoRoot, rel), 'utf8'), runtimeCtx, { filename: rel });

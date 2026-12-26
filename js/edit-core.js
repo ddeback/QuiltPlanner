@@ -111,13 +111,30 @@
   function withoutEmptyNodes(blocks, grids) {
     const definitions = new Map(blocks.map((definition) => [definition.id, definition]));
     const hasBlock = (grid) => grid.arrangement === 'pieced' || Boolean(definitions.get(grid.block) && definitions.get(grid.block).parts.length);
-    const kept = grids.filter((grid) => hasBlock(grid) && !laysNothing(grid));
-    const gone = grids.filter((grid) => !kept.includes(grid)).flatMap(Q.layout.gridIds);
+    // Removing a shape can empty one design without emptying the others.
+    // Keep their ids and positions, choosing a new default if necessary.
+    function survivingGrid(grid) {
+      if (!grid.cells.some((cell) => cell.block)) return grid;
+      const survives = (id) => definitions.get(id)?.parts.length;
+      const block = survives(grid.block) ? grid.block : grid.cells.find((c) => survives(c.block))?.block;
+      if (!block || (block === grid.block && grid.cells.every((c) => !c.block || survives(c.block)))) return grid;
+      const cells = grid.cells.map((cell) => {
+        if (!cell.copy) return cell;
+        const id = cell.block || grid.block;
+        if (!survives(id)) return {};
+        return id === block ? { copy: cell.copy, ids: cell.ids } : cell;
+      });
+      return { ...grid, block, cells };
+    }
+    const kept = grids.map(survivingGrid).filter((grid) => hasBlock(grid) && !laysNothing(grid));
+    const keptIds = new Set(kept.map((grid) => grid.id));
+    const gone = grids.filter((grid) => !keptIds.has(grid.id)).flatMap(Q.layout.gridIds);
     const named = new Set(kept.map((grid) => grid.block));
+    for (const grid of kept) for (const cell of grid.cells) if (cell.block) named.add(cell.block);
     const keptBlocks = blocks.filter((definition) => named.has(definition.id));
     return {
       blocks: keptBlocks.length === blocks.length ? blocks : keptBlocks,
-      grids: kept.length === grids.length ? grids : kept,
+      grids: kept.length === grids.length && kept.every((g, i) => g === grids[i]) ? grids : kept,
       gone,
     };
   }

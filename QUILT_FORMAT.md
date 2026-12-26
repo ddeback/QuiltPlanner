@@ -9,7 +9,7 @@ A `.quilt` file is the project file saved and opened by Quilt Designer. This pag
 - **Self-contained:** The shape library, fabric library (including embedded fabric photos), blocks, layout, drawing order, layout lock and cutting-guide settings are all stored in a single file. Sharing or backing up the `.quilt` file keeps everything together with no separate image folder.
 - **File size:** Quilts using only solid colours are a few kilobytes. A grid of linked blocks stores one `id` for each piece it lays, not the piece itself. Adding photo fabrics embeds each photo inline as a base64 JPEG (resized to at most 1600 px on its longest side), which makes the file larger.
 - **Finished sizes in inches:** All measurements in the file are *finished* sizes in inches (no seam allowance). The cutting guide adds your seam allowance when working out cut sizes.
-- **Older versions refuse a v2 file:** a version 1 reader (Quilt Designer 0.1.0 to 0.7.x) needs a top-level `pieces` list, which a v2 file does not have, so it says "This file is not a Quilt Designer project." and leaves its open quilt alone. Format 1 `.quilt` files are converted to Format 2 with the standalone helper `node scripts/upgrade-v1-quilt.mjs`.
+- **Compatibility.** Older Format 2 readers can draw [mixed grids](#mixed-grids) as separate grids. A Format 1 reader requires a top-level `pieces` list and refuses Format 2 files. Convert Format 1 files with the standalone helper `node scripts/upgrade-v1-quilt.mjs`.
 - **Machine-readable schema:** [quilt.v2.schema.json](quilt.v2.schema.json) is a Draft 2020-12 JSON Schema for editor autocomplete and automated validation.
 
 ## Contents
@@ -357,7 +357,7 @@ The quilt is a **centre** wrapped in **borders**, inside out.
 
 ### Grids
 
-A grid is a **block grid** (made by Repeat as a block: one definition, laid across and down) or a **pieced grid** (made by Add sashing on loose pieces: each cell holds loose pieces).
+A stored grid is either a **block grid** with one definition, or a **pieced grid** whose cells hold loose pieces. A [mixed grid](#mixed-grids) uses several block grids in the file.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -368,6 +368,7 @@ A grid is a **block grid** (made by Repeat as a block: one definition, laid acro
 | `arrangement` | `"straight" \| "turned" \| "alternate" \| "onPoint" \| "pieced"` | What Repeat or Change last laid. A block grid has one of the first four, a pieced grid `"pieced"`. The Repeat dialog shows it as two lists: **Setting** (Straight or On point) and **Layout** (Straight, Turned or Alternate). See below. |
 | `across`, `down` | integer, `1`–`100` | The blocks across and down. |
 | `cells` | array of cells | One per place, in laying order (see below). |
+| `members` | optional object | For a [mixed grid](#mixed-grids), maps empty cell indexes to other grid IDs in the same centre. |
 | `plainFabric` | `Identifier \| null` | A block grid: the fabric of the plain blocks. Always `null` on a pieced grid. |
 | `triangles` | object `\| null` | An on-point grid: its setting triangles (`{ "fabric", "own" }`). `null` means none (they were deleted), and is the only value for any other grid. |
 | `sashing` | object `\| null` | Sashing between the cells (`{ "width", "fabric", "cornerstones", "cornerFabric", "own" }`). `null` for none. An on-point grid has none. |
@@ -386,7 +387,7 @@ A cell is one of four things:
 | `{ "copy": { "rotation", "flipX", "flipY" }, "ids": { "<part id>": "<piece id>", … } }` | A copy of the grid's block: its turn and mirror, and the id of each part's piece. A block grid only. |
 | `{ "plain": { "id", … } }` | A **plain block**: one rectangle the size of the cell. The entry holds its piece `id` and, optionally, a `fabricId` and `fill` of its own. A block grid only; not in an on-point grid. |
 | `{ "pieces": [ … ] }` | Loose [pieces](#pieces-and-print-placement-fill) in the cell's frame: a pieced grid's cell, or one block unlinked from a block grid. |
-| `{}` | Nothing: a copy or plain block was deleted. |
+| `{}` | Empty in this grid. A [member grid](#mixed-grids) may occupy the same position. |
 
 A cell holds exactly one of these, and no other field. A copy's `rotation` must leave the block covering its cell, to within `0.01°`: a square block turned a multiple of `90°`, any other block a multiple of `180°`, either mirrored or not, and in an on-point grid `45°` plus a multiple of `90°`. A copy turned otherwise, or a cell holding two kinds, is read as empty (see Validation); any other field of a cell is dropped.
 
@@ -407,6 +408,24 @@ A cell's place is its row and column (or its place in the on-point lattice), not
 Quilt Designer first settles the copy's placement (it lays the first part, then reads the block's centre and turn back from that piece), so that the parts land where Repeat put them; the difference is at most a rounding step, `0.0001″`. The piece's `id` is the copy's `ids` entry for that part.
 
 **A plain block** is a rectangle the cell's size, centred on the cell. **Loose pieces of a cell** lie at their `x`, `y` from the cell's top-left corner.
+
+### Mixed grids
+
+**Join as one block grid** combines aligned copies of equal-size designs in a complete rectangle. **Add sashing** can join them in the same edit. The editor keeps each copy linked to its own definition, so changing a part affects copies of that design only. Joining accepts straight and turned grids with no existing sashing. The mixed grid can remain straight or use the turned layout for square blocks.
+
+The saved file stays at `version: 2`. Each stored block grid still uses exactly one definition.
+
+1. The parent grid supplies the cell size, layout and any sashing. When joining, the most frequent design becomes its `block`. Cells for other designs are empty objects `{}`.
+2. Each of those empty places has a separate straight, unsashed `1 × 1` grid in `layout.centre.grids`. This member grid holds the actual `block`, the copy's rotation and flips, and its original piece IDs. Its `left` and `top` are the cell's position in the centre, including the gaps for sashing. Keep each piece ID in `order` once.
+3. The parent's optional `members` object links the two. Each key is a zero-based cell index written in decimal without leading zeros. The value is the member grid's ID. Each member may be used once. A stored cell has no `block` field.
+
+In the [48″ sampler](examples/Mixed-sampler-48.quilt), the parent holds two Churn Dash copies in cells 0 and 8. The mapping `"1": "grd_member_1_grd_sampler_24"` places Sawtooth Star at `(14, 0)` in the centre, one 12″ block plus 2″ of sashing from the left. The 4″ border is outside this frame. The parent and seven member grids count as eight of the 500 stored grids allowed per quilt.
+
+The reader validates the grids before restoring the group. It accepts a member only for an empty cell on a block grid with a straight setting, with equal block dimensions and an exact match for the top-left position. A missing, moved, resized or already claimed member leaves that link unused. Valid independent grids remain in the quilt.
+
+An older Format 2 reader can ignore `members` and draw the same patches, linked copies and sashing from the individual grids. Change the sashing in the updated app. Older versions move only the parent grid and can overlap the other designs.
+
+When possible the writer names members `grd_member_<index>_<parentID>`. If a legacy save stripped all the maps, the reader can recover these links after checking the parent, empty cell, position and dimensions. It skips ambiguous locations. If the ID would exceed the format limit or is already taken, the writer uses a unique `grd_member_<serial>` ID instead. Those IDs require the explicit map for grouping. Other grids stay independent.
 
 ### Sashing
 
@@ -526,7 +545,7 @@ A reader opens it as follows: each `id` once, in the file's order; an `id` that 
 |---|---|
 | Block definitions | 500 |
 | Parts in a definition | 5,000 |
-| Grids in the centre | 500 |
+| Grids in the centre, including [member grids](#mixed-grids) | 500 |
 | Blocks across or down in a grid | 100 |
 | Borders | 20 |
 | The whole quilt's side | 1,000″ (the UI takes 1″–400″) |

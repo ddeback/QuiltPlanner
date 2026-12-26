@@ -108,9 +108,10 @@
   const asksForCounts = (state) => state.layout.centre.grids.length === 0;
 
   // How Add sashing divides the centre into blocks, { across, down, w, h }: the counts and cell size of the centre's
-  // grid when it has one (the first when it has more, which Add sashing refuses), else the typed counts over the whole
+  // grid when it has one or can join adjacent grids, else the typed counts over the whole
   // centre.
   function sashingCells(state, { cols, rows }) {
+    state = Q.mixedGrids.combine(state) || state;
     const { centre } = state.layout, [grid] = centre.grids;
     if (!grid) return { across: cols, down: rows, w: centre.width / cols, h: centre.height / rows };
     const [place] = Q.layout.placesOf(grid, definitionOf(state, grid));
@@ -124,7 +125,7 @@
   // The refusal of a centre whose grids Add sashing cannot go on, or null (design §9.2). The Add sashing dialog opens
   // Change sashing on a grid with sashing instead, so only a caller of the model meets that refusal.
   function gridRefusal(grids) {
-    if (grids.length > 1) return { ok: false, message: 'Sashing goes on one grid of blocks: Unlink the others first' };
+    if (grids.length > 1) return { ok: false, message: 'Align equal-size blocks edge to edge in complete rows before adding sashing.' };
     const [grid] = grids;
     if (grid && grid.arrangement === ON_POINT)
       return { ok: false, message: 'Sashing cannot go between blocks set on point: use Change blocks to set them straight, or add a border instead' };
@@ -202,6 +203,7 @@
   // strips and cornerstones go on top of the drawing order (§7.7). A piece's reach is measured against the whole quilt
   // (design §9.2): a loose piece on a border stays where it is beside a grid, and is refused on loose pieces.
   function addSashing(state, answers, uid) {
+    state = Q.mixedGrids.combine(state) || state;
     const { centre } = state.layout, [grid = null] = centre.grids;
     const refusal = gridRefusal(centre.grids);
     if (refusal) return refusal;

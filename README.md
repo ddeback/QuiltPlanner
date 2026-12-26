@@ -43,8 +43,8 @@ files you save.
   rotate (handle, buttons or `R`), mirror horizontally / vertically (`H` / `V`), duplicate,
   copy/paste, resize, undo/redo.
 - **Linked blocks**: select the pieces of one block and choose *Repeat as a block* in the side
-  panel to lay it as many blocks across and down as you say. The blocks stay linked: a fabric chosen
-  for a piece of one changes it in all. Blocks can be laid straight, turned as a pinwheel,
+  panel to lay it as many blocks across and down as you say. Changing a patch's fabric updates
+  that patch in every linked copy of the design. Blocks can be laid straight, turned as a pinwheel,
   alternating with plain blocks, or on point with setting triangles. A click selects a whole block
   and a second click one piece, and a change to that piece is made in every block; *Unlink* frees
   blocks to change on their own. A whole block stays in its grid: to move the grid, choose *Select
@@ -61,7 +61,10 @@ files you save.
     separately, select the patches you want and use *Save as block*.
   - Try the [mixed block sampler](examples/SAMPLER.md) to combine nine 12″ blocks from seven
     designs. *Download .quilt* saves a separate 36″ project. *Place sampler* adds it to the
-    current layout in one undo step.
+    current layout in one undo step. Two more downloads add a 4″ border. Choose
+    [44″ without sashing](examples/Mixed-sampler-44.quilt) or
+    [48″ with 2″ sashing and cornerstones](examples/Mixed-sampler-48.quilt).
+    The [cut lists and sewing instructions](examples/SAMPLER-48.md) cover both sizes.
   - Both [Tumbling Cubes examples](examples/TUMBLING.md) offer a 12″ block and a 36″ quilt.
     One uses only whole squares. The other pairs plain squares with half-square triangles.
     Both sew in straight rows. The original Tumbling Blocks quilt in Samples uses diamonds.
@@ -81,18 +84,32 @@ files you save.
   - Repeat and Change blocks also warn when a layout would cover other pieces. Overlays are
     allowed. The cutting guide measures gaps between axis-aligned rectangles even when some
     overlap. It flags cases where irregular outlines make coverage uncertain.
-- **Border, sashing and resize**: with nothing selected, the Quilt panel has three tools under
-  **Whole quilt**, after a list of the borders, sashing and grids of blocks it can change. The sizes
+- **Mix linked designs in one grid.** Place equal-size linked blocks edge to edge in complete
+  rows. Clear the selection, unlock the layout and open **Quilt → Whole quilt**. Choose
+  *Join as one block grid* to keep the blocks touching, or *Add sashing* to join and space
+  them in one step. Editing a patch in one Churn Dash updates the other Churn Dash copies
+  and leaves the other designs alone.
+  - Joining uses all the block grids. They must form one rectangle with no gaps, overlaps,
+    plain cells or existing sashing. Straight and turned layouts work. Use straight rows
+    for rectangular blocks. Mixed designs cannot be set on point or alternated with plain blocks.
+  - The limit is 100 blocks across and 100 down, subject to 500 [stored grids](QUILT_FORMAT.md#mixed-grids)
+    per quilt. When you join, the most common design uses one grid. Each copy of another design
+    uses one more. Adding pieces, including sashing, is limited to 10,000 patches and 400″ per side.
+- **Border, sashing and resize**. With nothing selected, open the Quilt panel and look under
+  **Whole quilt** for these tools and the list of borders, sashing and block grids. The sizes
   you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all work. Each change is one
   undo step.
   - **Add a border**: four strips go round the edge of the quilt, sides first, then top and bottom,
     and the quilt grows by twice the border width each way. Cut your real border strips last, to the
     length you measure through the middle of the sewn top: the cutting guide lists the drawn length.
-    The corners are butted; the dialog says how long to cut the strips to mitre them instead.
+    For butted corners use the default settings. *Mitred corners (45°)* adds extra length at
+    the ends. *Diagonal strip joins (45°)* changes how shorter lengths are pieced together.
   - **Add sashing**: on a grid of linked blocks the strips go between its blocks; otherwise say how
     many blocks the quilt has across and down, and the dialog shows the block size. Strips go between
     the blocks, inside any border and not round the outside, with squares where they cross if you
-    tick *Cornerstones*. No piece may cross a block edge.
+    tick *Cornerstones*. Without cornerstones, pin the positions of the upright strips on each
+    long crosswise strip so adjacent rows line up. The finished width can be ½″ to 24″.
+    When adding sashing to loose patches, keep each patch within one block.
   - **Resize the quilt**: type a new width. The height follows and every piece grows or shrinks to
     match, while library shapes keep their size. The dialog says when finished sizes are off the ⅛″
     ruler (template pieces are not checked). Resize and the cutting guide also compare adjoining
@@ -139,6 +156,16 @@ files you save.
   allowance and the strips to cut, and a table shows how much of each fabric to get. Hexagons, curves and other odd shapes read *cut with a
   template*, with a picture of the outline. Backing, binding and batting are sized too. The page has
   a picture of the quilt, and **Print** puts it all on paper.
+  - **[Fabric requirements](CUTTING_METHODS.md#reading-the-fabric-requirements)** matches each swatch
+    and fabric letter to its uses and total amount. Enter stock under **Have** and shop from **To buy**.
+    A binding assigned to a fabric is already in its quantity. The backing line gives alternative
+    fabric widths when wide backing saves yardage.
+  - **Assembly plan** shows the placement and orientation of complete linked blocks in a
+    rectangular centre, plus the unfinished sizes to check as you join rows, sashing and borders.
+    For incomplete layouts, loose pieces or on-point blocks, check the layout against the quilt picture.
+  - **Cuts by block and fabric** traces each cutting row to the blocks, sashing, cornerstones,
+    borders and loose patches that use it. Use the combined fabric totals so a shared square or
+    reused strip end is counted once.
   - **Templates**: **Print templates** prints each template piece at full size, with its solid
     cutting line, dashed sewing line, a grain arrow and a 1″ square on every page to measure before
     cutting (print with Scale and Margins at Default). A reversed piece is cut with the template
@@ -250,8 +277,10 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 - **Autosave**: work is saved in the browser (IndexedDB) as you go. The Quilt panel shows how much
   is stored and whether the browser has promised to keep it.
 - **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
-  computer. A quilt saved by this version opens in this version or later, and quilts saved by older
-  versions open here too. [QUILT_FORMAT.md](QUILT_FORMAT.md) describes what a `.quilt` file holds,
+  computer. Earlier Format 2 files open here. Older Format 2 apps can show the linked designs
+  in a mixed grid as separate grids. Keep your original file when using an older app, since saving
+  there can lose the grouping. [Convert Format 1 files](QUILT_FORMAT.md#opening-version-1-files)
+  before opening them. [QUILT_FORMAT.md](QUILT_FORMAT.md) describes what a `.quilt` file holds,
   and [quilt.v2.schema.json](quilt.v2.schema.json) is its JSON Schema, for tools that write or check
   one.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
@@ -316,6 +345,7 @@ js/edit-core.js           Shared layout, block, border, resize, and piece-edit d
 js/patch-library.js       Copied shapes, fabrics and block definitions, plus shared solid-colour lookup
 js/block-library.js       Detached blocks from a selection, sample or .quilt file
 js/block-layouts.js       Mixed sampler and suggested placement inside the quilt borders
+js/mixed-grids.js         Join aligned blocks and preserve each linked design in Format 2 files
 js/square-cubes.js        Whole-square and half-square triangle repeats and example quilts
 js/saved-blocks.js        Browser storage for My blocks, independent of quilt autosave
 js/block-picker.js        Block library previews, cutting lists, downloads and placement
@@ -329,6 +359,8 @@ js/yardage.js             Fabric amounts: strips, yardage or precut pieces, back
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
 js/cutting-svg.js         Cutting guide SVG builders: shape outlines, scaled strip diagrams, and sharing bands
 js/cutting-templates.js   Printable full-size template pagination, seam/cut outlines, grain arrows, and calibration square
+js/assembly-plan.js       Block orientation, row sequence and unfinished measurements through each border
+js/cut-allocation.js      Map each fabric's combined cuts to the patches that use them
 js/cutting-views.js       Cutting guide HTML/text views: supplies, fabric tables, sew-first rows, and finishing sections
 js/cutting-page.js        Cutting guide facade: orchestrates the guide's rows, wording, inspector cut/amount lines, and settings
 js/cutting-charts.js      Printable reference tables using the guide's cuts and block layout measurements

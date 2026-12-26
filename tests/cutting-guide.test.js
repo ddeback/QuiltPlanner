@@ -846,8 +846,43 @@
     pieces: [fx.at(hst42, 0, 0, { fabricId: 'f1' }), fx.at(square4, 50, 50)], quilt: { width: 60, height: 60, onHand } });
   // The supplies table's Backing, Binding and Batting at their needed amounts, as To buy lists them.
   const finishingLines = (g) => { const f = g.finishing;
-    return ['Backing: ' + Q.cutPlan.formatYards(f.backing.standard.yards), 'Binding: ' + Q.cutPlan.formatYards(f.binding.yards),
+    const { standard, wide } = f.backing;
+    const backing = Q.cutPlan.formatYards(standard.yards) + ' at ' + Q.cutPlan.formatInches(g.settings.width) + ' wide' +
+      (wide.yards < standard.yards ? ' or ' + Q.cutPlan.formatYards(wide.yards) + ' of 108″ wide backing' : '');
+    return ['Backing: ' + backing, 'Binding: ' + Q.cutPlan.formatYards(f.binding.yards),
       'Batting: at least ' + Q.cutPlan.formatInches(f.batting.w) + ' × ' + Q.cutPlan.formatInches(f.batting.h)]; };
+
+  test('fabric requirements: swatches, jobs and yardage match the 48″ sampler before and after the picture loads', () => {
+    const st = Q.blockLayouts.framedSampler(Q.blockLayouts.sampler(Q.blockLibrary.samples()).state, true);
+    for (const print of [false, true]) {
+      const dom = domOf(CP.guideHtml(CP.build(st), st, () => '', { print, picture: print ? 'blob:quilt' : '' }));
+      const entries = [...dom.querySelectorAll('.cg-key li')];
+      assert.equal(dom.querySelectorAll('.cg-key .mini-swatch').length, 4);
+      assert.deepEqual(entries.map((li) => ['.cg-key-name', 'small', 'strong'].map((s) => textOf(li.querySelector(s)))), [
+        ['A Cream', 'Blocks · Sashing', '1¼ yd'], ['B Navy', 'Blocks · Border', '1¾ yd'],
+        ['C Terracotta', 'Blocks', '¼ yd'], ['D Mustard', 'Blocks · Cornerstones', '¼ yd'],
+      ]);
+      assert.equal(textOf(dom.querySelector('.cg-subtotal strong')), '3½ yd');
+      assert.ok(toBuyLines(dom).includes('Backing: 3¼ yd at 40″ wide or 1¾ yd of 108″ wide backing'));
+    }
+    const sew = { ...st, quilt: { ...st.quilt, sewing: { triangles: 'sew' } } };
+    const key = domOf(pageOf(sew)).querySelector('.cg-requirements');
+    assert.ok(key.textContent.includes('Sew first'));
+    assert.equal(textOf(key.querySelector('.cg-subtotal strong')), '3⅞ yd');
+  });
+
+  test('fabric requirements: include assigned binding once, preserve the full amount with stock, and keep precuts separate', () => {
+    const st = navyQuilt({ bindingFabricId: 'f1', onHand: { f1: yd(2) } });
+    const dom = domOf(pageOf(st)), total = textOf(dom.querySelector('.cg-subtotal strong'));
+    assert.ok(textOf(dom.querySelector('.cg-key small')).includes('Binding'));
+    assert.equal(textOf(dom.querySelector('.cg-subtotal span')), 'Quilt top and binding');
+    assert.equal(total, Q.cutPlan.formatYards(CP.build(st).fabrics[0].amount.value));
+    assert.ok(!toBuyLines(dom).some((line) => /^(A Navy|Binding):/.test(line)));
+    const precut = domOf(pageOf(navyQuilt({}, { boughtAs: 'fatQuarter' })));
+    assert.ok(!precut.querySelector('.cg-subtotal'));
+    assert.ok(precut.querySelector('.cg-key strong').textContent.includes('fat quarter'));
+    assert.ok(textOf(domOf(pageOf(bigNavy())).querySelector('.cg-subtotal strong')).startsWith('at least '));
+  });
 
   test('on hand: read as the size boxes read', () => {
     const typed = [['3/4', 0.75], ['1 1/2', 1.5], ['1½', 1.5], ['0', 0], ['1 yd', 1], ['2 yards', 2], ['1/3', 0.25], ['0.3', 0.25], ['', null], ['1000', 1000], [' 2 yds ', 2]];
@@ -2447,7 +2482,7 @@
     assert.ok(page.includes('counted in A Cream; ' + NOT_ON_THE_BIAS), 'the Binding line');
     assert.deepEqual(CP.bindingOptions(st, guide).map((o) => o.label), ['Not chosen', 'A Cream', 'B Navy']);
     const key = domOf(CP.pictureHtml(guide, st, () => '', 'blob:picture')).querySelectorAll('.cg-key li');
-    assert.deepEqual([...key].map((li) => [li.querySelector('.cg-letter').textContent, textOf(li)]), [['A', 'A Cream'], ['B', 'B Navy']]);
+    assert.deepEqual([...key].map((li) => [li.querySelector('.cg-letter').textContent, textOf(li.querySelector('.cg-key-name'))]), [['A', 'A Cream'], ['B', 'B Navy']]);
     const flip = renamed(sawtoothFlip(), KEYED);
     assert.deepEqual(sewnRowWords(flip, 'fabric-navy'), ['72 squares, cut 3½″, for the side triangles of 36 flying geese in A Cream (finish 6″ × 3″)']);
     assert.equal(sewSection(pageOf(flip)).lines[0], 'Sewing first changes these amounts: A Cream 2⅛ yd (1⅞ yd cutting first), B Navy 1¼ yd (⅞ yd cutting first).');

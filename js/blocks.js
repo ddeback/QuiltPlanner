@@ -141,7 +141,7 @@
     if (tooManyNew) return tooManyNew;
     if (definitionsOf(state).length >= LIMITS.definitions)
       return refusal(`A quilt holds at most ${LIMITS.definitions} different linked blocks: unlink some first`);
-    if (state.layout.centre.grids.length >= Q.layout.MAX_GRIDS)
+    if (Q.mixedGrids.storedCount(state.layout.centre.grids) >= Q.layout.MAX_GRIDS)
       return refusal(`A quilt can hold ${Q.layout.MAX_GRIDS} block grids: unlink or delete one before repeating another`);
     return null;
   }
@@ -319,7 +319,8 @@
         }),
       };
     });
-    return Q.editCore.changeWith(state, { tree: { blocks: state.blocks, layout: { ...state.layout, centre: { ...centre, grids } }, order: state.order } });
+    const { blocks } = Q.editCore.withoutEmptyNodes(state.blocks, grids);
+    return Q.editCore.changeWith(state, { tree: { blocks, layout: { ...state.layout, centre: { ...centre, grids } }, order: state.order } });
   }
 
   // What Unlink of the whole grid takes, as its line and the question before it name it (design §9.3): "9 linked blocks
@@ -350,8 +351,7 @@
     const { shapeIdOf, made } = Q.editCore.libraryShapes(state, laid, uid);
     const freed = laid.map((piece, i) => ({ ...storedFrom(laidInCentre[i], 0, 0), shapeId: shapeIdOf(piece) }));
     const grids = centre.grids.filter((g) => g !== grid);
-    const isNamed = (definition) => grids.some((g) => g.block === definition.id);
-    const blocks = definitionsOf(state).filter((definition) => definition.id !== grid.block || isNamed(definition));
+    const { blocks } = Q.editCore.withoutEmptyNodes(state.blocks, grids);
     const freedCentre = { ...centre, pieces: centre.pieces.concat(freed), grids };
     return Q.editCore.changeWith(state, {
       shapes: made, tree: { blocks, layout: { ...state.layout, centre: freedCentre }, order: state.order }, line: unlinkGridLine(grid), pieceIds: [],
@@ -679,6 +679,8 @@
     const counted = countsRefusal(answers.across, answers.down);
     if (counted) return refusal(counted);
     const next = arrangementOf(answers), isRebuilt = (next === ON_POINT) !== (grid.arrangement === ON_POINT);
+    if ((isRebuilt || next === 'alternate') && Q.mixedGrids.mixed(grid))
+      return refusal('Keep mixed blocks straight or turned. Alternating or setting on point would replace individual designs.');
     const shapeRefused = isRebuilt
       ? settingRefusal(state, grid, definition, next === ON_POINT)
       : next !== grid.arrangement && blockShapeRefusal(next, { w: definition.width, h: definition.height });
@@ -734,7 +736,7 @@
     for (const piece of pieces) {
       const { node, cell: index } = piece.origin, key = node + ':' + index;
       if (!copies.has(key)) {
-        const grid = gridById.get(node), cell = grid.cells[index], definition = definitions.get(grid.block);
+        const grid = gridById.get(node), cell = grid.cells[index], definition = definitions.get(cell.block || grid.block);
         if (!placesByGrid.has(grid)) placesByGrid.set(grid, Q.layout.placesInQuilt(layout, grid, definition));
         const place = placesByGrid.get(grid)[index];
         const isWhole = definition.parts.every((part) => !isLaidId(cell.ids[part.id]) || isGiven(cell.ids[part.id]));
@@ -837,9 +839,9 @@
       }
       return { ...cell, ids };
     };
-    const isEdited = (grid) => dropped.has(grid.block) || grid.cells.some((cell) => newCells.has(cell));
+    const isEdited = (grid) => dropped.has(grid.block) || grid.cells.some((cell) => newCells.has(cell) || dropped.has(cell.block));
     const editedGrids = grids.some(isEdited)
-      ? grids.map((grid) => (isEdited(grid) ? { ...grid, cells: grid.cells.map((cell) => cellAfter(cell, dropped.get(grid.block))) } : grid))
+      ? grids.map((grid) => (isEdited(grid) ? { ...grid, cells: grid.cells.map((cell) => cellAfter(cell, dropped.get(cell.block || grid.block))) } : grid))
       : grids;
     const blocks = definitionsOf(state).some((d) => definitions.get(d.id) !== d) ? definitionsOf(state).map((d) => definitions.get(d.id)) : state.blocks;
     return { ok: true, blocks, grids: editedGrids, gone: gone.filter(isLaidId) };
