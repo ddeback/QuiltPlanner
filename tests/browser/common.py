@@ -237,7 +237,7 @@ class Run:
         print(f"CONSOLE {line}")
 
     def open_app(self, context=None, url=None):
-        """Opens the app (default: the copy over file://, in the run's context) in a new page, waits for it to boot,
+        """Opens the app (default: the locally served copy in the run's context) in a new page, waits for it to boot,
         and makes it the page the other methods use. Returns the page."""
         self.page = (context or self.context).new_page()
         self.page.goto(url or self.app_url)

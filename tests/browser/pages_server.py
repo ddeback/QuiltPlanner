@@ -68,7 +68,11 @@ class PagesHandler(http.server.BaseHTTPRequestHandler):
         delay_ms = server.path_delays.get(route, server.delay_ms)
         time.sleep(delay_ms / 1000)
         path = self.file_for(server.release_dirs[release])
-        if path is None:
+        if path is None and route == "/favicon.ico":
+            # Chromium probes the host root when the storage test opens a raw
+            # manifest in another tab. No page icon is associated with that tab.
+            status, body, headers = 204, b"", {}
+        elif path is None:
             status, body, headers = 404, b"<!doctype html><title>404</title>File not found", {"Content-Type": "text/html"}
         else:
             body = path.read_bytes()
