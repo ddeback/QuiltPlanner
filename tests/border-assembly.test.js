@@ -95,7 +95,7 @@
     const sewn = 20 * rawKey - 19 * 2 * seam;
     assert.near(sewn, 40.1 + 2 * seam);
     assert.ok(sizing.text.includes(Q.cutPlan.formatTarget(sewn)), sizing.text);
-    assert.ok(Q.assemblyPlan.html(s, guide).includes(Q.cutPlan.formatTarget(rawKey)));
+    assert.ok(Q.assemblyViews.html(s, guide).includes(Q.cutPlan.formatTarget(rawKey)));
   });
 
   test('sawtooth repeats just over a ruler mark need extra cloth even in sew-first mode', () => {
@@ -177,7 +177,7 @@
     assert.equal(cuts.size, main + accent + 4);
     assert.equal(cuts.get(state.layout.borders[0].own['top:0:0'].id).sewn, set);
     const page = document.createElement('div');
-    page.innerHTML = Q.assemblyPlan.html(state, guide);
+    page.innerHTML = Q.assemblyViews.html(state, guide);
     const figure = page.querySelector('.as-pieced-border');
     assert.ok(figure.textContent.includes('counterclockwise') && figure.textContent.includes(text));
     assert.equal(figure.textContent.includes('Sew first'), !!set);
@@ -202,7 +202,7 @@
     const roles = Q.cutAllocation.requirements(state, guide).find((r) => r.fabric.name === 'Navy').roles;
     for (const label of ['Border 1', 'Border 2 main', 'Border 2 corner squares']) assert.ok(roles.includes(label), label);
     const page = document.createElement('div');
-    page.innerHTML = Q.assemblyPlan.html(state, guide);
+    page.innerHTML = Q.assemblyViews.html(state, guide);
     assert.equal(page.querySelector('.as-pieced-border .as-diagram').getAttribute('viewBox'), '1 3 56 60');
   });
 
@@ -235,14 +235,14 @@
     const base = pieced(sampler(), { style: label, direction: 'counterclockwise' });
     const id = base.layout.borders[0].own['left:0:0'].id;
     const state = Q.editCore.preview(base, Q.quiltEdits.assignFabric(base, [id], fx.cloth(base, 'Terracotta')));
-    const words = Q.assemblyPlan.html(state, Q.cuttingPage.build(state));
+    const words = Q.assemblyViews.html(state, Q.cuttingPage.build(state));
     assert.ok(words.includes('its own edge in the diagram') && words.includes(keep));
     assert.ok(!words.includes('like the top one') && (!omit || !words.includes(omit)));
   });
 
   test('piano keys: a single fabric for both roles cannot alternate', () => {
     const base = sampler(), state = pieced(base, { style: 'keys', accentId: fx.cloth(base, 'Navy') });
-    const words = Q.assemblyPlan.html(state, Q.cuttingPage.build(state));
+    const words = Q.assemblyViews.html(state, Q.cuttingPage.build(state));
     assert.ok(words.includes('long edges') && !words.includes('Alternate colours'));
   });
 })();

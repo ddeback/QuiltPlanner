@@ -273,7 +273,7 @@ function stripPlan(row, i, fabric, settings) {
     assert.equal(row.strips, Math.ceil(own / perStrip), 'strips after reuse');
     // Each printed band represents a run of physical strips. Expand its
     // multiplier and compare with the independent capacity calculation.
-    const bands = row.strips ? Q.cuttingSvg.bandsOf(row) : [];
+    const bands = row.strips ? Q.guideFields.bandsOf(row) : [];
     let strip = 0;
     for (const band of bands) {
       assert.equal(band.first, strip + 1, 'strip numbering');

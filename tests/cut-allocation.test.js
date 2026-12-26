@@ -1,7 +1,8 @@
 /* Actual guide rows and purchases, with each placed patch assigned to one destination. */
 (function () {
   'use strict';
-  const { build, html } = Q.cutAllocation;
+  const { build } = Q.cutAllocation;
+  const { html } = Q.allocationViews;
   const counts = (item) => Object.fromEntries(item.allocations.map((a) => [a.name, a.count]));
   const sum = (items) => items.reduce((n, item) => n + item.count, 0);
 

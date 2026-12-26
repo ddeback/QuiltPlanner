@@ -3,9 +3,7 @@
 (function (Q) {
   'use strict';
 
-  const { html } = Q.markup;
-  const F = Q.cutPlan.formatTarget;
-  const edges = ['left', 'right', 'top', 'bottom'];
+  const edges = Object.freeze(['left', 'right', 'top', 'bottom']);
   const { size } = Q.measurements;
 
   // A linked definition can have holes or overlapping patches. Check each
@@ -142,10 +140,10 @@
     const onPage = new Map(guide?.fabrics.map((f) => [f.fabricId, f]));
     const labels = new Map(fabrics.map(({ id, name }, i) => {
       if (counts.get(name) === 1) return [id, name];
-      const label = onPage.has(id) ? Q.cuttingSvg.fabricWords(onPage.get(id)) : name + ' (#' + (i + 1) + ')';
+      const label = onPage.has(id) ? Q.guideFields.fabricWords(onPage.get(id)) : name + ' (#' + (i + 1) + ')';
       return [id, label];
     }));
-    return (id) => labels.get(id) || Q.cuttingSvg.NO_FABRIC_NAME;
+    return (id) => labels.get(id) || Q.guideFields.NO_FABRIC_NAME;
   }
 
   function build(state, guide) {
@@ -203,152 +201,5 @@
       ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
   }
 
-  const dimensions = (w, h) => F(w) + ' × ' + F(h);
-  const unfinished = (s) => dimensions(s.unfinishedWidth, s.unfinishedHeight);
-  const checkpoint = (s) => unfinished(s) + ' unfinished (' + dimensions(s.width, s.height) + ' finished)';
-
-  function itemLabel(item) {
-    if (item.kind === 'strip' || item.kind === 'cornerstone') return item.name + ' ' + item.kind;
-    const steps = [];
-    if (item.mirror) steps.push('mirror ' + item.mirror);
-    if (item.turn) steps.push('turn ' + item.turn + '° clockwise');
-    return item.name + (steps.length ? ' (' + steps.join(', then ') + ')' : '');
-  }
-
-  function rowText(items) {
-    const runs = [];
-    for (const item of items) {
-      const label = itemLabel(item), last = runs[runs.length - 1];
-      if (last && last.fabricId === item.fabricId && last.label === label) last.count++;
-      else runs.push({ fabricId: item.fabricId, label, count: 1 });
-    }
-    return runs.map(({ label, count }) => count === 1 ? label : count + ' × ' + label).join(' → ');
-  }
-
-  // Read the placed patches, including their individual turns and mirrors.
-  // Group paths by fill so a large repeat doesn't need a DOM node per patch.
-  // Printed fabrics show through from the same picture as the fabric key.
-  // The outlines and solid colours are independent of that image loading.
-  function diagramRenderer(state, picture) {
-    const placed = Q.cuttingSvg.placedPieces(state);
-    const draw = (left, top, w, h, units, frames = []) => {
-      const paths = new Map();
-      for (const ids of units) for (const id of ids) {
-        const { piece, shape, fabric } = placed.get(id);
-        const fill = fabric?.kind === 'image' ? 'none' : fabric?.color || '#ded8cc';
-        const wire = Q.geo.shapeBulgeWire(shape);
-        const path = wire ? Q.geo.bulgeWireToSvgPath(Q.geo.transformBulgeWire(wire, Q.geo.pieceMatrix(piece, shape)))
-          : Q.geo.polygonPath(Q.geo.pieceWorldPoints(piece, shape));
-        if (!paths.has(fill)) paths.set(fill, []);
-        paths.get(fill).push(path);
-      }
-      return html`<svg class="as-diagram" viewBox="${left} ${Q.geo.round(top)} ${w} ${h}" aria-hidden="true" focusable="false">
-        ${paths.has('none') && html`<image width="${state.quilt.width}" height="${state.quilt.height}" preserveAspectRatio="none" ${picture && html`href="${picture}"`}/>`}
-        ${[...paths].map(([fill, parts]) => html`<path fill="${fill}" d="${parts.join('')}"/>`)}
-        ${frames}
-      </svg>`;
-    };
-    return { placed, draw };
-  }
-
-  function diagramsHtml(state, grid, picture) {
-    const { placed, draw } = diagramRenderer(state, picture);
-    const { width, gap, diagrams } = grid.drawing;
-    const left = Q.layout.toQuilt(state.layout.borders, 0), span = state.layout.centre.width;
-    const insetTop = Q.layout.toQuilt(state.layout.borders, 0, 'y');
-    const rows = diagrams.map(({ top, height, units, frames }) => {
-      const y = insetTop + top;
-      const outlines = frames.map((box) =>
-        html`<rect x="${left + box.left}" y="${y}" width="${box.w}" height="${height}"/>`);
-      return draw(left, y, span, height, units, outlines);
-    });
-    // A larger first block is a useful sewing key for repeated triangle
-    // layouts only when every copy really does face the same way.
-    const first = diagrams[0].units[0], count = grid.counts[0].count;
-    const repeat = grid.counts.length === 1 && count > 1 && grid.rows.every((row) =>
-      row.items.every((item) => !item.turn && !item.mirror)) && first.some((id) => placed.get(id).shape.type === 'hst');
-    const detail = repeat && html`<figure class="as-detail">${draw(left, insetTop, width, diagrams[0].height, [first])}
-      <figcaption><strong>One block · top edge up</strong><br>Match each diagonal and fabric position.
-        Keep all ${count} blocks facing this way.</figcaption></figure>`;
-    return { rows, detail, ratio: span / Math.max(diagrams[0].height, gap) };
-  }
-
-  function rowsHtml({ grid }, diagrams) {
-    const { block, row, across, down, counts, rows, sashing: s } = grid;
-    const list = counts.map((c) => c.count + ' × ' + c.name + (c.mirrored ? ' (' + c.mirrored + ' mirrored)' : ''));
-    return html`<h3>Prepare the blocks · ${across} across × ${down} down</h3>
-      <p>${list.join(' · ')}</p>
-      <p class="as-check">Check each block at ${checkpoint(block)}.</p>
-      ${counts.some((c) => c.mirrored) && html`<p>For mirrored blocks, reverse the patch layout with the fabric faces visible. Apply any turn after piecing.</p>`}
-      ${diagrams.detail}
-      <h3>Lay out the rows</h3>
-      <p>Work from left to right. Match the diagrams with the fabric faces up.${across > 1 ? ' Sew each row together and press.' : ''}</p>
-      ${s?.uprights > 0 && html`<p>Sew ${s.uprights} upright ${s.uprights === 1 ? 'strip' : 'strips'} between blocks, ${F(s.width)} wide when finished.</p>`}
-      ${s?.cornerstones > 0 && html`<p>For the sashing rows, alternate ${s.strips} strips and ${s.cornerstones} ${s.cornerstones === 1 ? 'cornerstone' : 'cornerstones'} in total. Start and end each row with a strip.
-        Press seams toward the sashing strips in both kinds of row so the seams nest. Pin each cornerstone intersection.</p>`}
-      ${s?.strips > 0 && !s.cornerstones && html`<p>Use one continuous strip across the quilt between each pair of block rows.
-        ${s.joins.map(({ labels, ref, width, joinWidth }) => html`
-          ${labels.length < s.strips && html`<strong>${labels.join(', ')}${ref && ' · ' + ref}</strong> · `}
-          The ${F(width)} length exceeds the ${F(joinWidth)} fabric width. Join pieces end to end as shown in the cutting list.`)}
-        ${across > 1 && 'Mark the upright strip positions on both long edges and pin the rows to those marks.'}</p>`}
-      <ul class="as-rows" style="--row-ratio:${diagrams.ratio}">${rows.map(({ label, items }, i) => html`<li>
-        <span><strong>${label}</strong> · ${rowText(items)}</span>${diagrams.rows[i]}</li>`)}</ul>
-      ${across > 1 && html`<p class="as-check">Block rows should measure ${unfinished(row)} unfinished.</p>`}
-      ${s?.strips > 0 && html`<p class="as-check">Sashing rows should measure ${unfinished(s.band)} unfinished.</p>`}
-      ${down > 1 && html`<p>Pin matching points, then sew the rows together from top to bottom. Press after each seam.</p>`}`;
-  }
-
-  // Use the actual cut sizes, including mitre tails and directional fabric
-  // orientation. A pair may be split between two fabrics and two rows.
-  function pairLabel(cuts, start) {
-    const [a, b] = cuts.slice(start, start + 2);
-    const pair = edges.slice(start, start + 2).join(' and ');
-    const label = (cut, side) => cut.ref + ' · ' + side + ' · ' + dimensions(cut.width, cut.height);
-    if (!a || !b) return pair[0].toUpperCase() + pair.slice(1);
-    return a.ref === b.ref ? label(a, pair) + ' each' : label(a, edges[start]) + ' / ' + label(b, edges[start + 1]);
-  }
-
-  function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts }) {
-    const oneFabric = fabricIds.every((id) => id === fabricIds[0]);
-    return html`<div class="as-border">
-      <h3>Border ${number} · ${F(width)}${endWidth && ' sides, ' + F(endWidth) + ' ends'} finished · ${mitred ? 'Mitred' : 'Butted'} corners${oneFabric && ' · ' + sides[0]}</h3>
-      ${!oneFabric && html`<p>${['Left', 'Right', 'Top', 'Bottom'].map((side, i) => side + ' in ' + sides[i]).join(' · ')}</p>`}
-      ${diagonalJoin && html`<p>Use diagonal joins where strips need piecing.</p>`}
-      ${mitred ? html`<p><strong>${pairLabel(cuts, 0)}</strong><br><strong>${pairLabel(cuts, 2)}</strong></p>
-        <p>Measure through the centre both ways. Centre the extra-long strips on all four edges. Start and end each seam one seam allowance from the raw corners. Match adjacent strips and sew the 45° mitres. Check that each corner lies flat before trimming.</p>`
-        : html`<p><strong>1. ${pairLabel(cuts, 0)}</strong><br>Measure down the centre before trimming. Sew the left and right strips first.
-          Check for ${dimensions(outer.unfinishedWidth, inner.unfinishedHeight)} unfinished.</p>
-        <p><strong>2. ${pairLabel(cuts, 2)}</strong><br>With the sides attached, measure across the centre before trimming. Sew on the top and bottom strips.</p>`}
-      <p class="as-check">After border ${number}, check for ${checkpoint(outer)}.</p>
-    </div>`;
-  }
-
-  function planHtml(state, guide, picture = '') {
-    const plan = guide && 'assembly' in guide ? guide.assembly : build(state, guide);
-    if (!plan) return '';
-    const { seam, grid, sections, centre, note, borders, sizing } = plan;
-    const draw = (sections || borders.some((b) => b.pattern)) && diagramRenderer(state, picture).draw;
-    return String(html`<section class="as-plan">
-      <h2>ASSEMBLY PLAN</h2>
-      <p>For one quilt top with ${F(seam)} seams. Unfinished sizes include the seam allowance on each outer edge.</p>
-      ${sizing && html`<p class="as-note"><strong>Check the size before cutting.</strong> ${sizing.text}
-        ${guide?.asCut ? 'The checkpoints below use the listed cuts.' :
-          'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
-      ${(grid || sections) && Q.draftAssembly.html(state, guide, seam)}
-      ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">
-        <h3>Frame each block · ${count} × ${name}</h3>
-        ${mirrored && html`<p>For mirrored copies, mirror the frame fabrics with the inner block.</p>`}
-        ${Q.sectionAssembly.frameHtml(frame, unfinished)}
-        <p>Turn the completed block as shown in the layout.</p>
-      </section>`)}
-      ${sections && Q.sectionAssembly.html(state, sections, { draw, rowText, unfinished })}
-      ${grid && rowsHtml(plan, diagramsHtml(state, grid, picture))}
-      ${note && html`<p class="as-note">${note}</p>`}
-      ${(grid || sections || borders.length > 0) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
-      ${borders.length > 0 && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}
-      ${borders.map((layer) => layer.pattern ? Q.borderAssembly.html(layer, { draw, unfinished, checkpoint }) : borderHtml(layer))}
-    </section>`);
-  }
-
-  Q.assemblyPlan = { build, html: planHtml };
+  Q.assemblyPlan = { build, edges };
 })((globalThis.Q = globalThis.Q || {}));

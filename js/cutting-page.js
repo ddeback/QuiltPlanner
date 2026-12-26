@@ -3,7 +3,8 @@
   'use strict';
 
   const { build, rowKey, neededTextByFabric } = Q.production;
-  const { plural, fileUnit, outlineSvg, stripSvg } = Q.cuttingSvg;
+  const { plural, fileUnit } = Q.guideFields;
+  const { outlineSvg, stripSvg } = Q.cuttingSvg;
   const { templates, templatePages, templatesHtml } = Q.cuttingTemplates;
   const { buyText, yardsDown } = Q.guideMaterials;
   const {

@@ -23,10 +23,8 @@
     offRuler,
     isBindingRow,
     isSewnRow,
-    outlineFinder,
-    widestBand,
-    stripPicture,
-  } = Q.cuttingSvg;
+  } = Q.guideFields;
+  const { outlineFinder, widestBand, stripPicture } = Q.cuttingSvg;
   const {
     geeseText, hourglassText, fabricsWords, withOn, trimmedSize, withArticle, cutWords, baseShape, itOrEach,
   } = Q.sewingInstructions.words;
@@ -312,7 +310,7 @@
   function givingText(row) {
     const all = Q.yardage.givesOfRow(row);
     if (row.strips === 1) return 'Reserve this end for ' + andList(all.map((g) => g.ref));
-    const reservations = Q.cuttingSvg.bandsOf(row).filter((band) => band.segments.length);
+    const reservations = Q.guideFields.bandsOf(row).filter((band) => band.segments.length);
     if (reservations.length === 1 && reservations[0].repeat === 1 && reservations[0].first === row.strips)
       return 'Reserve the last strip end for ' + andList(all.map((g) => g.ref));
     if (all.length === 1 && all[0].fullEnds + Number(all[0].lastEnd > 0) === row.strips)
@@ -805,8 +803,8 @@
 
   function layoutSections(state, guide, print, picture) {
     if (!guide.fabrics.length || !hasLayout(state)) return '';
-    const assembly = Q.assemblyPlan.html(state, guide, picture);
-    const cuts = Q.cutAllocation.html(state, guide, (row) => joinText(row, guide.settings));
+    const assembly = Q.assemblyViews.html(state, guide, picture);
+    const cuts = Q.allocationViews.html(state, guide, (row) => joinText(row, guide.settings));
     if (print) return assembly + (cuts ? '<section class="cg-allocation"><h2>CUTS BY BLOCK AND FABRIC</h2>' + cuts + '</section>' : '');
     const section = (key, title, body) => body ? `<details class="cg-layout" data-section="${key}"><summary>${title}</summary>${body}</details>` : '';
     return section('assembly', 'Assembly plan', assembly) + section('allocation', 'Cuts by block and fabric', cuts);

@@ -222,7 +222,7 @@ def plan_tools(run):
     run.check("plan: feature and five other blocks remain linked", run.js(LAYOUT)[2:] == [6, True])
     run.check("plan: assembly has a map and lettered sections",
               run.js("""() => {
-                  const s = Q.store.state, html = Q.assemblyPlan.html(s, Q.cuttingPage.build(s));
+                  const s = Q.store.state, html = Q.assemblyViews.html(s, Q.cuttingPage.build(s));
                   return html.includes('as-section-map') && html.includes('26½″') && html.includes('48½″');
               }"""))
     run.click("#btn-undo")
@@ -248,7 +248,7 @@ def plan_tools(run):
     run.close_sheet()
     run.check("plan: the guide includes one pieced border and all nine linked blocks",
               run.js(LAYOUT) == [259, 7, 9, True] and run.js("""() => {
-                  const s = Q.store.state, html = Q.assemblyPlan.html(s, Q.cuttingPage.build(s));
+                  const s = Q.store.state, html = Q.assemblyViews.html(s, Q.cuttingPage.build(s));
                   return html.includes('as-pieced-border') && html.includes('48½″') &&
                     s.layout.borders[0].pattern.direction === 'counterclockwise';
               }"""))

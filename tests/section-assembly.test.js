@@ -55,13 +55,13 @@
       assert.deepEqual(frames.map(f => [f.name, f.count, f.frame]), [['Framed Pinwheel', 4, frame]]);
     }
     for (const state of [original, block, repeated]) {
-      const text = Q.assemblyPlan.html(state, Q.cuttingPage.build(state));
+      const text = Q.assemblyViews.html(state, Q.cuttingPage.build(state));
       assert.equal(text.split('Piece the inner block').length, 2);
       for (const line of ['22½″ × 22½″', '1½″ × 22½″', '24½″ × 1½″']) assert.ok(text.includes(line), line);
     }
     const damaged = JSON.parse(Q.store.exportProjectFile(block));
     damaged.blocks[0].parts.find(p => p.id === 'frame_left').x += 0.5;
-    assert.ok(!Q.assemblyPlan.html(fx.viewFile(damaged)).includes('Piece the inner block'));
+    assert.ok(!Q.assemblyViews.html(fx.viewFile(damaged)).includes('Piece the inner block'));
   });
 
   test.each('sections: frame a 24″ Ohio Star to fill four spaces in the 48″ sampler',

@@ -4,8 +4,6 @@
 (function (Q) {
   'use strict';
 
-  const { html } = Q.markup;
-  const F = Q.cutPlan.formatTarget;
   const near = (a, b) => Math.abs(a - b) <= 0.0005;
 
   // Confirm both edges of a frame against the actual outlines. A part name
@@ -64,7 +62,7 @@
     let joinedW = w, joinedH = h;
     function add(position, x, y, width, height) {
       if (near(width, 0) || near(height, 0)) return;
-      const letter = Q.cuttingSvg.letterFor(parts.length);
+      const letter = Q.guideFields.letterFor(parts.length);
       parts.push({ position, letter, left: x, top: y, ...measure(width, height), items: [] });
       if (position === 'feature') return;
       if (position === 'left' || position === 'right') joinedW += width;
@@ -92,57 +90,5 @@
     return { parts, joins, frame, cornerstones: bands.cornerstones, strips: bands.uprights + bands.strips, block };
   }
 
-  function mapHtml({ width, height }, parts) {
-    const colors = ['#d6e6e2', '#f2dfbd', '#cddaed', '#ead3cb', '#e4dced'];
-    return html`<svg class="as-section-map" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">
-      ${parts.map((p, i) => html`<rect x="${p.left}" y="${p.top}" width="${p.width}" height="${p.height}" fill="${colors[i]}"/>
-        <text x="${p.left + p.width / 2}" y="${p.top + p.height / 2}"
-          font-size="${Math.min(p.width / 2, p.height / 2, Math.max(width, height) / 9)}">${p.letter}</text>`)}
-    </svg>`;
-  }
-
-  function frameHtml(frame, unfinished) {
-    const frameStep = (pair, edges) => pair && html`<p>Sew the ${edges} frame strips
-      (${pair.names[0] === pair.names[1] ? pair.names[0] : pair.names.join(' and ')}, ${unfinished(pair.strip)} each).
-      Check for ${unfinished(pair.after)} unfinished.</p>`;
-    return html`<p>Piece the inner block to ${unfinished(frame.core)} unfinished.</p>
-      ${frameStep(frame.sides, 'left and right')}${frameStep(frame.ends, 'top and bottom')}`;
-  }
-
-  function sectionHtml(state, sections, { draw, rowText, unfinished }) {
-    const { centre, borders } = state.layout;
-    const { parts, joins, frame, block, strips, cornerstones } = sections;
-    function article(part) {
-      const x = Q.layout.toQuilt(borders, part.left), y = Q.layout.toQuilt(borders, part.top, 'y');
-      const units = part.rows.flatMap((row) => row.items.map((item) => item.ids));
-      const feature = part.position === 'feature';
-      return html`<article class="as-section">
-        <h3>Section ${part.letter} · ${feature ? rowText(part.rows[0].items) : part.position} · ${unfinished(part)} unfinished</h3>
-        <div class="as-section-work" style="--section-ratio:${part.width / part.height}">
-          ${draw(x, y, part.width, part.height, units)}
-          <div>${feature && frame && frameHtml(frame, unfinished)}
-          ${!feature && part.rows.map((row, i) => html`<p><strong>Row ${i + 1}</strong> · ${rowText(row.items)}.
-            Check for ${unfinished(row.size)}.
-            ${row.widths.length > 1 && html`Widths after each seam · ${row.widths.map(F).join(' → ')}.`}
-            ${i > 0 && html`After joining row ${i + 1}, check for ${unfinished(row.joined)}.`}</p>`)}
-          </div>
-        </div>
-      </article>`;
-    }
-    return html`<section class="as-sections">
-      <h3>Assemble the centre in sections</h3>
-      <div class="as-section-key">${mapHtml(centre, parts)}
-        <div><p>Start with the feature in A. The diagrams show each section with the top edge up. All checks are unfinished sizes.</p>
-        ${parts.length > 1 && html`<p>Check the smaller blocks at ${unfinished(block)}. Sew each row left to right, then join rows from top to bottom.</p>`}
-        ${strips > 0 && html`<p>Use ${Q.cuttingSvg.plural(strips, 'sashing strip')} and ${Q.cuttingSvg.plural(cornerstones, 'cornerstone')}.
-          Press toward the strips so the seams nest.</p>`}</div>
-      </div>
-      ${parts.map(article)}
-      ${joins.length > 0 && html`<h3>Join the sections</h3>
-        <p>Start with A. Pin matching seams, sew and press after each addition.</p>
-        <ol>${joins.map((j) => html`<li>Sew ${j.letter} to the ${j.position} edge. Check for <strong>${unfinished(j.size)}</strong> unfinished.</li>`)}</ol>`}
-    </section>`;
-  }
-
-  Q.sectionAssembly = { rowsOf, frameOf, frameHtml, build, html: sectionHtml };
+  Q.sectionAssembly = { rowsOf, frameOf, build };
 })((globalThis.Q = globalThis.Q || {}));

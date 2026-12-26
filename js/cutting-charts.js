@@ -4,7 +4,7 @@
   'use strict';
 
   const { html } = Q.markup;
-  const { F, sizes, plural } = Q.cuttingSvg;
+  const { F, sizes, plural } = Q.guideFields;
   const units = {
     triangleSquares: 'Half-square triangles (HST)',
     geese: 'Flying geese',

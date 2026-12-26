@@ -2,7 +2,8 @@
 (function () {
   'use strict';
 
-  const { build, html } = Q.assemblyPlan;
+  const { build } = Q.assemblyPlan;
+  const { html } = Q.assemblyViews;
   const linked = (edit) => fx.viewFile(JSON.parse(fx.linkedFile(edit)));
   const { sampler, cloth } = fx;
   const add = (state, edit, options) => {

@@ -3,7 +3,7 @@
 (function (Q) {
   'use strict';
 
-  const { EPS, fileUnit, isBindingRow, unitCount, yards } = Q.cuttingSvg;
+  const { EPS, fileUnit, isBindingRow, unitCount, yards } = Q.guideFields;
   const EIGHTH_YARD = 1 / 8;
   const quantity = (value, unit) => (unit === 'yd' ? yards(value) : unitCount(value, unit));
   // An amount to get, with "at least" when the amount needed is a minimum.

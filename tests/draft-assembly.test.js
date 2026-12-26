@@ -11,7 +11,7 @@
 
   const instructions = (state) => {
     const sheet = document.createElement('div');
-    sheet.innerHTML = Q.assemblyPlan.html(state, Q.cuttingPage.build(state));
+    sheet.innerHTML = Q.assemblyViews.html(state, Q.cuttingPage.build(state));
     return sheet.querySelector('.as-unit-plan');
   };
   const text = (section) => section.textContent.replace(/\s+/g, ' ');

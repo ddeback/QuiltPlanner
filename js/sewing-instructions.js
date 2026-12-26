@@ -4,7 +4,7 @@
   'use strict';
 
   const { esc } = Q.markup;
-  const { F, fabricWords, andList, plural, sizes } = Q.cuttingSvg;
+  const { F, fabricWords, andList, plural, sizes } = Q.guideFields;
 
   const geeseText = (n) => plural(n, 'flying goose', 'flying geese');
 

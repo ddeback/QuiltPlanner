@@ -5,7 +5,7 @@
 
   const { html } = Q.markup;
   const { formatTarget: F } = Q.cutPlan;
-  const { plural, fabricWords } = Q.cuttingSvg;
+  const { plural, fabricWords } = Q.guideFields;
   const side = 48;
   const shapes = Object.fromEntries(['square', 'hst', 'qst'].map((type) =>
     [type, { points: Q.geo.buildShape(type, { size: side }) }]));
@@ -50,8 +50,8 @@
     const pieced = hst || qst;
     const raw = pieced ? pieced.sewn.trimTo[0] : Q.measurements.unfinished(size / across, seam);
     const check = pieced?.sewn.trimmed ? 'Trim each unit to' : 'Check each unit measures';
-    return html`<p>For each block, set aside ${Q.cuttingSvg.andList(units)}.
-      ${batches.length > 0 && html`Follow <strong>Sew first</strong> to make ${Q.cuttingSvg.andList(batches)}.`}
+    return html`<p>For each block, set aside ${Q.guideFields.andList(units)}.
+      ${batches.length > 0 && html`Follow <strong>Sew first</strong> to make ${Q.guideFields.andList(batches)}.`}
       ${recipes.some((r) => r.diagonal === 'once') && 'Join pairs of loose half-square triangles along their long edges.'}
       ${recipes.some((r) => r.diagonal === 'twice') && 'For each hourglass cut from squares, sew two pairs of quarter-square triangles along their short edges. Join the halves, matching the centre seams.'}</p>
       <p>${halves || quarters ? html`Press the pieced units flat. ${check} <strong>${F(raw)} square</strong>.
@@ -104,7 +104,7 @@
     if (!blocks.size) return '';
     const fabrics = new Map(state.fabrics.map((f) => [f.id, f]));
     const key = guide?.fabrics || state.fabrics.map(({ id, name }, i) =>
-      ({ fabricId: id, name, letter: Q.cuttingSvg.letterFor(i) }));
+      ({ fabricId: id, name, letter: Q.guideFields.letterFor(i) }));
     const palette = new Map(key.map((f) => [f.fabricId, { ...f, color: fabrics.get(f.fabricId)?.color || '#ded8cc' }]));
     const rows = guide ? guide.fabrics.flatMap((f) => f.rows)
       : Q.productionCuts.analyze(state).cut.rows;

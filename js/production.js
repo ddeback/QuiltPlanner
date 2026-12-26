@@ -18,13 +18,13 @@
     isSewnRow,
     rowPieces,
     fabricsById,
-  } = Q.cuttingSvg;
+  } = Q.guideFields;
   const {
     NOT_PRINTED_REASONS,
     drawnRow,
     templateRowsByKey,
     whysNotPrinted,
-  } = Q.cuttingTemplates;
+  } = Q.templatePlan;
   const { figure, needed, purchases } = Q.guideMaterials;
 
   const rowCheck = (kind, level, rows, text) => ({
@@ -104,7 +104,7 @@
         const taker = moved[g.to];
         taker.takes = { ...taker.takes, from, ref: ref(from), strips: row.strips, trimTo: g.trimTo, endH: g.endH, parts: [] };
       }
-      for (const { first, repeat, segments } of Q.cuttingSvg.bandsOf(row)) {
+      for (const { first, repeat, segments } of Q.guideFields.bandsOf(row)) {
         segments.forEach(({ g, given, from: x }, i) => {
           const after = i ? segments[i - 1].g.ref : '';
           moved[g.to].takes.parts.push({ first, repeat, given, endW: row.width - x, after });

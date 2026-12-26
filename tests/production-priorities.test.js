@@ -174,7 +174,7 @@
     assert.deepEqual(unfinished(border.outer), [raw(width), raw(height)]);
     const sides = [raw(centre), raw(side)], ends = [raw(width), raw(end)];
     assert.deepEqual(border.cuts.map((cut) => [cut.width, cut.height]), [sides, sides, ends, ends]);
-    const html = Q.assemblyPlan.html(reopened, guide);
+    const html = Q.assemblyViews.html(reopened, guide);
     assert.ok(html.includes('viewBox="' + [side, end, centre, block].join(' ') + '"'), 'first block row starts inside both borders');
 
     // On a 40″ bolt two 36″ sides need two strips. A 40″ side plus seams

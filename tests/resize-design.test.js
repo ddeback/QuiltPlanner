@@ -170,7 +170,7 @@
         assert.equal(warning?.kind, 'sizeDrift', triangles);
         assert.ok(warning.text.includes(row + ' unfinished (target ' + target + ')'), warning.text);
         assert.equal(preview.edgeFit, warning.text);
-        assert.ok(Q.assemblyPlan.html(state, guide).includes(warning.text));
+        assert.ok(Q.assemblyViews.html(state, guide).includes(warning.text));
         assert.equal(Q.resizeDesign.preview(base, 80).edgeFit, undefined);
       }
     });
