@@ -292,6 +292,7 @@
       </div>
       <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
       <section class="insp-section">
+        <button class="btn block sm" id="s-save-block">${icon('blocks')}Save as block</button>
         <button class="btn block sm" id="s-copy">${icon('copy')}Copy to another quilt</button>
       </section>
       ${blockSectionHtml(blockNote(sel))}
@@ -563,6 +564,7 @@
     onBox('s-scale', 'scale', (percent) => percent > 0 && editor.setScale(percent / 100));
     onBox('s-x', 'left', (left) => editor.setPosition(left, null));
     onBox('s-y', 'top', (top) => editor.setPosition(null, top));
+    on('s-save-block', 'click', () => Q.blockPicker.saveSelection([...editor.selection]));
     on('s-copy', 'click', () => {
       if (editor.copySelected()) Q.ui.toast('Copied. Open the other quilt in this tab and choose Paste in the Quilt panel.');
     });

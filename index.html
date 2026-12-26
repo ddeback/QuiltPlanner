@@ -45,6 +45,7 @@
       <symbol id="i-chart-geese" viewBox="0 0 24 24"><rect x="1" y="6.5" width="22" height="11"/><path fill="currentColor" d="M1 17.5l11-11 11 11z"/></symbol>
       <symbol id="i-chart-hourglasses" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20"/><path fill="currentColor" d="M2 2h20L12 12zM2 22h20L12 12z"/></symbol>
       <symbol id="i-chart-setting" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M2 2h20v20H2zM12 2l10 10-10 10L2 12z"/></symbol>
+      <symbol id="i-blocks" viewBox="0 0 24 24"><path d="M2 2h20v20H2zM12 2v20M2 12h20"/><path fill="currentColor" d="M2 2l10 10L22 2H2zm0 20 10-10 10 10H2z"/></symbol>
       <symbol id="i-magnet" viewBox="0 0 24 24"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3z"/><path d="m5 8 4 4M12 15l4 4"/></symbol>
       <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -101,6 +102,7 @@
 
   <main class="layout">
     <aside class="panel left-panel" id="left-panel">
+      <button class="btn" id="btn-blocks" aria-haspopup="dialog" aria-controls="block-library"><svg><use href="#i-blocks"/></svg>Block library</button>
       <div class="segmented tabs" role="tablist" aria-label="Library">
         <button class="active" role="tab" id="tab-shapes" aria-selected="true" aria-controls="pane-shapes" tabindex="0" data-side-tab="shapes"><svg><use href="#i-shapes"/></svg>Shapes</button>
         <button role="tab" id="tab-fabrics" aria-selected="false" aria-controls="pane-fabrics" tabindex="-1" data-side-tab="fabrics"><svg><use href="#i-fabric"/></svg>Fabrics</button>
@@ -171,6 +173,7 @@
 
   <nav class="mobile-nav" aria-label="Panels">
     <button data-sheet="shapes" aria-expanded="false" aria-controls="left-panel"><svg><use href="#i-shapes"/></svg><span>Shapes</span></button>
+    <button id="mobile-blocks" aria-label="Block library" aria-haspopup="dialog" aria-controls="block-library"><svg><use href="#i-blocks"/></svg><span>Blocks</span></button>
     <button data-sheet="fabrics" aria-expanded="false" aria-controls="left-panel"><svg><use href="#i-fabric"/></svg><span>Fabrics</span></button>
     <button data-sheet="inspector" aria-expanded="false" aria-controls="inspector"><svg><use href="#i-sliders"/></svg><span id="nav-inspector-label">Quilt</span></button>
   </nav>
@@ -346,6 +349,43 @@
     </footer>
   </dialog>
 
+  <dialog id="block-library" class="modal" aria-labelledby="library-title">
+    <header class="modal-head">
+      <h2 id="library-title">Block library</h2>
+      <button class="icon-btn" data-close aria-label="Close block library"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <div class="bl-sources">
+      <div class="segmented" role="group" aria-label="Block sources">
+        <button id="bl-samples" aria-pressed="true" class="active">Sample blocks</button>
+        <button id="bl-saved" aria-pressed="false">My blocks</button>
+      </div>
+      <button class="btn" id="bl-import"><svg><use href="#i-open"/></svg>Import from .quilt</button>
+      <input type="file" id="bl-file" accept=".quilt,application/json" hidden>
+    </div>
+    <p id="bl-status" role="status"></p>
+    <div class="bl-body">
+      <div class="bl-browse">
+        <p class="hint" id="bl-about"></p>
+        <div id="bl-cards"></div>
+      </div>
+      <section id="bl-detail" aria-labelledby="bl-name" hidden>
+        <button class="link-btn" id="bl-back">← All blocks</button>
+        <div id="bl-info"></div>
+        <div id="bl-actions">
+          <button class="btn primary block" id="bl-place">Place block</button>
+          <p class="hint" id="bl-lock" hidden>Unlock the layout to place a block.</p>
+          <label class="field" id="bl-name-field"><span>Block name</span><input id="bl-title" maxlength="60" autocomplete="off"></label>
+          <button class="btn block" id="bl-save">Save to My blocks</button>
+          <div class="bl-links">
+            <button class="link-btn" id="bl-download">Download .quilt</button>
+            <button class="link-btn" id="bl-example" hidden>Download 36″ quilt</button>
+            <button class="link-btn" id="bl-remove">Remove</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
   <dialog id="paste-dialog" class="modal" aria-labelledby="paste-title">
     <header class="modal-head">
       <h2 id="paste-title">Paste into quilt</h2>
@@ -356,6 +396,7 @@
       <svg id="paste-picture" role="img" aria-label="Quilt layout with the copied pieces in red"></svg>
       <p class="hint">Red marks the new pieces. Measure from the top left inside the borders.</p>
       <div id="paste-presets">
+        <button class="btn sm" data-place="space" hidden>Open spot</button>
         <button class="btn sm" data-place="right">To the right</button>
         <button class="btn sm" data-place="below">Below</button>
         <button class="btn sm" data-place="start">Top left</button>
@@ -671,6 +712,11 @@
       </section>
       <section id="help-blocks" class="help-reference" aria-labelledby="help-blocks-title">
         <h3 id="help-blocks-title">Use a block in another quilt</h3>
+        <p>Open <strong>Block library</strong> (<strong>Blocks</strong> on a phone). Choose a sample, or choose <strong>Import from .quilt</strong> to see one copy of each linked design without opening that quilt. A file with only loose pieces gives you one group.</p>
+        <p>Check the finished size and cutting list. Choose <strong>Place block</strong>, check the position, then choose <strong>Add to quilt</strong>. The cutting guide combines fabric needs across the whole quilt.</p>
+        <p>To keep a design, select a whole block or a group of loose patches and choose <strong>Save as block</strong>. Name it and choose <strong>Save to My blocks</strong>. These copies live in this browser. Download a <strong>.quilt</strong> file for backup or to use on another device.</p>
+        <p>The <strong>Mixed block sampler</strong> joins nine 12″ blocks. Both <strong>Tumbling Cubes</strong> designs offer a 12″ block and a 36″ quilt download. All squares uses whole squares. HST uses half-square triangles and plain squares. Neither needs diamond cuts or Y-seams.</p>
+        <p><strong>For a one-time copy in the same tab</strong></p>
         <ol>
           <li><strong>Save the original quilt.</strong> Click or tap a linked block once. If you selected just one patch, choose <strong>Select its block</strong>.</li>
           <li>Choose <strong>Copy to another quilt</strong> in the selection panel. In the <strong>same tab</strong>, choose <strong>Open quilt file</strong> or <strong>New quilt</strong>. Reloading the page clears the copy.</li>
@@ -781,6 +827,10 @@
   <script src="js/resize-design.js?v=dev"></script>
   <script src="js/quilt-edits.js?v=dev"></script>
   <script src="js/sample-quilts.js?v=dev"></script>
+  <script src="js/block-library.js?v=dev"></script>
+  <script src="js/block-layouts.js?v=dev"></script>
+  <script src="js/square-cubes.js?v=dev"></script>
+  <script src="js/saved-blocks.js?v=dev"></script>
   <script src="js/cutting-svg.js?v=dev"></script>
   <script src="js/cutting-templates.js?v=dev"></script>
   <script src="js/cutting-views.js?v=dev"></script>
@@ -795,6 +845,7 @@
   <script src="js/cutting-guide.js?v=dev"></script>
   <script src="js/quilt-tools.js?v=dev"></script>
   <script src="js/sample-picker.js?v=dev"></script>
+  <script src="js/block-picker.js?v=dev"></script>
   <script src="js/inspector.js?v=dev"></script>
   <script src="js/app.js?v=dev"></script>
 </body>

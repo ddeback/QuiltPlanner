@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Block library with 12 sample blocks, cutting lists, suggested positions, local saved blocks and import from a second quilt.
+- A mixed sampler and two Tumbling Cubes quilts with printable sewing diagrams. Both cube designs start with square cuts and sew in straight rows.
 - Printable cutting charts for half-square triangles, flying geese, hourglasses and on-point setting triangles. The charts work offline and mark matching finished sizes in the quilt.
 - Tips & shortcuts opens all four printable charts directly and explains how to copy a block between quilts, including how to link loose patches from a sample.
 - Copy linked blocks between quilts in the same tab, preview the placement and undo the transfer in one step. Whole blocks include their shapes, fabrics and print images.

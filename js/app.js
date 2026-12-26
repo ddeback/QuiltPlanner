@@ -720,6 +720,7 @@
     Q.cuttingGuide.init({ select: selectFromGuide, swatchStyle: Q.ui.swatchStyle });
     Q.quiltTools.init({ select: selectFromGuide, afterChange: afterQuiltChange });
     Q.samplePicker.init({ afterLaid: afterSampleLaid, nextSteps: sampleNextSteps });
+    Q.blockPicker.init({ afterPlace: () => openSheet('') });
     initToolbar();
     initKeyboard();
     initMobile();

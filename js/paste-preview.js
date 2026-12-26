@@ -19,7 +19,7 @@
 
   let dispose = null;
 
-  function open(clipboard, apply) {
+  function open(clipboard, apply, entry = null) {
     // A dialog queues its close event. Escape followed immediately by Paste
     // can reopen it before that event arrives. Retire the old proposal now.
     if (dispose) dispose();
@@ -28,8 +28,12 @@
     const svg = $('paste-picture'), size = $('paste-size'), warning = $('paste-warning');
     const state = Q.store.state, centre = state.layout.centre;
     const count = Q.editCore.countText, inches = Q.cutPlan.formatInches;
+    const spot = entry && Q.blockLayouts.nextSpace(state, entry.width, entry.height);
+    dialog.querySelector('[data-place=space]').hidden = !spot;
+    $('paste-title').textContent = entry ? 'Place in quilt' : 'Paste into quilt';
+    submit.textContent = entry ? 'Add to quilt' : 'Paste';
     let candidate = null;
-    const names = clipboard.blocks.map((b) => b.name);
+    const names = entry ? [entry.name] : clipboard.blocks.map((b) => b.name);
     $('paste-summary').textContent = (names.length ? names.join(', ') + ' · ' : '') + count(clipboard.pieces.length, 'piece');
 
     function draw() {
@@ -61,8 +65,8 @@
     }
 
     function place(where) {
-      left.value = where === 'right' ? centre.width : 0;
-      top.value = where === 'below' ? centre.height : 0;
+      left.value = where === 'space' ? spot[0] : where === 'right' ? centre.width : 0;
+      top.value = where === 'space' ? spot[1] : where === 'below' ? centre.height : 0;
       draw();
     }
 
@@ -88,7 +92,7 @@
       dialog.close();
       apply(candidate);
     }, options);
-    place(state.pieces.length ? 'right' : 'start');
+    place(spot ? 'space' : state.pieces.length ? 'right' : 'start');
     dialog.showModal();
   }
 

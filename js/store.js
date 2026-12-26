@@ -580,19 +580,19 @@
     emit('load');
   }
 
-  function exportProjectFile() {
+  function exportProjectFile(project = state) {
     return JSON.stringify(
       {
         app: 'quilt-designer',
         version: FORMAT,
-        name: state.name,
-        quilt: fileQuiltOf(state.quilt),
-        locked: state.locked,
-        shapes: storedShapes(state.shapes),
-        fabrics: state.fabrics,
-        blocks: state.blocks,
-        layout: state.layout,
-        order: state.order,
+        name: project.name,
+        quilt: fileQuiltOf(project.quilt),
+        locked: project.locked,
+        shapes: storedShapes(project.shapes),
+        fabrics: project.fabrics,
+        blocks: project.blocks,
+        layout: project.layout,
+        order: project.order,
       },
       null,
       1
@@ -603,8 +603,9 @@
   const FORMAT_1_FILE =
     'This quilt was saved in format 1: convert it to format 2 with node scripts/upgrade-v1-quilt.mjs.';
 
-  function importProjectFile(text) {
-    const data = JSON.parse(text);
+  // Reading a file for the block library must not open it, release the current
+  // quilt's pictures, change its undo history or queue an autosave.
+  function readProjectFile(data) {
     if (!data || data.app !== 'quilt-designer') throw new Error(NOT_A_QUILT_FILE);
     if (!(Number(data.version) >= FORMAT)) {
       if (Array.isArray(data.pieces)) throw new Error(FORMAT_1_FILE);
@@ -612,7 +613,12 @@
     }
     const repairs = { ...NO_REPAIRS };
     const opened = openedV2(data, data.fabrics, null, repairs);
-    putOpened({ ...opened, name: nameOrUntitled(data.name), locked: !!data.locked });
+    return { opened: { ...opened, name: nameOrUntitled(data.name), locked: !!data.locked }, repairs };
+  }
+
+  function importProjectFile(text) {
+    const { opened, repairs } = readProjectFile(JSON.parse(text));
+    putOpened(opened);
     repairsAtOpen = repairs;
     shapesAddedAtOpen = 0;
     isLevelBehindAtOpen = false;
@@ -801,6 +807,7 @@
     FORMAT_1_FILE,
     closeDatabase,
     exportProjectFile,
+    readProjectFile,
     importProjectFile,
     shapeById,
     fabricById,

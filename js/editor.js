@@ -616,9 +616,10 @@
   // The pieces an applied change added become the selection; a change that added none keeps it. What the change says
   // of what it added (whole blocks left unlinked past the most grids a quilt holds) shows as a notice until the next edit.
   function applyAddition(change) {
-    if (!applyEdit(change)) return;
+    if (!applyEdit(change)) return false;
     if (change.notice && Q.ui) Q.ui.notice(change.notice, [], { untilEdit: true });
     if (change.added.length) setSelection(change.added);
+    return true;
   }
 
   function addPiece(shapeId, at) {
@@ -650,13 +651,14 @@
   function paste() {
     if (!clipboard || layoutLocked()) return;
     if (copiedElsewhere) {
-      Q.pastePreview.open(clipboard, (change) => {
-        applyAddition(change);
-        frameSelection();
-      });
+      Q.pastePreview.open(clipboard, placeSelection);
       return;
     }
     applyAddition(Q.quiltEdits.paste(S(), clipboard, placement(), Q.store.uid));
+  }
+
+  function placeSelection(change) {
+    if (applyAddition(change)) frameSelection();
   }
 
   // With nothing selected nothing changes, so the selection is left alone: setting it would rebuild the panel and
@@ -732,6 +734,7 @@
     clipboardSize: () => clipboard ? clipboard.pieces.length : 0,
     cutSelected,
     paste,
+    placeSelection,
     deleteSelected,
     rotateSelected,
     setRotation,

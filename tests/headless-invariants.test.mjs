@@ -30,6 +30,10 @@ const DOMAIN_MODULES = [
   'resize-design',
   'quilt-edits',
   'sample-quilts',
+  'block-library',
+  'block-layouts',
+  'square-cubes',
+  'saved-blocks',
 ];
 
 const CUTTING_PAGE_MODULES = [
@@ -138,8 +142,8 @@ function validateManifestIcons(manifest, coreSet, existsOnDisk) {
   assert.equal(purposes.has('maskable'), true, 'manifest.webmanifest must include a "maskable" icon entry');
 }
 
-// 1. All 22 browser-independent domain & persistence modules load cleanly with typeof window === 'undefined'
-assert.equal(DOMAIN_MODULES.length, 22);
+// 1. All 26 browser-independent domain & persistence modules load cleanly with typeof window === 'undefined'
+assert.equal(DOMAIN_MODULES.length, 26);
 const ctx = vm.createContext({ console, structuredClone, setTimeout, clearTimeout });
 assert.equal(vm.runInContext('typeof window', ctx), 'undefined');
 assert.equal(vm.runInContext('typeof document', ctx), 'undefined');
@@ -176,6 +180,17 @@ assert.throws(
   () => validateManifestIcons(manifest, new Set(), existsOnDisk),
   /must be listed in sw\.js CORE/
 );
+
+// Published examples must match the files downloaded directly from the library.
+const { blockLayouts, blockLibrary, squareCubes, store } = ctx.Q;
+function checkExample(filename, state) {
+  const expected = fs.readFileSync(path.join(repoRoot, 'examples', filename), 'utf8');
+  assert.deepEqual(JSON.parse(store.exportProjectFile(state)), JSON.parse(expected), filename);
+}
+checkExample('Mixed-sampler.quilt', blockLayouts.sampler(blockLibrary.samples()).state);
+for (const entry of squareCubes.blocks()) {
+  checkExample(entry.slug === 'tumbling-hst' ? 'Tumbling-HST.quilt' : 'Tumbling-squares.quilt', squareCubes.example(entry));
+}
 
 // 4. Q.cuttingPage 21 exports, Q.editor static source / exports, and Q.geo vector helpers
 for (const name of CUTTING_PAGE_MODULES) {

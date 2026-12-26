@@ -49,6 +49,23 @@ files you save.
   and a second click one piece, and a change to that piece is made in every block; *Unlink* frees
   blocks to change on their own. A whole block stays in its grid: to move the grid, choose *Select
   the whole grid* and drag.
+- **Block library**. Choose *Block library* (*Blocks* on a phone) to browse 12 repeats from the
+  sample quilts and two Tumbling Cubes blocks. Choose a block to see its finished size, cuts and
+  fabric needs at your current settings. Choose *Place block*, check the suggested open spot
+  and choose *Add to quilt*. Use the cutting guide for combined yardage after placing.
+  - Select a whole linked block or the loose pieces of one design and choose *Save as block*.
+    Name it and choose *Save to My blocks*. Copies are kept in this browser on this site.
+    Download a `.quilt` file for backup or to move a block to another device.
+  - *Import from .quilt* previews one copy per linked design without changing your open quilt.
+    A file of loose patches gives you one group. To extract a smaller group, open that file
+    separately, select the patches you want and use *Save as block*.
+  - Try the [mixed block sampler](examples/SAMPLER.md) to combine nine 12″ blocks from seven
+    designs. *Download .quilt* saves a separate 36″ project. *Place sampler* adds it to the
+    current layout in one undo step.
+  - Both [Tumbling Cubes examples](examples/TUMBLING.md) offer a 12″ block and a 36″ quilt.
+    One uses only whole squares. The other pairs plain squares with half-square triangles.
+    Both sew in straight rows. The original Tumbling Blocks quilt in Samples uses diamonds.
+    See the [illustrated cutting and sewing guide](examples/QuiltPlanner-sewing-guide.pdf) for all three projects.
 - **Copy a block to another quilt**. Save the source quilt first. Select the whole linked block
   and choose *Copy to another quilt*. Open or create the destination in the **same tab**. With
   nothing selected, choose *Paste* in the Quilt panel. You can also use Ctrl+C and Ctrl+V
@@ -276,6 +293,7 @@ sw.js                     Service worker: offline cache of the app's own files
 css/styles.css            All styling
 icons/                    App icons
 samples/                  The sample quilts as .quilt files, and index.json: their order and card lines
+examples/                 Three library projects with cutting lists, layouts and sewing instructions
 js/markup.js              Escapes values written into HTML and SVG markup
 js/shape-labels.js        Human-readable names and dimension labels for built-in and custom shapes
 js/geometry.js            Matrices, shape generators, piece transforms, and 2D vector helpers
@@ -296,6 +314,11 @@ js/edge-fit.js            Unfinished edge lengths for the resize preview and cut
 js/block-math.js          Pure block-grid geometry, cell/setting math, and block transform helpers
 js/edit-core.js           Shared layout, block, border, resize, and piece-edit domain helpers
 js/patch-library.js       Copied shapes, fabrics and block definitions, plus shared solid-colour lookup
+js/block-library.js       Detached blocks from a selection, sample or .quilt file
+js/block-layouts.js       Mixed sampler and suggested placement inside the quilt borders
+js/square-cubes.js        Whole-square and half-square triangle repeats and example quilts
+js/saved-blocks.js        Browser storage for My blocks, independent of quilt autosave
+js/block-picker.js        Block library previews, cutting lists, downloads and placement
 js/blocks.js              Linked blocks: definitions, Repeat, Change blocks and Unlink
 js/layout.js              The quilt stored as a tree: its size, piece ids and drawing order, and the view every reader draws from
 js/laying.js              Where each part of the layout lays its pieces, and the shapes they are cut from
