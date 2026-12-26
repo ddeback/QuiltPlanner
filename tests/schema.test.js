@@ -84,7 +84,7 @@
     assert.deepEqual([field.type, field.additionalProperties], ['object', false]);
     assert.deepEqual(field.properties, {
       triangles: { enum: ['cut', 'sew', 'sewAndTrim'] },
-      triangleSquares: { enum: ['twoAtATime', 'eightAtATime', 'oneAtATime'] },
+      triangleSquares: { enum: ['twoAtATime', 'fourAtATime', 'eightAtATime', 'oneAtATime'] },
       flyingGeese: { enum: ['fourAtATime', 'stitchAndFlip'] },
     });
     assert.deepEqual(Object.fromEntries(Object.entries(field.properties).map(([kind, { enum: values }]) => [kind, values])), Q.cutPlan.sewingRules,

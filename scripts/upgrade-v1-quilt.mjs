@@ -286,7 +286,7 @@ const CUTTING_FIELDS = SETTING_FIELDS.map((f) => f.field);
 
 const SEWING_RULES = Object.freeze({
   triangles: Object.freeze(['cut', 'sew', 'sewAndTrim']),
-  triangleSquares: Object.freeze(['twoAtATime', 'eightAtATime', 'oneAtATime']),
+  triangleSquares: Object.freeze(['twoAtATime', 'fourAtATime', 'eightAtATime', 'oneAtATime']),
   flyingGeese: Object.freeze(['fourAtATime', 'stitchAndFlip']),
 });
 

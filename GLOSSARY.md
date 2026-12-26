@@ -263,7 +263,7 @@ How a sew-first kind is made: two at a time, eight at a time, one at a time or f
 _Avoid_: Method, technique
 
 **Triangle square**:
-A square of two half-square triangles in two fabrics, sewn first from two squares.
+A square of two half-square triangles in two fabrics, sewn first from two squares. The four-at-a-time method sews the perimeter before cutting both diagonals. Press gently because all outside edges are on the bias.
 _Avoid_: HST (in the guide's words), half-square triangle unit, unit
 
 **Hourglass square**:

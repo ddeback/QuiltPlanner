@@ -320,6 +320,7 @@
             "triangleSquares": {
               "enum": [
                 "twoAtATime",
+                "fourAtATime",
                 "eightAtATime",
                 "oneAtATime"
               ]

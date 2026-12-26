@@ -96,13 +96,6 @@
   // a row key of at most maxKeyLength characters holding keySeparator, with a count from 1 to maxCount.
   const TICK_RULES = Object.freeze({ maxRows: 2000, maxKeyLength: 200, maxCount: 1000000, keySeparator: '|' });
 
-  // The format's rules for the sewing choice the cutting guide keeps (quilt.sewing): the kinds of triangle it makes, each
-  // with its values in the order its list offers them, the first being the kind's default.
-  const SEWING_RULES = Object.freeze({
-    triangles: Object.freeze(['cut', 'sew', 'sewAndTrim']),
-    triangleSquares: Object.freeze(['twoAtATime', 'eightAtATime', 'oneAtATime']),
-    flyingGeese: Object.freeze(['fourAtATime', 'stitchAndFlip']),
-  });
   const BINDING_GRAINS = Object.freeze(['straight', 'bias']);
   const bindingGrainOf = (quilt) => (ownEntry(quilt, 'bindingGrain') === 'bias' ? 'bias' : 'straight');
 
@@ -1085,8 +1078,20 @@
     triangleSquares: {
       // Two squares, one of each fabric, sewn a seam allowance either side of a diagonal and cut apart on it.
       twoAtATime: {
+        label: 'Two at a time',
         made: 2, cutAfter: true, n: 1,
         parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(onceCutSide(finished[0], seam)) } },
+        trimTo: finishedPlusSeams, centre: null,
+      },
+      // Sew the perimeter, then cut both diagonals. The seam between the diagonal
+      // cuts is the hypotenuse of the opened unit. Its outside edges are on the bias.
+      fourAtATime: {
+        label: 'Four at a time (bias edges)',
+        made: 4, cutAfter: true,
+        parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) =>
+          squareOf(Math.SQRT2 * (finished[0] + 2 * seam) + 2 * seam) } },
+        // Allow another ¼″ beyond the ruler cut for squaring the bias edges.
+        trimCut: (exact) => roundUp(exact, EIGHTH_INCH) + 0.25,
         trimTo: finishedPlusSeams, centre: null,
       },
       // Two large squares, one of each fabric, sewn either side of both diagonals, cut in half across and down and then on
@@ -1094,6 +1099,7 @@
       // whole, so it can be an eighth less than twice the two-at-a-time cut. Cut in half both ways first, it takes two
       // margins to trim, one for each two-at-a-time square across it.
       eightAtATime: {
+        label: 'Eight at a time',
         made: 8, cutAfter: true, n: 2,
         parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(2 * onceCutSide(finished[0], seam)) } },
         trimTo: finishedPlusSeams, centre: null,
@@ -1102,6 +1108,7 @@
       // are cut a seam allowance past the seam and the top one pressed open over it. Nothing is cut after sewing, but
       // under trim to size the squares are cut larger and the triangle square trimmed, as the source advises beginners.
       oneAtATime: {
+        label: 'One at a time',
         made: 1, cutAfter: false, n: 1,
         parts: { square: { of: 'each', count: 1, exact: finishedPlusSeams } },
         trimTo: finishedPlusSeams, centre: null,
@@ -1132,6 +1139,7 @@
       // A large square of the goose's fabric with four small squares of the sides', sewn and cut on the diagonal twice:
       // the large square is the goose's square cut twice, each small one a side triangle's square cut once.
       fourAtATime: {
+        label: 'Four at a time',
         made: 4, cutAfter: true, n: 1,
         parts: {
           goose: { of: 'goose', count: 1, exact: twiceCutSquare },
@@ -1142,6 +1150,7 @@
       // A rectangle of the goose's fabric with a square of the sides' sewn across each end on its diagonal, trimmed past
       // the seam and pressed open: cut to the goose's size, nothing cut after sewing.
       stitchAndFlip: {
+        label: 'Stitch and flip',
         made: 1, cutAfter: false,
         parts: {
           goose: { of: 'goose', count: 1, exact: rectanglePlusSeams },
@@ -1170,13 +1179,16 @@
 
   // The cuts for sewing a set one way: { made, parts, trimTo, trimmed, centre }, each part { cutW, cutH, count }.
   // args: { set, way, finished, seam, trim, corners, leg }. A part is cut to the next ⅛″; with trim, a way with n cuts it
-  // larger, to the next ¼″ past n margins, and its squares are trimmed to trimTo after sewing (trimmed), whether or not
-  // it cuts on the diagonal after sewing. Stitch and flip and corners have no n, so they are cut exact whatever trim says.
+  // larger, to the next ¼″ past n margins. A method with its own trimCut supplies the oversize rule.
+  // Stitch and flip and corners have no trimTo, so they are cut exact whatever trim says.
   function sewnCut(args) {
     const way = SEWN_WAYS[args.set] && SEWN_WAYS[args.set][args.way];
     if (!way) throw new Error('No way of sewing ' + args.set + ' called ' + args.way);
-    const trimmed = Boolean(args.trim && way.n);
-    const cut = trimmed ? (exact) => roundUp(exact + way.n * TRIM_MARGIN, TRIM_STEP) : (exact) => roundUp(exact, EIGHTH_INCH);
+    const trimmed = Boolean(args.trim && way.trimTo);
+    const cut = (exact) => {
+      if (!trimmed) return roundUp(exact, EIGHTH_INCH);
+      return way.trimCut ? way.trimCut(exact) : roundUp(exact + way.n * TRIM_MARGIN, TRIM_STEP);
+    };
     const parts = Object.fromEntries(Object.entries(way.parts).map(([name, part]) => {
       const [w, h] = part.exact(args);
       return [name, { cutW: cut(w), cutH: cut(h), count: part.count === 'corners' ? args.corners : part.count }];
@@ -1185,9 +1197,6 @@
   }
 
   // ---------------------------------------------------------------- rows sewn first
-  // The Triangles choice that cuts the squares sewn first larger, to trim after sewing.
-  const TRIM_TO_SIZE = SEWING_RULES.triangles[2];
-
   // How each kind of set is made: by the choice of the sewing list named, or always one way (D1-4).
   const KIND_WAYS = {
     triangleSquares: { choice: 'triangleSquares' },
@@ -1196,6 +1205,18 @@
     geese: { choice: 'flyingGeese' },
     corners: { always: 'stitchAndFlip' },
   };
+
+  // Derive the menus and the saved-value rules from the same methods. The first option
+  // is the default and is omitted when writing a quilt. The format schema checks this order.
+  const menus = {
+    triangles: { cut: 'Cut from squares', sew: 'Sew first', sewAndTrim: 'Sew first, trim to size' },
+  };
+  for (const [set, { choice }] of Object.entries(KIND_WAYS)) {
+    if (choice) menus[choice] = Object.fromEntries(Object.entries(SEWN_WAYS[set]).map(([id, way]) => [id, way.label]));
+  }
+  const SEWING_RULES = Object.freeze(Object.fromEntries(Object.entries(menus).map(([kind, options]) =>
+    [kind, Object.freeze(Object.keys(options))])));
+  const sewingOptions = (kind) => SEWING_RULES[kind].map((value) => ({ value, label: menus[kind][value] }));
 
   // The way a kind of set is sewn under sewing (a whole choice, as sewingOf gives it), or null while SEWN_WAYS has no way
   // for the kind, whose sets then stay in their cut-first rows. A chosen way with no entry yet reads as the kind's default.
@@ -1269,7 +1290,18 @@
 
   // A tally's cuts, as sewnCut gives them under the seam allowance and the Triangles choice.
   const tallyCut = ({ set, way, finished, cutArgs }, settings, sewing) =>
-    sewnCut({ set, way, finished, seam: settings.seam, trim: sewing.triangles === TRIM_TO_SIZE, ...cutArgs });
+    sewnCut({ set, way, finished, seam: settings.seam, trim: sewing.triangles === 'sewAndTrim', ...cutArgs });
+
+  // Compare like quantities. The group's need already includes every copy. Use the
+  // same cuts and whole-batch counts as the selected plan, without changing the quilt.
+  function sewingAlternatives(group, settings, sewing) {
+    const kind = KIND_WAYS[group.set].choice;
+    if (!kind) return [];
+    return sewingOptions(kind).map(({ value, label }) => {
+      const cut = tallyCut({ ...group, way: value }, settings, sewing);
+      return { value, label, selected: value === group.way, parts: cut.parts, ...sewingCounts(group.needed, 1, cut.made) };
+    });
+  }
 
   // One tally sewn, counted by sewingCounts. Each part as sewnCut cuts it, with its fabric (null when its sets' fabrics
   // for it are more than one: a pair's each, or a gathered part's of several sets).
@@ -1473,6 +1505,6 @@
     sewnSets, sewnCut, sewnPieces,
     angleSlack: ANGLE_SLACK, maxAngleDrift: MAX_ANGLE_DRIFT, withinAngleAndDrift,
     bindingGrains: BINDING_GRAINS, bindingGrainOf,
-    sewingRules: SEWING_RULES, sewingOf, isCuttingFirst,
+    sewingRules: SEWING_RULES, sewingOf, isCuttingFirst, sewingOptions, sewingAlternatives,
   };
 })((globalThis.Q = globalThis.Q || {}));

@@ -151,6 +151,11 @@
       if (hidden && list === document.activeElement) focusInPage();
       list.closest('.cg-setting').hidden = hidden;
     }
+    if (ui.methods) {
+      const html = guide.sewing.offered ? Q.cuttingViews.methodComparisonHtml(guide) : '';
+      ui.methods.hidden = !html;
+      ui.methods.querySelector('div').innerHTML = html;
+    }
   }
 
   // A sewing list's new value joins the choices the quilt holds; the store drops those at their default.
@@ -547,7 +552,9 @@
   function sewingListsOf() {
     return SEWING_LISTS.flatMap(({ kind, isShown }) => {
       const list = document.querySelector('#cutting-settings select[data-sewing="' + kind + '"]');
-      return list ? [{ kind, list, isShown }] : [];
+      if (!list) return [];
+      list.replaceChildren(...Q.cutPlan.sewingOptions(kind).map(({ value, label }) => new Option(label, value)));
+      return [{ kind, list, isShown }];
     });
   }
 
@@ -560,7 +567,7 @@
       settingInputs: [...document.querySelectorAll('#cutting-settings [data-setting]')],
       bindingList: $('cg-binding-fabric'),
       bindingGrainList: $('cg-binding-grain'),
-      sewingLists: sewingListsOf(),
+      sewingLists: sewingListsOf(), methods: $('cg-methods'),
       guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
       // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
       // next redraw puts the focus on the first tick box (after Clear ticks).

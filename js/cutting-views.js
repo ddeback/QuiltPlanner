@@ -792,6 +792,17 @@
         ],
         closing: (g) => madeText(g, 'pair', 'triangle square'),
       },
+      fourAtATime: {
+        heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'four at a time'),
+        steps: (g, seam) => [
+          pairOfSquaresStep(g),
+          'Sew ' + F(seam) + ' inside all four edges of each pair.',
+          'Keep the layers together and cut from corner to corner along both diagonals. Open the four triangle squares.',
+          'All outside edges are on the bias. Press gently without stretching. Check the direction of any print.',
+          'Square up each unit to ' + trimmedSize(g.trimTo) + ', ' + TRIANGLE_SQUARE_PLACING + '.',
+        ],
+        closing: (g) => madeText(g, 'pair', 'triangle square'),
+      },
       eightAtATime: {
         heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'eight at a time'),
         steps: (g, seam) => [
@@ -898,12 +909,44 @@
     },
   };
 
+  // Comparison only. The selected plan below is the single source of cutting rows, ticks and yardage.
+  function methodComparisonHtml(guide) {
+    const { choice, groups } = guide.sewing;
+    if (isCuttingFirst(choice)) return '<p>Cut from squares makes loose triangles. Choose Sew first to see methods for matching patches. Choose Sew first, trim to size for extra room to square up after pressing.</p>';
+    const sections = [];
+    for (const g of groups) {
+      const methods = Q.cutPlan.sewingAlternatives(g, guide.settings, choice);
+      if (!methods.length) continue;
+      const hst = g.set === 'triangleSquares';
+      const heading = (hst ? plural(g.needed, 'half-square triangle unit') : geeseText(g.needed)) + ' finishing at ' + sizes(g.finished);
+      const [a, b] = g.fabrics.map(fabricWords);
+      const rows = methods.map(({ label, selected, parts, sewings, spare }) => {
+        const cuts = (part) => plural(sewings * part.count, part.cutW === part.cutH ? 'square' : 'rectangle') + ' at ' + trimmedSize([part.cutW, part.cutH]);
+        const cut = hst ? cuts(parts.square) + ' per fabric' : a + ' · ' + cuts(parts.goose) + ' / ' + b + ' · ' + cuts(parts.side);
+        return `<tr${selected ? ' class="cg-selected"' : ''}><th scope="row">${esc(label)}${selected ? ' <small>Selected</small>' : ''}</th><td>${esc(cut)}</td><td>${spare}</td></tr>`;
+      });
+      sections.push(`<table><caption>${esc(heading + ' · ' + a + ' and ' + b)}</caption>
+        <thead><tr><th scope="col">Method</th><th scope="col">Starting cuts</th><th scope="col">Spare</th></tr></thead>
+        <tbody>${rows.join('')}</tbody></table>`);
+    }
+    if (!sections.length) return '';
+    return '<p>Compare the alternatives for each fabric pair. Only the selected method counts toward yardage. Follow the cutting rows below.</p>' +
+      (groups.some((g) => g.set === 'triangleSquares') ? '<p>Choose two at a time for straight-grain edges or eight for larger batches. Four at a time leaves stretchy bias edges. Try one pair first, especially with directional prints.</p>' : '') +
+      (groups.some((g) => g.set === 'geese') ? '<p>Four at a time uses squares for a batch of flying geese. Stitch and flip makes one goose at a time from a rectangle and two squares.</p>' : '') +
+      sections.join('');
+  }
+
   // The section's first line: whether sewing first changes the amounts, and which; or that nothing is sewn first.
   function sewFirstLead(sewing) {
     if (!sewing.groups.length) return 'Nothing in this quilt is sewn first.';
     if (!sewing.changed.length) return 'The fabric amounts are the same as cutting the triangles first.';
     return 'Sewing first changes these amounts: ' +
-      sewing.changed.map((c) => fabricWords(c) + ' ' + c.neededSewn + ' (' + c.neededCutFirst + ' cutting first)').join(', ') + '.';
+      sewing.changed.map((c) => {
+        const amounts = [];
+        if (c.neededSewn) amounts.push(c.neededSewn + ' (' + c.neededCutFirst + ' cutting first)');
+        if (c.buySewn) amounts.push('buy ' + c.buySewn + ' (' + c.buyCutFirst + ' cutting first)');
+        return fabricWords(c) + ' ' + amounts.join(', ');
+      }).join(', ') + '.';
   }
 
   // Why a triangle is still cut from a square, in the order they are said, with the words for one and for many.
@@ -1177,6 +1220,7 @@
 
 
   Q.cuttingViews = {
+    methodComparisonHtml,
     figure,
     needed,
     rowText,

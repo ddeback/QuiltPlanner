@@ -1882,6 +1882,42 @@
     return { ...st, pieces: st.pieces.filter((p) => p.shapeId === 'shape-half-square-triangle-4') }; };
   const sewnRowWords = (st, fabricId) => { const g = CP.build(st);
     return g.fabrics.find((f) => f.fabricId === fabricId).rows.filter((r) => r.sewn).map((r) => CP.rowText(r, g.settings).main); };
+  test('four at a time: Churn Dash shows the bias warning, starting cuts and square-up target in both guides', () => {
+    for (const [triangles, side] of [['sew', 6.875], ['sewAndTrim', 7.125]]) {
+      const state = sewnFirst(fx.sampleFile('churn-dash'), { triangles, triangleSquares: 'fourAtATime' });
+      const guide = CP.build(state), g = guide.sewing.groups[0];
+      assert.deepEqual([g.needed, g.sewings, g.made, g.spare, g.parts.square.cutW], [36, 9, 36, 0, side]);
+      for (const fabric of guide.fabrics) {
+        const row = fabric.rows.find((r) => r.sewn);
+        assert.deepEqual([row.cuts, row.recipe.cutW, row.key.includes('|triangleSquares|fourAtATime|')], [9, side, true]);
+      }
+      for (const print of [false, true]) {
+        const html = CP.guideHtml(guide, state, () => '', { print });
+        assert.ok(html.includes('Sew ¼″ inside all four edges') && html.includes('both diagonals'));
+        assert.ok(html.includes('on the bias') && html.includes('Square up each unit to 4½″'));
+        assert.ok(!html.includes('Compare the alternatives'));
+      }
+    }
+  });
+
+  test('method comparison counts copies once, rounds up whole pairs and keeps the selected method', () => {
+    const state = sewnFirst(pairState(Array(3).fill(CN)), { triangles: 'sew', triangleSquares: 'fourAtATime' });
+    const guide = CP.build({ ...state, quilt: { ...state.quilt, copies: 3 } });
+    const ways = Q.cutPlan.sewingAlternatives(guide.sewing.groups[0], guide.settings, guide.sewing.choice);
+    assert.deepEqual(ways.map((w) => [w.value, w.sewings, w.spare, w.selected]), [
+      ['twoAtATime', 5, 1, false], ['fourAtATime', 3, 3, true], ['eightAtATime', 2, 7, false], ['oneAtATime', 9, 0, false],
+    ]);
+    const html = Q.cuttingViews.methodComparisonHtml(guide);
+    assert.ok(html.includes('3 squares at 6⅞″ per fabric') && html.includes('Four at a time (bias edges)'));
+  });
+
+  test('method comparison distinguishes geese from triangle squares and keeps both cut shapes', () => {
+    const guide = CP.build(sewnFirst(fx.sampleFile('sawtooth-star')));
+    const html = Q.cuttingViews.methodComparisonHtml(guide);
+    assert.ok(html.includes('7¼″') && html.includes('3⅞″') && html.includes('6½″ × 3½″'));
+    assert.ok(html.includes('Stitch and flip') && !html.includes('bias edges'));
+  });
+
   const EIGHT_CHURN_STEPS = {
     heading: '36 triangle squares from A Cream and B Navy, eight at a time (finish 4″)',
     steps: ['Put each A Cream 9¾″ square on a B Navy 9¾″ square, right sides together.',
@@ -1920,6 +1956,17 @@
       { letter: 'B', name: 'Navy', neededSewn: '⅝ yd', neededCutFirst: '½ yd' }]);
     assert.equal(sewSection(pageOf(st)).lines[0], 'Sewing first changes these amounts: A Cream ⅝ yd (½ yd cutting first), B Navy ⅝ yd (½ yd cutting first).');
     assert.deepEqual(CP.build(sewnFirst(churnTriangles())).sewing.changed, [], 'two at a time changes none');
+  });
+  test('guide: unchanged yardage can still change the purchase for Churn Dash', () => {
+    const st = sewnFirst(fx.sampleFile('churn-dash'), EIGHT);
+    const state = { ...st, quilt: { ...st.quilt, onHand: { 'fabric-navy': yd(0.125) } } };
+    const guide = CP.build(state);
+    assert.deepEqual(guide.sewing.changed, [{ letter: 'B', name: 'Navy', buySewn: '¾ yd', buyCutFirst: '⅝ yd' }]);
+    for (const print of [false, true]) {
+      const html = CP.guideHtml(guide, state, () => '', { print });
+      assert.ok(html.includes('B Navy buy ¾ yd (⅝ yd cutting first)'));
+      assert.ok(!html.includes(SAME_AMOUNTS));
+    }
   });
   test('guide: eight at a time on the whole Churn Dash keeps its amounts once strips are shared, and says so', () => {
     const st = sewnFirst(fx.sampleFile('churn-dash'), EIGHT), needed = (state) => [...CP.neededTextByFabric(state)];

@@ -113,12 +113,16 @@ files you save.
     that saves a strip, the guide has you cut it there: the row says where its cuts come from, and the
     row above says what to cut for it.
   - **Sew first**: set *Triangles* to *Sew first* and the guide cuts squares to sew into triangle
-    squares (two, eight or one at a time), hourglass squares, flying geese (four at a time, or stitch and
+    squares (two, four, eight or one at a time), hourglass squares, flying geese (four at a time, or stitch and
     flip) and corners, instead of cutting each triangle; a *Sew first* section says how, step by
     step, and *see Sew first* in a sewn row takes you there. *Sew first, trim to size* cuts a little
     larger and has you trim each one. The guide says when sewing first changes an amount and which
     triangles are still cut from squares, and a piece selected on the quilt says what it is sewn
     from. The choice is saved with the quilt.
+  - **[Compare cutting methods](CUTTING_METHODS.md)** shows how many starting squares or
+    rectangles each fabric pair takes and how many extra units each method makes. Only the
+    selected method contributes to the shopping list. Four-at-a-time triangle squares have
+    bias edges that can stretch.
   - **Have and buy**: type what you already have of each fabric under *Have* (`1½`, `1 1/2` or
     `0.75` yd, or a number of fat quarters or precut pieces); *Buy* says what is still to get, or
     that you have enough and how much is left over, and a *To buy* list follows the table. Yards

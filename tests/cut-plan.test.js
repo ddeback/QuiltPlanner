@@ -617,6 +617,20 @@
     assert.deepEqual([0.125, 0.25, 0.375, 0.5].map(cut), [[4.5, 4.25], [4.875, 4.5], [5.375, 4.75], [5.75, 5]].map(([square, trimmed]) => (
       { made: 2, parts: { square: { cutW: square, cutH: square, count: 1 } }, trimTo: [trimmed, trimmed], trimmed: false, centre: null })));
   });
+  test('four triangle squares: perimeter seam spans the diagonal of the unfinished unit', () => {
+    const way = 'fourAtATime', set = 'triangleSquares';
+    for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+      for (let f = 0.5; f <= 12; f += 0.125) {
+        const args = { set, way, seam, finished: [f] }, cut = CP.sewnCut(args);
+        const size = cut.parts.square.cutW, target = f + 2 * seam;
+        assert.equal(cut.made, 4);
+        assert.deepEqual(cut.trimTo, [target, target]);
+        assert.ok((size - 2 * seam) / Math.SQRT2 >= target);
+        assert.ok((size - 0.125 - 2 * seam) / Math.SQRT2 < target);
+        assert.equal(CP.sewnCut({ ...args, trim: true }).parts.square.cutW, size + 0.25);
+      }
+    }
+  });
   test('sewn cuts: two at a time cuts the square that cutting first cuts', () => {
     for (const seam of [0.125, 0.25, 0.375, 0.5]) {
       for (let f = 1; f <= 12; f += 0.5) {
@@ -660,7 +674,7 @@
   // lists each kind's values, the first its default.
   const SEWING_DEFAULTS = { triangles: 'cut', triangleSquares: 'twoAtATime', flyingGeese: 'fourAtATime' };
   test('sewing choice: the rules list each kind\'s values, the first its default', () => assert.deepEqual(CP.sewingRules, {
-    triangles: ['cut', 'sew', 'sewAndTrim'], triangleSquares: ['twoAtATime', 'eightAtATime', 'oneAtATime'], flyingGeese: ['fourAtATime', 'stitchAndFlip'] }));
+    triangles: ['cut', 'sew', 'sewAndTrim'], triangleSquares: ['twoAtATime', 'fourAtATime', 'eightAtATime', 'oneAtATime'], flyingGeese: ['fourAtATime', 'stitchAndFlip'] }));
   test('sewing choice: defaults fill what the quilt does not hold', () => {
     assert.deepEqual(CP.sewingOf({}), SEWING_DEFAULTS);
     assert.deepEqual(CP.sewingOf({ sewing: { triangles: 'sew', flyingGeese: 'stitchAndFlip' } }),
@@ -1058,7 +1072,8 @@
   // diagonal after sewing is trimmed (D1-5), so a way added with trimTo and no n, or cutting after sewing with neither,
   // cannot be cut exact under trim to size unseen. Every way of every kind is reached through its rows.
   test('sewn rows: under trim to size every way that says what to trim to is trimmed, and no other', () => {
-    const quilts = [[fx.sampleFile('churn-dash'), {}], [fx.sampleFile('churn-dash'), { triangleSquares: 'eightAtATime' }],
+    const quilts = [[fx.sampleFile('churn-dash'), {}], [fx.sampleFile('churn-dash'), { triangleSquares: 'fourAtATime' }],
+      [fx.sampleFile('churn-dash'), { triangleSquares: 'eightAtATime' }],
       [fx.sampleFile('churn-dash'), { triangleSquares: 'oneAtATime' }], [fx.sampleFile('ohio-star'), {}],
       [fx.ohioHourglasses([[36, TEAL_FOR_NAVY]], 'Teal'), {}], [fx.sampleFile('sawtooth-star'), {}], [fx.sampleFile('sawtooth-star'), { flyingGeese: 'stitchAndFlip' }],
       [cornersQuilt(), {}]];
@@ -1072,7 +1087,7 @@
       }
     }
     assert.deepEqual([...reached].sort(), ['corners stitchAndFlip', 'geese fourAtATime', 'geese stitchAndFlip', 'hourglasses twoAtATime',
-      'threeFabricHourglasses twoAtATime', 'triangleSquares eightAtATime', 'triangleSquares oneAtATime', 'triangleSquares twoAtATime']);
+      'threeFabricHourglasses twoAtATime', 'triangleSquares eightAtATime', 'triangleSquares fourAtATime', 'triangleSquares oneAtATime', 'triangleSquares twoAtATime']);
   });
 
   // The side panel sewn first (D1.8)

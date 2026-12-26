@@ -714,6 +714,16 @@ body.locked .piece { cursor: pointer; }
 .cg-note { display: block; color: var(--muted); font-size: 12.5px; }
 .cg-table tr.cg-finishing td { border-top: 1px solid var(--line-strong); }
 .cg-empty { margin: 0; color: var(--muted); }
+#cg-methods { max-width: var(--page-width); margin: 0 auto 14px; font-size: 13px; }
+#cg-methods summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+#cg-methods p { margin: 6px 0; }
+#cg-methods table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+#cg-methods caption { margin: 12px 0 4px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+#cg-methods th, #cg-methods td { padding: 5px 7px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#cg-methods tr > :last-child { width: 4.5em; text-align: right; }
+#cg-methods th[scope="row"] { font-weight: 500; width: 34%; }
+#cg-methods .cg-selected { background: var(--panel); color: var(--accent); }
+#cg-methods small { font-weight: 600; }
 #cutting-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; max-width: var(--page-width); margin: 0 auto 16px; }
 #cutting-settings .field.inline { gap: 6px; }
 .cg-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

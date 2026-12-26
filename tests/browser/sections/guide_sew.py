@@ -21,8 +21,8 @@ PHONE = False
 
 BINDING_LIST = "#cg-binding-fabric"
 CUT, SEW, TRIM = "cut", "sew", "sewAndTrim"
-TWO, EIGHT, ONE = "twoAtATime", "eightAtATime", "oneAtATime"
-FOUR, FLIP = "fourAtATime", "stitchAndFlip"
+TWO, FOUR, EIGHT, ONE = "twoAtATime", "fourAtATime", "eightAtATime", "oneAtATime"
+FLIP = "stitchAndFlip"
 # Each sewing list, by the kind of the quilt's sewing choice it writes: its selector, and its default, which the quilt
 # does not hold.
 TRIANGLES, SQUARES, GEESE = "triangles", "triangleSquares", "flyingGeese"
@@ -412,7 +412,7 @@ def tips_lists_the_new_words(run):
 
 def triangle_squares_list(run):
     """Churn Dash under Sew first holds triangle squares: the Triangle squares list shows after Triangles, reading Two at a
-    time, with Two at a time, Eight at a time and One at a time to choose, in that order. Under Cut from squares it is
+    time, with Two, Four (bias edges), Eight and One at a time to choose, in that order. Under Cut from squares it is
     gone, and Ohio Star, which holds no triangle square, has none under Sew first."""
     open_guide(run)
     facts = list_facts(run, SQUARES)
@@ -424,9 +424,9 @@ def triangle_squares_list(run):
     run.wait_until(LIST_SHOWN, arg=LISTS[SQUARES][0])
     close_guide(run)
     run.check("guide_sew: the Triangle squares list shows for Churn Dash under Sew first after the Triangles list, reading Two at a "
-              "time with Two at a time, Eight at a time and One at a time to choose, in that order, and is hidden under Cut from squares",
+              "time with Two, Four (bias edges), Eight and One at a time to choose, in that order, and is hidden under Cut from squares",
               visible and facts["label"] == "Triangle squares" and facts["after"] == LISTS[TRIANGLES][0] and facts["value"] == TWO
-              and facts["options"] == [[TWO, "Two at a time"], [EIGHT, "Eight at a time"], [ONE, "One at a time"]] and facts["saved"] == {"triangles": SEW}
+              and facts["options"] == [[TWO, "Two at a time"], [FOUR, "Four at a time (bias edges)"], [EIGHT, "Eight at a time"], [ONE, "One at a time"]] and facts["saved"] == {"triangles": SEW}
               and not under_cut, facts=facts, visible=visible, under_cut=under_cut)
     empty_quilt(run)
     lay(run, OHIO_STAR)

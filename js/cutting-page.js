@@ -218,6 +218,14 @@
     return { ...row, sewn: { ...row.sewn, partners: row.sewn.partners.map(named) } };
   }
 
+  // Both ways of making the quilt must account for stock using their own strips and buying unit.
+  function purchases(planned, settings, quilt) {
+    return Q.yardage.fabricAmounts(planned, settings).map((g) => {
+      const have = onHandOf(quilt, g.fabricId, g.amount.unit);
+      return { ...g, have, buy: buyText(g.amount, have, g.rows, settings) };
+    });
+  }
+
   function build(state) {
     const settings = Q.cutPlan.settings(state.quilt);
     const choice = Q.cutPlan.sewingOf(state.quilt);
@@ -238,7 +246,7 @@
       const key = keyFor(row);
       return { ...row, key, tick: tickOf(state.quilt, key, tickCount(row)) };
     };
-    const amounts = Q.yardage.fabricAmounts(planned, settings), names = fabricNames(amounts, quiltFabrics);
+    const amounts = purchases(planned, settings, state.quilt), names = fabricNames(amounts, quiltFabrics);
     const rowsOf = amounts.map((g) => takersAfterGivers(g.rows.map((row) => withTick({ ...placed(withPartnerNames(row, names)), sharesPrecuts: g.sharesPrecuts }))));
     // The template rows as the page lists them, the rows templates() reads, so the template check, Print templates and
     // the printed pages agree on which piece draws a template, whether it prints, and in what order. templateWhys is
@@ -252,7 +260,6 @@
     const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }));
     const warned = new Set(checks.filter((c) => c.level === 'warn').flatMap((c) => c.fabricIds));
     const fabrics = amounts.map((g, i) => {
-      const have = onHandOf(state.quilt, g.fabricId, g.amount.unit);
       const fab = g.fabricId !== null ? quiltFabrics.get(g.fabricId) : null;
       return {
         fabricId: g.fabricId,
@@ -260,8 +267,8 @@
         directional: Boolean(fab && fab.directional),
         rows: rowsOf[i],
         amount: g.amount,
-        have,
-        buy: buyText(g.amount, have, g.rows, settings),
+        have: g.have,
+        buy: g.buy,
         sharesPrecuts: g.sharesPrecuts,
         warn: warned.has(g.fabricId),
       };
@@ -274,7 +281,7 @@
     return {
       settings, fabrics, bindingFabricId: bound ? bound.fabricId : null, packs: packTotals(fabrics),
       finishing: Q.yardage.finishing(state, settings), finishingNote, checks, advisories, ticks: tickTotals(fabrics),
-      sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings }), templateWhys,
+      sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
     };
   }
 
@@ -284,11 +291,11 @@
   // squares, times Make; and the fabrics whose NEEDED sewing first changes. Cutting first there are no blocks, nothing
   // still cut and nothing changed. sewn: Q.cutPlan.rows' sewn, absent cutting first. page: build's fabrics, their names,
   // the cut-first plan and the settings.
-  function sewingSummary(choice, sewn, { fabrics, names, cutFirst, settings }) {
+  function sewingSummary(choice, sewn, { fabrics, names, cutFirst, settings, quilt }) {
     const offered = offersSewing(cutFirst);
     if (!sewn) return { choice, offered, groups: [], stillCut: { meetNone: 0, noFabric: 0, toTrim: 0 }, changed: [] };
     const stillCut = Object.fromEntries(Object.entries(sewn.stillCut).map(([reason, ids]) => [reason, ids.length * settings.copies]));
-    return { choice, offered, groups: sewGroups(sewn.sets, fabrics, names), stillCut, changed: changedAmounts(fabrics, cutFirst, settings) };
+    return { choice, offered, groups: sewGroups(sewn.sets, fabrics, names), stillCut, changed: changedAmounts(fabrics, purchases(cutFirst, settings, quilt)) };
   }
 
   // One Sew first block per set of sets Q.cutPlan.rows tallied, its fabrics named as the guide names them, in the order of
@@ -307,11 +314,22 @@
     });
   }
 
-  // The fabrics whose NEEDED differs between the guide's plan and the cut-first plan, in the guide's order, in NEEDED's words.
-  function changedAmounts(fabrics, cutFirst, settings) {
-    const cutFirstNeeded = new Map(Q.yardage.fabricAmounts(cutFirst, settings).map((g) => [g.fabricId, needed(g.amount)]));
-    return fabrics.filter((f) => needed(f.amount) !== cutFirstNeeded.get(f.fabricId))
-      .map((f) => ({ letter: f.letter, name: f.name, neededSewn: needed(f.amount), neededCutFirst: cutFirstNeeded.get(f.fabricId) }));
+  // Equal NEEDED can still leave different amounts to BUY when whole strips must fit on two lengths.
+  function changedAmounts(fabrics, cutFirst) {
+    const previous = new Map(cutFirst.map((f) => [f.fabricId, f]));
+    return fabrics.flatMap((f) => {
+      const before = previous.get(f.fabricId);
+      const sameUnit = before.amount.unit === f.amount.unit;
+      const needChanged = !sameUnit || before.amount.value !== f.amount.value || before.amount.atLeast !== f.amount.atLeast;
+      const buyChanged = (f.have !== null || before.have !== null) && (!sameUnit || before.buy.toBuy !== f.buy.toBuy);
+      if (!needChanged && !buyChanged) return [];
+      const change = { letter: f.letter, name: f.name };
+      if (needChanged) Object.assign(change, { neededSewn: needed(f.amount), neededCutFirst: needed(before.amount) });
+      if (buyChanged) Object.assign(change, {
+        buySewn: figure(f.buy.toBuy, f.amount), buyCutFirst: figure(before.buy.toBuy, before.amount),
+      });
+      return [change];
+    });
   }
 
   // ---------------------------------------------------------------- ticks
