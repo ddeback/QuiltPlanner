@@ -76,7 +76,7 @@
       button.addEventListener('click', () => place(button.dataset.place), options);
     // A different edit invalidates the proposed tree, even if the selection is unchanged.
     const stop = Q.store.subscribe((reason) => {
-      if (!['save-status', 'selection', 'cutting'].includes(reason)) dialog.close();
+      if (!['save-status', 'selection', 'cutting', 'cut-progress'].includes(reason)) dialog.close();
     });
     dispose = () => {
       listeners.abort();

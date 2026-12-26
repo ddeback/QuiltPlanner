@@ -698,7 +698,8 @@
 
   // ---------------------------------------------------------------- boot
   function refresh(reason) {
-    if (reason === 'save-status') return; // the save banner and the storage line follow it (storage-status.js)
+    // The storage banner and the cutting guide handle these notices directly.
+    if (reason === 'save-status' || reason === 'cut-progress') return;
     if (reason === 'load' || reason === 'history' || reason === 'shapes') renderShapeLibrary();
     if (reason !== 'selection') {
       $('#project-name').value = S().name;

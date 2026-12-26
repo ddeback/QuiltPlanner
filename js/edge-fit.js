@@ -188,16 +188,21 @@
 
   const exact = Q.cutPlan.formatTarget;
 
-  // A partial block edge may meet triangles that are trimmed after piecing.
-  // We can report overcut rectangles here without guessing the sewn span.
-  function trimCheck(state, units, pieces, seam) {
-    if (!state.layout?.centre?.grids?.length) return null;
-    const oversize = units.filter((u) => u.ids.length === 1 && pieces.get(u.ids[0]).origin?.kind === 'part' &&
-      (u.width - 2 * seam > u.box.w + NEAR || u.height - 2 * seam > u.box.h + NEAR));
-    if (!oversize.length) return null;
-    const pieceIds = oversize.map((u) => u.ids[0]);
+  // Triangles can interrupt every straight run. Check individual rectangles
+  // without extrapolating a sewn size across the missing parts of the edge.
+  function partialSizeCheck(units, pieces, seam) {
+    const short = [], oversize = [];
+    for (const u of units) {
+      if (u.ids.length !== 1) continue;
+      const [id] = u.ids, dw = u.width - 2 * seam - u.box.w, dh = u.height - 2 * seam - u.box.h;
+      if (dw < -NEAR || dh < -NEAR) short.push(id);
+      else if ((dw > NEAR || dh > NEAR) && pieces.get(id).origin?.kind === 'part') oversize.push(id);
+    }
+    if (!short.length && !oversize.length) return null;
+    const pieceIds = short.concat(oversize);
     const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
-    const text = 'Some block patches round up to the next ruler mark. Check the trim targets in the cutting list. ' +
+    const text = (short.length ? 'Some patches round down to a smaller size than drawn. Check the sewn size before repeating them. ' : '') +
+      (oversize.length ? 'Some block patches round up to the next ruler mark. Check the trim targets in the cutting list. ' : '') +
       'Make one block and measure it before cutting the rest or joining the sashing.';
     return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
   }
@@ -211,7 +216,7 @@
       outsideRun(centre, true, top + height, true, left, width, seam);
     const column = outsideRun(centre, false, left, false, top, height, seam) ||
       outsideRun(centre, false, left + width, true, top, height, seam);
-    if (!row && !column) return trimCheck(state, centre, pieces, seam);
+    if (!row && !column) return partialSizeCheck(centre, pieces, seam);
     const spans = [row, column].filter(Boolean);
     const pieceIds = [...new Set(spans.flatMap((r) => r.edges.flatMap((e) => e.unit.ids)))];
     const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];

@@ -723,7 +723,7 @@
     ui.dialog.addEventListener('contextmenu', endPress);
     Q.store.subscribe((reason) => {
       if (!ui.dialog.open || !shouldRerender(reason)) return;
-      showSettings(Q.cutPlan.settings(Q.store.state.quilt));
+      if (reason !== 'cut-progress') showSettings(Q.cutPlan.settings(Q.store.state.quilt));
       askRedraw();
     });
   }

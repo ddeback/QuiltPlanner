@@ -1,5 +1,5 @@
 /* Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture. Pure: reads Q.sampleQuiltFiles.
- * A sample file is a format 2 file whose pieces are all loose in the layout's centre (scripts/sample-quilts/quiltfile.py keeps it so). */
+ * A sample file is a format 2 file whose pieces are all loose in the layout's centre (checked by scripts/sync-samples.mjs). */
 (function (Q) {
   'use strict';
 

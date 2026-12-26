@@ -682,6 +682,31 @@ function guideFor({ before, width, pieces }, seam, mode) {
   return reopened.guide;
 }
 
+// The sampler contains one Sawtooth Star. Both Star layouts contain nine.
+// Checking just the groups we receive would miss a fallback to loose triangles.
+function checkReferenceStars(file, scale, seam, mode, guide) {
+  const stars = file === sampler ? 1 : 9;
+  const batches = guide.sewing.groups.filter((g) => g.set === 'geese');
+  assert.equal(batches.length, mode === 'cut' ? 0 : 1, 'flying geese group');
+  if (mode !== 'cut') {
+    const [geese] = batches;
+    assert.deepEqual([geese.sewings, geese.needed, geese.made], [stars, 4 * stars, 4 * stars], 'four geese per Star');
+    assert.deepEqual(geese.trimTo, [6 * scale + 2 * seam, 3 * scale + 2 * seam], 'unfinished goose');
+  }
+  if (file === sampler) return;
+  // A Star spans two corner squares and the centre width, with two seams.
+  // Joining three Stars consumes two more seams along the top.
+  const squares = guide.fabrics.flatMap((f) => f.rows).filter((r) => r.recipe.kind === 'rect' && !r.recipe.sewn);
+  const raw = (count) => {
+    const row = squares.find((r) => r.count === count);
+    assert(row, 'missing Star squares × ' + count);
+    return row.asCut ? row.recipe.cutW : row.recipe.trimTo?.[0] ?? row.recipe.cutW;
+  };
+  const unfinished = 2 * raw(36) + raw(9) - 4 * seam;
+  near(unfinished, 12 * scale + 2 * seam, 'sewn Star from raw squares');
+  near(3 * unfinished - 4 * seam, s.quilt.width + 2 * seam, 'sewn Star row from raw squares');
+}
+
 // The shipped Star is loose patchwork. Its nine linked copies should add a
 // three-row assembly plan without changing any fabric's cuts or purchases.
 const starCases = new Map();
@@ -721,6 +746,7 @@ for (const file of designs) {
         const guide=guideFor(design,seam,mode);
         checkGuide(guide,items,seam,mode);
         checkAssembly(items,seam,guide);
+        if (roundTrips.includes(file)) checkReferenceStars(file, scale, seam, mode, guide);
         if (file === star || file === linkedStar) compareStars(file, scale, seam, mode, guide);
         checkFinishing(guide,items,seam);
         const {backing,binding}=guide.finishing;

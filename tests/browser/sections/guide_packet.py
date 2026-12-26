@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from guide import close_guide, open_guide
+from guide import BINDING_LIST, close_guide, open_guide
 
 NAME = "guide_packet"
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
@@ -20,11 +20,35 @@ LANDED = """key => {
 }"""
 
 
+def progress_in_editor(run):
+    """The guide is modal. Exercise its store notification with the editor focused, too."""
+    result = run.js("""() => {
+      const { state, setGuideState, setCuttingSettings } = Q.store;
+      const row = Q.cuttingPage.build(state).fabrics[0].rows[0];
+      const toggle = document.querySelector('#q-seams');
+      const tile = document.querySelector('#fabric-library .fabric-item');
+      const amounts = () => document.querySelector('#inspector .usage').textContent;
+      const original = amounts();
+      toggle.focus();
+      setGuideState({ cutDone: { [row.key]: row.tick.count } });
+      setGuideState({ cutDone: null });
+      const retained = document.activeElement === toggle && tile.isConnected && original === amounts();
+      setCuttingSettings({ copies: 2 });
+      const doubled = amounts();
+      setCuttingSettings({ copies: 1 });
+      return { retained, updated: doubled !== original && amounts() === original };
+    }""")
+    run.check("guide: ticking and clearing preserve inspector focus and fabric tiles", result["retained"])
+    run.check("guide: changing copies still refreshes the inspector yardage", result["updated"])
+
+
 def check_example(run, filename, size, patches, cuts, rows, yardage):
     page = run.open_app(run.new_context())
     page.set_input_files("#open-input", EXAMPLES / (filename + ".quilt"))
     run.wait_until("([size, count]) => Q.store.state.quilt.width === size && Q.store.state.pieces.length === count",
                    arg=[size, patches])
+    if filename == "Mixed-sampler-48" and not run.phone_layout:
+        progress_in_editor(run)
     open_guide(run)
     page.locator(PAGE + ".cg-picture-slot img").wait_for()
     nav, settings = page.locator("#cg-jumps"), page.locator("#cg-settings-toggle")
@@ -62,6 +86,15 @@ def check_example(run, filename, size, patches, cuts, rows, yardage):
                   plan.locator(".as-plan").is_visible() and nav.locator("[data-jump=cut] span").inner_text() == f"1/{cuts}")
         nav.locator("[data-jump=top]").click()
         settings.click()
+        if filename == "Mixed-sampler-48":
+            navy = run.js("() => Q.store.state.fabrics.find(f => f.name === 'Navy').id")
+            page.select_option(BINDING_LIST, navy)
+            run.wait_until("n => document.querySelectorAll('#cutting-page [data-row]').length === n", arg=cuts + 1)
+            run.check("phone: choosing binding after a tick adds a row and retains the completed cut",
+                      nav.locator("[data-jump=cut] span").inner_text() == f"1/{cuts + 1}"
+                      and page.locator(PAGE + "[data-row]:checked").count() == 1)
+            page.select_option(BINDING_LIST, "")
+            run.wait_until("n => document.querySelectorAll('#cutting-page [data-row]').length === n", arg=cuts)
     for value, label, block in [(0.125, "⅛″", "12¼″"), (0.5, "½″", "13″"), (0.375, "⅜″", "12¾″")]:
         page.select_option("#cg-seam", str(value))
         run.wait_until("seam => document.querySelector('.cg-head').textContent.includes(seam + ' seam')", arg=label)

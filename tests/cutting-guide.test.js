@@ -207,12 +207,29 @@
     assert.equal(CP.cutLine(state, [first]), 'Cut 5″ square. Use as cut. It finishes 4½″.');
   });
 
-  test('guide: loose and linked Sawtooth Stars give the same square trim targets after resizing', () => {
+  function starLayouts() {
     const loose = fx.viewFile(Q.sampleQuiltFiles.files['sawtooth-star']);
     const block = Q.blockLibrary.stateOf(Q.blockLibrary.samples().find((b) => b.slug === 'sawtooth-star'));
     const linked = fx.applyBlockEdit(block, Q.blocks.changeBlocks(block, block.layout.centre.grids[0].id,
       { across: 3, down: 3 }, Q.store.uid));
-    for (const base of [loose, linked]) {
+    return [loose, linked];
+  }
+
+  test('guide: a partial Star edge warns when a ruler snap makes repeated squares too small', () => {
+    for (const base of starLayouts()) {
+      const state = Q.editCore.preview(base, Q.resizeDesign.resize(base, 36.03));
+      const guide = CP.build(state), warning = Q.edgeFit.sizing(guide.checks);
+      // Three 12.01″ design blocks would each sew up at 12″ with these cuts.
+      assert.ok(warning.text.includes('round down'));
+      assert.equal(warning.pieceIds.length, 45);
+      assert.ok(!warning.asCut, 'individual patches cannot prove the size of the entire top');
+      for (const print of [false, true])
+        assert.ok(CP.guideHtml(guide, state, realSwatch, { print }).includes(warning.text));
+    }
+  });
+
+  test('guide: loose and linked Sawtooth Stars give the same square trim targets after resizing', () => {
+    for (const base of starLayouts()) {
       const state = Q.editCore.preview(base, Q.resizeDesign.resize(base, 36.5));
       const guide = CP.build(state);
       for (const print of [false, true]) {

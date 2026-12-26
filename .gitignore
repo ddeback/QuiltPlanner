@@ -26,3 +26,4 @@ __pycache__/
 !/scripts/upgrade-v1-quilt.mjs
 !/scripts/module-manifest.mjs
 !/scripts/sync-modules.mjs
+!/scripts/sync-samples.mjs

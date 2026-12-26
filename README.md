@@ -312,7 +312,9 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 
 ## Development
 
-The app itself needs nothing but a browser.
+The app itself needs nothing but a browser. The [architecture and design guide](ARCHITECTURE.md)
+explains how the editor turns linked blocks into a cutting list, assembly plan and fabric purchases.
+See [the design system](DESIGN.md) for UI conventions.
 
 See [Running the checks](tests/README.md) for the geometry, design, cutting, editor and
 storage suites. Run `node tests/sample-production.test.mjs` to check sample quilts across
@@ -383,6 +385,7 @@ js/layout-checks.js       Opening a saved tree: what refuses it, and the repairs
 scripts/upgrade-v1-quilt.mjs  Standalone offline CLI/library converter from legacy Format 1 .quilt files to Format 2
 scripts/module-manifest.mjs   Ordered application and test modules
 scripts/sync-modules.mjs      Generate script tags and the offline script list
+scripts/sync-samples.mjs      Validate sample projects and generate the offline picker data
 scripts/check-module-dag.mjs  Static Tarjan SCC and topological <script> load-order gate for js/*.js
 js/yardage.js             Fabric amounts: strips, yardage or precut pieces, backing, binding and batting
 js/quilt-checks.js        Quilt checks: missing fabric, stacked, overlapping and outside pieces, uncovered area
@@ -407,9 +410,10 @@ js/inspector.js           Side-panel inspector: quilt settings, whole-quilt Chan
 js/app.js                 UI wiring: libraries, dialogs, toolbar, keyboard shortcuts, and boot
 ```
 
-The page cannot read a `.quilt` file when it is opened from disk, so `js/sample-quilt-files.js` holds the
-contents of the files in `samples/`. It is made from them by a tool kept off the remote, and the deploy
-stops when the two disagree.
+The picker uses `js/sample-quilt-files.js` so the built-in quilts are available offline.
+After editing `samples/index.json` or a sample quilt, run `node scripts/sync-samples.mjs`
+and commit the generated file with the sources. The Pages workflow runs the same command
+with `--check` before collecting the application.
 
 </details>
 

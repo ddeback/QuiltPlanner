@@ -709,11 +709,12 @@
 
   function setGuideState(changes) {
     if (!isPlainObject(changes)) return;
-    for (const key of GUIDE_STATE_FIELDS) {
-      if (hasOwn(changes, key)) putGuideField(state.quilt, key, guideValueWritten(key, changes[key]));
-    }
+    const fields = GUIDE_STATE_FIELDS.filter((key) => hasOwn(changes, key));
+    if (!fields.length) return;
+    for (const key of fields) putGuideField(state.quilt, key, guideValueWritten(key, changes[key]));
     saveProject();
-    emit('cutting');
+    // A batch that also changes stock or sewing must still refresh fabric amounts.
+    emit(fields.length === 1 && fields[0] === 'cutDone' ? 'cut-progress' : 'cutting');
   }
 
   const FABRIC_MUTABLE_LIST = Object.freeze({

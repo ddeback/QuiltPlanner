@@ -2,6 +2,28 @@
 
 ## Architecture review
 
+See the [development architecture and design guide](ARCHITECTURE.md) for the current data flow, module boundaries, production calculations, example yardage and maintenance commands.
+
+### Final architecture improvements
+
+All three items identified after [`f2b6e95`](https://github.com/ddeback/QuiltPlanner/commit/f2b6e9531bf3c50670b3ba4f2ca765ea4f264762) are complete on `development`.
+
+| Order | Status | Implementation and evidence |
+| --- | --- | --- |
+| 1. Separate cutting progress | **Complete** | [The store](js/store.js) emits `cut-progress` for a checkmark change alone. The guide redraws while the editor retains its inspector, fabric tiles and focus. Combined changes to progress and stock still refresh amounts. [Store tests](tests/store.test.js) and [browser checks](tests/browser/sections/guide_packet.py) cover clearing, editing copies and assigning binding. |
+| 2. Synchronize sample quilts | **Complete** | [One tracked Node command](scripts/sync-samples.mjs) regenerates the offline picker from 13 source quilts. [Local checks](tests/check.sh), [test workflow](.github/workflows/test.yml) and [Pages](.github/workflows/pages.yml) call its read-only check directly. [22 tests](tests/sync-samples.test.mjs) replace the two shell tests that needed untracked Python tools. They exercise stale data, reordered cards, missing files, invalid patches, unexpected guide checks and regeneration. |
+| 3. Keep the legacy converter independent | **Complete** | [23 converter cases](tests/upgrade-v1-quilt.test.mjs) include the isolated CLI and comparisons with the app for common settings, sewing choices, stock and saved marks. The tests exposed a binding mismatch. [The converter](scripts/upgrade-v1-quilt.mjs) now retains bias and omits default or invalid binding values just as the app does. |
+
+### Verification after the three changes
+
+- **Reference quilts.** All 108 cases passed for the 48″, 60″ and 72″ sampler and the loose and linked 36″, 45″ and 54″ Sawtooth Star. Four seam allowances and three triangle methods covered 17,460 patches, 1,584 cut rows, 288 fabric purchases and 288 assembly rows. Each case compared preview, Apply and reopening. See [the cut-first table](#checks-on-the-two-reference-quilts) and [all three methods at ¼″](ARCHITECTURE.md#worked-designs-and-verification).
+- **Assembly checks.** [The verifier](tests/sample-production.test.mjs) counts four flying geese per Star in both sew-first modes. It reconstructs a Star row from the actual corner and centre cuts, subtracting both allowances at each join. Loose and linked layouts agree on cuts and purchases. Only linked Stars have a three-row assembly plan.
+- **Extra sizes.** A local comparison matched loose and linked Star cuts and purchases in 48 pairs at 36.03″, 36½″, 42¼″ and 48⅛″. At 36.03″, rounding can make the sewn width 0.03″ shorter. [Edge checks](js/edge-fit.js) now flag smaller rectangles even when triangles interrupt the edge. All 24 affected outputs warned. [Guide tests](tests/cutting-guide.test.js) check the warning on screen and paper. The calculation still uses the existing 0.005″ ruler tolerance.
+- **Regression checks.** The full matrix passed all 900 cases. All 1,911 browser module checks passed. The 71 application modules have no dependency cycles or forward references. The offline manifest covers all 78 assets.
+- **Browser workflows.** All 190 selected desktop checks passed at 1280 px and all 74 selected phone checks passed at 390 px. Desktop checks covered the guide, inspector, purchases, printing and sample picker. Phone checks covered the production packet and samples, including the collapsed settings and retaining progress after assigning binding. Checks ran locally in Chromium. Paper calibration and actual sewing need physical verification.
+
+## Earlier architecture review
+
 The baseline was [`c2b6ca0`](https://github.com/ddeback/QuiltPlanner/commit/c2b6ca0443764fc4e31ed65a0b6e756b77451fbd) on `development`. **Implemented** means the change is in this source tree with local regression coverage. Deployment to GitHub Pages is separate.
 
 ### Implemented changes
@@ -39,14 +61,8 @@ The follow-up review found six issues. All six have regression coverage in this 
 - A local 48″ sampler check opened the three editable block designs unchanged, then tried all 34 individual cell recolors. Each edit preserved IDs and drawing order. All 179 patches and seven library designs survived reopening.
 - Chromium kept the picture and caption on one page for both orientations, Letter and A4, using both browser Print and the app button.
 - A three-page Chromium test reproduced the autosave conflict and reopened Pinwheel with its own palette. The stale sampler remained downloadable. Clearing site data and reopening an older database were checked separately.
-- The final focused browser runs passed 235 checks at 1280 px and 102 at 390 px. Both widths covered the [sampler layout](tests/browser/sections/plan.py), [production packet](tests/browser/sections/guide_packet.py), and [keyboard controls](tests/browser/sections/controls.py). Desktop runs also covered [file handling and recovery](tests/browser/sections/files_and_storage.py), the inspector, the fabric library and [offline updates](tests/browser/sections/offline.py).
+- The earlier focused browser runs passed 235 checks at 1280 px and 102 at 390 px. Both widths covered the [sampler layout](tests/browser/sections/plan.py), [production packet](tests/browser/sections/guide_packet.py), and [keyboard controls](tests/browser/sections/controls.py). Desktop runs also covered [file handling and recovery](tests/browser/sections/files_and_storage.py), the inspector, the fabric library and [offline updates](tests/browser/sections/offline.py).
 - All 1,909 browser module checks passed. The [module manifest](scripts/module-manifest.mjs) now covers 71 scripts with zero cycles or forward references. All 78 offline assets are listed. These are local checks. Physical sewing, paper scale and other browsers still require independent verification.
-
-### Remaining simplification opportunities
-
-1. **Separate progress updates from design updates.** A cutting tick reaches [the main refresh function](js/app.js) and rebuilds the inspector and fabric list. Give progress its own notification and test that the inspector keeps the same controls and focus. Changes to seam allowance, copies or stock must still refresh affected amounts.
-2. **Move sample synchronization into one tracked command.** The [Pages workflow](.github/workflows/pages.yml) embeds sample validation and the [deployment tests](tests/sample-quilts-deploy.test.sh) extract workflow text. Follow the [module synchronization](scripts/sync-modules.mjs) pattern. Check missing, reordered and changed samples locally and call the same command from deployment.
-3. **Keep the format converter independently runnable.** It shares some validation logic with [record checks](js/record-checks.js). Extend [runtime parity cases](tests/upgrade-v1-quilt.test.mjs) when a common rule changes. Format-specific repairs can remain independent.
 
 ## Previous integration review
 
@@ -91,7 +107,7 @@ The [production verifier](tests/sample-production.test.mjs) passed **900 of 900 
 
 ### Checks on the two reference quilts
 
-The figures below are top fabrics in yards, using cut-first triangles, 40″ usable width and 10% waste. Each fabric is rounded separately. Binding and backing are separate purchases. The full check uses all three triangle methods.
+The latest 108-case verification reproduced this table. Figures are top fabrics in yards, using cut-first triangles, 40″ usable width and 10% waste. Each fabric is rounded separately. Binding and backing are separate purchases. The full check uses all three triangle methods.
 
 | Quilt | Finished size | ⅛″ seam | ¼″ seam | ⅜″ seam | ½″ seam |
 | --- | --- | ---: | ---: | ---: | ---: |

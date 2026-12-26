@@ -878,6 +878,24 @@
   // The keys a quilt file's quilt holds for this quilt: from format 2 the size is the centre's.
   const fileQuiltKeys = (quilt) => quiltKeys(quilt).filter((key) => key !== 'width' && key !== 'height');
 
+  storeTest('guide: only progress changes skip the fabric refresh, including clearing the last tick', async () => {
+    await fresh();
+    const id = S().fabrics[0].id;
+    const emits = recordEmits();
+    try {
+      store().setGuideState({ cutDone: TICKS });
+      store().setGuideState({ cutDone: null });
+      store().setGuideState({ cutDone: TICKS, onHand: { [id]: { amount: 2, unit: 'yard' } } });
+      store().setGuideState({ sewing: SEWN, cutDone: null });
+    } finally {
+      emits.stop();
+    }
+    assert.deepEqual(emits.reasons, ['cut-progress', 'cut-progress', 'cutting', 'cutting']);
+    assert.equal(S().quilt.onHand[id].amount, 2);
+    assert.ok(!S().quilt.cutDone);
+    await store().saveNow();
+  });
+
   storeTest.each('guide state survives undo, redo, file export and reload', guideCases, async ({ label: field, value }) => {
     await fresh();
     const expected = value(S().fabrics[0].id);
@@ -889,7 +907,8 @@
       emits.stop();
       store().setLocked(false);
     }
-    assert.deepEqual([S().quilt[field], S().quilt.width, emits.reasons], [expected, 36, ['cutting']], 'only guide fields change while locked');
+    const reason = field === 'cutDone' ? 'cut-progress' : 'cutting';
+    assert.deepEqual([S().quilt[field], S().quilt.width, emits.reasons], [expected, 36, [reason]], 'only guide fields change while locked');
     if (field === 'sewing') assert.ok(S().quilt[field] !== expected, 'the quilt holds its own copy');
     assert.equal(store().canUndo(), false, 'no undo step');
     store().commit('change');

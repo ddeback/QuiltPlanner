@@ -274,6 +274,8 @@ const pieceWorldPoints = (piece, shape) => {
 
 // ---------------------------------------------------------------- Settings & V1 Repairs (matching js/cut-plan.js & js/store.js)
 
+// Keep this file runnable on its own. tests/upgrade-v1-quilt.test.mjs compares
+// common field repairs with the current application on the same inputs.
 const SETTING_FIELDS = [
   { field: 'seamAllowance', key: 'seam', default: 0.25, choices: [0.125, 0.25, 0.375, 0.5] },
   { field: 'fabricWidth', key: 'width', default: 40, min: 20, max: 120 },
@@ -464,6 +466,7 @@ function putGuideField(quilt, key, value) {
 
 const GUIDE_STATE_REPAIRS = {
   bindingFabricId: (value) => (isOwnId(value) ? value : undefined),
+  bindingGrain: (value) => (value === 'bias' ? 'bias' : undefined),
   onHand: (value) => (isPlainObject(value) ? cleanedMap(value, 500, (key, entry) => isOwnId(key) && isOnHandEntry(entry), ({ amount, unit }) => ({ amount, unit })) : undefined),
   cutDone: (value) => (isPlainObject(value) ? cleanedMap(value, 2000, isTick, (count) => count) : undefined),
   sewing: (value) => cleanedSewing(value),

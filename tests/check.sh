@@ -25,6 +25,8 @@ for group in static production modules ui; do
   case "$group" in
     static)
       for file in js/*.js sw.js tests/*.js tests/*.mjs scripts/*.mjs; do node --check "$file"; done
+      node scripts/sync-samples.mjs --check
+      node tests/sync-samples.test.mjs
       node scripts/check-module-dag.mjs --self-test
       node scripts/check-module-dag.mjs
       node tests/headless-invariants.test.mjs

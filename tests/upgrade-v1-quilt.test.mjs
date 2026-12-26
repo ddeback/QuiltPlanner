@@ -515,6 +515,50 @@ runCase('base64 padding parity rejects AA= and malformed data URLs', () => {
 });
 
 // 8. Runtime parity with js/geometry.js and js/record-checks.js
+// Compare two independent paths from the same untrusted values. Reopening
+// only the converted file would miss fields the converter silently dropped.
+function compareQuiltFields(changes, label) {
+  const input = makeMinimalV1();
+  Object.assign(input.quilt, changes);
+  const { file } = upgradeV1Object(input);
+  const { exported } = loadThroughStore({ ...file, quilt: changes });
+  assert.deepEqual(file.quilt, exported.quilt, label);
+}
+
+const { settingFields, sewingRules, onHandRules, tickRules } = runtimeCtx.Q.cutPlan;
+for (const { field, choices, min, max } of settingFields) {
+  runCase('runtime parity: ' + field, () => {
+    const values = choices || [min - 1, min, min + 0.75, max, max + 1];
+    for (const value of [...values, String(values[1]), -1, null, false, 'invalid'])
+      compareQuiltFields({ [field]: value }, field + ' = ' + JSON.stringify(value));
+  });
+}
+
+runCase('runtime parity: triangle choices and binding', () => {
+  for (const [kind, choices] of Object.entries(sewingRules)) {
+    for (const choice of [...choices, 'unknown'])
+      compareQuiltFields({ sewing: { [kind]: choice } }, kind + ' = ' + choice);
+  }
+  for (const bindingGrain of ['bias', 'straight', 'diagonal', 1, null])
+    compareQuiltFields({ bindingFabricId: 'fab_a', bindingGrain }, 'binding grain ' + bindingGrain);
+});
+
+runCase('runtime parity: on-hand units, amount limits and cutting progress keys', () => {
+  const { maxAmount, units, maxFabrics } = onHandRules;
+  const { maxKeyLength, keySeparator, maxCount, maxRows } = tickRules;
+  const onHand = {};
+  for (const unit of [...units, 'unknown']) {
+    for (const amount of [0, 0.25, maxAmount, maxAmount + 1, '1'])
+      onHand['f' + Object.keys(onHand).length] = { amount, unit, extra: 'discard' };
+  }
+  const key = keySeparator + 'a'.repeat(maxKeyLength - 1);
+  const cutDone = { [key]: maxCount, [key + 'b']: 1, 'a|b': maxCount + 1, 'a|c': 0, 'a|d': 1.5, noSeparator: 2 };
+  compareQuiltFields({ onHand, cutDone }, 'stock and checkmark validation');
+  const entries = (limit, prefix, value) => Object.fromEntries(Array.from({ length: limit + 1 }, (_, i) => [prefix + i, value]));
+  compareQuiltFields({ onHand: entries(maxFabrics, 'f', { amount: 1, unit: 'yard' }),
+    cutDone: entries(maxRows, 'a' + keySeparator, 1) }, 'stock and checkmark limits');
+});
+
 runCase('runtime parity: shapeParams and isOutline', () => {
   const v1Shapes = makeMinimalV1({
     shapes: [
@@ -572,6 +616,16 @@ runCase('runtime parity: libraryEntries counts non-object and non-array removals
 // 9. CLI modes, strict flags, atomic rollback, symlink safety, bounded reads, and error handling
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiltplanner-v1-cli-'));
 try {
+  runCase('the converter works from a standalone copy with no application modules', () => {
+    const standalone = path.join(tmpDir, 'upgrade.mjs');
+    fs.copyFileSync(scriptPath, standalone);
+    const input = makeMinimalV1();
+    input.quilt.bindingGrain = 'bias';
+    const text = execFileSync(process.execPath, [standalone, '--stdin'], {
+      cwd: tmpDir, input: JSON.stringify(input), encoding: 'utf8',
+    });
+    assert.deepEqual(JSON.parse(text), upgradeV1Object(input).file);
+  });
   const sampleIn = path.join(v1SamplesDir, 'churn-dash.quilt');
   const outPath = path.join(tmpDir, 'out.quilt');
   execFileSync(process.execPath, [scriptPath, sampleIn, outPath], { stdio: 'pipe' });

@@ -43,24 +43,15 @@ jobs:
           bash tests/check-offline-cache.test.sh
           bash tests/check-offline-cache.sh
 
-      - name: Check release stamp and sample quilts steps against pages.yml
+      - name: Check the sample quilts and generator
         run: |
-          # Note: tests/release.test.sh and tests/sample-quilts-deploy.test.sh invoke gitignored local-only
-          # scripts (scripts/release.sh, scripts/sample-quilts/make.py) and stay local; here we run every
-          # check whose inputs are tracked in git, including pages.yml's own sample-quilts parity step.
+          node scripts/sync-samples.mjs --check
+          node tests/sync-samples.test.mjs
+
+      - name: Check release stamp against pages.yml
+        run: |
           python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml==6.0.3
           bash tests/release-stamp.test.sh
-          step_script="$(mktemp)"
-          trap 'rm -f "$step_script"' EXIT
-          python3 - "$step_script" <<'PY'
-          import pathlib, sys, yaml
-          steps = yaml.safe_load(open('.github/workflows/pages.yml', encoding='utf-8'))['jobs']['deploy']['steps']
-          pathlib.Path(sys.argv[1]).write_text(
-              next(s['run'] for s in steps if s.get('name') == 'Check the sample quilts'),
-              encoding='utf-8',
-          )
-          PY
-          bash -e "$step_script"
 
       - name: Install lightweight browser driver
         run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.66.1

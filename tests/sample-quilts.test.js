@@ -412,7 +412,6 @@
     assert.ok(centre.pieces.every((p) => !('origin' in p)), 'a stored piece carries no origin');
   });
   // Each sample laid covers its quilt exactly: a gap or an overlap between pieces shows as a total off the quilt's area.
-  // (scripts/sample-quilts/check_files.py ran this on the files; on the view it holds for either format.)
   test('sample quilts: every sample\'s view covers its quilt', () => {
     for (const { file } of SAMPLES) {
       const state = defaultLibrary(), laid = next(state, changeFrom(state, fileOf(file)));

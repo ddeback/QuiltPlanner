@@ -68,6 +68,8 @@ components:
 
 # Design System: Quilt Designer
 
+For project structure, block reuse, production calculations and deployment, see [Architecture and design](ARCHITECTURE.md).
+
 <!-- impeccable:design-map -->
 Name: Quilt Designer
 World: Gee's Bend Cut-Cloth Geometry

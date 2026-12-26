@@ -163,7 +163,7 @@
     });
 
     Q.store.subscribe((reason) => {
-      if (reason === 'selection' || reason === 'cutting' || reason === 'save-status') return;
+      if (['selection', 'cutting', 'cut-progress', 'save-status'].includes(reason)) return;
       const held = new Map(S().pieces.map((p) => [p.id, p]));
       // Dropped before anything is drawn (fit() may draw the overlay, and render() below always does), and not drawn
       // back: render() draws the quilt as it now is. A drag the notice left alone keeps showing its preview.
