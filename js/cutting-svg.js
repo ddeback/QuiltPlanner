@@ -74,17 +74,6 @@
     return `<svg class="cg-outline" viewBox="${box}" aria-hidden="true">${mirrored ? `<g transform="scale(-1 1)">${path}</g>` : path}</svg>`;
   }
 
-  function pieceBulgeWireInPrint(piece, shape, fabric) {
-    const wire = shape && Q.geo.shapeBulgeWire(shape);
-    if (!wire) return null;
-    const b = Q.geo.shapeBounds(shape), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
-    const scale = Q.geo.pieceScale(piece);
-    const fx = Q.cutPlan.flipSign(piece.flipX), fy = Q.cutPlan.flipSign(piece.flipY);
-    const fillRot = Q.cutPlan.fillRotationFor(piece, fabric);
-    const m = Q.M.chain(Q.M.rotate(-fillRot), Q.M.scale(fx * scale, fy * scale), Q.M.translate(-cx, -cy));
-    return Q.geo.transformBulgeWire(wire, m);
-  }
-
   function pieceOutlineInPrint(piece, shape, fabric) {
     const clean = shape && Q.cutPlan.cleanOutline(shape.points);
     if (!clean) return null;
@@ -102,7 +91,7 @@
       const { piece, shape, fabric } = placed.get(row.pieceIds[0]);
       const points = shape && Q.cutPlan.cleanOutline(shape.points);
       if (!points) return '';
-      if (row.directional) return outlineSvg(pieceOutlineInPrint(piece, shape, fabric), false, pieceBulgeWireInPrint(piece, shape, fabric));
+      if (row.directional) return outlineSvg(pieceOutlineInPrint(piece, shape, fabric), false, Q.cutPlan.templateWire(piece, shape, fabric));
       return outlineSvg(points, isFlipped(piece), Q.geo.shapeBulgeWire(shape));
     };
   }
@@ -342,7 +331,6 @@
     fabricsById,
     placedPieces,
     outlineSvg,
-    pieceBulgeWireInPrint,
     pieceOutlineInPrint,
     outlineFinder,
     widestBand,

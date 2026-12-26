@@ -3146,6 +3146,21 @@
     assert.ok(!main.includes('120″') && !main.includes('60″'), 'angle never scaled or formatted in inches: ' + main);
   });
 
+  test('guide directional: the patch encloses the actual curved cutting line at the print angle', () => {
+    const shape = fx.shape('drunkardsPath', { size: 3, r: 1 });
+    const fabric = { ...fx.fabric('Print', 'print'), kind: 'image', directional: true, widthIn: 6, imgW: 10, imgH: 10 };
+    for (const rotation of [0, 45, 67, 90, 135, 225, 315]) {
+      for (const flipX of [1, -1]) for (const scale of [1, 0.75]) {
+        const piece = fx.at(shape, 2, 2, { fabricId: fabric.id, scale, flipX, fill: { rotation } });
+        const state = fx.state({ shapes: [shape], fabrics: [fabric], pieces: [piece], quilt: { seamAllowance: 0.25 } });
+        const guide = CP.build(state), [tpl] = CP.templates(guide, state);
+        const { cutW, cutH } = guide.fabrics[0].rows[0].recipe;
+        assert.ok(tpl.cutPath && tpl.directional && !tpl.why);
+        assert.ok(cutW >= tpl.w - 1e-6 && cutH >= tpl.h - 1e-6, [rotation, flipX, scale, cutW, cutH, tpl.w, tpl.h].join(' '));
+        if (rotation === 135 && flipX === 1 && scale === 1) assert.deepEqual([cutW, cutH], [5, 4.375]);
+      }
+    }
+  });
   test('guide directional: templates draw upright in print space with single-headed upward arrow, caption, and header', () => {
     const kite = fx.shape('kite', { w: 2, h: 5, cross: 1.5 });
     const fDirImg = { id: 'fi', name: 'Birds', kind: 'image', dataUrl: 'data:image/png;base64,AAAA', imgW: 10, imgH: 10, widthIn: 6, directional: true };

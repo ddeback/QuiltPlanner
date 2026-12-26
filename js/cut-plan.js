@@ -391,16 +391,35 @@
   };
 
   // ---------------------------------------------------------------- templates
-  // The patch a template piece is cut from holds its cutting line. Where the seam allowance overlaps itself there is no
-  // cutting line, and the patch is the outline's box grown on every side by the furthest a mitred point reaches.
-  function patchSize(pts, seam) {
-    const cutting = Q.geo.offsetOutline(pts, seam);
-    if (cutting) {
-      const { w, h } = Q.geo.bounds(cutting.points);
-      return { w, h };
-    }
-    const b = Q.geo.bounds(pts), grown = 2 * Q.geo.OFFSET_MITRE_LIMIT * seam;
-    return { w: b.w + grown, h: b.h + grown };
+  // A template's exact arcs, in the same frame as its polygon. Passing a directional
+  // fabric puts the print upright. Otherwise the template can turn with the patch.
+  function templateWire(piece, shape, fabric = null) {
+    const wire = Q.geo.shapeBulgeWire(shape);
+    if (!wire) return null;
+    const scale = Q.geo.pieceScale(piece);
+    if (!fabric) return Q.geo.transformBulgeWire(wire, Q.M.scale(isFlipped(piece) ? -scale : scale, scale));
+    const b = Q.geo.shapeBounds(shape), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
+    const matrix = Q.M.chain(Q.M.rotate(-fillRotationFor(piece, fabric)),
+      Q.M.scale(flipSign(piece.flipX) * scale, flipSign(piece.flipY) * scale), Q.M.translate(-cx, -cy));
+    return Q.geo.transformBulgeWire(wire, matrix);
+  }
+
+  // Sizing and printing must use the same cutting line. Keep the polygon as a
+  // fallback for a curve whose offset cannot be constructed and for overlap checks.
+  function templateLines(outline, seam, sewWire) {
+    const cutting = Q.geo.offsetOutline(outline, seam);
+    const cutBulge = sewWire && cutting ? Q.geo.offsetBulgeWire(sewWire, seam) : null;
+    const box = cutBulge ? Q.geo.bulgeWireBounds(cutBulge.wire) : Q.geo.bounds(cutting ? cutting.points : outline);
+    return { cutting, cutBulge, box };
+  }
+
+  function patchSize(pts, seam, wire) {
+    const { cutting, cutBulge, box } = templateLines(pts, seam, wire);
+    // Where the seam overlaps itself, allow for the furthest a mitred point can reach.
+    const grown = cutting ? 0 : 2 * Q.geo.OFFSET_MITRE_LIMIT * seam;
+    // A true arc can extend just past a ruler mark. Never snap that overhang away.
+    const measure = (side) => cutBulge ? side : snapEighth(side + grown);
+    return { w: measure(box.w), h: measure(box.h) };
   }
 
   // Each vertex as [length of the edge leaving it, turn there in degrees], walked anticlockwise.
@@ -456,8 +475,8 @@
 
   // pts: the clean outline, scaled.
   function templateRecipe(shape, pts, params, scale, seam) {
-    const b = Q.geo.bounds(pts), patch = patchSize(pts, seam);
-    const exactW = snapEighth(Math.max(patch.w, patch.h)), exactH = snapEighth(Math.min(patch.w, patch.h));
+    const b = Q.geo.bounds(pts), patch = patchSize(pts, seam, templateWire({ scale }, shape));
+    const exactW = Math.max(patch.w, patch.h), exactH = Math.min(patch.w, patch.h);
     const walk = outlineWalk(pts), mirrorWalk = outlineWalk(pts.map(([x, y]) => [-x, y]));
     const S = smallestRotation(walk), Sm = smallestRotation(mirrorWalk);
     const chiral = !sameWalkRotated(walk, mirrorWalk);
@@ -618,9 +637,9 @@
     return best;
   }
 
-  function directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam) {
-    const b = Q.geo.bounds(ptsInPrint), patch = patchSize(ptsInPrint, seam);
-    const exactW = snapEighth(patch.w), exactH = snapEighth(patch.h);
+  function directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam, wire) {
+    const b = Q.geo.bounds(ptsInPrint), patch = patchSize(ptsInPrint, seam, wire);
+    const exactW = patch.w, exactH = patch.h;
     return {
       kind: 'template', key: 'tpl|dir|' + printOutlineKey(ptsInPrint), shapeType: shape.type, name: shape.name,
       finished: [snapEighth(b.w), snapEighth(b.h)],
@@ -650,7 +669,8 @@
       if (r) return { ...r, key: 'dir|' + r.key, chiral: true, directional: true };
     }
     const ptsInPrint = outlineInPrint(clean, scale, fx, fy, fillRot);
-    return directionalDrawnRectRecipe(shape, ptsInPrint, seam) || directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam);
+    return directionalDrawnRectRecipe(shape, ptsInPrint, seam) ||
+      directionalTemplateRecipe(shape, ptsInPrint, params, scale, seam, templateWire(piece, shape, fabric));
   }
 
   // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
@@ -1502,6 +1522,7 @@
   Q.cutPlan = {
     settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
     mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
+    templateWire, templateLines,
     sewnSets, sewnCut, sewnPieces,
     angleSlack: ANGLE_SLACK, maxAngleDrift: MAX_ANGLE_DRIFT, withinAngleAndDrift,
     bindingGrains: BINDING_GRAINS, bindingGrainOf,
