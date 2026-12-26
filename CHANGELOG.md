@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Jump to shopping, cutting and assembly on phones. The cutting counter stays visible while scrolling.
+- Follow row diagrams in the guide and on paper. Tumbling Cubes includes a larger block diagram for matching the diagonals.
+
 - Block library with 12 sample blocks, cutting lists, suggested positions, local saved blocks and import from a second quilt.
 - A mixed sampler and a Tumbling Cubes quilt with printable sewing diagrams. The cube illusion uses half-square triangles and plain squares in straight rows.
 - Join equal-size linked blocks in one grid, with optional sashing and cornerstones. Copies of each design keep their links. Older Format 2 readers see the component grids.
@@ -27,6 +30,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Retired the all-square pixel interpretation from the block library and example downloads. Saved quilts remain editable. The traditional diamond sample and the half-square triangle example remain available.
 
 ### Fixed
+
+- Show exact strip repetitions and partial last strips. Reserve shared ends by cutting label and give each subcut once.
+- Limit Clear ticks to the current cutting rows and allow Undo clear while the guide stays open, until the next tick change.
+- Separate top, backing and binding allowances. Show the binding cuts before adding the squaring allowance.
+- Identify the border sides by cutting label and sewing order and give measurements before trimming.
 
 - Compare rounded cuts against the planned span even when adjacent rows match. Use the sewn size for a verified uniform grid, including finishing supplies.
 - Preserve the assembly rows of resized mixed samplers while rejecting actual holes, unreadable patches and overlaps.

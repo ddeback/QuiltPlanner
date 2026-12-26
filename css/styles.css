@@ -874,6 +874,35 @@ body.locked .piece { cursor: pointer; }
 .cg-print-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 14px; margin-left: auto; flex: none; }
 .cg-setting-msg { color: var(--danger); font-size: 12px; white-space: nowrap; }
 .cg-setting-msg:empty { display: none; }
+#cg-jumps, #cg-settings-toggle { display: none; }
+#cg-fields { display: contents; }
+
+/* The jumps sit outside the scrolling sheet so they never cover a measurement. */
+@media screen and (max-width: 760px) {
+  #cg-jumps { display: flex; flex: none; background: var(--panel); border-bottom: 1px solid var(--line-strong); padding-inline: 4px; }
+  #cg-jumps button, #cg-settings-toggle {
+    min-height: 44px; padding: 0 6px; border: 0; background: none;
+    color: var(--accent); font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums;
+  }
+  #cg-jumps button { flex: 1 0 auto; min-width: 44px; }
+  #cg-jumps [data-jump="top"] { flex: none; }
+  #cg-jumps button:is(:hover, :focus-visible), #cg-settings-toggle:is(:hover, :focus-visible) { background: var(--accent-soft); }
+  #cg-jumps button:focus-visible { outline-offset: -3px; }
+  #cg-jumps span { font-size: 13px; color: var(--muted); font-weight: 500; }
+  #cg-settings-toggle { display: flex; align-items: center; gap: 4px; text-align: left; padding: 0; }
+  #cg-settings-toggle small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; margin-top: 2px; }
+  #cg-settings-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+  #cg-settings-toggle[aria-expanded="false"] + #cg-fields { display: none; }
+  #cg-fields { display: flex; flex-wrap: wrap; gap: 10px 14px; width: 100%; }
+  #cutting-settings .field.inline { flex-wrap: wrap; }
+  #cutting-settings select { max-width: 100%; }
+  #cutting-settings .cg-setting-msg { white-space: normal; }
+  #cutting-settings .cg-print-actions { flex-wrap: wrap; gap: 8px; max-width: 100%; }
+  #cutting-settings .cg-print-actions .btn { min-height: 44px; }
+  #cg-methods summary { padding-block: 12px; }
+  .cutting-body { scroll-padding-block: 14px; }
+  .cg-progress { flex-wrap: wrap; }
+}
 .cg-checks { padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); }
 .cg-checks h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--accent); }
 .cg-checks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -972,6 +1001,19 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 .cg-strip .cg-trim { fill: var(--line); stroke: var(--muted); }
 
 
+/* ---------------------------------------------------------------- strip counts and reserved ends */
+.cg-strip-figure { grid-column: 2 / -1; }
+.cg-strip-bands { display: flex; gap: .7em; }
+.cg-strip-figure svg.cg-strip { flex-shrink: 1; min-width: 0; align-self: center; }
+.cg-repeats { display: grid; grid-auto-rows: 1fr; align-items: center; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cg-strip-key { display: flex; flex-wrap: wrap; gap: .2em 1em; margin-top: .35em; font-size: .92em; }
+.cg-strip-key span { display: inline-flex; align-items: center; gap: .35em; }
+.cg-strip-key svg { width: 1.25em; height: 1em; }
+.cg-strip-key :is(rect, path) { stroke: currentColor; fill: none; }
+.cg-strip-key circle, .cg-strip .cg-reserved { fill: currentColor; }
+.cg-strip-key .cg-trim, .cg-strip .cg-trim { stroke-dasharray: 3px 2px; }
+
+
 /* ---------------------------------------------------------------- sew first */
 /* After the fabric sections, framed like To buy: its lines, then one block per set of pairs, each with numbered steps. */
 .cg-sew { margin-top: 14px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); }
@@ -999,7 +1041,22 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 .as-plan h3, .ca-fabric h3 { font-weight: 600; font-size: 1.04em; margin: 1em 0 .3em; break-after: avoid; }
 .as-plan p, .ca-section p { margin: .55em 0; }
 .as-rows { list-style: none; padding: 0; margin: .7em 0; }
-.as-rows li { border-top: 1px solid var(--line); padding: .45em 0; break-inside: avoid; }
+.as-rows li, .as-detail {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .6em 1.1em;
+  break-inside: avoid;
+}
+.as-rows li { border-top: 1px solid var(--line); padding: .65em 0; }
+.as-diagram { display: block; width: 100%; height: auto; overflow: hidden; outline: .65px solid #302d29; }
+.as-diagram path, .as-diagram rect { stroke: #302d29; stroke-width: .65px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.as-diagram rect { fill: none; stroke-width: 1.4px; }
+/* Keep sashing and block rows to the same scale, even for tall blocks. */
+.as-rows .as-diagram { max-width: calc(11rem * var(--row-ratio)); }
+.as-detail { margin: 1em 0; grid-template-columns: min(42%, 12rem) minmax(0, 22em); }
+.as-detail .as-diagram { max-height: 14rem; }
+@media screen and (max-width: 680px) {
+  .as-rows li, .as-detail { grid-template-columns: minmax(0, 1fr); }
+  .as-detail .as-diagram { width: min(100%, 13rem); justify-self: center; }
+}
 .as-check { font-weight: 600; }
 .as-note { color: var(--accent-hover); }
 .ca-table { table-layout: fixed; border-collapse: collapse; width: 100%; font-size: .96em; }
@@ -1014,6 +1071,13 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   .ca-table tr:first-child, .ca-total, .as-plan h2, .cg-allocation h2 { break-after: avoid; }
   .as-plan, .cg-allocation { overflow-wrap: anywhere; }
   .as-plan, .as-plan + .cg-allocation { break-before: page; }
+  .as-plan > h2 { margin: 0 0 .4em; }
+  .as-plan h3 { margin: .55em 0 .18em; }
+  .as-rows { margin: .4em 0; }
+  .as-rows li { grid-template-columns: minmax(0, 1fr) 38%; padding: .9mm 0; }
+  .as-rows .as-diagram { max-width: calc(22mm * var(--row-ratio)); }
+  .as-detail { margin: 2mm 0; grid-template-columns: 44mm minmax(0, 1fr); }
+  .as-detail .as-diagram { max-height: 48mm; }
   .ca-table th, .ca-table td { padding: .22em .5em; }
 }
 
@@ -1071,7 +1135,7 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area.cutting-guide .cg-ref { color: var(--print-ink); }
   #print-area.cutting-guide .cg-dir { font-size: 8.5pt; border: 0.25mm solid var(--print-rule); background: none; color: var(--print-muted); padding: 0.3mm 2mm; }
   #print-area.cutting-guide .cg-keep { break-inside: avoid; }
-  #print-area.cutting-guide .cg-rows li { grid-template-columns: 4mm minmax(0, 1fr) minmax(0, 1fr); gap: 1mm 4mm; padding: 1.8mm 0; border-top-color: #cfc8bd; break-inside: avoid; }
+  #print-area.cutting-guide .cg-rows li { grid-template-columns: 4mm minmax(0, 1fr) minmax(0, 1fr); gap: 1mm 4mm; padding: 1.35mm 0; border-top-color: #cfc8bd; break-inside: avoid; }
   #print-area.cutting-guide .cg-rows li.cg-takes { break-before: avoid; }
   #print-area.cutting-guide .cg-detail { grid-column: auto; color: var(--print-muted); }
   #print-area.cutting-guide .cg-outline { width: 6mm; height: 6mm; margin-right: 1.5mm; }
@@ -1084,6 +1148,7 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area.cutting-guide .cg-tick { width: 4mm; height: 4mm; margin-top: 0.4mm; font: 700 3.4mm/4mm var(--font); text-align: center; color: var(--print-ink); }
   #print-area.cutting-guide .cg-box { width: 18mm; height: 6mm; }
   #print-area.cutting-guide .cg-checks { padding: 2mm 3mm; border: 0.3mm solid var(--print-rule); border-radius: 1mm; background: none; break-inside: avoid; }
+  #print-area.cutting-guide .cg-advisories { break-before: avoid; margin-top: 3mm; }
   #print-area.cutting-guide .cg-checks h2 { font-size: 10pt; color: var(--print-ink); margin: 0 0 1.5mm; }
   #print-area.cutting-guide .cg-check { gap: 2mm; }
   #print-area.cutting-guide .cg-check .cg-sign,
@@ -1093,14 +1158,14 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area.cutting-guide .cg-buy p { color: var(--print-muted); margin: 0 0 1mm; }
   #print-area.cutting-guide .cg-buy ul { margin: 0; padding-left: 4mm; }
   #print-area.cutting-guide .cg-progress p { color: var(--print-muted); }
-  #print-area.cutting-guide svg.cg-strip { width: min(calc(100% * var(--share)), calc(var(--inches) * 4mm)); }
+  #print-area.cutting-guide svg.cg-strip { width: min(calc(100% * var(--share)), calc(var(--inches) * 3mm)); }
   #print-area.cutting-guide .cg-strip :is(rect, path) { stroke: var(--print-ink); stroke-width: 0.25mm; }
   #print-area.cutting-guide .cg-strip :is(.cg-diag, .cg-left, .cg-trim) { stroke: var(--print-muted); }
   #print-area.cutting-guide .cg-sew { margin-top: 4mm; padding: 2mm 3mm; border: 0.3mm solid var(--print-rule); border-radius: 1mm; background: none; }
   #print-area.cutting-guide .cg-sew h2 { font-size: 10pt; color: var(--print-ink); margin: 0 0 1.5mm; }
   #print-area.cutting-guide .cg-sew > p,
   #print-area.cutting-guide .cg-sew-group p { color: var(--print-muted); margin: 0 0 1mm; }
-  #print-area.cutting-guide .cg-sew-group { margin-top: 2.5mm; break-inside: avoid; }
+  #print-area.cutting-guide .cg-sew-group { margin-top: 1.7mm; break-inside: avoid; }
   #print-area.cutting-guide .cg-sew-group h3 { font-size: 10pt; margin: 0 0 1mm; }
   #print-area.cutting-guide .cg-sew-group ol { font-size: 10pt; margin: 0 0 1mm; padding-left: 5mm; }
 

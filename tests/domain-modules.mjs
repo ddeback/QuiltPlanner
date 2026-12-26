@@ -32,8 +32,8 @@ export const DOMAIN_MODULES = [
 export const CUTTING_PAGE_MODULES = [
   'cutting-svg',
   'cutting-templates',
-  'assembly-plan',
   'cut-allocation',
+  'assembly-plan',
   'cutting-views',
   'cutting-page',
   'cutting-charts',

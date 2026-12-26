@@ -20,7 +20,7 @@ const samples = files('samples'), examples = files('examples');
 assert.equal(samples.length, Q.sampleQuiltFiles.list.length);
 for (const name of ['Mixed-sampler', 'Mixed-sampler-44', 'Mixed-sampler-48', 'Tumbling-HST'])
   assert(examples.includes('examples/' + name + '.quilt'), 'Missing example ' + name);
-const totals = { designs: 0, scales: 0, matchedEdges: 0, guides: 0, checkedPatches: 0, cutRows: 0, sharedRows: 0, joinedRows: 0,
+const totals = { designs: 0, scales: 0, matchedEdges: 0, guides: 0, checkedPatches: 0, cutRows: 0, sharedRows: 0, joinedRows: 0, stripBands: 0, reusedCuts: 0,
   straight: 0, looseTriangles: 0, sewnTriangles: 0, sewnGroups: 0, angledStrips: 0, templates: 0,
   fabricPurchases: 0, linkedPlans: 0, assemblyRows: 0, sashSlots: 0, borderLayers: 0,
   finishing: 0, biasBinding: 0 };
@@ -181,7 +181,8 @@ function checkPatch(row, item, seam, mode) {
   }
   totals.checkedPatches++;
 }
-function stripPlan(row, i, rows, settings) {
+function stripPlan(row, i, fabric, settings) {
+  const { rows, letter } = fabric;
   const r = row.recipe, w = settings.width, h = row.stripHeight;
   assert(!row.tooBig && !row.binding && row.unit === 'yd');
   const pcs = r.kind === 'square-cut' ? (r.diagonal === 'twice' ? 4 : 2) : 1;
@@ -205,9 +206,27 @@ function stripPlan(row, i, rows, settings) {
     const own = row.cuts - (row.takes?.cuts || 0);
     assert.equal(row.perStrip, perStrip, 'strip capacity');
     assert.equal(row.strips, Math.ceil(own / perStrip), 'strips after reuse');
+    // Each printed band represents a run of physical strips. Expand its
+    // multiplier and compare with the independent capacity calculation.
+    const bands = row.strips ? Q.cuttingSvg.bandsOf(row) : [];
+    let strip = 0;
+    for (const band of bands) {
+      assert.equal(band.first, strip + 1, 'strip numbering');
+      assert(Number.isInteger(band.repeat) && band.repeat > 0);
+      for (let n = 0; n < band.repeat; n++, strip++)
+        assert.equal(band.own, Math.min(perStrip, own - strip * perStrip), 'pieces in strip diagram');
+    }
+    assert.equal(strip, row.strips, 'strip multipliers');
+    totals.stripBands += bands.length;
     const ends = Array.from({length: row.strips}, (_, j) => lead + Math.min(perStrip, own - j * perStrip) * pitch);
     for (const g of [row.gives, ...(row.moreGives || [])].filter(Boolean)) {
       const taker = rows[g.to];
+      assert.equal(g.ref, letter + (g.to + 1), 'reserve for the correct recipient');
+      assert.equal(taker.takes.ref, letter + (i + 1), 'cut from the correct source');
+      const shown = sum(bands, band => band.repeat * sum(band.segments, seg => seg.g.to === g.to ? seg.given : 0));
+      assert.equal(shown, g.cuts, 'marked strip ends');
+      assert.equal(sum(taker.takes.parts, part => part.repeat * part.given), g.cuts, 'subcut instructions');
+      totals.reusedCuts += shown;
       assert.deepEqual([taker.takes.from, taker.takes.cuts], [i, g.cuts]);
       assert.deepEqual(sorted([g.cutW, g.cutH]), sorted([taker.recipe.cutW, taker.recipe.cutH]));
       const perColumn = fit(h, g.cutH);
@@ -288,7 +307,7 @@ function checkGuide(plan, pieces, seam, mode) {
     assert.equal(assigned.count,sum(assigned.allocations,a=>a.count));
     for (const [j,row] of f.rows.entries()) {
       const r = row.recipe;
-      stripPlan(row,j,f.rows,plan.settings);
+      stripPlan(row,j,f,plan.settings);
       assert.equal(row.width,40);
       if (row.join) {
         assert.equal(row.join.pieces, Math.ceil((r.cutW-2*seam)/(40-2*seam)));

@@ -159,12 +159,17 @@ files you save.
   allowance and the strips to cut, and a table shows how much of each fabric to get. Hexagons, curves and other odd shapes read *cut with a
   template*, with a picture of the outline. Backing, binding and batting are sized too. The page has
   a picture of the quilt, and **Print** puts it all on paper.
+  - On phones, **Shop** jumps to the shopping list and **Cut** shows the cutting rows with your
+    running count. **Assemble** opens the linked layout. The up arrow returns to **Settings** and
+    checks. A loose layout with sewing instructions offers **Sew first** in place of **Assemble**.
   - **[Fabric requirements](CUTTING_METHODS.md#reading-the-fabric-requirements)** matches each swatch
     and fabric letter to its uses and total amount. Enter stock under **Have** and shop from **To buy**.
     A binding assigned to a fabric is already in its quantity. The backing line gives alternative
     fabric widths when wide backing saves yardage.
   - **Assembly plan** shows the placement and orientation of complete linked blocks in a
-    rectangular centre, plus the unfinished sizes to check as you join rows, sashing and borders.
+    rectangular centre. Match the fabric positions in each row diagram and check the unfinished
+    sizes as you join rows, sashing and borders. Use the cutting labels to identify each border
+    pair and measure through the sewn centre before trimming.
     For incomplete layouts, loose pieces or on-point blocks, check the layout against the quilt picture.
   - **Cuts by block and fabric** traces each cutting row to the blocks, sashing, cornerstones,
     borders and loose patches that use it. Use the combined fabric totals so a shared square or
@@ -174,9 +179,9 @@ files you save.
     cutting (print with Scale and Margins at Default). A reversed piece is cut with the template
     turned over.
   - **Strips drawn and shared**: each row shows its strip drawn to scale, with its cuts, any trim
-    and what is left over. When a smaller cut fits in what is left of a larger row's strips and
-    that saves a strip, the guide has you cut it there: the row says where its cuts come from, and the
-    row above says what to cut for it.
+    and what is left over. Follow the multiplier beside each diagram, including a partial last strip.
+    Save the dotted sections for the named rows. Those rows tell you which strip ends to use
+    and how to trim and cut them.
   - **Sew first**: set *Triangles* to *Sew first* and the guide cuts squares to sew into triangle
     squares (two, four, eight or one at a time), hourglass squares, flying geese (four at a time, or stitch and
     flip) and corners, instead of cutting each triangle; a *Sew first* section says how, step by
@@ -198,7 +203,9 @@ files you save.
     are kept to the ⅛ yd below what you type. The amounts are saved with the quilt.
   - **Ticks**: tick each row as you cut it; *4 of 9 rows cut* shows how far you are. Ticks are
     saved with the quilt and printed, a row whose count has changed since you ticked it says so, and
-    *Clear ticks* asks first. Laying a sample quilt clears them.
+    *Clear ticks* confirms the number of saved marks on the current rows. Other rows keep their ticks.
+    *Undo clear* restores the marks until you change another tick or close the guide.
+    Laying a sample quilt clears all marks.
   - **Binding fabric**: choose one of your fabrics in the guide's settings, and the binding strips
     become a row in its section, counted in its amount (not for charm or layer cake squares, which
     are too short).
@@ -216,8 +223,10 @@ files you save.
     to a jelly roll. Packs differ by maker, so count yours. One fabric can stand for a whole assorted
     pack. If you buy a pack of each colour, mark each colour's fabric: the guide then gives both
     figures, mixed and separate, when they differ.
-  - **How much to get**: each fabric bought by the yard adds your extra for waste, or 2″ when that is more,
-    and rounds up to the next ⅛ yd. The backing line offers one length fewer when that still leaves
+  - **How much to get**: each top fabric bought by the yard adds your extra for waste, or 2″ when that is more,
+    and rounds up to the next ⅛ yd. Separate binding adds 2″ for squaring and rounds up in ⅛ yd steps.
+    Backing includes the extra on each side and rounds up in ¼ yd steps.
+    The backing line offers one length fewer when that still leaves
     3″ of extra on the two sides it shortens. The batting line names a packaged size that covers
     the quilt; sizes differ by maker, so check yours.
   - **Triangles to trim**: a triangle whose finished size is off the ⅛″ (the setting triangles of

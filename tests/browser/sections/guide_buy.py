@@ -3,7 +3,7 @@ HAVE boxes with BUY and To buy, and a page that survives its own redraw.
 
 Lays Churn Dash (Cream is A, Navy B) on the default library and works the guide's Binding fabric list, then its HAVE boxes."""
 
-from guide import BINDING_LIST, GUIDE_CLOSED, GUIDE_OPEN, GUIDE_SETTLED, close_guide
+from guide import BINDING_LIST, GUIDE_CLOSED, GUIDE_OPEN, GUIDE_SETTLED, ROW_WORDS, close_guide
 from sections.editing import press
 from sections.sample import CHURN_DASH, lay
 
@@ -25,7 +25,7 @@ GUIDE = """async () => { await new Promise((resolve) => requestAnimationFrame(()
   const list = document.querySelector('#cg-binding-fabric');
   return {
     fabrics: fabricLines.map((r) => ({ name: text(r.cells[0]), needed: text(r.cells[2]) })),
-    bindingRows: [...page.querySelectorAll('.cg-rows li')].map(text).filter((t) => t.startsWith('Binding:')),
+    bindingRows: [...page.querySelectorAll('.cg-rows .cg-main')].map(""" + ROW_WORDS + """).filter((t) => t.startsWith('Binding:')),
     line: line ? { note: text(line.querySelector('.cg-note')), cells: [...line.cells].slice(1).map(text), boxes: line.querySelectorAll('.cg-box').length } : null,
     list: list ? { value: list.value, shown: !list.closest('.cg-setting').hidden,
       options: [...list.options].map((o) => ({ value: o.value, label: o.textContent, disabled: o.disabled })) } : null }; }"""
@@ -107,7 +107,7 @@ def counted_in(letter_and_name):
 
 def todays_line(line):
     """The Binding line as it is with no fabric chosen: its strips, its two amounts and its two boxes."""
-    return (line is not None and line["note"].endswith(" 2½″; " + NOT_ON_THE_BIAS) and " strip" in line["note"]
+    return (line is not None and line["note"].endswith(" 2½″; " + NOT_ON_THE_BIAS + ". Add 2″ for squaring, then round up in ⅛ yd steps.") and " strip" in line["note"]
             and all(line["cells"][:2]) and line["boxes"] == 2)
 
 

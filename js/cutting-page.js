@@ -12,7 +12,6 @@
     UNIT_WORDS,
     fileUnit,
     unitFraction,
-    cutSizeText,
     templateSize,
     plural,
     yards,
@@ -164,16 +163,9 @@
     });
   }
 
-  // Short cut label for naming a non-adjacent giving row when one strip feeds several rows below.
-  function giverRowLabel(row) {
-    const r = row.recipe, name = Q.yardage.cutName(r);
-    return cutSizeText(name, r.cutW, r.cutH, row.directional) + ' ' + name;
-  }
-
-  // One fabric's rows with each row that takes placed straight after the row it takes from, in the order the giver cuts
-  // them, so a single taker sits immediately below its giver ("the row above" / "the row below", Call C-4) and any
-  // second or third taker follows right after it; every other row keeps its place.
-  function takersAfterGivers(rows) {
+  // Put each strip's recipients after its source, in cutting order. Resolve every reference
+  // against this final order, including rows that both use a saved end and provide another.
+  function takersAfterGivers(rows, fabric) {
     const givesOf = Q.yardage.givesOfRow;
     const takers = new Set(rows.flatMap((r) => givesOf(r).map((g) => g.to)));
     const order = [];
@@ -185,18 +177,26 @@
       if (!takers.has(i)) place(i);
     });
     const placeOf = new Map(order.map((was, now) => [was, now]));
-    return order.map((i, now) => withSharingPlaces(rows[i], rows, placeOf, now));
-  }
-
-  function withSharingPlaces(row, rows, placeOf, now) {
-    const moved = { ...row };
-    if (row.gives) moved.gives = { ...row.gives, to: placeOf.get(row.gives.to) };
-    if (row.moreGives) moved.moreGives = row.moreGives.map((g) => ({ ...g, to: placeOf.get(g.to) }));
-    if (row.takes) {
-      const fromNow = placeOf.get(row.takes.from);
-      const aboveName = now - fromNow > 1 ? giverRowLabel(rows[row.takes.from]) : undefined;
-      moved.takes = { ...row.takes, from: fromNow, ...(aboveName ? { aboveName } : {}) };
-    }
+    const moved = order.map((i) => ({ ...rows[i] }));
+    const ref = (i) => Q.cutAllocation.reference(fabric, i);
+    const target = (g) => ({ ...g, to: placeOf.get(g.to), ref: ref(placeOf.get(g.to)) });
+    moved.forEach((row, from) => {
+      if (!row.gives) return;
+      row.gives = target(row.gives);
+      if (row.moreGives) row.moreGives = row.moreGives.map(target);
+      // Keep the trim and subcut instructions on the receiving row. Only store
+      // measurements and references, never a link back to the whole source row.
+      for (const g of givesOf(row)) {
+        const taker = moved[g.to];
+        taker.takes = { ...taker.takes, from, ref: ref(from), strips: row.strips, trimTo: g.trimTo, endH: g.endH, parts: [] };
+      }
+      for (const { first, repeat, segments } of Q.cuttingSvg.bandsOf(row)) {
+        segments.forEach(({ g, given, from: x }, i) => {
+          const after = i ? segments[i - 1].g.ref : '';
+          moved[g.to].takes.parts.push({ first, repeat, given, endW: row.width - x, after });
+        });
+      }
+    });
     return moved;
   }
 
@@ -257,7 +257,7 @@
       return { ...row, key, tick: tickOf(state.quilt, key, tickCount(row)) };
     };
     const amounts = purchases(planned, settings, state.quilt), names = fabricNames(amounts, quiltFabrics);
-    const rowsOf = amounts.map((g) => takersAfterGivers(g.rows.map((row) => withTick({ ...placed(withPartnerNames(row, names)), sharesPrecuts: g.sharesPrecuts }))));
+    const rowsOf = amounts.map((g) => takersAfterGivers(g.rows.map((row) => withTick({ ...placed(withPartnerNames(row, names)), sharesPrecuts: g.sharesPrecuts })), names.get(g.fabricId)));
     // The template rows as the page lists them, the rows templates() reads, so the template check, Print templates and
     // the printed pages agree on which piece draws a template, whether it prints, and in what order. templateWhys is
     // what a redraw reads to show Print templates: templates() works out every drawing and grain arrow, which only the
@@ -290,7 +290,7 @@
     const bound = fabrics.find((f) => f.rows.some(isBindingRow));
     return {
       settings, fabrics, bindingFabricId: bound ? bound.fabricId : null, packs: packTotals(fabrics),
-      finishing: Q.yardage.finishing(state, settings, measured), finishingNote, checks, advisories, ticks: tickTotals(fabrics),
+      finishing: Q.yardage.finishing(state, settings, measured), finishingNote, checks, advisories, ticks: tickTotals(fabrics, state.quilt.cutDone),
       sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
     };
   }
@@ -402,19 +402,25 @@
     return { count, saved, ticked: saved === count };
   }
 
-  // The rows on the page, those ticked, and those a saved tick matches, ticked or with their count changed.
-  function tickTotals(fabrics) {
+  // A saved tick matches a row even if its count has changed. The total also includes rows outside this guide.
+  function tickTotals(fabrics, cutDone) {
     const rows = fabrics.flatMap((f) => f.rows);
-    return { rows: rows.length, ticked: rows.filter((r) => r.tick.ticked).length, matched: rows.filter((r) => r.tick.saved !== null).length };
+    return {
+      rows: rows.length, ticked: rows.filter((r) => r.tick.ticked).length,
+      matched: rows.filter((r) => r.tick.saved !== null).length, total: Object.keys(cutDone || {}).length,
+    };
   }
 
   // The quilt's ticks once one row is ticked at count, or unticked (count null). A key no row has now is kept, so a
   // setting put back finds its ticks again; past MAX_TICKS those keys are dropped first, in saved order, and when the
-  // guide's own rows fill every place the tick is refused. guide: build(state). change: { key, count }.
+  // guide's own rows fill every place the tick is refused. guide: build(state). change: { key, count } or
+  // { clearVisible: true } to remove just the saved ticks matching this guide, including those with changed counts.
   // The map is worked on as entries and made by Object.fromEntries, so no key reaches a prototype.
-  function cutDoneAfter(state, guide, { key, count }) {
-    const written = withEntry(Object.entries(state.quilt.cutDone || {}), key, count);
+  function cutDoneAfter(state, guide, { key, count, clearVisible }) {
+    const entries = Object.entries(state.quilt.cutDone || {});
     const onPage = new Set(guide.fabrics.flatMap((f) => f.rows.map((r) => r.key)));
+    if (clearVisible) return { ok: true, cutDone: Object.fromEntries(entries.filter(([k]) => !onPage.has(k))) };
+    const written = withEntry(entries, key, count);
     const gone = written.map(([k]) => k).filter((k) => k !== key && !onPage.has(k));
     const over = written.length - MAX_TICKS;
     if (over > gone.length) return { ok: false, message: TICKS_FULL };
@@ -422,8 +428,13 @@
     return { ok: true, cutDone: Object.fromEntries(written.filter(([k]) => !dropped.has(k))) };
   }
 
-  // What Clear ticks asks, counting the rows a saved tick matches.
-  const clearTicksQuestion = (guide) => 'Clear the ' + (guide.ticks.matched === 1 ? 'tick on 1 row' : 'ticks on ' + guide.ticks.matched + ' rows') + '? This cannot be undone.';
+  function clearTicksQuestion(guide) {
+    const { matched, ticked, total } = guide.ticks;
+    const count = matched === total ? plural(matched, 'saved tick') : matched + ' of ' + total + ' saved ticks';
+    const changed = matched > ticked ? ' This includes ' + plural(matched - ticked, 'row') + ' with a changed count.' : '';
+    const kept = matched < total ? ' Rows outside this guide keep their ticks.' : '';
+    return 'Clear ' + count + ' in this guide?' + changed + kept;
+  }
 
   // ---------------------------------------------------------------- on hand and to buy
   const EIGHTH_YARD = 1 / 8;

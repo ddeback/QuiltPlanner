@@ -155,7 +155,7 @@ Stored on the same `quilt` object (kept outside undo history, like `locked`).
 | `bindingStripWidth` | `number` | `2.5` | `2.25`, `2.5` | Cut width of binding strips, in inches. |
 | `copies` | `integer` | `1` | `1`–`200` | Multiplies all piece counts (for single-block designs). Finishing is omitted when `copies > 1`. |
 
-The guide also keeps what the quilter chooses in it, on the same `quilt` object and outside undo history. Each of these fields is optional, and is written only while it holds something: a quilt with nothing chosen has none of them, as files from Quilt Designer 0.4.2 and earlier have none. New quilt removes all four. Laying a sample quilt removes the ticks (`cutDone`) and the binding choice (`bindingFabricId`), and keeps what is on hand (`onHand`) and the sewing choice (`sewing`); Clear ticks in the guide removes the ticks alone.
+The guide also keeps what the quilter chooses in it, on the same `quilt` object and outside undo history. Each of these fields is optional, and is written only while it holds something: a quilt with nothing chosen has none of them, as files from Quilt Designer 0.4.2 and earlier have none. New quilt removes all four. Laying a sample quilt removes the ticks (`cutDone`) and the binding choice (`bindingFabricId`), and keeps what is on hand (`onHand`) and the sewing choice (`sewing`). Clear ticks removes only keys that match rows in the current guide, including changed counts. Methods that share the same cut key share one mark. Undo clear keeps the previous marks in memory until the next tick edit or the guide closes.
 
 | Field | Type | Purpose |
 |---|---|---|

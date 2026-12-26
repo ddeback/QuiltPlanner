@@ -37,7 +37,7 @@ SHIPPED = ["index.html", "manifest.webmanifest", "sw.js", "css", "js", "icons"]
 SUITES = {
     "design": ("block_library", "blocks", "change_layout", "grids", "mixed_grid", "sample"),
     "editor": ("builder", "canvas", "editing", "fabric", "panel", "shapes"),
-    "cutting": ("guide_buy", "guide_output", "guide_sew"),
+    "cutting": ("guide_buy", "guide_output", "guide_packet", "guide_sew"),
     "interface": ("controls", "notice", "value_view"),
     "storage": ("files_and_storage", "offline"),
 }

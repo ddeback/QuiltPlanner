@@ -14,7 +14,6 @@
     EPS,
     F,
     leansLeft,
-    cutSizeText,
     templateSize,
     plural,
     andList,
@@ -26,7 +25,7 @@
     isSewnRow,
     outlineFinder,
     widestBand,
-    stripSvg,
+    stripPicture,
   } = Q.cuttingSvg;
   const isCuttingFirst = (choice) => Q.cutPlan.isCuttingFirst(choice);
 
@@ -153,6 +152,11 @@
 
   function partnersText(s, partner) {
     if (s.partners.length === 1) return ' ' + partner(s.partners[0]) + (s.spare ? ', ' + s.spare + ' spare' : '');
+    if (s.set === 'triangleSquares') {
+      const pairs = s.partners.map((p) => plural(p.squares, 'square') + ' ' + partner(p) + ' for ' + p.made +
+        (p.spare ? ' (' + p.spare + ' spare)' : ''));
+      return '. Pair ' + andList(pairs);
+    }
     return ': ' + s.partners.map((p) => p.made + ' ' + partner(p) + (p.spare ? ' (' + p.spare + ' spare)' : '')).join(', ');
   }
 
@@ -195,11 +199,15 @@
   const oneStripText = (row) => '1 strip ' + F(row.stripHeight) + ' × ' + F(Q.cutPlan.roundUp(row.usedWidth, Q.cutPlan.eighthInch));
   const stripsText = (row, length) => plural(row.strips, 'strip') + ' ' + F(row.stripHeight) + ' × ' + length;
 
-  // A giving row's one strip holds its own cuts and another row's, so it gives no count per strip.
+  // Count only the pieces still needed from new strips. In particular, a square
+  // that supplies two or four triangles is still one cut at this stage.
   function perStripText(row) {
-    if (!row.perStrip || (row.gives && row.strips === 1)) return '';
-    const isSquares = (row.recipe && row.recipe.kind === 'square-cut') || row.bindingGrain === 'bias';
-    return ', ' + (isSquares ? plural(row.perStrip, 'square') : row.perStrip) + ' per strip';
+    if (!row.perStrip || row.strips < 2) return '';
+    const own = Q.yardage.ownCuts(row), last = Q.yardage.cutsInLastStrip(row);
+    const partial = last < row.perStrip, full = partial ? row.strips - 1 : row.strips;
+    const name = row.bindingGrain === 'bias' ? 'square' : row.recipe.kind === 'template' ? 'piece' : Q.yardage.cutName(row.recipe);
+    const tail = partial ? ' + last strip × ' + last : '';
+    return '. ' + plural(full, 'strip') + ' × ' + row.perStrip + tail + ' = ' + plural(own, name);
   }
 
   // The cut is the whole precut: one to a strip, the strip as tall as the precut and the cut as wide as it. Only a
@@ -229,7 +237,11 @@
   function precutSourceText(row, precut, words) {
     if (row.sharesPrecuts) return '';
     if (isOneStrip(row)) return ' (from ' + words.withArticle + ')';
-    return ' (' + plural(Q.cutPlan.fitsAcross(precut.length, row.stripHeight), 'strip') + ' from each ' + words.one + ')';
+    const perSquare = Q.cutPlan.fitsAcross(precut.length, row.stripHeight);
+    const full = Math.floor(row.strips / perSquare), last = row.strips % perSquare;
+    if (!full) return ' (from ' + words.withArticle + ')';
+    if (!last) return ' (' + plural(perSquare, 'strip') + ' from each ' + words.one + ')';
+    return ' (' + plural(full, words.one, words.many) + ' × ' + perSquare + ' strips + ' + plural(last, 'strip') + ' from the last square)';
   }
 
   // A fat quarter's strips run along its long side.
@@ -287,68 +299,45 @@
   }
 
   // ---------------------------------------------------------------- shared strips
-  // Shared cuts are counted in squares or rectangles, never triangles (Q.yardage.cutName): a giving row by gives.name, a
-  // taking row by its own recipe.
+  const stripRange = (first, n) => n === 1 ? 'strip ' + first : 'strips ' + first + '–' + (first + n - 1);
 
-  // Every cut of a taking row that has no strip of its own: 1 square, both squares, all 10 squares.
-  function everyCutText(n, name) {
-    if (n === 1) return plural(n, name);
-    return (n === 2 ? 'both ' : 'all ' + n + ' ') + name + 's';
-  }
-
-  // What a taking row cuts from what is left of its giving row's strips, then its own strips for the cuts it still needs.
+  // Only the receiving row tells the quilter to trim or cut a reserved end.
+  // Its dimensions are the remainder at that step, after any earlier recipient.
   function takenText(row) {
     const t = row.takes, name = Q.yardage.cutName(row.recipe);
-    const where = t.aboveName ? ' in the ' + t.aboveName + ' row above' : ' in the row above';
-    const from = ' from what is left of ' + plural(t.ends, 'strip') + where;
-    if (row.strips === 0) return 'cut ' + everyCutText(t.cuts, name) + from;
-    return 'cut ' + plural(t.cuts, name) + from + '; for the other ' + (row.cuts - t.cuts) + ': ' + stripText(row);
-  }
-
-  // A square names its cut size once; a rectangle its cut as cutText does, the longer side first (unless directional,
-  // which keeps cutW × cutH in print-space order).
-  const givenCutText = (g) => cutSizeText(g.name, g.cutW, g.cutH, g.directional);
-
-  // The cuts given from what is left of `strips` strips, trimmed first to the cuts' height when one row of them fits across.
-  function givenCutsText(g, n, strips) {
-    const cut = 'cut ' + plural(n, g.name) + ' ' + givenCutText(g);
-    if (g.trimTo === null) return cut;
-    return 'trim ' + (strips > 1 ? 'each ' : 'its ') + F(g.endH) + ' side to ' + F(g.trimTo) + ', then ' + cut;
-  }
-
-  function oneGiveText(g, isOnlyStrip, targetText, fullStripMode) {
-    const parts = [];
-    const leftOf = (strips, size) => 'what is left of ' + (isOnlyStrip ? 'the strip' : strips) + ' (' + size + '): ';
-    if (g.lastEnd) parts.push(leftOf('the last strip', sizes([g.lastEndW, g.endH])) + givenCutsText(g, g.lastEnd, 1));
-    if (g.fullEnds) {
-      const each = g.fullEnds > 1 ? ' each' : '';
-      const stripsLabel = fullStripMode === 'other'
-        ? (g.fullEnds === 1 ? 'another strip' : g.fullEnds + ' other strips')
-        : fullStripMode === 'same'
-          ? (g.fullEnds === 1 ? 'that strip' : 'those ' + g.fullEnds + ' strips')
-          : plural(g.fullEnds, 'strip');
-      parts.push(leftOf(stripsLabel, sizes([g.endW, g.endH]) + each) + givenCutsText(g, g.cuts - g.lastEnd, g.fullEnds));
+    const size = row.directional && name === 'rectangle' ? ' ' + rectCutText(row.recipe) : '';
+    const count = plural(t.cuts, name) + size;
+    const side = t.trimTo === null ? '' : F(t.endH) + ' side to ' + F(t.trimTo);
+    let text;
+    if (t.ends === 1) {
+      const { first, after, endW } = t.parts[0];
+      const source = t.ref + (t.strips === 1 ? '' : ' strip ' + first);
+      const use = after ? 'After ' + after + ', use ' : 'Use ';
+      const cut = t.trimTo === null ? 'Cut ' : 'Trim the ' + side + ', then cut ';
+      text = use + 'the ' + source + ' end (' + sizes([endW, t.endH]) + '). ' + cut + count;
+    } else {
+      const trim = t.trimTo === null ? '' : 'Trim each ' + side + '. ';
+      const parts = t.parts.map(({ first, repeat, given, endW, after }) => {
+        const from = repeat > 1 ? ' from each of ' : ' from ';
+        return given + from + stripRange(first, repeat) + ' (' + F(endW) + ' wide' + (after ? ', after ' + after : '') + ')';
+      });
+      text = 'Use the ' + t.ref + ' strip ends. ' + trim + 'Cut ' + count + ' in all, ' + andList(parts);
     }
-    return parts.join('; and ') + targetText;
+    if (row.strips) text += '. For the other ' + Q.yardage.ownCuts(row) + ', use ' + stripText(row);
+    return text;
   }
 
-  // What is left of a giving row's strips and the cuts it gives the row (or rows) below: from the last strip first,
-  // then from full strips. A row with one strip calls it "the strip", full or not.
   function givingText(row) {
-    const isOnlyStrip = row.strips === 1;
-    if (!row.moreGives || !row.moreGives.length) return oneGiveText(row.gives, isOnlyStrip, ' for the row below', 'first');
     const all = Q.yardage.givesOfRow(row);
-    let prevFullEnd = -1;
-    return all.map((g, i) => {
-      const start = g.fullStart || 0;
-      const onOtherFull = i > 0 && g.fullEnds > 0 && start > 0 && start > prevFullEnd;
-      const onSameFull = i > 0 && g.fullEnds > 0 && prevFullEnd >= 0 && start <= prevFullEnd;
-      if (g.fullEnds > 0) prevFullEnd = Math.max(prevFullEnd, start + g.fullEnds - 1);
-      const prefix = i > 0 && !(onOtherFull && g.lastEnd === 0) ? 'then ' : '';
-      const target = i === 0 ? ' for the row below' : ' for the ' + givenCutText(g) + ' ' + g.name + ' row below';
-      const fullStripMode = onOtherFull ? 'other' : onSameFull ? 'same' : 'first';
-      return prefix + oneGiveText(g, isOnlyStrip, target, fullStripMode);
-    }).join('; ');
+    if (row.strips === 1) return 'Reserve this end for ' + andList(all.map((g) => g.ref));
+    const reservations = Q.cuttingSvg.bandsOf(row).filter((band) => band.segments.length);
+    if (reservations.length === 1 && reservations[0].repeat === 1 && reservations[0].first === row.strips)
+      return 'Reserve the last strip end for ' + andList(all.map((g) => g.ref));
+    if (all.length === 1 && all[0].fullEnds + Number(all[0].lastEnd > 0) === row.strips)
+      return 'Reserve ' + (row.strips === 2 ? 'both' : 'all ' + row.strips) + ' ends for ' + all[0].ref;
+    return reservations.map(({ first, repeat, segments }) =>
+      'Reserve the ' + (repeat > 1 ? 'ends' : 'end') + ' of ' + stripRange(first, repeat) + ' for ' +
+      andList(segments.map((s) => s.g.ref))).join('. ');
   }
 
   // The Sew first section's heading, which a sewn row's detail sends the quilter to, and the section's id on screen.
@@ -382,8 +371,9 @@
     if (cutting) parts.push(cutting);
     if (r.kind === 'template') parts.push('each patch fits ' + F(r.cutW) + ' × ' + F(r.cutH) + ' including the ' + F(settings.seam) + ' seam allowance');
     if (r.kind !== 'strip' && row.spare > 0) parts.push(row.spare + ' spare');
-    if (row.gives) parts.push(givingText(row));
-    return parts.join('; ');
+    const directions = parts.join('; ');
+    if (row.gives) return directions + '. ' + givingText(row) + '.';
+    return directions;
   }
 
   function rowText(row, settings, sizing) {
@@ -463,16 +453,13 @@
   // How NEEDED is worked out for each way a fabric on the page is counted; backing and binding are always by the yard.
   function legendText(guide) {
     const s = guide.settings, squaring = F(Q.yardage.squaringInches), units = Q.yardage.units;
-    // At 0% the percentage never beats the squaring allowance, so only the allowance is named.
-    const byTheYard = s.waste === 0
-      ? 'NEEDED adds ' + squaring + ' to what the cuts use.'
-      : 'NEEDED adds ' + s.waste + '% to what the cuts use, or ' + squaring + ' when that is more.';
-    // A quilt that shares no strip keeps the sentence it always had (Call C-5).
-    const ownStrips = hasGivingRow(guide)
-      ? 'Each cut size has its own strips, except where a row says to cut from what is left of the strips in the row above.'
-      : 'Each cut size has its own strips, so a few small cuts can need more fabric than they seem to.';
-    const sentences = [ownStrips,
-      guide.fabrics.every((f) => f.amount.unit === 'yd') ? byTheYard : 'For fabric by the yard, ' + byTheYard];
+    const sentences = [hasGivingRow(guide)
+      ? 'Reserve shared strip ends for the rows named in the cutting guide.'
+      : 'Each cut size has its own strips, so a few small cuts can need more fabric than they seem to.'];
+    if (isCountedIn(guide, 'yd')) {
+      const extra = s.waste === 0 ? squaring : s.waste + '% or ' + squaring + ', whichever is greater,';
+      sentences.push('For top fabrics by the yard, NEEDED adds ' + extra + ' and rounds up in ⅛ yd steps.');
+    }
     if (isCountedIn(guide, 'fatQuarter')) {
       sentences.push('Fat-quarter counts include the ' + s.waste + '% and are rounded up to whole fat quarters; no ' + squaring + ' is added.');
     }
@@ -525,22 +512,21 @@
   // The fabric whose amount holds the binding (build's bindingFabricId), or undefined when the binding has its own line.
   const bindingCountedIn = (guide) => (guide.bindingFabricId === null ? undefined : guide.fabrics.find((f) => f.fabricId === guide.bindingFabricId));
 
-  // The binding counted in a fabric is in that fabric's amount, so its own line says where and has no figure or box.
-  // Otherwise the line has its strips and its amount, as today.
+  // CUTS USE excludes the squaring allowance. Binding assigned to a fabric is
+  // already included in that fabric's cuts and gets its allowance only there.
   function bindingLineHtml(guide) {
-    const b = guide.finishing.binding;
-    const counted = bindingCountedIn(guide);
-    if (b.grain === 'bias') {
-      const countedRow = counted && counted.rows.find(isBindingRow);
-      const squares = countedRow && countedRow.bindingGrain === 'bias' ? countedRow.squares : b.squares;
-      const squareSide = countedRow && countedRow.bindingGrain === 'bias' ? countedRow.squareSide : b.squareSide;
-      const note = plural(squares, 'square') + ' ' + F(squareSide) + ' for ' + F(b.stripWidth) + ' continuous 45° bias tube';
-      if (counted) return supplyRowHtml('', 'Binding (45° bias)', 'counted in ' + fabricWords(counted) + '; ' + note, EMPTY_CELLS_HTML);
-      return supplyRowHtml('', 'Binding (45° bias)', note, usedAndNeededCellsHtml(F(b.inches), yards(b.yards)) + BOX_CELLS_HTML);
-    }
-    if (counted) return supplyRowHtml('', 'Binding', 'counted in ' + fabricWords(counted) + '; ' + BINDING_GRAIN, EMPTY_CELLS_HTML);
-    return supplyRowHtml('', 'Binding', plural(b.strips, 'strip') + ' ' + F(b.stripWidth) + '; ' + BINDING_GRAIN,
-      usedAndNeededCellsHtml(F(b.inches), yards(b.yards)) + BOX_CELLS_HTML);
+    const b = guide.finishing.binding, counted = bindingCountedIn(guide);
+    const bias = b.grain === 'bias', name = bias ? 'Binding (45° bias)' : 'Binding';
+    const row = counted && counted.rows.find(isBindingRow);
+    const stock = row && row.bindingGrain === 'bias' ? row : b;
+    const note = bias
+      ? plural(stock.squares, 'square') + ' ' + F(stock.squareSide) + ' for ' + F(b.stripWidth) + ' continuous 45° bias tube'
+      : BINDING_GRAIN;
+    if (counted) return supplyRowHtml('', name, 'counted in ' + fabricWords(counted) + '; ' + note, EMPTY_CELLS_HTML);
+    const cuts = bias ? b.lengthUsed : b.strips * b.stripWidth;
+    const instructions = bias ? note : plural(b.strips, 'strip') + ' ' + F(b.stripWidth) + '; ' + note;
+    const extra = '. Add ' + F(Q.yardage.squaringInches) + ' for squaring, then round up in ⅛ yd steps.';
+    return supplyRowHtml('', name, instructions + extra, usedAndNeededCellsHtml(F(cuts), yards(b.yards)) + BOX_CELLS_HTML);
   }
 
   // finishing.backing holds one best option per fabric width, so no option prints twice; wide backing
@@ -551,7 +537,7 @@
     const std = f.backing.standard, wide = f.backing.wide;
     const backingNote = plural(std.panels, 'length') + ' of ' + F(std.panelLength) + ', ' + F(s.width) + ' wide' + fewerBackingText(f.backing.fewer) +
       (wide.yards < std.yards ? '; or ' + yards(wide.yards) + ' of ' + WIDE_BACKING_LABEL : '');
-    return supplyRowHtml('cg-finishing', 'Backing (' + F(s.backingExtra) + ' extra each side)', backingNote,
+    return supplyRowHtml('cg-finishing', 'Backing (' + F(s.backingExtra) + ' extra each side)', backingNote + '. Round up in ¼ yd steps.',
       usedAndNeededCellsHtml(F(std.inches), yards(std.yards)) + BOX_CELLS_HTML) +
       bindingLineHtml(guide) +
       supplyRowHtml('', 'Batting', battingNote(f.batting), spanningCellHtml(battingNeeded(f.batting)) + BOX_CELLS_HTML);
@@ -669,29 +655,58 @@
   // A tick saved at another count says what that count was.
   const changedCountText = (tick) => (tick.saved !== null && !tick.ticked ? ' (count changed: was ' + tick.saved + ')' : '');
 
-  // A row that takes names the row above in its words, so on paper its li carries the class that keeps it on that row's page.
+  // The marks are actual SVG strokes and dots on both screen and paper. Keep
+  // their key in the same unbreakable list item as the strip being shared.
+  function stripKeyHtml(row) {
+    const marker = (mark, label) => `<span><svg viewBox="0 0 16 12" aria-hidden="true" focusable="false">${mark}</svg>${label}</span>`;
+    const box = '<rect x="1" y="1" width="14" height="10"/>';
+    const current = marker(box, 'This row');
+    const reserved = marker(box + '<circle cx="8" cy="6" r="2.1"/>', 'Reserved');
+    const trim = Q.yardage.givesOfRow(row).some((g) => g.trimTo !== null)
+      ? marker('<rect class="cg-trim" x="1" y="1" width="14" height="10"/>', 'Trim') : '';
+    const leftover = marker(box + '<path d="M1 6L6 11 M1 1L11 11 M6 1L15 10 M11 1L15 5"/>', 'Unused');
+    return `<span class="cg-strip-key">${current}${reserved}${trim}${leftover}</span>`;
+  }
+
+  function stripFigureHtml(row, widest) {
+    const picture = stripPicture(row, widest);
+    if (!picture) return '';
+    const { svg, repeats } = picture;
+    const labels = repeats.length === 1 && repeats[0] === 1 ? '' :
+      `<span class="cg-repeats" aria-hidden="true">${repeats.map((n) => `<b>× ${n}</b>`).join('')}</span>`;
+    const key = row.gives ? stripKeyHtml(row) : '';
+    return `<span class="cg-strip-figure"><span class="cg-strip-bands">${svg}${labels}</span>${key}</span>`;
+  }
+
+  // Keep a recipient with its source on paper when space allows.
   const takesClass = (row) => (row.takes ? ' class="cg-takes"' : '');
 
   // medium: SCREEN_ROW or PAPER_ROW, how a row's tick and detail are drawn. The row's strip picture comes last, under its
   // text, on screen and on paper alike.
-  function rowItemsHtml(fabric, guide, outlineOf, medium, showRefs) {
+  function rowItemsHtml(fabric, guide, outlineOf, medium, state) {
     const fabricIndex = guide.fabrics.indexOf(fabric), widest = widestBand(guide);
+    const showRefs = hasLayout(state) || fabric.rows.some((row) => row.gives);
     return fabric.rows.map((row, rowIndex) => {
       const t = rowText(row, guide.settings, Q.edgeFit.sizing(guide.checks)), changed = changedCountText(row.tick);
       const detailId = changed ? medium.detailId(fabricIndex, rowIndex) : '';
-      const ref = showRefs ? `<b class="cg-ref">${esc(Q.cutAllocation.reference(fabric, rowIndex))}</b>` : '';
-      return `<li${takesClass(row)}>${medium.boxHtml(row, t.main, detailId)}<span class="cg-main">${ref}${outlineOf(row)}${esc(t.main)}</span><span class="cg-detail"${
-        detailId ? ` id="${detailId}"` : ''}>${medium.detailHtml(row, t.detail + changed)}</span>${stripSvg(row, widest)}</li>`;
+      const label = Q.cutAllocation.borderLabel(row, state);
+      const main = label ? t.main + '. ' + label : t.main;
+      const id = showRefs ? Q.cutAllocation.reference(fabric, rowIndex) : '';
+      const ref = id ? `<b class="cg-ref">${esc(id)}</b>` : '';
+      const name = id ? id + ' ' + fabric.name + '. ' + main : main;
+      return `<li${takesClass(row)}>${medium.boxHtml(row, name, detailId)}<span class="cg-main">${ref}${outlineOf(row)}${esc(main)}</span><span class="cg-detail"${
+        detailId ? ` id="${detailId}"` : ''}>${medium.detailHtml(row, t.detail + changed)}</span>${stripFigureHtml(row, widest)}</li>`;
     });
   }
 
   // How many rows are ticked, above the first fabric section, with Clear ticks on screen while a saved tick matches a
   // row. On paper it shows only once a row is ticked.
-  function progressHtml(guide, print) {
+  function progressHtml(guide, print, canUndoClear) {
     const t = guide.ticks;
     if (print && !t.ticked) return '';
     const clear = !print && t.matched ? '<button type="button" class="link-btn" data-action="clear-ticks">Clear ticks</button>' : '';
-    return `<div class="cg-progress"><p>${t.ticked} of ${plural(t.rows, 'row')} cut</p>${clear}</div>`;
+    const undo = !print && canUndoClear ? '<button type="button" class="link-btn" data-action="undo-clear">Undo clear</button>' : '';
+    return `<div class="cg-progress"><p>${t.ticked} of ${plural(t.rows, 'row')} cut</p>${clear}${undo}</div>`;
   }
 
   // A fabric whose rows share their squares (the sharesPrecuts flag of Q.yardage.fabricAmounts) is cut in the order
@@ -714,7 +729,7 @@
   function sectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
     return `<section class="cg-fabric">
         ${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
-        <ul class="cg-rows">${rowItemsHtml(fabric, guide, outlineOf, SCREEN_ROW, hasLayout(state)).join('')}</ul>
+        <ul class="cg-rows">${rowItemsHtml(fabric, guide, outlineOf, SCREEN_ROW, state).join('')}</ul>
       </section>`;
   }
 
@@ -722,7 +737,7 @@
   // foot: Firefox and Safari ignore break-after on the heading itself. Only paper splits the list: the print area
   // is display: none on screen, so no screen reader reaches it.
   function printSectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
-    const lines = rowItemsHtml(fabric, guide, outlineOf, PAPER_ROW, hasLayout(state)), rest = lines.slice(1).join('');
+    const lines = rowItemsHtml(fabric, guide, outlineOf, PAPER_ROW, state), rest = lines.slice(1).join('');
     return `<section class="cg-fabric">
         <div class="cg-keep">${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
         <ul class="cg-rows">${lines[0]}</ul></div>${rest ? `
@@ -798,7 +813,7 @@
   // A base's shape, by its cut: of a corners block (build's sewing.groups) or of a corners cut (sewnCut's).
   const baseShape = (g) => (g.parts.base.cutW === g.parts.base.cutH ? 'square' : 'rectangle');
 
-  // Each kind and way's block: its heading, its numbered steps and its closing line, from the group (build's
+  // Each kind and way's block: its heading, its starting quantities and its numbered steps, from the group (build's
   // sewing.groups) and the seam allowance.
   const SEW_STEPS = {
     triangleSquares: {
@@ -810,7 +825,7 @@
           'Sew ' + F(seam) + ' from the line on both sides.',
           'Cut on the line and press open: ' + pressedOpenText(g, 2, 'triangle squares', TRIANGLE_SQUARE_PLACING),
         ],
-        closing: (g) => madeText(g, 'pair', 'triangle square'),
+        quantities: (g) => madeText(g, 'pair', 'triangle square'),
       },
       fourAtATime: {
         heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'four at a time'),
@@ -821,7 +836,7 @@
           'All outside edges are on the bias. Press gently without stretching. Check the direction of any print.',
           'Square up each unit to ' + trimmedSize(g.trimTo) + ', ' + TRIANGLE_SQUARE_PLACING + '.',
         ],
-        closing: (g) => madeText(g, 'pair', 'triangle square'),
+        quantities: (g) => madeText(g, 'pair', 'triangle square'),
       },
       eightAtATime: {
         heading: (g) => pairOfSquaresHeading(g, 'triangle square', 'eight at a time'),
@@ -831,7 +846,7 @@
           'Sew ' + F(seam) + ' from both lines on both sides.',
           'Cut the square in half across and down, then on both lines, and press open: ' + pressedOpenText(g, 8, 'triangle squares', TRIANGLE_SQUARE_PLACING),
         ],
-        closing: (g) => madeText(g, 'pair', 'triangle square'),
+        quantities: (g) => madeText(g, 'pair', 'triangle square'),
       },
       // Sewn on the line, as stitch and flip is, but its own words: two squares of one size have no single corner to trim,
       // so step 3 cuts through both on one side of the seam (either works) and presses the top square open over it.
@@ -843,7 +858,7 @@
           'Cut through both squares ' + F(seam) + ' from the seam, on either side, and throw away the two triangles you cut off. Press the top square open over the seam: ' +
             pressedOpenText(g, 1, 'triangle square', TRIANGLE_SQUARE_PLACING),
         ],
-        closing: (g) => madeText(g, 'pair', 'triangle square'),
+        quantities: (g) => madeText(g, 'pair', 'triangle square'),
       },
     },
     hourglasses: {
@@ -858,7 +873,7 @@
             hourglassLastStep(g, seam),
           ];
         },
-        closing: (g) => madeText(g, 'pair', 'hourglass square'),
+        quantities: (g) => madeText(g, 'pair', 'hourglass square'),
       },
     },
     threeFabricHourglasses: {
@@ -876,7 +891,7 @@
             hourglassLastStep(g, seam),
           ];
         },
-        closing: (g) => {
+        quantities: (g) => {
           const [a, b, c] = g.fabrics.map(fabricWords);
           return plural(2 * g.sewings, 'pair') + ', ' + g.sewings + ' of ' + a + ' with ' + b + ' and ' + g.sewings + ' of ' + a + ' with ' + c +
             ', make ' + madeAndSpare(g, 'hourglass square');
@@ -896,7 +911,7 @@
               ' from the line on both sides, cut on the line and press open: ' + pressedOpenText(g, 4, 'flying geese', goosePlacing(g, seam)),
           ];
         },
-        closing: (g) => madeText(g, 'large square', 'flying goose', 'flying geese'),
+        quantities: (g) => madeText(g, 'large square', 'flying goose', 'flying geese'),
       },
       stitchAndFlip: {
         heading: (g) => geeseHeading(g, 'stitch and flip'),
@@ -910,7 +925,7 @@
               F(seam) + ' below the top edge, at the middle: 1 flying goose, ' + sizes([g.parts.goose.cutW, g.parts.goose.cutH]) + ' with its seam allowance.',
           ];
         },
-        closing: (g) => madeText(g, 'rectangle', 'flying goose', 'flying geese'),
+        quantities: (g) => madeText(g, 'rectangle', 'flying goose', 'flying geese'),
       },
     },
     corners: {
@@ -924,7 +939,7 @@
           flipStep(seam),
           ...otherCornersSteps(g.parts.corner.count),
         ],
-        closing: (g) => plural(g.sewings, baseShape(g)) + (g.sewings === 1 ? ' takes ' : ' take ') + plural(g.sewings * g.parts.corner.count, 'corner square') + '.',
+        quantities: (g) => plural(g.sewings, baseShape(g)) + (g.sewings === 1 ? ' takes ' : ' take ') + plural(g.sewings * g.parts.corner.count, 'corner square') + '.',
       },
     },
   };
@@ -993,8 +1008,8 @@
     return `
         <div class="cg-sew-group">
           <h3>${esc(words.heading(g))}</h3>
+          <p>${esc(words.quantities(g))}</p>
           <ol>${words.steps(g, seam).map((step) => `<li>${esc(step)}</li>`).join('')}</ol>
-          <p>${esc(words.closing(g))}</p>
         </div>`;
   }
 
@@ -1066,9 +1081,9 @@
       </figure>`;
   }
 
-  function layoutSections(state, guide, print) {
+  function layoutSections(state, guide, print, picture) {
     if (!guide.fabrics.length || !hasLayout(state)) return '';
-    const assembly = Q.assemblyPlan.html(state, guide);
+    const assembly = Q.assemblyPlan.html(state, guide, picture);
     const cuts = Q.cutAllocation.html(state, guide, (row) => joinText(row, guide.settings));
     if (print) return assembly + (cuts ? '<section class="cg-allocation"><h2>CUTS BY BLOCK AND FABRIC</h2>' + cuts + '</section>' : '');
     const section = (key, title, body) => body ? `<details class="cg-layout" data-section="${key}"><summary>${title}</summary>${body}</details>` : '';
@@ -1081,9 +1096,9 @@
     const { print = false, picture = '', refusal = null } = options || {};
     const head = headerHtml(guide, state, print), outlineOf = outlineFinder(state), sectionOf = print ? printSectionHtml : sectionHtml;
     const pictured = pictureHtml(guide, state, swatchStyle, picture, print);
-    const layout = layoutSections(state, guide, print);
+    const layout = layoutSections(state, guide, print, picture);
     const body = checksHtml(guide, print) + (guide.fabrics.length
-      ? pictured + fabricTableHtml(guide, { print, refusal }) + toBuyHtml(guide) + (print ? '' : layout) + progressHtml(guide, print) +
+      ? pictured + fabricTableHtml(guide, { print, refusal }) + toBuyHtml(guide) + (print ? '' : layout) + progressHtml(guide, print, options?.canUndoClear) +
         guide.fabrics.map((f) => sectionOf(f, guide, state, swatchStyle, outlineOf)).join('') + sewFirstHtml(guide, print) + advisoriesHtml(guide, print) + (print ? layout : '')
       : '<p class="cg-empty">Add pieces to the quilt to see what to cut.</p>');
     if (!print) return `<div class="cg-page">${head}${body}</div>`;

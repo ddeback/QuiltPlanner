@@ -12,7 +12,7 @@ lists the geese as rectangles. Sew first, trim to size cuts Churn Dash's squares
 it opens with the list reading it. A goose selected, the side panel says what it is sewn from, and with nothing selected
 its amounts are sewing first's."""
 
-from guide import BINDING_LIST, TICK_SAVED, close_guide, open_guide
+from guide import BINDING_LIST, ROW_WORDS, TICK_SAVED, close_guide, open_guide
 from page_state import HELP_CLOSED, HELP_OPEN, LOCKED_IS
 from sections.sample import BY_FILE, CHURN_DASH, NINE_PATCH, empty_quilt, lay
 
@@ -71,7 +71,7 @@ SAME_AMOUNTS = "The fabric amounts are the same as cutting the triangles first."
 # fabric's NEEDED, and the Sew first section's first line, how many steps it has and whether it follows the fabric sections.
 GUIDE_READ = """(where) => { const page = document.querySelector(where), text = (el) => el.textContent.replace(/\\s+/g, ' ').trim();
   const section = page.querySelector('.cg-sew'), fabrics = [...page.querySelectorAll('.cg-fabric')];
-  return { mains: [...page.querySelectorAll('.cg-main')].map(text),
+  return { mains: [...page.querySelectorAll('.cg-main')].map(""" + ROW_WORDS + """),
     needed: [...page.querySelectorAll('.cg-table tr')].filter((r) => r.cells[0] && r.cells[0].querySelector('.cg-letter')).map((r) => text(r.cells[2])),
     section: section && { lead: text(section.querySelector(':scope > p')), steps: section.querySelectorAll('.cg-sew-group li').length,
       afterFabrics: fabrics.length > 0 && !!(fabrics[fabrics.length - 1].compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING) } }; }"""
@@ -117,7 +117,7 @@ SECTION_WORDS = """() => { const text = (el) => el.textContent.replace(/\\s+/g, 
 SAWTOOTH_STAR = BY_FILE["sawtooth-star"]
 CREAM_FOUR_ROW = "9 squares, cut 7¼″, for 36 flying geese with side triangles of B Navy (finish 6″ × 3″)"
 CREAM_FLIP_ROW = "36 rectangles, cut 6½″ × 3½″, for 36 flying geese with side triangles of B Navy (finish 6″ × 3″)"
-ROW_SHOWN = "(row) => [...document.querySelectorAll('#cutting-page .cg-main')].some((el) => el.textContent.replace(/\\s+/g, ' ').trim() === row)"
+ROW_SHOWN = "(row) => [...document.querySelectorAll('#cutting-page .cg-main')].map(" + ROW_WORDS + ").includes(row)"
 
 
 # Trim to size (D1.7).
@@ -434,7 +434,7 @@ def triangle_squares_list(run):
 
 def eight_at_a_time_reaches_the_guide(run):
     """Eight at a time chosen for Churn Dash: the choice is written, the Cream row reads 5 squares 9¾″ for 40 triangle
-    squares with 4 spare, the section's steps and closing line are eight at a time's, and the amounts are as before. Cut
+    squares with 4 spare, the section's steps and quantities are eight at a time's, and the amounts are as before. Cut
     from squares keeps the choice, and Sew first brings it back on the list."""
     switch_to_sample(run, CHURN_DASH)
     before = run.js(GUIDE_READ, "#cutting-page")
@@ -445,7 +445,7 @@ def eight_at_a_time_reaches_the_guide(run):
     written = list_facts(run, SQUARES)
     section = after["section"] or {}
     run.check("guide_sew: Eight at a time is written, lists 5 Cream squares 9¾″ for 40 triangle squares with 4 spare, gives the section's eight at a "
-              "time steps and closing line, and leaves NEEDED and the amounts sentence as they were",
+              "time steps and quantities, and leaves NEEDED and the amounts sentence as they were",
               written["saved"] == {"triangles": SEW, "triangleSquares": EIGHT} and written["value"] == EIGHT and CREAM_EIGHT_ROW in after["mains"]
               and CREAM_SEWN_ROW not in after["mains"] and words["heading"].endswith("eight at a time (finish 4″)") and words["steps"][3] == EIGHT_STEP
               and len(words["steps"]) == 4 and words["closing"] == "5 pairs make 40 triangle squares; 4 are spare."
@@ -546,10 +546,10 @@ def side_panel_reads_sewn_line(run):
 
 def one_at_a_time_reaches_the_guide(run):
     """One at a time chosen for Churn Dash from the Triangle squares list: the choice is written, the Cream row reads 36
-    squares 4½″ for 36 triangle squares, the section's steps and closing line are one at a time's, and its first line
+    squares 4½″ for 36 triangle squares, the section's steps and quantities are one at a time's, and its first line
     says which amounts change."""
     name = ("guide_sew: One at a time is written, lists 36 Cream squares 4½″ for 36 triangle squares, gives the section's one at a time "
-            "steps and closing line, and says Cream and Navy take more")
+            "steps and quantities, and says Cream and Navy take more")
     switch_to_sample(run, CHURN_DASH)
     offered = [value for value, _ in list_facts(run, SQUARES)["options"]]
     if ONE not in offered:

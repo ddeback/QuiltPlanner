@@ -60,6 +60,51 @@
 
   const reference = (fabric, index) => fabric.letter + (index + 1);
 
+  // A single cutting row may supply several edges, or even other patches
+  // as well. Match the saved strip IDs rather than guessing from the sizes.
+  const edgePairs = [['left', 'right'], ['top', 'bottom']];
+  function borderUses(row, state) {
+    if (!state.layout?.borders.length || row.recipe?.kind !== 'rect') return [];
+    const uses = [];
+    state.layout.borders.forEach((layer, index) => {
+      const matches = (side) => row.pieceIds.includes(layer.own[side].id);
+      const [uprights, crosswise] = edgePairs.map((pair) => pair.filter(matches));
+      const count = uprights.length + crosswise.length;
+      if (!count) return;
+      const position = layer.mitred ? Q.cuttingSvg.andList([...uprights, ...crosswise]) + ' · mitred corners'
+        : join([uprights.length && 'attach ' + uprights.join(' and ') + ' first', crosswise.length && 'attach ' + crosswise.join(' and ') + ' second']);
+      const advice = layer.mitred ? 'Keep the extra length for the mitres.'
+        : uprights.length && crosswise.length ? 'Measure through the centre before trimming each pair.'
+        : crosswise.length ? 'With the sides attached, measure across the centre before trimming.'
+        : 'Measure down the centre before trimming.';
+      uses.push({ number: index + 1, count, position, advice });
+    });
+    return uses;
+  }
+
+  function borderLabel(row, state) {
+    return borderUses(row, state).map(({ number, count, position, advice }) => {
+      const label = count === row.pieceIds.length ? 'Border ' : (count * row.count / row.pieceIds.length) + ' for border ';
+      return label + number + ' · ' + position + '. ' + advice;
+    }).join(' ');
+  }
+
+  // Guide order can change with the sewing method, the palette or strip
+  // sharing. Keep the displayed reference and both cut dimensions together.
+  function borderCuts(layout, guide) {
+    const cuts = new Map();
+    if (!guide || !layout.borders.length) return cuts;
+    const ids = new Set(layout.borders.flatMap((layer) => edgePairs.flat().map((side) => layer.own[side].id)));
+    for (const fabric of guide.fabrics) {
+      fabric.rows.forEach((row, index) => {
+        for (const id of row.pieceIds) {
+          if (ids.has(id)) cuts.set(id, { ref: reference(fabric, index), width: row.recipe.cutW, height: row.recipe.cutH });
+        }
+      });
+    }
+    return cuts;
+  }
+
   function build(state, guide) {
     const byPiece = destinations(state), { copies } = guide.settings;
     const fabrics = guide.fabrics.map((fabric) => {
@@ -74,7 +119,12 @@
           increment(byFabric, use, copies);
         }
         const takes = row.takes ? { from: ref(row.takes.from), cuts: row.takes.cuts } : null;
-        return { ref: ref(i), source: row, count: row.pieceIds.length * copies, allocations: allocations(counts), takes };
+        const targets = allocations(counts);
+        for (const use of borderUses(row, state)) {
+          const target = targets.find((a) => a.kind === 'border' && a.name === 'border ' + use.number);
+          target.position = use.position;
+        }
+        return { ref: ref(i), source: row, count: row.pieceIds.length * copies, allocations: targets, takes };
       });
       return { ...fabric, rows, allocations: allocations(byFabric), count: total(rows) };
     });
@@ -130,7 +180,7 @@
   function rowHtml(line, joinText) {
     const row = line.source;
     const destination = isBindingRow(row) ? (row.bindingGrain === 'bias' ? 'Bias binding' : 'Binding')
-      : join(line.allocations.map((a) => a.count + ' for ' + a.name));
+      : join(line.allocations.map((a) => join([a.count + ' for ' + a.name, a.position])));
     const detail = notes(line, joinText);
     return markup`<tr><th scope="row">${line.ref} · ${cut(row)}</th>
       <td>${destination}${detail && markup` <small>${detail}</small>`}</td></tr>`;
@@ -158,5 +208,5 @@
     </div>`);
   }
 
-  Q.cutAllocation = { build, html, requirements, reference };
+  Q.cutAllocation = { build, html, requirements, reference, borderLabel, borderCuts };
 })((globalThis.Q = globalThis.Q || {}));

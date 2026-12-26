@@ -28,7 +28,8 @@ then measure across the actual sewn centre before trimming borders.
 
 Choose the quilt size and triangle method first. Check the seam allowance and usable width after removing the selvages. The swatch, letter and name identify one fabric throughout the guide. Its roles explain where it goes. A single purchase can supply blocks, sashing, borders and binding.
 
-- **Needed** gives the full requirement. The yardage estimate rounds each fabric up to an eighth of a yard after including the allowance. A minimum marked **at least** means you still have a cut to check. Keep fat quarters and other precuts in their own units.
+- **Needed** gives the full requirement. For each top fabric bought by the yard, add the greater of 2″ or the waste percentage to the length in **Cuts use**, then round up in ⅛ yd steps. A minimum marked **at least** means you still have a cut to check. Keep fat quarters and other precuts in their own units.
+- Backing includes the selected extra on every side. Round the total panel length up in ¼ yd steps. For separate binding, add 2″ for squaring, then round up in ⅛ yd steps. For example, six 2½″ strips use 15″. Allow 17″ and buy ½ yd.
 - Enter stock in **Have**. **To buy** accounts for which whole strips fit the cloth on hand. Buy one backing option at the stated width. Batting is listed by dimensions. Check any extra margin your longarm quilter needs.
 - The [48″ example](examples/SAMPLER-48.md) uses 1¼ yd of Cream for blocks and sashing combined with *Cut from squares*. The 3½ yd total covers all four top fabrics. A separate binding requires ½ yd. The A1 cutting row and A1 in **Cuts by block and fabric** refer to the same twelve strips.
 

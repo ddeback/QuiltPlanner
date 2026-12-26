@@ -15,6 +15,8 @@
   });
   const border = (state, options = {}) => add(state, Q.borders.addBorder, { width: 4, fabricId: cloth(state, 'Navy'), ...options });
   const dimensions = (unit) => [unit.unfinishedWidth, unit.unfinishedHeight];
+  const drawings = (text) => [...text.matchAll(/<svg class="as-diagram" viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/g)]
+    .map(([, box, content]) => ({ box, content, patches: (content.match(/Z/g) || []).length }));
 
   test('assembly: the separate grids of Mixed-sampler.quilt read in sewing order without changing the quilt', () => {
     const state = sampler(), before = JSON.stringify(state);
@@ -43,11 +45,15 @@
     for (const r of [rows[1], rows[3]]) assert.deepEqual(r.items.map((i) => i.name), ['Cream', 'Mustard', 'Cream', 'Mustard', 'Cream']);
     assert.deepEqual([block, row, sashing.band, centre, borders[0].outer].map(dimensions),
       [[12.5, 12.5], [40.5, 12.5], [40.5, 2.5], [40.5, 40.5], [48.5, 48.5]]);
-    const text = html(state);
+    const guide = Q.cuttingPage.build(state), text = html(state, guide);
     for (const part of ['Press seams toward the sashing strips', 'Pin each cornerstone intersection', 'Mustard cornerstone',
       '4″ finished · Butted corners', 'Navy', 'left and right strips first', '48½″ × 40½″ unfinished', '48″ × 48″ finished'])
       assert.ok(text.includes(part), part);
-    const guide = Q.cuttingPage.build(state);
+    const sides = text.indexOf('1. B2 · left and right · 40½″ × 4½″ each');
+    const ends = text.indexOf('2. B1 · top and bottom · 48½″ × 4½″ each');
+    assert.ok(sides > 0 && ends > sides);
+    assert.ok(text.slice(sides, ends).includes('Measure down the centre before trimming'));
+    assert.ok(text.slice(ends).includes('With the sides attached, measure across the centre before trimming'));
     for (const print of [false, true]) {
       const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
       assert.ok(page.includes(text));
@@ -62,6 +68,7 @@
     const state = sash(sampler(), false), { grid } = build(state), text = html(state);
     assert.deepEqual([grid.sashing.uprights, grid.sashing.strips, grid.sashing.cornerstones], [6, 2, 0]);
     assert.equal(grid.rows[1].items.length, 1);
+    assert.equal(drawings(text)[1].patches, 1);
     assert.ok(text.includes('40½″ length exceeds the 40″ fabric width') && text.includes('Join pieces end to end'));
     assert.ok(text.includes('Mark the upright strip positions') && !text.includes('cornerstone'));
     const cream = Q.cuttingPage.build(state).fabrics.find((f) => f.name === 'Cream');
@@ -69,6 +76,53 @@
     assert.deepEqual([strip.count, strip.join.pieces, strip.join.endPiece], [2, 2, 20.5]);
     const wider = { ...state, quilt: { ...state.quilt, fabricWidth: 42 } };
     assert.ok(!html(wider).includes('Join pieces end to end'));
+  });
+
+  test('assembly: all 175 centre patches sit beside their row text and omit the four sampler borders', () => {
+    const state = border(sash(sampler(), true)), guide = Q.cuttingPage.build(state);
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      const rows = page.split('<ul class="as-rows"')[1].split('</ul>')[0].split('<li>').slice(1);
+      const pictures = rows.map((row) => drawings(row)[0]);
+      assert.deepEqual(pictures.map((p) => p.box), ['4 4 40 12', '4 16 40 2', '4 18 40 12', '4 30 40 2', '4 32 40 12']);
+      assert.equal(pictures.reduce((n, p) => n + p.patches, 0), 175);
+      assert.ok(rows[2].includes('Card Trick') && pictures[2].content.includes('fill="#c8664a"'));
+      assert.ok(pictures[1].content.includes('fill="#d9a441" d="M16 16L18 16L18 18L16 18ZM30 16L32 16L32 18L30 18Z"'));
+      assert.ok(pictures[0].content.includes('M18 4L18 16L16 16L16 4Z'), 'first upright strip');
+    }
+  });
+
+  test('assembly: Tumbling Cubes shows a full 60-patch block plus three rows and honors an individual turn and mirror', () => {
+    const state = Q.squareCubes.example(Q.squareCubes.blocks()[0]);
+    const text = html(state), pictures = drawings(text);
+    assert.ok(text.includes('Keep all 9 blocks facing this way'));
+    assert.deepEqual(pictures.map((p) => p.box), ['0 0 12 12', '0 0 36 12', '0 12 36 12', '0 24 36 12']);
+    assert.deepEqual(pictures.map((p) => p.patches), [60, 180, 180, 180]);
+    assert.ok(pictures[0].content.includes('fill="#22344f" d="M0 0L2 0L0 2Z'), 'top-left navy triangle');
+    const file = JSON.parse(Q.store.exportProjectFile(state));
+    file.layout.centre.grids[0].cells[0].copy = { rotation: 90, flipX: -1, flipY: 1 };
+    const changed = html(fx.viewFile(file)), rows = drawings(changed);
+    assert.ok(!changed.includes('Keep all 9 blocks facing this way'));
+    assert.ok(changed.includes('mirror left to right, then turn 90° clockwise'));
+    assert.ok(rows[0].content.includes('fill="#22344f" d="M12 12L12 10L10 12Z'), 'transformed to lower right');
+    assert.deepEqual(rows.slice(1), pictures.slice(2));
+  });
+
+  test('assembly: fabric prints use one quilt picture under the row outlines, which remain if the picture is missing', () => {
+    const state = border(sash(sampler(), true));
+    state.fabrics = state.fabrics.map((f) => f.name === 'Mustard'
+      ? { ...f, kind: 'image', widthIn: 4, imgW: 24, imgH: 24, dataUrl: 'data:image/png;base64,AAAA' } : f);
+    const guide = Q.cuttingPage.build(state);
+    for (const print of [false, true]) {
+      const picture = 'blob:quilt-48';
+      const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print, picture });
+      const layers = drawings(page).map(({ content }) => content.includes('href="blob:quilt-48"'));
+      assert.deepEqual(layers, [false, true, true, true, false]);
+      assert.ok(!page.includes('base64,AAAA'));
+    }
+    const band = drawings(html(state, guide))[1];
+    assert.equal(band.patches, 5);
+    assert.ok(band.content.includes('fill="none"') && !band.content.includes('href='));
   });
 
   test('assembly: resizing the 48″ sampler to 51″ preserves all rows despite four-place patch positions', () => {
@@ -138,9 +192,14 @@
       [[29.75, 39.75], [34.75, 44.75], [37.75, 47.75]]);
     assert.deepEqual(plan.grid.rows[0].items.map((i) => i.name), ['Nine Patch', 'Cream', 'Nine Patch', 'Navy', 'Nine Patch']);
     assert.deepEqual(plan.borders[1].sides, ['Navy', 'Navy', 'Cream', 'Navy']);
-    const text = html(state);
+    const text = html(state, Q.cuttingPage.build(state));
     assert.ok(text.includes('⅜″ seams') && text.includes('Top in Cream') && text.includes('diagonal joins'));
     assert.ok(text.includes('45° mitres') && text.indexOf('Border 1') < text.indexOf('Border 2'));
+    assert.ok(text.includes('A3 · left and right · 39¾″ × 3¼″ each'));
+    const mitres = text.slice(text.indexOf('Border 2'));
+    assert.ok(mitres.includes('A1 · left and right · 50″ × 2¼″ each'));
+    assert.ok(mitres.includes('B1 · top · 40″ × 2¼″ / A2 · bottom · 40″ × 2¼″'));
+    assert.ok(!mitres.includes('left and right strips first'));
   });
 
   test('assembly: disambiguate duplicate names in definition order and escape block and fabric names', () => {

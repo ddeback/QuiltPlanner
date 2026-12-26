@@ -5,6 +5,7 @@ from guide import BINDING_LIST, GUIDE_CLOSED, GUIDE_OPEN, TICK_SAVED, close_guid
 from page_state import LOCKED_IS, NAME_IS
 from sections.editing import press
 from sections.guide_buy import BOX, FABRIC_ID, open_guide as read_guide, saved, settle, slow_press
+from sections.guide_sew import CUT, SEW, TRIANGLES, choose
 from sections.sample import CHURN_DASH, TUMBLING, added_notice, empty_quilt, lay
 
 NAME = "guide_output"
@@ -14,7 +15,7 @@ PHONE = False
 # ============================================================ guide_strips
 
 STRIP = "svg.cg-strip"
-FROM_THE_ROW_ABOVE = "what is left of 1 strip in the row above"
+NAVY_SOURCE = "Use the B1 strip"
 # On screen a 40″ band is 40 × 12 px.
 BAND_40_WIDTH = "480px"
 # Darker than this, summed over r, g and b, is a mark on paper (the print area is white).
@@ -77,8 +78,8 @@ def rows_show_their_strip(run):
     run.check("guide_strips: every row but the joined ones shows its strip, after its detail, and Churn Dash's navy "
               "rectangles say where their cuts come from",
               len(items) == len(rows) > 0 and any(r["joined"] for r in rows) and [i["pictures"] for i in items] == want
-              and all(i["last"] == "cg-strip" for i, w in zip(items, want) if w)
-              and not any(r["binding"] or r["template"] or r["strips"] == 0 for r in rows) and len(navy) == 1 and FROM_THE_ROW_ABOVE in navy[0]["detail"],
+              and all(i["last"] == "cg-strip-figure" for i, w in zip(items, want) if w)
+              and not any(r["binding"] or r["template"] or r["strips"] == 0 for r in rows) and len(navy) == 1 and NAVY_SOURCE in navy[0]["detail"],
               pictures=[i["pictures"] for i in items], want=want, navy=navy, rows=rows)
 
 
@@ -657,10 +658,43 @@ def clear_ticks_asks_first(run):
     run.wait_until(NO_TICKS)
     cleared = ticks(run)
     run.check("guide_ticks: Clear ticks asks first; Cancel keeps the ticks, OK clears them and the first tick box has the focus",
-              question == "Clear the ticks on 2 rows? This cannot be undone." and set(kept["cutDone"]) == set(keys)
+              question == "Clear 2 saved ticks in this guide?" and set(kept["cutDone"]) == set(keys)
               and kept["boxes"][0]["checked"] and cleared["cutDone"] == {} and not any(b["checked"] for b in cleared["boxes"])
               and not cleared["clear"] and cleared["boxes"][0]["focused"],
               question=question, kept=kept, cleared=cleared)
+
+
+def clear_ticks_keeps_other_methods(run):
+    """Tick one triangle row each way, clear only the cut-first row, then reopen and switch back to Sew first."""
+    def unique_row(guide, other):
+        other_keys = {box["row"] for box in other["boxes"]}
+        return next(i for i, box in enumerate(guide["boxes"]) if box["row"] not in other_keys)
+
+    cut = fresh_guide(run)
+    choose(run, TRIANGLES, SEW)
+    sewn = ticks(run)
+    kept = tick_by_click(run, unique_row(sewn, cut))
+    count = run.js(CUT_COUNT, kept)
+    choose(run, TRIANGLES, CUT)
+    removed = tick_by_click(run, unique_row(cut, sewn))
+    run.page.click(CLEAR_TICKS)
+    run.wait_until(f"() => !!document.querySelector('{CONFIRM}')")
+    question = run.js(CONFIRM_TEXT)
+    run.page.click(CONFIRM + " [value=yes]")
+    run.wait_until(TICK_GONE, arg=removed)
+    cleared = ticks(run)
+    stored = run.save_and_reopen()
+    open_guide(run)
+    reopened = ticks(run)
+    choose(run, TRIANGLES, SEW)
+    back = ticks(run)
+    run.check("guide_ticks: Clear ticks preserves the other method's row through reload and switching back",
+              question == "Clear 1 of 2 saved ticks in this guide? Rows outside this guide keep their ticks."
+              and stored["ok"] and cleared["cutDone"] == reopened["cutDone"] == back["cutDone"] == {kept: count}
+              and not cleared["clear"] and not reopened["clear"] and reopened["progress"] == rows_cut(0, len(cut["boxes"]))
+              and [box["row"] for box in back["boxes"] if box["checked"]] == [kept] and back["clear"],
+              question=question, cleared=cleared, reopened=reopened, back=back)
+    choose(run, TRIANGLES, CUT)
 
 
 def tick_while_locked(run):
@@ -732,6 +766,7 @@ def run_guide_ticks(run):
     ticks_survive_reload(run)
     changed_count_unticks(run)
     clear_ticks_asks_first(run)
+    clear_ticks_keeps_other_methods(run)
     tick_while_locked(run)
     ticks_in_the_print_area(run)
     sample_clears_ticks_and_binding(run)

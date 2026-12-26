@@ -12,6 +12,44 @@
     for (const row of fabric.rows) assert.equal(sum(row.allocations), row.count);
   }
 
+  test('cut allocation: label the 48″ sampler border pairs at the cuts and in the table, even for two copies', () => {
+    const framed = Q.blockLayouts.framedSampler(fx.sampler(), true);
+    const state = { ...framed, quilt: { ...framed.quilt, copies: 2 } };
+    const guide = Q.cuttingPage.build(state), table = html(state, guide);
+    const [ends, sides] = build(state, guide).fabrics.find((f) => f.name === 'Navy').rows;
+    assert.deepEqual([ends.ref, sides.ref], ['B1', 'B2']);
+    for (const [line, target, length] of [[sides, 'left and right first', '40½″'], [ends, 'top and bottom second', '48½″']]) {
+      assert.equal(line.count, 4);
+      assert.ok(table.includes('4 for border 1 · attach ' + target));
+      for (const print of [false, true]) {
+        const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+        const item = page.split('class="cg-ref">' + line.ref + '</b>')[1].split('</li>')[0];
+        assert.ok(item.includes('Border 1 · attach ' + target) && item.includes(length + ' × 4½″') && item.includes('before trimming'), item);
+      }
+    }
+  });
+
+  test('cut allocation: a single cut can supply all four edges without implying four extra strips', () => {
+    const base = fx.v2(fx.state({ quilt: { width: 20, height: 28 } }));
+    const state = fx.applied(base, Q.borders.addBorder(base, { width: 4 }, Q.store.uid));
+    const guide = Q.cuttingPage.build(state), [fabric] = build(state, guide).fabrics;
+    assert.equal(fabric.rows.length, 1);
+    assert.equal(fabric.rows[0].count, 4);
+    assert.ok(html(state, guide).includes('4 for border 1 · attach left and right first · attach top and bottom second'));
+  });
+
+  test('cut allocation: a shared row sets aside only the border pieces for each copy', () => {
+    const square = fx.shape('square', { size: 4 });
+    const base = fx.v2(fx.state({
+      quilt: { width: 4, height: 4, copies: 3 }, fabrics: [fx.fabric('Navy', 'navy')],
+      shapes: [square], pieces: [fx.at(square, 0, 0, { fabricId: 'navy' })],
+    }));
+    const state = fx.applied(base, Q.borders.addBorder(base, { width: 4, fabricId: 'navy' }, Q.store.uid));
+    const guide = Q.cuttingPage.build(state), shared = guide.fabrics[0].rows.find((row) => row.count === 9);
+    assert.ok(Q.cutAllocation.borderLabel(shared, state).startsWith('6 for border 1 · attach left and right first'));
+    assert.ok(html(state, guide).includes('3 for loose pieces · 6 for border 1 · attach left and right first'));
+  });
+
   test.each('cut allocation: all 159 sampler patches reconcile by fabric and block', [
     { label: 'cut from squares', triangles: 'cut', terracotta: 1 / 4 },
     { label: 'sew first', triangles: 'sew', terracotta: 3 / 8 },

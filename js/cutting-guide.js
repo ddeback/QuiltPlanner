@@ -175,6 +175,56 @@
     button.hidden = hidden;
   }
 
+  // Keep jump controls outside the rebuilt page. The destinations also identify
+  // where to restore keyboard focus after a stock edit or a change of method.
+  function showJumps(guide) {
+    if (!ui.jumps) return;
+    const { seam, width, waste } = guide.settings;
+    const inches = Q.cutPlan.formatInches;
+    ui.toggle.querySelector('small').textContent = inches(seam) + ' seam · ' + inches(width) + ' wide · ' + waste + '% extra';
+    ui.jumps.hidden = !guide.fabrics.length;
+    if (ui.jumps.hidden) return;
+    ui.jumps.querySelector('[data-jump="cut"] span').textContent = guide.ticks.ticked + '/' + guide.ticks.rows;
+    const assembly = ui.page.querySelector('[data-section="assembly"] > summary');
+    const destinations = {
+      shop: ui.page.querySelector('.cg-buy h2'),
+      cut: ui.page.querySelector('.cg-progress p'),
+      assemble: assembly || ui.page.querySelector('.cg-sew h2'),
+    };
+    for (const [name, target] of Object.entries(destinations)) {
+      const button = ui.jumps.querySelector('[data-jump="' + name + '"]');
+      button.hidden = !target;
+      if (!target) continue;
+      if (name === 'assemble') button.textContent = assembly ? 'Assemble' : 'Sew first';
+      target.dataset.destination = name;
+      if (target !== assembly) target.tabIndex = -1;
+    }
+  }
+
+  // Scroll only the sheet. scrollIntoView can also move the outer viewport,
+  // hiding the dialog header and jumps on a full-screen phone.
+  function scrollSheetTo(target) {
+    const sheet = ui.page.closest('.cutting-body');
+    if (!sheet) return target.scrollIntoView({ block: 'start' });
+    sheet.scrollTop += target.getBoundingClientRect().top - sheet.getBoundingClientRect().top - 14;
+  }
+
+  function jumpToSection(event) {
+    const button = event.target.closest('[data-jump]');
+    if (!button) return;
+    const name = button.dataset.jump;
+    if (name === 'top') {
+      ui.dialog.querySelector('.cutting-body').scrollTop = 0;
+      focusInPage(ui.toggle);
+      return;
+    }
+    const target = ui.page.querySelector('[data-destination="' + name + '"]');
+    if (!target) return;
+    if (target.matches('summary')) target.parentElement.open = true;
+    focusInPage(target);
+    scrollSheetTo(target);
+  }
+
   // Draws the page, and brings the binding fabric and sewing lists and Print templates up to date with it, from the quilt
   // as it is now. Returns false, after telling the quilter, when the guide could not be built.
   function drawPage() {
@@ -182,12 +232,15 @@
       const state = Q.store.state;
       const expanded = new Set(Array.from(ui.page.querySelectorAll('.cg-layout[open]'), (el) => el.dataset.section));
       ui.guide = Q.cuttingPage.build(state);
-      ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, { picture: ui.picture, refusal: ui.refusal });
+      ui.page.innerHTML = Q.cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, {
+        picture: ui.picture, refusal: ui.refusal, canUndoClear: canUndoClear(),
+      });
       for (const el of ui.page.querySelectorAll('.cg-layout')) el.open = expanded.has(el.dataset.section);
       showBindingList(state, ui.guide);
       showBindingGrain(state, ui.guide);
       showSewingLists(ui.guide);
       showTemplatesButton(ui.guide);
+      showJumps(ui.guide);
       return true;
     } catch (err) {
       reportError(err);
@@ -203,7 +256,9 @@
     ui.focusFirstTick = false;
     showSettings(Q.cutPlan.settings(Q.store.state.quilt));
     if (!drawPage()) return;
+    ui.toggle?.setAttribute('aria-expanded', 'false');
     ui.dialog.showModal();
+    if (ui.jumps) ui.dialog.querySelector('.cutting-body').scrollTop = 0;
     startPicture();
   }
 
@@ -273,7 +328,7 @@
 
   // The data attributes a control in the page is known by, from one drawing of the page to the next: a HAVE box's
   // data-have, a tick box's data-row, a Show button's data-check, Clear ticks' data-action, a Sew first button's data-see.
-  const CONTROL_KEYS = ['have', 'row', 'check', 'advisory', 'action', 'see'];
+  const CONTROL_KEYS = ['have', 'row', 'check', 'advisory', 'action', 'see', 'destination'];
   const CONTROLS = CONTROL_KEYS.map((key) => '[data-' + key + ']').join(', ');
 
   // The control in the page that has the focus, as a redraw puts it back: its data attributes and, for a HAVE box, its
@@ -380,16 +435,35 @@
       Q.ui.toast(change.message);
       return;
     }
+    ui.lastClear = null;
     Q.store.setGuideState({ cutDone: change.cutDone });
   }
 
-  // Clear ticks asks first, counting the ticks the quilt has now; on OK every tick goes, and the redraw puts the focus on
-  // the first tick box.
+  // Count and clear against the same guide, even when a redraw is waiting. A prompt from a previous opening or
+  // an older set of ticks cannot clear a newer one.
   async function clearTicks() {
-    const ok = await Q.ui.confirm(Q.cuttingPage.clearTicksQuestion(guideNow()), 'Clear ticks', true);
-    if (!ok || !ui.dialog.open) return;
+    const guide = guideNow(), { quilt } = Q.store.state, before = quilt.cutDone, opening = ui.opening;
+    if (!guide.ticks.matched) return;
+    const ok = await Q.ui.confirm(Q.cuttingPage.clearTicksQuestion(guide), 'Clear ticks', true);
+    if (!ok || !ui.dialog.open || ui.opening !== opening || Q.store.state.quilt !== quilt || quilt.cutDone !== before) return;
+    const { cutDone } = Q.cuttingPage.cutDoneAfter(Q.store.state, guide, { clearVisible: true });
     ui.focusFirstTick = true;
-    Q.store.setGuideState({ cutDone: {} });
+    Q.store.setGuideState({ cutDone });
+    ui.lastClear = { quilt, before, after: quilt.cutDone };
+  }
+
+  // Guide changes stay outside layout history. Restore the exact counts and saved order only until the next tick edit.
+  function canUndoClear() {
+    const last = ui.lastClear, { quilt } = Q.store.state;
+    return last && quilt === last.quilt && quilt.cutDone === last.after;
+  }
+
+  function undoClear() {
+    if (!canUndoClear()) return;
+    const cutDone = ui.lastClear.before;
+    ui.lastClear = null;
+    ui.focusFirstTick = true;
+    Q.store.setGuideState({ cutDone });
   }
 
   // Ctrl+P and Print send no change event: a HAVE box still being typed in, whose text is not the page's, is saved first.
@@ -428,6 +502,7 @@
     image.alt = 'Picture of the quilt';
     place.replaceChildren(image);
     place.hidden = false;
+    for (const layer of ui.page.querySelectorAll('.as-diagram image')) layer.setAttribute('href', ui.picture);
   }
 
   async function print() {
@@ -435,7 +510,7 @@
     const picture = await ui.picturePending;
     fillPrintArea(ui.printArea, ui.pageStyle, printPageHtml(picture));
     // decode() rejects (EncodingError) when the image failed to load or is corrupt; print the guide without it rather than not at all.
-    await Promise.all([...ui.printArea.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
+    await Promise.all([...ui.printArea.querySelectorAll('img, .as-diagram image')].map((img) => img.decode?.().catch(() => {})));
     window.print();
   }
 
@@ -539,7 +614,7 @@
   function showSewFirst() {
     const section = ui.page.querySelector('.cg-sew');
     if (!section) return;
-    section.scrollIntoView({ block: 'start' });
+    scrollSheetTo(section);
     section.querySelector('h2').focus({ preventScroll: true });
   }
 
@@ -550,6 +625,7 @@
     else if (adv) showAdvisory(adv);
     else if (e.target.closest('[data-see]')) showSewFirst();
     else if (e.target.closest('[data-action="clear-ticks"]')) clearTicks().catch(reportError);
+    else if (e.target.closest('[data-action="undo-clear"]')) undoClear();
   }
 
   // Opens Tips over the guide with its Quilting words at the top of the view. Escape closes Tips alone.
@@ -634,11 +710,12 @@
       bindingList: $('cg-binding-fabric'),
       bindingGrainList: $('cg-binding-grain'),
       sewingLists: sewingListsOf(), methods: $('cg-methods'),
+      jumps: $('cg-jumps'), toggle: $('cg-settings-toggle'),
       chartDialog: $('chart-dialog'), chartPage: $('chart-page'),
       guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
       // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
       // next redraw puts the focus on the first tick box (after Clear ticks).
-      refusal: null, handledBox: null, focusFirstTick: false,
+      refusal: null, handledBox: null, focusFirstTick: false, lastClear: null,
       redraws: { waiting: false, drawing: false, again: false, pressing: false, frame: 0, task: 0 },
     };
     for (const list of document.querySelectorAll('#cutting-settings select[data-setting]')) list.innerHTML = Q.cuttingPage.settingOptionsHtml(list.dataset.setting);
@@ -646,6 +723,7 @@
     if (ui.chartDialog) initCharts($);
     ui.dialog.addEventListener('close', () => {
       dropRedraws();
+      ui.lastClear = null;
       ui.opening++;
       releasePicture(ui.picture);
       ui.picture = '';
@@ -654,6 +732,12 @@
     // The test page's mock dialog has none until its helper adds it.
     if (ui.templatesBtn) ui.templatesBtn.addEventListener('click', () => printTemplates().catch(reportError));
     $('cutting-settings').addEventListener('change', onSettingChange);
+    ui.jumps?.addEventListener('click', jumpToSection);
+    ui.toggle?.addEventListener('click', () => {
+      ui.toggle.setAttribute('aria-expanded', String(ui.toggle.getAttribute('aria-expanded') !== 'true'));
+    });
+    // A field focused on desktop stays available if the window narrows.
+    $('cg-fields')?.addEventListener('focusin', () => ui.toggle.setAttribute('aria-expanded', 'true'));
     if (ui.bindingList) ui.bindingList.addEventListener('change', onBindingFabricChange);
     if (ui.bindingGrainList) ui.bindingGrainList.addEventListener('change', onBindingGrainChange);
     for (const { list } of ui.sewingLists) list.addEventListener('change', onSewingChange);

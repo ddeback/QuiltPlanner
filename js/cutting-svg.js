@@ -112,7 +112,7 @@
   }
 
   // ---------------------------------------------------------------- strip picture
-  // A row's strip drawn to scale, in inches: its own cuts, what it gives the row below, what is trimmed and what is left
+  // A row's strip drawn to scale, in inches: its own cuts, cuts reserved for later rows, what is trimmed and what is left
   // over. The row's text carries every number, so the picture has none and a screen reader skips it. Only plain SVG
   // shapes, fills and strokes: an id-based paint would resolve to the hidden dialog's copy when the guide prints, and a
   // CSS background is dropped with background graphics off (Call C-7).
@@ -123,7 +123,7 @@
   const MAX_STRIP_PICTURE_HEIGHT = 400;
 
   // A template has its outline; a joined row, a row too big and the binding have no strip of cuts to show; a row that
-  // took all its cuts from the row above has no strip of its own.
+  // took all its cuts from saved ends has no strip of its own.
   const hasStripPicture = (row) => !isBindingRow(row) && row.recipe.kind !== 'template' && !row.join && !row.tooBig && row.strips > 0 &&
     row.stripHeight <= MAX_STRIP_PICTURE_HEIGHT;
 
@@ -134,36 +134,38 @@
   const rectSvg = (cls, x, y, w, h) => `<rect class="${cls}" x="${svgNumber(x)}" y="${svgNumber(y)}" width="${svgNumber(w)}" height="${svgNumber(h)}"/>`;
   const pathLine = ([x1, y1], [x2, y2]) => 'M' + point(x1, y1) + ' L' + point(x2, y2);
 
-  // The row's own cuts, less any it took from the row above, and how many of them its last strip holds: Q.yardage's rule,
-  // the one what is left of a strip is worked out by, so the picture draws the strips sharing planned.
-  const { ownCuts, cutsInLastStrip } = Q.yardage;
+  // The last strip holds only the remaining cuts after accounting for saved ends.
+  const { cutsInLastStrip } = Q.yardage;
 
-  // The strips a band picture shows, as { own, segments } where each segment is { g, given, from }: a row with one
-  // strip shows it as it is cut; a row with several shows a full strip, as its first lies, and its last strip too when
-  // that one holds fewer cuts.
+  // One band for each run of identical strips, including a partially used end
+  // within a run of full strips. Split at changes in use, never once per copy.
+  // The receiving row reads these same segments for its subcut instructions.
   function bandsOf(row) {
-    const all = Q.yardage.givesOfRow(row);
-    if (row.strips === 1) {
-      const segments = all.filter((g) => g.cuts > 0)
-        .map((g) => ({ g, given: g.cuts, from: row.width - (g.lastEnd > 0 ? g.lastEndW : g.endW) }));
-      return [{ own: ownCuts(row), segments }];
+    const all = Q.yardage.givesOfRow(row), last = cutsInLastStrip(row);
+    const full = last < row.perStrip ? row.strips - 1 : row.strips;
+    const edges = new Set([0, full]);
+    for (const g of all) {
+      if (!g.fullEnds) continue;
+      const first = g.fullStart || 0, end = first + g.fullEnds;
+      edges.add(first);
+      edges.add(end);
+      if (g.cuts - g.lastEnd < g.fullEnds * g.perFullEnd) edges.add(end - 1);
     }
-    const fullStarts = [...new Set([0, ...all.filter((g) => g.fullEnds > 0).map((g) => g.fullStart || 0)])].sort((a, b) => a - b);
-    const bands = fullStarts.map((k) => ({
-      own: row.perStrip,
-      segments: all
-        .filter((g) => g.fullEnds > 0 && k >= (g.fullStart || 0) && k < (g.fullStart || 0) + g.fullEnds)
-        .map((g) => {
-          const start = g.fullStart || 0;
-          const given = k < start + g.fullEnds - 1 ? g.perFullEnd : (g.cuts - g.lastEnd) - (g.fullEnds - 1) * g.perFullEnd;
-          return { g, given, from: row.width - g.endW };
-        }),
-    }));
-    const inLast = cutsInLastStrip(row);
-    if (inLast < row.perStrip) {
-      const lastSegments = all.filter((g) => g.lastEnd > 0)
+    const stops = [...edges].sort((a, b) => a - b);
+    const bands = stops.slice(0, -1).map((k, i) => {
+      const segments = [];
+      for (const g of all) {
+        const offset = k - (g.fullStart || 0);
+        if (offset < 0 || offset >= g.fullEnds) continue;
+        const given = Math.min(g.perFullEnd, g.cuts - g.lastEnd - offset * g.perFullEnd);
+        segments.push({ g, given, from: row.width - g.endW });
+      }
+      return { first: k + 1, repeat: stops[i + 1] - k, own: row.perStrip, segments };
+    });
+    if (full < row.strips) {
+      const segments = all.filter((g) => g.lastEnd > 0)
         .map((g) => ({ g, given: g.lastEnd, from: row.width - g.lastEndW }));
-      bands.push({ own: inLast, segments: lastSegments });
+      bands.push({ first: row.strips, repeat: 1, own: last, segments });
     }
     return bands;
   }
@@ -210,7 +212,13 @@
     const trimEnd = isLastSegment ? row.width : end;
     for (let column = 0; column * perColumn < given; column++) {
       const x = from + column * g.cutW, inColumn = Math.min(perColumn, given - column * perColumn);
-      for (let k = 0; k < inColumn; k++) parts.push(rectSvg('cg-give', x, y + k * g.cutH, g.cutW, g.cutH));
+      for (let k = 0; k < inColumn; k++) {
+        const top = y + k * g.cutH;
+        parts.push(rectSvg('cg-give', x, top, g.cutW, g.cutH));
+        // A solid dot reads even on monochrome copies without background fills.
+        const radius = Math.min(0.27, g.cutW / 5, g.cutH / 5);
+        parts.push(`<circle class="cg-reserved" cx="${svgNumber(x + g.cutW / 2)}" cy="${svgNumber(top + g.cutH / 2)}" r="${svgNumber(radius)}"/>`);
+      }
       if (bottom - inColumn * g.cutH > EPS) left.push({ x, y: y + inColumn * g.cutH, w: g.cutW, h: bottom - inColumn * g.cutH });
     }
     if (g.trimTo !== null && trimEnd - from > EPS) {
@@ -270,39 +278,52 @@
     return lines.length ? `<path class="cg-left" d="${lines.join(' ')}"/>` : '';
   }
 
-  // By the yard, in fat quarters and from a jelly roll: a full strip, and the last strip below it when that one differs.
+  // Draw each different strip once. The multiplier sits next to its band.
   function bandsDrawing(row) {
     const bands = bandsOf(row), pitch = row.stripHeight + BAND_GAP;
     const svg = bands.map((band, i) => {
       const drawn = bandSvg(row, band, i * pitch);
       return drawn.svg + leftOverSvg(drawn.left);
     }).join('');
-    return { svg, height: bands.length * pitch - BAND_GAP };
+    return { svg, height: bands.length * pitch - BAND_GAP, repeats: bands.map((band) => band.repeat) };
   }
 
-  // A charm or layer cake row: one precut square holding as many of the row's strips as one square gives, stacked from
-  // its top (Call C-9). What a strip's cuts leave at its end is always left over, since another row's strips come from
-  // whole strips only; the rest of the square below the strips is left over too, unless the fabric's rows share their
-  // squares and another row's strips come from it. A cut as big as the square fills it, so it leaves nothing.
+  // A precut square can supply several strips. Show the final square separately
+  // when either the number of strips or the number of cuts on a strip changes.
   function precutSquareDrawing(row) {
-    const side = row.width, shown = Math.min(row.strips, Q.cutPlan.fitsAcross(side, row.stripHeight));
-    const stripAt = (i) => ({ own: i === row.strips - 1 ? cutsInLastStrip(row) : row.perStrip, segments: [] });
-    const strips = Array.from({ length: shown }, (_, i) => bandSvg(row, stripAt(i), i * row.stripHeight));
-    const below = shown * row.stripHeight, left = strips.flatMap((s) => s.left);
-    if (!row.sharesPrecuts && side - below > EPS) left.push({ x: 0, y: below, w: side, h: side - below });
-    return { svg: rectSvg('cg-band', 0, 0, side, side) + strips.map((s) => s.svg).join('') + leftOverSvg(left), height: side };
+    const side = row.width, perSquare = Q.cutPlan.fitsAcross(side, row.stripHeight);
+    const last = cutsInLastStrip(row), squares = Math.ceil(row.strips / perSquare);
+    const lastStrips = row.strips - (squares - 1) * perSquare;
+    const partial = lastStrips < perSquare || last < row.perStrip;
+    const repeats = partial && squares > 1 ? [squares - 1, 1] : [squares];
+    const svg = repeats.map((_, i) => {
+      const final = i === repeats.length - 1, shown = final ? lastStrips : perSquare;
+      const y = i * (side + BAND_GAP);
+      const strips = Array.from({ length: shown }, (_, k) => {
+        const own = final && k === shown - 1 ? last : row.perStrip;
+        return bandSvg(row, { own, segments: [] }, y + k * row.stripHeight);
+      });
+      const below = shown * row.stripHeight, left = strips.flatMap((s) => s.left);
+      if (side - below > EPS) left.push({ x: 0, y: y + below, w: side, h: side - below });
+      return rectSvg('cg-band', 0, y, side, side) + strips.map((s) => s.svg).join('') + leftOverSvg(left);
+    }).join('');
+    return { svg, repeats, height: repeats.length * (side + BAND_GAP) - BAND_GAP };
   }
 
-  // The row's strip picture, '' for a row with none. widest: widestBand of the guide, so every picture shares one scale:
-  // --inches sizes it at most 12 px (4 mm on paper) to the inch, --share keeps it to its band's share of the row.
-  function stripSvg(row, widest) {
-    if (!hasStripPicture(row)) return '';
-    const drawing = isPrecutSquare(row.unit) ? precutSquareDrawing(row) : bandsDrawing(row), w = svgNumber(row.width);
-    return `<svg class="cg-strip" viewBox="0 0 ${w} ${svgNumber(drawing.height)}" aria-hidden="true" focusable="false" style="--inches: ${w}; --share: ${
+  // The row's strip picture, null for a row with none. widest: widestBand of the guide, so every picture shares one scale:
+  // --inches sizes it at most 12 px (3 mm on paper) to the inch, --share keeps it to its band's share of the row.
+  function stripPicture(row, widest) {
+    if (!hasStripPicture(row)) return null;
+    // When two sizes come from the same squares, only the strip count is
+    // independent. A multiplier on a whole square would overstate the supply.
+    const wholeSquares = isPrecutSquare(row.unit) && !row.sharesPrecuts;
+    const drawing = wholeSquares ? precutSquareDrawing(row) : bandsDrawing(row), w = svgNumber(row.width);
+    const svg = `<svg class="cg-strip" viewBox="0 0 ${w} ${svgNumber(drawing.height)}" aria-hidden="true" focusable="false" style="--inches: ${w}; --share: ${
       svgNumber(row.width / widest)}">${drawing.svg}</svg>`;
+    return { svg, repeats: drawing.repeats };
   }
 
-
+  const stripSvg = (row, widest) => stripPicture(row, widest)?.svg || '';
 
   // A parallelogram row whose first piece is flipped is cut leaning left: its words say so and its strip picture draws
   // it so. A rhombus included, though either lean cuts it.
@@ -351,6 +372,8 @@
     pieceOutlineInPrint,
     outlineFinder,
     widestBand,
+    bandsOf,
+    stripPicture,
     stripSvg,
   };
 })((globalThis.Q = globalThis.Q || {}));

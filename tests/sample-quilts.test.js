@@ -325,7 +325,7 @@
     const rust = g.fabrics.find((f) => f.name === 'Rust');
     assert.deepEqual(Q.cuttingPage.rowText(rust.rows[0], g.settings), {
       main: '120 diamonds (60°), finish 2″ on each side',
-      detail: '9 strips 2¼″ × width of fabric, 14 per strip; trim the strip end at 60°, then cut slices 2¼″ wide, measured square to the angled edge',
+      detail: '9 strips 2¼″ × width of fabric. 8 strips × 14 + last strip × 8 = 120 diamonds; trim the strip end at 60°, then cut slices 2¼″ wide, measured square to the angled edge',
     });
     const pine = mainsOf(g.fabrics.find((f) => f.name === 'Pine green'));
     assert.ok(pine.includes('10 triangles (60°), finish 2″ on each side'));

@@ -431,72 +431,86 @@
       <button class="link-btn" id="cg-words">What the words mean</button>
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
+    <nav id="cg-jumps" aria-label="Jump to a guide section" hidden>
+      <button type="button" data-jump="top" aria-label="Back to settings and checks" title="Back to settings and checks">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M12 20V8m-6 6 6-6 6 6"/></svg>
+      </button>
+      <button type="button" data-jump="shop">Shop</button>
+      <button type="button" data-jump="cut">Cut <span></span></button>
+      <button type="button" data-jump="assemble">Assemble</button>
+    </nav>
     <div class="modal-body cutting-body">
       <div id="cutting-settings">
-        <div class="cg-setting">
-          <label class="field inline"><span>Seam allowance</span>
-            <select id="cg-seam" data-setting="seamAllowance" aria-describedby="cg-seam-msg"></select>
-          </label>
-          <small class="cg-setting-msg" id="cg-seam-msg" role="alert"></small>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Fabric width</span>
-            <span class="input-unit"><input type="text" inputmode="decimal" id="cg-width" data-setting="fabricWidth" autocomplete="off" aria-describedby="cg-width-msg"><em>″</em></span>
-          </label>
-          <small class="cg-setting-msg" id="cg-width-msg" role="alert"></small>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Extra for waste</span>
-            <span class="input-unit"><input type="text" inputmode="decimal" id="cg-waste" data-setting="wastePercent" autocomplete="off" aria-describedby="cg-waste-msg"><em>%</em></span>
-          </label>
-          <small class="cg-setting-msg" id="cg-waste-msg" role="alert"></small>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Backing extra</span>
-            <span class="input-unit"><input type="text" inputmode="decimal" id="cg-backing" data-setting="backingOverage" autocomplete="off" aria-describedby="cg-backing-msg"><em>″</em></span>
-          </label>
-          <small class="cg-setting-msg" id="cg-backing-msg" role="alert"></small>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Binding strip</span>
-            <select id="cg-binding" data-setting="bindingStripWidth" aria-describedby="cg-binding-msg"></select>
-          </label>
-          <small class="cg-setting-msg" id="cg-binding-msg" role="alert"></small>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Binding grain</span>
-            <select id="cg-binding-grain">
-              <option value="straight">Straight grain</option>
-              <option value="bias">45° continuous bias</option>
-            </select>
-          </label>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Binding fabric</span>
-            <select id="cg-binding-fabric"></select>
-          </label>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Triangles</span>
-            <select id="cg-triangles" data-sewing="triangles"></select>
-          </label>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Triangle squares</span>
-            <select id="cg-triangle-squares" data-sewing="triangleSquares"></select>
-          </label>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Flying geese</span>
-            <select id="cg-flying-geese" data-sewing="flyingGeese"></select>
-          </label>
-        </div>
-        <div class="cg-setting">
-          <label class="field inline"><span>Make</span>
-            <input type="text" inputmode="numeric" id="cg-copies" data-setting="copies" autocomplete="off" aria-describedby="cg-copies-msg">
-            <span>copies of this design</span>
-          </label>
-          <small class="cg-setting-msg" id="cg-copies-msg" role="alert"></small>
+        <button type="button" id="cg-settings-toggle" aria-expanded="false" aria-controls="cg-fields">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          <span>Settings<small></small></span>
+        </button>
+        <div id="cg-fields">
+          <div class="cg-setting">
+            <label class="field inline"><span>Seam allowance</span>
+              <select id="cg-seam" data-setting="seamAllowance" aria-describedby="cg-seam-msg"></select>
+            </label>
+            <small class="cg-setting-msg" id="cg-seam-msg" role="alert"></small>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Fabric width</span>
+              <span class="input-unit"><input type="text" inputmode="decimal" id="cg-width" data-setting="fabricWidth" autocomplete="off" aria-describedby="cg-width-msg"><em>″</em></span>
+            </label>
+            <small class="cg-setting-msg" id="cg-width-msg" role="alert"></small>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Extra for waste</span>
+              <span class="input-unit"><input type="text" inputmode="decimal" id="cg-waste" data-setting="wastePercent" autocomplete="off" aria-describedby="cg-waste-msg"><em>%</em></span>
+            </label>
+            <small class="cg-setting-msg" id="cg-waste-msg" role="alert"></small>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Backing extra</span>
+              <span class="input-unit"><input type="text" inputmode="decimal" id="cg-backing" data-setting="backingOverage" autocomplete="off" aria-describedby="cg-backing-msg"><em>″</em></span>
+            </label>
+            <small class="cg-setting-msg" id="cg-backing-msg" role="alert"></small>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Binding strip</span>
+              <select id="cg-binding" data-setting="bindingStripWidth" aria-describedby="cg-binding-msg"></select>
+            </label>
+            <small class="cg-setting-msg" id="cg-binding-msg" role="alert"></small>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Binding grain</span>
+              <select id="cg-binding-grain">
+                <option value="straight">Straight grain</option>
+                <option value="bias">45° continuous bias</option>
+              </select>
+            </label>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Binding fabric</span>
+              <select id="cg-binding-fabric"></select>
+            </label>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Triangles</span>
+              <select id="cg-triangles" data-sewing="triangles"></select>
+            </label>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Triangle squares</span>
+              <select id="cg-triangle-squares" data-sewing="triangleSquares"></select>
+            </label>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Flying geese</span>
+              <select id="cg-flying-geese" data-sewing="flyingGeese"></select>
+            </label>
+          </div>
+          <div class="cg-setting">
+            <label class="field inline"><span>Make</span>
+              <input type="text" inputmode="numeric" id="cg-copies" data-setting="copies" autocomplete="off" aria-describedby="cg-copies-msg">
+              <span>copies of this design</span>
+            </label>
+            <small class="cg-setting-msg" id="cg-copies-msg" role="alert"></small>
+          </div>
         </div>
         <div class="cg-print-actions">
           <button class="btn" id="cutting-templates" hidden><svg><use href="#i-print"/></svg><span class="label">Print templates</span></button>
@@ -738,23 +752,24 @@
         <p>Place equal-size blocks side by side in complete rows. With nothing selected, open the <strong>Quilt</strong> panel. Choose <strong>Join as one block grid</strong> to keep the blocks touching, or choose <strong>Add sashing</strong> to join and space them in one step. Repeated designs stay linked.</p>
         <p>Sashing is fabric between blocks. Set the finished width and pick a fabric. For small squares at the crossings, choose <strong>Cornerstones</strong>. Otherwise, mark the positions of the vertical strips with pins on the long horizontal strips so the rows line up.</p>
         <p>Use <strong>Change sashing</strong> to change the width, change fabrics or remove the strips. Borders go around the outside. Measure through the sewn center before trimming opposite borders to length.</p>
-        <p>In the cutting guide, <strong>Assembly plan</strong> shows the row order and unfinished sizes for a complete grid. <strong>Cuts by block and fabric</strong> shows how the cut list supplies your blocks and borders. Buy from the combined totals, which account for shared cuts.</p>
+        <p>In the cutting guide, <strong>Assembly plan</strong> shows a picture of each row in sewing order and the unfinished sizes for a complete grid. <strong>Cuts by block and fabric</strong> shows how the cut list supplies your blocks and borders. Buy from the combined totals, which account for shared cuts.</p>
       </section>
       <section class="help-reference" aria-labelledby="help-materials-title">
         <h3 id="help-materials-title">Shop from the cutting guide</h3>
+        <p>On a phone, open <strong>Settings</strong> to check the seam allowance and cutting method. Use <strong>Shop</strong> for the shopping list, <strong>Cut</strong> for the first cutting row and <strong>Assemble</strong> for the layout. The up arrow returns to settings and checks.</p>
         <p>Choose the triangle method and check the usable fabric width first. <strong>Fabric requirements</strong> lists each fabric once. A fabric used in blocks and sashing already includes both. If you assign the binding to a fabric, its amount includes the binding too.</p>
-        <p><strong>Cuts use</strong> measures strip length. <strong>Needed</strong> includes the allowance and rounding. Enter the full-width yardage or precuts you already <strong>Have</strong>. Use <strong>To buy</strong> for the remaining amounts. Choose one backing width and check the batting size separately.</p>
-        <p>For a block grid or border, match labels such as <strong>A1</strong> on the cutting rows to <strong>Cuts by block and fabric</strong>. Both describe the same cuts. Mark each row as you cut it.</p>
+        <p><strong>Cuts use</strong> measures fabric before adding waste or squaring. <strong>Needed</strong> rounds each top fabric up to the next ⅛ yd after adding the greater of your waste percentage or 2″. Separate binding adds 2″ for squaring and rounds up in ⅛ yd steps. Backing includes the extra on each side and rounds up in ¼ yd steps. Enter the full-width yardage or precuts you already <strong>Have</strong>. Use <strong>To buy</strong> for the remaining amounts. Choose one backing width and check the batting size separately.</p>
+        <p>For a block grid or border, match labels such as <strong>A1</strong> on the cutting rows to <strong>Cuts by block and fabric</strong>. Both describe the same cuts. Mark each row as you cut it. <strong>Clear ticks</strong> affects only rows listed in the current guide. Use <strong>Undo clear</strong> before you change another tick or close the guide.</p>
       </section>
       <p class="hint pointer-coarse touch-tips">On a touch screen: drag a piece with one finger to move it, drag empty space to pan, and pinch to zoom. The bar under a selected piece rotates, mirrors, duplicates and deletes it, and the ☑ button lets you tap several pieces to select them together.</p>
       <h3 id="help-words">Quilting words</h3>
       <dl class="shortcuts words">
         <dt>Finished size</dt><dd>The size of a piece in the sewn quilt. This is the size you type and draw.</dd>
         <dt>Seam allowance</dt><dd>The extra fabric on each cut edge that disappears into the seam. Most quilting uses ¼″.</dd>
-        <dt>Cut size</dt><dd>The size to cut: the finished size plus the seam allowance on each edge. A 3″ finished square is cut 3½″. Triangles need more, because of their points: the guide gives the square to cut them from.</dd>
+        <dt>Cut size</dt><dd>The size to cut: the finished size plus the seam allowance on each edge. With ¼″ seams, a 3″ finished square is cut 3½″. Triangles need more, because of their points: the guide gives the square to cut them from.</dd>
         <dt>Fabric width</dt><dd>How wide the fabric is that you can cut from, selvedges left out. The guide writes <em>width of fabric</em>; patterns write WOF. Set it in the cutting guide's Fabric width box: it starts at 40″, and most quilting cotton is a little wider.</dd>
         <dt>Strip</dt><dd>A band cut across the width of the fabric. Pieces are cut from strips.</dd>
-        <dt>Squaring</dt><dd>Trimming the end of the fabric straight before the first strip. For fabric by the yard the guide adds 2″ for it, or the extra for waste when that is more.</dd>
+        <dt>Squaring</dt><dd>Trimming the end of the fabric straight before the first strip. For a top fabric bought by the yard, the guide adds 2″ or the extra for waste, whichever is greater.</dd>
         <dt>Extra for waste</dt><dd>A percentage added to the fabric used, to allow for mistakes.</dd>
         <dt>Fat quarter</dt><dd>A piece sold as 18″ × 21″ or 22″: half a yard, cut in half across the width.</dd>
         <dt>Precut</dt><dd>Fabric sold already cut to size.</dd>
@@ -776,7 +791,7 @@
         <dt>odd size</dt><dd>The exact cut is not on the ruler, so the piece is cut slightly large and finishes a little larger than drawn. To avoid it, use Resize the quilt, or sew that seam a thread wider.</dd>
         <dt>spare</dt><dd>What one more square makes beyond what the quilt needs: extra triangles from the last square cut on the diagonal, or extra triangle squares, hourglass squares or flying geese from the last one sewn first.</dd>
         <dt>joined</dt><dd>Longer than your fabric is wide, so it is sewn together from shorter lengths.</dd>
-        <dt>what is left of a strip</dt><dd>The part of a strip past its own row's cuts. When a smaller cut fits there and that saves a strip, the guide has you cut it there, and the row above says what to cut for it. In a row's strip picture, shaded cuts are for the row below, a thin shaded band is trimmed off, and slanted lines are left over.</dd>
+        <dt>what is left of a strip</dt><dd>The part of a strip past its own row's cuts. Save a dotted section for the row named in the instructions. Make the cut when you reach that row. A dashed line marks a trim and slanted lines mark unused fabric. A number beside a diagram tells you how many strips to cut that way.</dd>
         <dt>Sew first</dt><dd>Sewing two squares (or a square and a rectangle) together before cutting, so a triangle's stretchy bias edge is sewn before it is cut. Choose it under Triangles in the cutting guide; the guide cuts first unless you do.</dd>
         <dt>triangle square</dt><dd>A square of two triangles in two fabrics. Sewing first makes two from two squares, eight from two larger squares, or one from two squares sewn on the diagonal and trimmed. Sewing around the edges and cutting both diagonals makes four. All four outer edges are on the bias and can stretch.</dd>
         <dt>hourglass square</dt><dd>A square of four triangles meeting in the middle, in two fabrics or three. Sewing first makes two from two squares, or four from four squares when it has three fabrics.</dd>
@@ -854,8 +869,8 @@
   <script src="js/saved-blocks.js?v=dev"></script>
   <script src="js/cutting-svg.js?v=dev"></script>
   <script src="js/cutting-templates.js?v=dev"></script>
-  <script src="js/assembly-plan.js?v=dev"></script>
   <script src="js/cut-allocation.js?v=dev"></script>
+  <script src="js/assembly-plan.js?v=dev"></script>
   <script src="js/cutting-views.js?v=dev"></script>
   <script src="js/cutting-page.js?v=dev"></script>
   <script src="js/cutting-charts.js?v=dev"></script>
