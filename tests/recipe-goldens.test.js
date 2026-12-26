@@ -17,6 +17,51 @@
       assert.equal(m.size(12, 8, seam).unfinishedWidth, 12 + 2 * seam);
     }
   });
+  test.each('stitch and flip: trim the base before placing its corner and bind the actual top', [
+    { label: 'sew first', triangles: 'sew' },
+    { label: 'sew and trim', triangles: 'sewAndTrim' },
+  ], ({ triangles }) => {
+    const base = fx.custom([[2, 0], [7.4, 0], [7.4, 7.4], [0, 7.4], [0, 2]]);
+    const corner = fx.shape('hst', { size: 2 });
+    const source = fx.v2File(fx.state({ shapes: [base, corner], fabrics: fx.sewingFabrics(),
+      pieces: [fx.at(base, 0, 0, { fabricId: 'cream' }), fx.at(corner, 0, 0, { fabricId: 'navy' })],
+      quilt: { width: 7.4, height: 7.4, fabricWidth: 41.75, sewing: { triangles }, bindingFabricId: 'cream' } }));
+    const state = fx.viewFile(source), guide = Q.cuttingPage.build(state);
+    const [row, binding] = guide.fabrics[0].rows;
+    assert.deepEqual([row.recipe.cutW, row.recipe.trimTo], [8, [7.9, 7.9]]);
+    assert.ok(!row.asCut && row.key.includes('|trim|'));
+    const { cut, measured } = Q.productionCuts.analyze(state);
+    assert.deepEqual(cut.sewn.units, [{ pieceIds: state.order, width: 7.9, height: 7.9 }]);
+    assert.deepEqual(measured, { w: 7.4, h: 7.4 });
+    assert.deepEqual(guide.finishing.box, measured);
+    assert.near(2 * (measured.w + measured.h) + 12, 41.6);
+    assert.deepEqual([binding.strips, guide.finishing.binding.strips], [1, 1]);
+    const trim = 'Trim each 8″ square to 7.9″ before placing the corners.';
+    assert.ok(Q.cuttingPage.cutLine(state, state.pieces).includes(trim));
+    for (const print of [false, true]) {
+      const page = document.createElement('div');
+      page.innerHTML = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      const steps = page.querySelectorAll('.cg-sew-group li');
+      assert.ok(page.textContent.includes('cut 8″, trim to 7.9″ before placing the corners'));
+      assert.equal(steps[0].textContent, trim);
+      assert.ok(steps[2].textContent.includes('corner of a 7.9″ square'));
+      assert.ok(page.textContent.includes('finish 7.4″'));
+    }
+    state.quilt.fabricWidth = 41.5;
+    const less = Q.cuttingPage.build(state);
+    assert.deepEqual([less.fabrics[0].rows[1].strips, less.finishing.binding.strips], [2, 2]);
+  });
+
+  test('stitch and flip: preserve both dimensions of a rounded rectangular base', () => {
+    for (const seam of fx.seams) {
+      const { base, corner } = CP.sewnCut({ set: 'corners', way: 'stitchAndFlip', finished: [7.4, 5.8],
+        seam, trim: true, corners: 2, leg: 2.2 }).parts;
+      assert.deepEqual(base.trimTo, [7.4 + 2 * seam, 5.8 + 2 * seam]);
+      assert.deepEqual(corner.trimTo, [2.2 + 2 * seam, 2.2 + 2 * seam]);
+      assert.ok(base.cutW >= base.trimTo[0] && base.cutH >= base.trimTo[1]);
+    }
+  });
+
   const pair = [['cream', 'navy']];
 
   // Three copies need two sewings of two units each. A quarter-square unit uses two loose triangles per fabric.

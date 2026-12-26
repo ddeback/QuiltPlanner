@@ -82,7 +82,7 @@ North Star: "The Cut-Cloth Cutting Table"
 Rules:
 - The Neutral Canvas Rule. Chrome never tints user fabric swatches or quilt photos.
 Don't:
-- Don't add external fonts/CDNs, ES modules, or `.logo` SVG fill overrides.
+- Don't add external fonts, CDNs, or `.logo` SVG fill overrides.
 Do:
 - Do keep Quilt Designer exact and `?v=dev` / `release` meta intact.
 Components (6): Primary Button, Secondary Button, Active Toggle Button, Topbar Brand Mark, Quilt Dimension Input, Shape Library Row

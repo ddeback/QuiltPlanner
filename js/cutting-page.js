@@ -1,5 +1,6 @@
 /* Public guide controls and rendering. production owns the calculated packet. */
 
+import { cutInstructions } from './cut-instructions.js';
 import { cutPlan } from './cut-plan.js';
 import { cuttingSvg } from './cutting-svg.js';
 import { cuttingTemplates } from './cutting-templates.js';
@@ -13,12 +14,10 @@ const { plural, fileUnit } = guideFields;
 const { outlineSvg, stripSvg } = cuttingSvg;
 const { templates, templatePages, templatesHtml } = cuttingTemplates;
 const { buyText, yardsDown } = guideMaterials;
+const { rowText, cutLine, stripLine } = cutInstructions;
 const {
-  rowText,
   guideHtml,
   pictureHtml,
-  cutLine,
-  stripLine,
   settingOptionsHtml,
   bindingOptions,
   acceptSetting,
@@ -33,6 +32,13 @@ const TICKS_FULL = 'Ticks are kept for up to ' + MAX_TICKS.toLocaleString('en-GB
 // { clearVisible: true } to remove just the saved ticks matching this guide, including those with changed counts.
 // The map is worked on as entries and made by Object.fromEntries, so no key reaches a prototype.
 function cutDoneAfter(state, guide, { key, count, clearVisible }) {
+  if (!clearVisible && count !== null && !cutPlan.isTick(key, count)) {
+    const limit = cutPlan.tickRules.maxCount.toLocaleString('en-GB');
+    const message = count > cutPlan.tickRules.maxCount
+      ? 'A tick can cover up to ' + limit + ' cuts. Reduce Make to save this tick.'
+      : 'This row cannot be saved as a tick.';
+    return { ok: false, message };
+  }
   const entries = Object.entries(state.quilt.cutDone || {});
   const onPage = new Set(guide.fabrics.flatMap((f) => f.rows.map((r) => r.key)));
   if (clearVisible) return { ok: true, cutDone: Object.fromEntries(entries.filter(([k]) => !onPage.has(k))) };

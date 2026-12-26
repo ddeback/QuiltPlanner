@@ -27,6 +27,34 @@ def place(run, left):
     run.click("#paste-apply")
 
 
+def paste_validation(run):
+    page = run.page
+    run.js("""() => {
+      const entry = Q.blockLibrary.samples(Q.sampleQuiltFiles).find(b => b.slug === 'nine-patch');
+      const s = Q.blockLibrary.stateOf(entry);
+      const border = Q.piecedBorders.change(s, {style: 'sawtooth', width: 2, fabricId: s.fabrics[0].id,
+        accentId: s.fabrics[1].id, cornerId: s.fabrics[0].id}, Q.store.uid);
+      Q.store.importProjectFile(Q.store.exportProjectFile(Q.editCore.preview(s, border)));
+    }""")
+    before = run.js(FILE)
+    open_library(run)
+    run.click("[data-block=nine-patch]")
+    run.click("#bl-place")
+    run.click("[data-place=right]")
+    run.check("block library: Paste refuses to break the sawtooth border before submission",
+              page.input_value("#paste-left") == "12" and page.input_value("#paste-top") == "0"
+              and page.is_disabled("#paste-apply") and not page.locator("#paste-picture path").count()
+              and "pieced border would no longer fit" in page.inner_text("#paste-warning")
+              and run.js(FILE) == before and run.state()["pieces"] == 61 and not run.js("() => Q.store.canUndo()"))
+    run.click("[data-place=start]")
+    run.check("block library: moving the paste inside the border restores the preview",
+              page.is_enabled("#paste-apply") and page.locator("#paste-picture path").count() == 70
+              and "overlaps" in page.inner_text("#paste-warning") and run.js(FILE) == before)
+    run.click("#paste-apply")
+    run.check("block library: the prepared overlay matches Apply and one Undo restores the border",
+              run.state()["pieces"] == 70 and run.js("() => Q.store.undo().applied") and run.js(FILE) == before)
+
+
 def rounded_block(run):
     """Two 2 1/16-inch squares per side finish at 4 1/4 inches after rounding the cuts."""
     side = 2.0625
@@ -137,3 +165,4 @@ def run(run):
     run.check("block library: only the chosen Ohio Star is added", run.js(LAYOUT) == [55, 3, 3, True])
     run.click("#btn-undo")
     run.check("block library: one undo removes just the imported block", run.js(FILE) == before)
+    paste_validation(run)

@@ -5,6 +5,7 @@
   const store = () => Q.store;
   const S = () => Q.store.state;
   const options = window.QUILT_STORE_OPTIONS;
+  const APPLIED = { applied: true };
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
   const UNREADABLE = 'This file holds a piece, shape or fabric that cannot be read.';
   const colourFabric = () => ({ id: 'f1', name: 'Plain', kind: 'color', color: '#123456' });
@@ -12,6 +13,36 @@
   const repairs = (counts) => ({ ...NO_REPAIRS, ...counts });
   const sq = () => fx.shape('square', { size: 3 }, 'sq');
   const zigzag = (count) => Array.from({ length: count }, (_, i) => [i, i % 2]);
+
+  const pastedImage = { id: 'ink', name: 'Ink', kind: 'image', imgW: 1, imgH: 1, widthIn: 8, dataUrl: PNG };
+  const ids = (list) => list.map((f) => f.id);
+  const imageFabric = () => S().fabrics.find((f) => f.kind === 'image');
+  const pieceById = (id) => S().pieces.find((p) => p.id === id);
+  // Remove fabric as the fabric dialog's Delete applies it: one edit on the tree (design §9.2).
+  const removeFabric = (id) => Q.quiltEdits.applyChange(Q.quiltEdits.removeFabric(S(), id));
+
+  function recordEmits() {
+    const reasons = [];
+    const stop = store().subscribe((r) => reasons.push(r));
+    return { reasons, stop, count: (r) => reasons.filter((x) => x === r).length };
+  }
+
+  // Whether `write` throws a TypeError, as a write to a frozen object does in strict code.
+  function throwsTypeError(write) {
+    try {
+      write();
+      return false;
+    } catch (error) {
+      return error instanceof TypeError;
+    }
+  }
+
+  const TICKS = { 'fab1|rect|square||4.5x4.5|4|plain|0.25': 12, 'fab1|binding|2.5|0.25': 7 };
+  // A quilt as v0.4.2 writes it: the canvas, its look and the six cutting settings, and nothing of the guide's state.
+  const V042_QUILT = { width: 44, height: 44, background: '#fbfaf7', gridSize: 1, snapStep: 0.5, showGrid: true, snapGrid: true, snapPieces: true,
+    seams: true, seamColor: '#2b2b2b', seamAllowance: 0.25, fabricWidth: 40, wastePercent: 10, backingOverage: 4, bindingStripWidth: 2.5, copies: 1 };
+  // A quilt as v0.5.0 writes it: v0.4.2's, and the three fields of the guide's state.
+  const V050_QUILT = { ...V042_QUILT, bindingFabricId: 'fab1', onHand: { fab1: { amount: 2, unit: 'yard' } }, cutDone: TICKS };
 
   // The page driver guards a stalled run. Racing a save against a per-case timer
   // could start the next test while the previous one was still changing its database.
@@ -229,9 +260,11 @@
     store().importProjectFile(JSON.stringify(fx.v2File({ name: 'T', quilt, shapes, fabrics, pieces })));
   }
 
+  const storedTree = () => ({ blocks: S().blocks, layout: S().layout, order: S().order });
+
   // The quilt's tree with `edit(tree)` run on a deep copy of it: the tree a change carries.
   function treeEdited(edit) {
-    const tree = JSON.parse(JSON.stringify({ blocks: S().blocks, layout: S().layout, order: S().order }));
+    const tree = JSON.parse(JSON.stringify(storedTree()));
     edit(tree);
     return tree;
   }
@@ -274,8 +307,10 @@
 
   window.QTestStore = {
     store, S, storeTest, fresh, openQuilt, projectFile, applyTree, addPiece,
-    db, memoryIndexedDB, resetDatabase, withIndexedDB, stored, writesDuring,
+    pieceById, storedTree, removeFabric, imageFabric, pastedImage, ids, recordEmits, throwsTypeError,
+    options, db, memoryIndexedDB, resetDatabase, withIndexedDB, stored, writesDuring,
     putRecord, putFabricRecord, saveCentre, saveQuilt, saveDamagedRecord, changeAndSave,
+    APPLIED, V042_QUILT, V050_QUILT, TICKS,
     PNG, UNREADABLE, NO_REPAIRS, repairs, withCentrePieces, sq, zigzag, colourFabric,
   };
 })();

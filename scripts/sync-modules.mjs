@@ -36,7 +36,6 @@ const entry = [
   '  <script type="importmap">',
   JSON.stringify({ imports }, null, 2).split('\n').map(line => '  ' + line).join('\n'),
   '  </script>',
-  '  <script type="module" src="js/app.js?v=dev"></script>',
 ];
 
 // Only test fixtures still use a namespace. The actual application never

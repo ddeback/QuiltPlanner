@@ -1,5 +1,5 @@
 /* Q.quiltEdits pure edits (js/quilt-edits.js): the change each works out, and the tree it carries. Applying one is
- * tested in store.test.js, and here for the tree it writes, the refusals it makes and linked blocks. */
+ * tested in store-edits.test.js, and here for the tree it writes, the refusals it makes and linked blocks. */
 (function () {
   'use strict';
 

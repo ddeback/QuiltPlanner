@@ -270,11 +270,6 @@ function cleanedMap(map, max, isKept, entryOf) {
   return cleaned;
 }
 
-function isTick(key, count) {
-  const rules = cutPlan.tickRules;
-  return key.length <= rules.maxKeyLength && key.includes(rules.keySeparator) && Number.isInteger(count) && count >= 1 && count <= rules.maxCount;
-}
-
 function isOnHandEntry(entry) {
   if (!isPlainObject(entry) || !hasOwn(entry, 'amount') || !hasOwn(entry, 'unit')) return false;
   const { amount, unit } = entry, rules = cutPlan.onHandRules;
@@ -288,7 +283,7 @@ const cleanedOnHand = (map) =>
     unit: entry.unit,
   }));
 
-const cleanedCutDone = (map) => cleanedMap(map, cutPlan.tickRules.maxRows, isTick, (count) => count);
+const cleanedCutDone = (map) => cleanedMap(map, cutPlan.tickRules.maxRows, cutPlan.isTick, (count) => count);
 
 function cleanedSewing(sewing) {
   if (!isPlainObject(sewing)) return undefined;
@@ -339,12 +334,15 @@ const FABRIC_RECORD_FIELDS = Object.freeze({
   image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs', 'directional']),
 });
 
-function normalizedFabric(fields) {
+function normalizedFabric(fields, original) {
   fields.name = nameOr(fields.name, UNNAMED_FABRIC);
   if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
   if (fields.directional !== true) delete fields.directional;
   if (fields.kind === 'color') return { ...fields, color: colourOr(fields.color, FALLBACK_FABRIC_COLOUR) };
-  return { ...fields, dataUrl: normalizedDataUrl(fields.dataUrl), widthIn: positiveOr(fields.widthIn, DEFAULT_PICTURE_WIDTH) };
+  // A name, grain or stock change can keep an already validated picture.
+  const reuse = original?.kind === 'image' && fields.dataUrl === original.dataUrl;
+  const dataUrl = reuse ? original.dataUrl : normalizedDataUrl(fields.dataUrl);
+  return { ...fields, dataUrl, widthIn: positiveOr(fields.widthIn, DEFAULT_PICTURE_WIDTH) };
 }
 
 // Losing a picture doesn't change how the fabric is bought or cut.
@@ -373,6 +371,20 @@ function newFabric(fabric, id) {
   if (!isOwnId(id)) throw new TypeError('Invalid fabric identifier.');
   const { id: originalId, ...fields } = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[kind]);
   return normalizedFabric({ id, ...fields, kind });
+}
+
+// Edits use the same allowed fields and defaults as new fabrics. A blank
+// optional field clears it. Invalid names and image sizes keep their value.
+function editedFabric(original, changes) {
+  const kind = hasOwn(changes, 'kind') && changes.kind !== undefined ? changes.kind : original.kind;
+  if (!hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
+  const allowed = FABRIC_RECORD_FIELDS[kind];
+  const patch = knownFieldsOf(changes, allowed);
+  delete patch.id;
+  if (!Object.keys(patch).length) return null;
+  if (typeof patch.name !== 'string') delete patch.name;
+  for (const key of ['imgW', 'imgH']) if (!isSize(patch[key])) delete patch[key];
+  return normalizedFabric({ ...knownFieldsOf(original, allowed), ...patch, kind }, original);
 }
 
 // A compound edit supplies the ids already used by its proposed layout.
@@ -567,6 +579,7 @@ export const recordChecks = {
   repairFill,
   repairShape,
   newFabric,
+  editedFabric,
   fabricsAfter,
   fallbackFabric,
   repairFabric,

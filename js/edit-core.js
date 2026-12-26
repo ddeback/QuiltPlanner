@@ -265,6 +265,14 @@ function reachRefusal(change, tree, seen, state) {
   const { shapes = [], replacedShapes = [] } = change;
   const piecesMessage = isStateTree(tree, state) ? null : pieceRefusal(seen.pieces);
   if (piecesMessage) return piecesMessage;
+  // A grid can keep its default definition even after the last copy is
+  // removed. The file reader still checks each part in its local frame.
+  if (tree.blocks !== state.blocks) {
+    for (const { parts } of tree.blocks) {
+      const message = pieceRefusal(parts);
+      if (message) return message;
+    }
+  }
   if (!shapes.every(isShapeInReach) || !replacedShapes.every(isShapeInReach)) return 'That shape is too big.';
   const tooManyCorners = shapes.some(hasTooManyCorners) || replacedShapes.some(hasTooManyCorners);
   return tooManyCorners ? 'That shape has too many corners.' : null;

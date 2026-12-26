@@ -139,9 +139,13 @@ function confirmDialog(message, okLabel = 'OK', danger = false) {
     d.setAttribute('aria-label', label && label !== 'OK' ? label : 'Confirm');
     d.setAttribute('aria-describedby', msgId);
     d.innerHTML = html`<div class="modal-body"><p class="confirm-text" id="${msgId}">${message}</p></div>
-        <footer class="modal-foot"><span class="spacer"></span><button class="btn" value="no">Cancel</button>
+        <footer class="modal-foot"><span class="spacer"></span><button class="btn" value="no" autofocus>Cancel</button>
         <button class="btn ${danger ? 'danger' : 'primary'}" value="yes">${okLabel}</button></footer>`;
     document.body.append(d);
+    // A held key can follow focus from the opener into the dialog.
+    d.addEventListener('keydown', (e) => {
+      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+    });
     d.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (b) d.close(b.value);
@@ -151,7 +155,6 @@ function confirmDialog(message, okLabel = 'OK', danger = false) {
       d.remove();
     });
     d.showModal();
-    d.querySelector('[value=yes]').focus();
   });
 }
 

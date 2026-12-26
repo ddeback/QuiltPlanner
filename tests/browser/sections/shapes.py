@@ -332,7 +332,7 @@ CLOSE_HANDLED = "() => window.closeHandled === true"
 
 
 def remove_by_keyboard(run, index):
-    """Tabs from library row `index` to its Remove button, presses Enter, then Enter again on the question's Remove.
+    """Open Remove from the keyboard and explicitly move from Cancel to Remove.
     Returns where the focus was when Enter was first pressed (SHAPE_FOCUS)."""
     run.page.locator("#shape-library .shape-item").nth(index).focus()
     run.page.keyboard.press("Tab")
@@ -340,6 +340,9 @@ def remove_by_keyboard(run, index):
     on_remove = run.js(SHAPE_FOCUS)
     run.page.keyboard.press("Enter")
     run.wait_until(CONFIRM_OPEN)
+    run.wait_until("""() => document.activeElement.matches('dialog.modal-sm[open] button[value="no"]')""")
+    run.page.keyboard.press("Tab")
+    run.wait_until("""() => document.activeElement.matches('dialog.modal-sm[open] button[value="yes"]')""")
     run.page.keyboard.press("Enter")
     return on_remove
 

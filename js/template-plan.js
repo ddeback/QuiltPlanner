@@ -31,7 +31,7 @@ const PAGE_HEIGHT = 9.75;
 const HEAD_HEIGHT = 1.25;
 // The templates' part of the page, under the head: 8.5″.
 const BODY_HEIGHT = PAGE_HEIGHT - HEAD_HEIGHT;
-// The tallest cutting line that prints: it leaves room under it for the longest caption, 5 lines.
+// Leave room even under the tallest cutting line for a caption and a continuation notice.
 const TALLEST_TEMPLATE = 7.5;
 const TEMPLATE_GAP = 0.2;
 // A box is at least this wide, so its caption lines fit at 8 pt; the drawing keeps its own width.
@@ -156,7 +156,8 @@ function templates(guide, state) {
       turned: countsByLetter(keyRows.filter((row) => row.reversed), letters),
       grain: templateGrain(keyRows, placed, drawing.outline, turnOf),
     };
-    return { ...entry, captionLines: templateCaption(entry, seam).length };
+    const caption = templateCaption(entry, seam);
+    return { ...entry, caption, captionLines: caption.length };
   });
 }
 
@@ -319,16 +320,63 @@ function arrowStrokes({ angle, at, length, directional = false }) {
   return directional ? [tips, heads[1]] : [tips, ...heads];
 }
 
-// The fabrics a template cuts, after "Cut": "2 in A and 1 in B", "2 with no fabric yet".
-const countsText = (counts) => andList(counts.map(({ letter, count }) => count + (letter === NO_FABRIC_LETTER ? ' with no fabric yet' : ' in ' + letter)));
+// At 8pt the caption has 9 em per inch. Allow ¾ em per character in a
+// count run, including its prefix and separators. Never split a count from
+// its letter, and repeat the face on each line, even on a continuation page.
+function countLines(prefix, counts, width) {
+  const lines = [], budget = Math.floor(width * 12);
+  let run = [];
+  for (const { letter, count } of counts) {
+    const item = count + (letter === NO_FABRIC_LETTER ? ' with no fabric yet' : ' in ' + letter);
+    if (run.length && prefix.length + andList([...run, item]).length > budget) {
+      lines.push(prefix + andList(run));
+      run = [];
+    }
+    run.push(item);
+  }
+  if (run.length) lines.push(prefix + andList(run));
+  return lines;
+}
+
+// A custom name may be an unbroken string. Reserve extra space for wide
+// capitals and non-Latin characters, and prefer a word boundary when possible.
+function titleLines(name, size, width) {
+  const lines = [];
+  const limit = width * 9;
+  const advance = (c) => /[il.,() ]/.test(c) ? 0.4 : /[a-z0-9]/.test(c) && !/[mw]/.test(c) ? 0.7 : 1.15;
+  let line = '', em = 0;
+  for (const word of [...String(name ?? 'Template').split(/\s+/), '(' + size + ')']) {
+    const length = [...word].reduce((sum, c) => sum + advance(c), 0);
+    if (line && em + 0.4 + length > limit) {
+      lines.push(line);
+      line = '';
+      em = 0;
+    }
+    if (line) { line += ' '; em += 0.4; }
+    for (const c of word) {
+      if (em + advance(c) > limit) {
+        lines.push(line);
+        line = '';
+        em = 0;
+      }
+      line += c;
+      em += advance(c);
+    }
+  }
+  return [...lines, line];
+}
+
 const flatsText = (flats, seam) => (flats === 1 ? 'Point cut flat: the sewing lines meet ' + F(seam) + ' in from it'
   : 'Points cut flat: the sewing lines meet ' + F(seam) + ' in from each');
 
-// A template's caption, a line each: its name and size; what to cut face up; turned over, when some rows are reversed;
-// its points cut flat, when there are any; and why there is no grain arrow, when there is none.
+// These exact lines are used for both packing and printing.
 function templateCaption(entry, seam) {
-  const lines = [entry.name + ' (' + entry.size + ')', 'Cut ' + countsText(entry.plain)];
-  if (entry.turned.length) lines.push('Turned over: ' + countsText(entry.turned));
+  const width = boxWidth(entry);
+  const lines = [
+    ...titleLines(entry.name, entry.size, width),
+    ...countLines('Cut ', entry.plain, width),
+    ...countLines('Turned over: ', entry.turned, width),
+  ];
   if (entry.flats) lines.push(flatsText(entry.flats, seam));
   if (entry.grain.none) lines.push(NO_GRAIN_ARROW[entry.grain.none]);
   if (entry.directional) lines.push(entry.grain.none ? 'Directional print: keep upright.' : 'Directional print: arrow points up.');
@@ -344,14 +392,36 @@ const boxHeight = (entry) => entry.h + CAPTION_PADDING + TEXT_LINE * entry.capti
 // first shelf of any page that is at least as tall and has room across; else on a new shelf under the last shelf of
 // the first page with room down; else on a new page. A shelf is as tall as its first box.
 function templatePages(list) {
-  const boxes = list.filter((entry) => !entry.why)
+  const printable = list.filter((entry) => !entry.why);
+  const boxes = printable
     .map((entry, order) => ({ key: entry.key, order, w: boxWidth(entry), h: boxHeight(entry) }))
     .sort((a, b) => b.h - a.h || a.order - b.order);
-  const pages = [];
+  const pages = [], continued = [];
   for (const box of boxes) {
+    // An extensive fabric list can outgrow even an empty page. Keep the
+    // drawing at full scale and its remaining instructions directly after it.
+    if (box.h > BODY_HEIGHT + EPS) {
+      continued.push(...continuedPages(printable[box.order], box.order + 1));
+      continue;
+    }
     if (!placeOnShelf(pages, box) && !placeOnNewShelf(pages, box)) pages.push(newPage(box));
   }
-  return pages.map((page) => page.spots);
+  return [...continued, ...pages.map((page) => page.spots)];
+}
+
+function continuedPages(entry, number) {
+  const pages = [];
+  let start = 0;
+  while (start < entry.captionLines) {
+    const height = BODY_HEIGHT - CAPTION_PADDING - (start ? TEXT_LINE : entry.h);
+    const capacity = Math.floor(height / TEXT_LINE);
+    if (capacity < 2) throw new RangeError('Template leaves no room for instructions');
+    const more = start + capacity < entry.captionLines;
+    const end = more ? start + capacity - 1 : entry.captionLines;
+    pages.push([{ key: entry.key, x: 0, y: 0, part: { number, start, end, more } }]);
+    start = end;
+  }
+  return pages;
 }
 
 // A shelf is { y, h, right }, right where its last box ends; a page { shelves, spots }.

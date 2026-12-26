@@ -6,6 +6,7 @@ import { cutRecipes } from './cut-recipes.js';
 import { cutTemplates } from './cut-templates.js';
 import { cutTriangles } from './cut-triangles.js';
 import { geo } from './geometry.js';
+import { measurements } from './measurements.js';
 
 const { dist, cross, dot } = geo;
 const {
@@ -85,6 +86,14 @@ const ON_HAND_RULES = Object.freeze({
 // The format's rules for the rows the cutting guide keeps ticked as cut (quilt.cutDone): at most maxRows entries, each
 // a row key of at most maxKeyLength characters holding keySeparator, with a count from 1 to maxCount.
 const TICK_RULES = Object.freeze({ maxRows: 2000, maxKeyLength: 200, maxCount: 1000000, keySeparator: '|' });
+
+// Reading a saved tick and accepting a new one must use the same limits.
+function isTick(key, count) {
+  const { maxKeyLength, keySeparator, maxCount } = TICK_RULES;
+  return typeof key === 'string' && key.length <= maxKeyLength && key.includes(keySeparator) &&
+    Number.isInteger(count) && count >= 1 && count <= maxCount;
+}
+
 
 const BINDING_GRAINS = Object.freeze(['straight', 'bias']);
 const bindingGrainOf = (quilt) => (ownEntry(quilt, 'bindingGrain') === 'bias' ? 'bias' : 'straight');
@@ -167,7 +176,7 @@ function handedness(piece, recipe, plainHands) {
 
 // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
 // only when a piece of it is asked for; the call goes through cutPlan so a test can count it.
-function recipeLookup(state, seam) {
+function recipeLookup(state, seam, drawings) {
   const shapes = new Map(state.shapes.map((s) => [s.id, s]));
   const recipes = new Map();
   const fabrics = new Map(state.fabrics.filter((f) => f.directional).map((f) => [f.id, f]));
@@ -182,34 +191,24 @@ function recipeLookup(state, seam) {
       const fillRot = fillRotationFor(piece, fabric);
       memo = 'dir|' + memo + '|' + fillRot + '|' + flipSign(piece.flipX) + '|' + flipSign(piece.flipY) + '|' + fabric.kind;
     }
-    if (!recipes.has(memo)) recipes.set(memo, fabric
+    if (recipes.has(memo)) return recipes.get(memo);
+    const recipe = fabric
       ? directionalRecipeFor(shape, piece, fabric, seam, fixed)
-      : cutPlan.recipeFor(shape, scale, seam, fixed));
-    return recipes.get(memo);
+      : cutPlan.recipeFor(shape, scale, seam, fixed);
+    const grouped = drawings && recipe?.kind === 'template'
+      ? cutTemplates.withStock(recipe, shape, scale, drawings) : recipe;
+    recipes.set(memo, grouped);
+    return grouped;
   };
 }
 
-// A print fixes the cutting axes. Two prints can share a rounded outline
-// but require different blanks. Split only these ambiguous keys, preserving
-// saved progress elsewhere. Free templates can turn to use a common drawing.
+// Each run groups its own drawings, including when only the selected
+// patches are being checked in the inspector.
 function recipesFor(state, seam, pieces, skip) {
-  const lookup = recipeLookup(state, seam);
-  const entries = [], templates = new Map();
+  const lookup = recipeLookup(state, seam, new Map());
+  const entries = [];
   for (const piece of pieces) {
-    if (skip?.has(piece.id)) continue;
-    const recipe = lookup(piece);
-    entries.push({ piece, recipe });
-    if (recipe?.kind !== 'template' || !recipe.directional) continue;
-    const size = recipe.cutW + 'x' + recipe.cutH;
-    const first = templates.get(recipe.key);
-    if (first === undefined) templates.set(recipe.key, size);
-    else if (first !== size) templates.set(recipe.key, null);
-  }
-  if (!templates.size) return entries;
-  for (const entry of entries) {
-    const r = entry.recipe;
-    if (r?.kind === 'template' && templates.get(r.key) === null)
-      entry.recipe = { ...r, key: r.key + '|stock|' + r.cutW + 'x' + r.cutH };
+    if (!skip?.has(piece.id)) entries.push({ piece, recipe: lookup(piece) });
   }
   return entries;
 }
@@ -727,12 +726,12 @@ function sewnTally(gathered, settings, sewing) {
 // A sewn part's recipe: a plain square or rectangle to yardage, its key naming the kind, way, part, cut and finished
 // size, and for a part with something sewn on it, what is sewn on (so a base with other corners is another row).
 function sewnRecipe(tally, name) {
-  const part = SEWN_WAYS[tally.set][tally.way].parts[name], { cutW, cutH } = tally.parts[name];
+  const part = SEWN_WAYS[tally.set][tally.way].parts[name], { cutW, cutH, trimTo } = tally.parts[name];
   const finished = part.finished ? part.finished(tally.cutArgs) : tally.finished, corners = part.corners ? part.corners(tally) : null;
   const sewnOn = corners ? [corners.count, corners.leg, corners.fabricId] : [];
   return {
     kind: 'rect', name: cutW === cutH ? 'square' : 'rectangle', key: ['sewn', tally.set, tally.way, name, cutW + 'x' + cutH, finished.join('x'), ...sewnOn].join('|'),
-    cutW, cutH, piecesPerCut: 1, finished, odd: false,
+    cutW, cutH, piecesPerCut: 1, finished, odd: false, ...(trimTo && { trimTo }),
     sewn: { set: tally.set, way: tally.way, part: name, trimTo: tally.trimTo, trimmed: tally.trimmed, centre: tally.centre,
       cutAfter: SEWN_WAYS[tally.set][tally.way].cutAfter, corners },
   };
@@ -828,8 +827,7 @@ function sewnRows(state, settings, sewing) {
     // Keep each unit on one quilt top, independent of copies and batch spares.
     // Stitch and flip keeps the base size. Other methods use the pressed target.
     const base = tally.parts.base || tally.parts.goose;
-    const [width, height] = tally.trimTo || [base.cutW, base.cutH];
-    for (const set of gathered.sets) units.push({ pieceIds: piecesOfSet(set), width, height });
+    for (const set of gathered.sets) units.push(measurements.sewnUnit(piecesOfSet(set), tally.trimTo, base));
     for (const [name, part] of Object.entries(SEWN_WAYS[tally.set][tally.way].parts)) {
       const recipe = sewnRecipe(tally, name);
       for (const fabricId of fabricsOfParts([part], gathered.groups.map((group) => group.sets[0]))) {
@@ -913,7 +911,7 @@ function sewnPieces(state, settings, sewing, ids) {
 }
 
 export const cutPlan = {
-  settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatTarget, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, cleanOutline,
+  settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatTarget, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, isTick, cleanOutline,
   mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, recipesFor, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
   templateWire, templateLines,
   sewnSets, sewnCut, sewnPieces, piecesOfSet, looseSquares,

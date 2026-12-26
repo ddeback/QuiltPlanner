@@ -356,8 +356,15 @@ def refuses_stale_script(run, server):
     finally:
         server.path_delays = {}
     caches = run.js("() => caches.keys()")
+    page = run.open_app(context, server.url, ready="() => document.querySelector('#startup-failure').open")
+    retry = page.get_by_role("button", name="Retry", exact=True)
+    run.expect(retry).to_be_focused()
+    page.keyboard.press("Escape")
+    run.check("offline: a broken online module leaves Retry reachable and the editor disabled",
+              retry.is_visible() and run.js("() => document.body.inert && !window.Q"))
     context.set_offline(True)
-    open_release(run, context, server.url)
+    retry.click()
+    page.wait_for_function(BOOTED)
     seen = releases_seen(run)
     answers = served(server, path)
     run.check("offline: a stale module with HTTP 200 rejects the update and keeps A working offline",
@@ -372,6 +379,19 @@ def refuses_stale_script(run, server):
     seen = releases_seen(run)
     run.check("offline: a clean retry installs B and reopens offline",
               installed == "activated" and seen == {"page": "B", "script": "B"}, installed=installed, seen=seen)
+
+
+def rejected_boot(run, server):
+    """A rejected boot promise uses the same recovery as a failed import."""
+    server.release = "dev"
+    context = run.new_context(service_workers="allow")
+    context.route("**/js/app.js?*", lambda route: route.fulfill(
+        content_type="text/javascript", body="export async function boot() { throw Error('failed boot'); }"))
+    page = run.open_app(context, server.url, ready="() => document.querySelector('#startup-failure').open")
+    context.unroute("**/js/app.js?*")
+    page.get_by_role("button", name="Retry", exact=True).click()
+    page.wait_for_function(BOOTED)
+    run.check("offline: retry after a rejected boot starts the complete app", run.js(BOOTED))
 
 
 def run(run):
@@ -397,3 +417,4 @@ def run(run):
             deleted_cache_stays_deleted(run, server)
             refuses_other_releases_page(run, server)
             refuses_stale_script(run, server)
+            rejected_boot(run, server)

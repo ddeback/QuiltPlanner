@@ -1,9 +1,11 @@
 """Exercise the preview and commit boundary with the saved 48-inch sampler."""
+import base64
 import json
 from pathlib import Path
 
-from page_state import FINISH_READ, HOLD_READ, NAME_IS
+from page_state import CONFIRM_GONE, FINISH_READ, HOLD_READ, NAME_IS
 from sections.block_library import FILE, LAYOUT, open_library
+from sections.fabric import PHOTO
 
 NAME = "plan"
 REPO = Path(__file__).resolve().parents[3]
@@ -97,6 +99,67 @@ def delayed_draft_saves(run):
             page.keyboard.press("Escape")
     run.check("plan: the library contains only the completed First draft",
               run.js("async () => (await Q.savedBlocks.list()).map(row => row.name)") == ["First"])
+
+
+def draft_during_reads(run):
+    page = run.open_app()
+    run.js("s => Q.store.importProjectFile(s)", SAMPLER)
+    run.js(HOLD_READ, "decode")
+    image = base64.b64decode(run.js(PHOTO))
+    page.set_input_files("#fabric-input", [{"name": name + ".png", "mimeType": "image/png", "buffer": image}
+                                           for name in ("Late", "Last")])
+    page.wait_for_function("() => !!window.finishRead")
+    open_library(run)
+    run.click("#bl-draft")
+    page.fill("#draft-name", "In progress")
+    page.select_option("#draft-first", label="Mustard")
+    page.select_option("#draft-second", label="Navy")
+    page.select_option("#draft-type", "hst")
+    first = page.locator("#draft-board [data-cell='0']")
+    first.click()
+    cell = first.get_attribute("aria-label")
+    page.keyboard.press("ArrowRight")
+    palette = [page.input_value(field) for field in ("#draft-first", "#draft-second")]
+    run.js(FINISH_READ, False)
+    page.wait_for_function("() => Q.store.state.fabrics.at(-1).name === 'Last'")
+    run.check("plan: two completed uploads preserve the draft, selected fabrics and undo",
+              page.is_visible("#draft-dialog") and page.input_value("#draft-name") == "In progress"
+              and "Half-square triangle" in cell and first.get_attribute("aria-label") == cell
+              and [page.input_value(field) for field in ("#draft-first", "#draft-second")] == palette
+              and page.is_enabled("#draft-undo") and run.js("() => document.activeElement.dataset.cell") == "1")
+    run.click("#draft-undo")
+    run.check("plan: draft undo still restores the original square", "Square" in first.get_attribute("aria-label"))
+    page.select_option("#draft-first", label="Last")
+    first.click()
+    run.click("#draft-apply")
+    page.locator("#block-library[data-source=saved] .bl-card").wait_for()
+    run.check("plan: the saved draft can use a newly uploaded fabric",
+              run.js("""async () => {
+                const [row] = await Q.savedBlocks.list(), data = JSON.parse(row.text);
+                const last = data.fabrics.find(f => f.name === 'Last');
+                return row.name === 'In progress' && data.blocks[0].parts.some(p => p.fabricId === last?.id);
+              }"""))
+    page.keyboard.press("Escape")
+
+    run.js(HOLD_READ, "text")
+    page.set_input_files("#open-input", PINWHEEL)
+    open_library(run)
+    run.click("#bl-draft")
+    page.select_option("#draft-source", label="Ohio Star · 12″")
+    page.fill("#draft-name", "Variation")
+    page.select_option("#draft-action", "replace")
+    run.js(FINISH_READ, False)
+    prompt = page.locator("dialog[open] .confirm-text")
+    prompt.wait_for()
+    run.check("plan: Open asks before discarding a draft", "discard the block draft" in prompt.inner_text())
+    page.click("dialog[open] [value=no]")
+    run.wait_until(CONFIRM_GONE)
+    run.js("() => Q.quiltEdits.applyChange(Q.resizeDesign.resize(Q.store.state, 60))")
+    run.check("plan: the draft survives cancellation and cannot overwrite a changed source with the same id",
+              page.is_visible("#draft-dialog") and page.input_value("#draft-name") == "Variation"
+              and page.is_disabled("#draft-apply") and "linked block changed" in page.inner_text("#draft-status"))
+    page.select_option("#draft-action", "save")
+    run.check("plan: a changed source still allows saving a variation", page.is_enabled("#draft-apply"))
 
 
 def plan_tools(run):
@@ -271,4 +334,4 @@ def plan_tools(run):
 
 
 def run(run):
-    run.isolated_groups(plan_tools, delayed_open, delayed_draft_saves)
+    run.isolated_groups(plan_tools, delayed_open, delayed_draft_saves, draft_during_reads)

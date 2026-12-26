@@ -93,7 +93,7 @@ function renderInspector() {
   // Limit this to repeatable actions. Contextual buttons have their own
   // fallback when the edit removes the section (refocusNoteSection).
   const focused = document.activeElement;
-  const repeatId = box.contains(focused) && focused.matches('input[type=range], select, [data-rot]') ? focused.id : '';
+  const repeatId = box.contains(focused) && focused.matches('input[type=range], input[type=checkbox], select, [data-rot]') ? focused.id : '';
   const sel = editor.selectedPieces();
   box.innerHTML = sel.length ? selectionHtml(sel) : quiltHtml();
   for (const b of $$('[data-unlock]', box)) b.addEventListener('click', () => onToggleLock && onToggleLock());

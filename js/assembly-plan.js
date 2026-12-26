@@ -43,7 +43,9 @@ function centreMeasure(centre, sewn, seam) {
   return (w, h, turned) => turned ? size(height(w), width(h), seam) : size(width(w), height(h), seam);
 }
 
-function blockRows(state, fabric, measure, names) {
+const incomplete = Object.freeze({ note: 'Check for missing, unlinked or overlapping pieces. A row plan needs complete rectangular blocks throughout the centre.' });
+
+function rowLayout(state) {
   const { centre } = state.layout, [grid] = centre.grids;
   if (!grid) return { note: 'The centre has no linked rows. Check the layout and piece the centre before adding borders.' };
   if (centre.grids.length !== 1 || centre.pieces.length || grid.arrangement === 'pieced')
@@ -51,68 +53,93 @@ function blockRows(state, fabric, measure, names) {
   if (grid.arrangement === 'onPoint')
     return { note: 'These blocks are on point. Check the diagonal rows and how you will fill the edges before sewing.' };
 
-  const { across, down, sashing } = grid;
+  const { across, down } = grid;
   const definitions = new Map(state.blocks.map((d) => [d.id, d]));
   const base = definitions.get(grid.block);
-  const incomplete = { note: 'Check for missing, unlinked or overlapping pieces. A row plan needs complete rectangular blocks throughout the centre.' };
   if (!base || grid.cells.length !== across * down || !mixedGrids.validSpan(grid, state.blocks)) return incomplete;
-  const { width, height } = base, gap = sashing?.width || 0;
+  return { centre, grid, definitions, base, slots: layoutApi.gridSlots(grid, base) };
+}
 
-  // Read each visible patch once, whether the centre is sewn in straight
-  // rows or as sections. A gap, unlinked cell or duplicate id stops both.
-  const slots = layoutApi.gridSlots(grid, base), items = [], counts = new Map();
-  const turned = new Set();
-  const patches = state.pieces.filter((p) => p.origin?.kind !== 'border');
-  const remaining = new Set(patches.map((p) => p.id));
+function blockItem({ blockId, box, ids, index }, plan) {
+  const { definitions, grid, counts, shapes, turned, names } = plan;
+  const block = definitions.get(blockId), cell = grid.cells[index];
+  if (!block || !cell?.copy || !mixedGrids.sameSize(block, { width: box.w, height: box.h })) return null;
+  if (ids.length !== block.parts.length || block.parts.some(part => !cell.ids?.[part.id])) return null;
+  if (!counts.has(blockId) && !fillsBlock(block, shapes)) return null;
+  const turn = blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
+  if (turn === null) return null;
+  if (turn % 180) turned.add(blockId);
+  return { kind: 'block', name: names.get(blockId), ...pose(cell.copy, turn) };
+}
+
+function slotItem(slot, plan) {
+  const { kind, role, fabricId } = slot;
+  if (kind === 'block') return blockItem(slot, plan);
+  if (kind === 'plain') return { kind, fabricId, name: 'Plain block in ' + plan.fabric(fabricId) };
+  if (kind !== 'strip' && kind !== 'cornerstone') return null;
+  if (role === 'upright') plan.bands.uprights++;
+  else if (role === 'across') plan.bands.strips++;
+  else if (role === 'cornerstone') plan.bands.cornerstones++;
+  else return null;
+  return { kind, fabricId, name: plan.fabric(fabricId) };
+}
+
+function countBlock(counts, slot, item) {
+  if (slot.kind !== 'plain' && slot.kind !== 'block') return;
+  const key = slot.kind === 'plain' ? 'plain:' + slot.fabricId : slot.blockId;
+  if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
+  const count = counts.get(key);
+  count.count++;
+  if (item.mirror) count.mirrored++;
+}
+
+// Consume every visible centre patch exactly once, for rows and sections alike.
+function centreItems(state, layout, fabric, names) {
+  const patches = state.pieces.filter(p => p.origin?.kind !== 'border');
+  const remaining = new Set(patches.map(p => p.id));
   if (remaining.size !== patches.length) return incomplete;
+  const items = [], counts = new Map(), turned = new Set();
   const bands = { uprights: 0, strips: 0, cornerstones: 0 };
+  const plan = { ...layout, fabric, names, shapes: state.shapes, counts, turned, bands };
   const bounds = { w: 0, h: 0 };
-  for (const { kind, ids, box, index, role, fabricId, blockId } of slots) {
-    if (!ids.length || !ids.every((id) => remaining.delete(id))) return incomplete;
-    let item, key;
-    if (kind === 'strip' || kind === 'cornerstone') {
-      if (role === 'upright') bands.uprights++;
-      else if (role === 'across') bands.strips++;
-      else if (role === 'cornerstone') bands.cornerstones++;
-      else return incomplete;
-      item = { kind, fabricId, name: fabric(fabricId) };
-    } else if (kind === 'plain') {
-      key = 'plain:' + fabricId;
-      item = { kind, fabricId, name: 'Plain block in ' + fabric(fabricId) };
-    } else if (kind === 'block') {
-      const block = definitions.get(blockId), cell = grid.cells[index];
-      if (!mixedGrids.sameSize(block, { width: box.w, height: box.h }) ||
-          ids.length !== block.parts.length || block.parts.some((part) => !cell.ids?.[part.id])) return incomplete;
-      key = blockId;
-      if (!counts.has(key) && !fillsBlock(block, state.shapes)) return incomplete;
-      const turn = blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
-      if (turn === null) return incomplete;
-      if (turn % 180) turned.add(blockId);
-      item = { kind, name: names.get(blockId), ...pose(cell.copy, turn) };
-    } else return incomplete;
-    const { left, top, w, h } = box;
+  for (const slot of layout.slots) {
+    const { ids, box: { left, top, w, h } } = slot;
+    if (!ids.length || !ids.every(id => remaining.delete(id))) return incomplete;
+    const item = slotItem(slot, plan);
+    if (!item) return incomplete;
     bounds.w = Math.max(bounds.w, left + w);
     bounds.h = Math.max(bounds.h, top + h);
     items.push({ left, top, w, h, ids, ...item });
-    if (key === undefined) continue;
-    if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
-    const count = counts.get(key);
-    count.count++;
-    if (item.mirror) count.mirrored++;
+    countBlock(counts, slot, item);
   }
   if (remaining.size) return incomplete;
-  if (!layoutApi.fillsCentre(centre, grid, bounds))
+  if (!layoutApi.fillsCentre(layout.centre, layout.grid, bounds))
     return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
-  const block = measure(width, height);
+  return { items, counts, turned, bands };
+}
+
+function framedBlocks(state, definitions, { counts, turned }, sectionSize, fabric) {
   // A saved feature keeps its frame when used as an ordinary block. Measure
   // each design once after verifying its coverage and every linked copy.
   const framed = new Map(), shapes = new Map(state.shapes.map(s => [s.id, s]));
-  const sectionSize = (w, h, turn) => measure(geo.round(w), geo.round(h), turn);
   for (const [id, count] of counts) {
     const definition = definitions.get(id);
     const frame = definition && sectionAssembly.frameOf(shapes, definition, (w, h) => sectionSize(w, h, turned.has(id)), fabric);
     if (frame) framed.set(id, { ...count, frame });
   }
+  return framed;
+}
+
+function blockRows(state, fabric, measure, names) {
+  const layout = rowLayout(state);
+  if (layout.note) return layout;
+  const content = centreItems(state, layout, fabric, names);
+  if (content.note) return content;
+  const { grid, base, slots, definitions } = layout;
+  const { items, bands } = content;
+  const block = measure(base.width, base.height);
+  const sectionSize = (w, h, turn) => measure(geo.round(w), geo.round(h), turn);
+  const framed = framedBlocks(state, definitions, content, sectionSize, fabric);
   if (grid.span) {
     const anchor = slots.find((slot) => slot.kind === 'block' && slot.index === grid.span.index);
     if (!anchor) return incomplete;
@@ -122,6 +149,12 @@ function blockRows(state, fabric, measure, names) {
     return sections ? { sections, framed } : incomplete;
   }
 
+  return straightRows(layout, content, measure, block, framed);
+}
+
+function straightRows({ centre, grid, base }, { items, counts, bands }, measure, block, framed) {
+  const { across, down, sashing } = grid;
+  const { width, height } = base, gap = sashing?.width || 0;
   // Read rows from the same physical boxes as the diagrams. Keep the
   // unrounded placements even when the as-cut measurements change.
   const lines = sectionAssembly.rowsOf({ left: 0, top: 0, width: centre.width, height: centre.height }, items, measure);
@@ -188,7 +221,7 @@ function build(state, guide) {
   }
   const sizing = edgeFit.sizing(result.checks);
   const centre = measure(layout.centre.width, layout.centre.height);
-  const cuts = cutAllocation.borderCuts(layout, guide);
+  const cuts = cutAllocation.borderCuts(layout, guide || { settings, fabrics: [{ rows: result.planned }] });
   const strips = layout.borders.map(() => new Map());
   for (const slot of layoutApi.borderSlots(layout)) {
     if (!layout.borders[slot.border].pattern) strips[slot.border].set(slot.side, slot);

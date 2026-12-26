@@ -175,7 +175,10 @@ storage is separate from the project at another address.
   - **Templates**: **Print templates** prints each template piece at full size, with its solid
     cutting line, dashed sewing line, a grain arrow and a 1″ square on every page to measure before
     cutting (print with Scale and Margins at Default). A reversed piece is cut with the template
-    turned over.
+    turned over. Read the fabric counts on both faces and any continuation sheets.
+    A template blank is the stock to cut from. Use the printed outline for the actual patch.
+    If you open an older project, recheck template rows. The saved checkmark now includes the
+    required blank size so that a change in size cannot mark a new cut complete.
   - **Strips drawn and shared**: each row shows its strip drawn to scale, with its cuts, any trim
     and what is left over. Follow the multiplier beside each diagram, including a partial last strip.
     Save the dotted sections for the named rows. Those rows tell you which strip ends to use
@@ -184,7 +187,7 @@ storage is separate from the project at another address.
     squares (two, four, eight or one at a time), hourglass squares, flying geese (four at a time, or stitch and
     flip) and corners, instead of cutting each triangle; a *Sew first* section says how, step by
     step, and *see Sew first* in a sewn row takes you there. *Sew first, trim to size* cuts a little
-    larger and has you trim each one. The guide says when sewing first changes an amount and which
+    larger and has you trim each one. When the guide calls for a base trim, do it before adding the corners. The guide says when sewing first changes an amount and which
     triangles are still cut from squares, and a piece selected on the quilt says what it is sewn
     from. The choice is saved with the quilt.
   - **[Compare cutting methods](CUTTING_METHODS.md)** shows how many starting squares or
@@ -261,13 +264,14 @@ guide adds the seam allowance to its cut sizes.
 
 ## Keyboard shortcuts
 
-The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and links to the handbook.
+The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and links to the handbook. Tab to the quilt canvas to use single-letter shortcuts.
 
 | Keys | Action |
 |---|---|
 | Click a shape in the library | Add it next to the selected piece |
 | `Shift` + click | Select several pieces |
 | Drag on empty space | Box-select pieces |
+| `Enter` on the canvas | Choose patches or blocks. Browse with arrows, check with `Space`, apply with `Enter` or cancel with `Esc`. |
 | `R` / `Shift` + `R` | Rotate 90° clockwise / anticlockwise |
 | `H` / `V` | Mirror horizontally / vertically |
 | `Ctrl` + `D` | Duplicate the selection alongside |
@@ -297,6 +301,8 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
   before opening them. [QUILT_FORMAT.md](QUILT_FORMAT.md) describes what a `.quilt` file holds,
   and [quilt.v2.schema.json](quilt.v2.schema.json) is its JSON Schema, for tools that write or check
   one.
+- **Opening a file**. If you edit the quilt while a file opens or have a block draft open, the app asks before replacing your work. Cancel to keep editing the current quilt.
+- **If the app cannot start**, use **Retry** after checking your connection. During a partial update the last fully installed version remains available offline.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
   instead.
 - **If your saved quilt can't be read** when the app starts, you get a blank quilt and a banner.
@@ -331,7 +337,7 @@ for offline use. Local testing over HTTP exercises the same browser behavior.
   Run `node scripts/check-module-dag.mjs` to verify imports and check for dependency cycles.
 - Use `npm ci` to install the locked TypeScript and Playwright test dependencies. The app runs directly from the published files.
 - Run `bash tests/check.sh static production modules` before editing a release. The
-  [review](REVIEW.md#code-smell-review) lists the sample quilts and edge cases these checks cover.
+  [review](REVIEW.md#context7-review-follow-up) lists the sample quilts and edge cases these checks cover.
 
 <details>
 <summary><strong>Project layout</strong></summary>

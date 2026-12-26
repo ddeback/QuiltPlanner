@@ -1,7 +1,7 @@
 """Section builder: Shape builder keyboard/drawing-board behaviour, size limits, and touch-cancel safety."""
 
 from page_state import CLEAR_TOAST, SHAPE_DIALOG_CLOSED, SHAPE_DIALOG_OPEN, SNAPSHOT
-from sections.canvas import LOG_EVENTS, LOG_POINTER, MIDDLE, open_touch_app
+from canvas_driver import LOG_EVENTS, LOG_POINTER, MIDDLE, open_touch_app
 from sections.shapes import LIBRARY_HOLDS
 
 NAME = "builder"

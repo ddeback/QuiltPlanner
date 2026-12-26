@@ -80,31 +80,65 @@ const fitsWidth = (x, W) => x <= W + EPS;
 // Minimum clear margin past a 45° mitred border's corner triangle + safety tail before a join seam is allowed.
 const MITRE_SEAM_CLEARANCE = 2;
 
-// A cut longer than the width of fabric is pieced from strips sewn end to end: straight seams lose 2·seam per join, while
-// 45° diagonal joins lose stripHeight per join. Plain strips redistribute into equal pieces whenever the trailing stub
-// would finish under 1″; 45° mitred border strips redistribute whenever the stub would place a join inside the mitred
-// corner zone (within stripHeight + max(2″, mitreAllowance/2) of the raw strip end).
+// Shortening the middle pieces can keep both end joins outside the
+// mitres. Distribute whole eighths across the middle without leaving any
+// excess to trim from the two ends.
+function middleCuts(total, pieces, end, loss, W) {
+  const n = pieces - 2;
+  if (n < 1) return null;
+  const step = cutPlan.eighthInch;
+  const increments = Math.round((total - 2 * end) / step);
+  const short = Math.floor(increments / n) * step, longer = increments % n;
+  if (short < loss + 1 - EPS || !fitsWidth(short + (longer ? step : 0), W)) return null;
+  const middle = [{ count: n - longer, length: short }];
+  if (longer) middle.push({ count: longer, length: short + step });
+  return middle;
+}
+
+// A full strip can run right to a corner if the last piece is long
+// enough. Otherwise try equal cuts, trimming half the excess at each
+// end. For three or more rounded pieces this can leave the ends shorter
+// than the mean. Reserve full clearance there and shorten the middle.
+function joinPieces(total, pieces, W, loss, minimum, mitred) {
+  if (mitred && !fitsWidth(minimum, W)) return null;
+  const end = total - (pieces - 1) * W;
+  const rounded = (x) => Math.min(W, cutPlan.roundUp(x, cutPlan.eighthInch));
+  if (end >= minimum - EPS) return { fullStrips: pieces - 1, endPiece: rounded(end), pieces };
+  const endPiece = rounded(total / pieces);
+  const excess = pieces * endPiece - total;
+  if (!mitred || endPiece - excess / 2 >= minimum - EPS) return { fullStrips: 0, endPiece, pieces };
+  // A non-ruler fabric width can accumulate several extra eighths
+  // across full strips. For measured cuts, count only whole eighths.
+  const step = cutPlan.eighthInch;
+  const stock = Math.floor(W / step + EPS) * step;
+  const count = Math.max(pieces, Math.ceil((total - pieces * loss) / (stock - loss) - EPS));
+  const middle = middleCuts(total + (count - pieces) * loss, count, minimum, loss, W);
+  return middle && { fullStrips: 0, endPiece: minimum, pieces: count, middle };
+}
+
+function joinStrips(join, count, W) {
+  const needed = (n, width) => Math.ceil(count * n / cutPlan.fitsAcross(W, width));
+  if (join.middle) {
+    return needed(2, join.endPiece) + join.middle.reduce((sum, m) => sum + needed(m.count, m.length), 0);
+  }
+  return count * join.fullStrips + needed(join.pieces - join.fullStrips, join.endPiece);
+}
+
+// Straight seams lose two allowances per join. Diagonal joins lose one
+// strip width. Leave at least 1″ after that overlap for plain strips, or
+// enough for a mitred corner and its tail at both ends.
 function joinLayout(length, stripHeight, count, settings, options) {
-  const mitred = Boolean(options && options.mitred);
-  const diagonal = Boolean(options && options.diagonal);
+  const mitred = Boolean(options?.mitred), diagonal = Boolean(options?.diagonal);
   const W = settings.width, loss = diagonal ? stripHeight : 2 * settings.seam;
   const usableAdvance = Math.max(cutPlan.eighthInch, W - loss);
-  const joins = Math.max(1, Math.ceil((length - loss) / usableAdvance - EPS) - 1);
-  const end = length + joins * loss - joins * W;
-  const mitreClear = mitred
-    ? stripHeight + Math.max(MITRE_SEAM_CLEARANCE, cutPlan.mitredBorderAllowance(settings.seam) / 2) + loss
-    : 1 + loss;
-  const diagFlag = diagonal ? { diagonal: true } : {};
-  let join, strips;
-  if (end >= mitreClear - EPS) {
-    join = { fullStrips: joins, endPiece: Math.min(W, cutPlan.roundUp(end, cutPlan.eighthInch)), pieces: joins + 1, ...diagFlag };
-    strips = count * joins + Math.ceil(count / Math.max(1, cutPlan.fitsAcross(W, join.endPiece)));
-  } else {
-    const pieces = joins + 1;
-    join = { fullStrips: 0, endPiece: Math.min(W, cutPlan.roundUp((length + joins * loss) / pieces, cutPlan.eighthInch)), pieces, ...diagFlag };
-    strips = Math.ceil((count * pieces) / Math.max(1, cutPlan.fitsAcross(W, join.endPiece)));
-  }
-  return { join, stripHeight, strips, lengthUsed: strips * stripHeight };
+  const pieces = Math.max(2, Math.ceil((length - loss) / usableAdvance - EPS));
+  const total = length + (pieces - 1) * loss;
+  const tail = Math.max(MITRE_SEAM_CLEARANCE, cutPlan.mitredBorderAllowance(settings.seam) / 2);
+  const minimumEnd = (mitred ? stripHeight + tail : 1) + loss;
+  const join = joinPieces(total, pieces, W, loss, minimumEnd, mitred);
+  if (join && diagonal) join.diagonal = true;
+  const strips = join ? joinStrips(join, count, W) : Math.ceil(length / W) * count;
+  return { join, stripHeight, strips, lengthUsed: strips * stripHeight, ...(!join && { tooBig: true, minimumEnd }) };
 }
 
 // A square cut on the diagonal, before sewing (a triangle's) or after (a sewn square's), cannot be joined from strips.
@@ -114,7 +148,7 @@ function isTooBig(recipe, W, directional = false) {
   if (recipe.kind === 'strip') return cutPlan.perStrip(recipe, W, recipe.cutW) < 1;
   if (isCutOnTheDiagonal(recipe)) return !fitsWidth(recipe.cutW, W);
   if (recipe.kind === 'template') return directional ? !fitsWidth(recipe.cutW, W) : (!fitsWidth(recipe.cutW, W) && !fitsWidth(recipe.cutH, W));
-  if (recipe.diagonalJoin && !fitsWidth(recipe.cutW, W) && recipe.cutH >= W - 1 - EPS) return true;
+  if (recipe.diagonalJoin && !recipe.mitredBorder && !fitsWidth(recipe.cutW, W) && recipe.cutH >= W - 1 - EPS) return true;
   return false;
 }
 
@@ -135,7 +169,12 @@ function layoutFor(recipe, cuts, count, settings, pickWay, directional = false) 
   // A template too wide (but not too long) is cut lengthwise: its long side runs down the strip.
   if (recipe.kind === 'template') return { ...stripLayout(recipe, cuts, W, recipe.cutW, recipe.cutH), ...fits };
   const joinOpts = { mitred: recipe.mitredBorder === true, diagonal: recipe.diagonalJoin === true };
-  return { ...joinLayout(recipe.cutW, recipe.cutH, cuts, settings, joinOpts), perStrip: null, usedWidth: null, spare: fits.spare, tooBig: false };
+  const joined = joinLayout(recipe.cutW, recipe.cutH, cuts, settings, joinOpts);
+  if (joined.tooBig && !directional && fitsWidth(recipe.cutH, W)) {
+    // Only a free print can turn down the bolt to avoid every join.
+    return { ...stripLayout(recipe, cuts, W, recipe.cutW, recipe.cutH), ...fits, minimumEnd: joined.minimumEnd };
+  }
+  return { ...fits, ...joined, perStrip: null, usedWidth: null, spare: joined.tooBig ? null : fits.spare };
 }
 
 const fitsPrecut = (layout, precut) => layout.stripHeight <= precut.length + EPS && (precut.joins || !layout.join);
@@ -160,7 +199,8 @@ function planRow(row, settings, unit = 'yd', options) {
 function plannedInUnit(rows, settings, unit, options) {
   const planned = rows.map((r) => planRow(r, settings, unit, options));
   if (!precutOf(unit) || !planned.some((r) => r.tooBig)) return planned;
-  return rows.map((r, i) => ({ ...planRow(r, settings, 'yd', options), unitMiss: planned[i].tooBig }));
+  return rows.map((r, i) => ({ ...planRow(r, settings, 'yd', options), unitMiss: planned[i].tooBig,
+    ...(planned[i].minimumEnd && { missedEnd: planned[i].minimumEnd }) }));
 }
 
 // Strips are shared by the yard and in fat quarters; charm squares, layer cakes and jelly rolls keep their own packing.

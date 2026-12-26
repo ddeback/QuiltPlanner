@@ -12,7 +12,7 @@ focused print scale slider. A check called a guard pins what the app does today 
 
 from page_state import (CAN_PAN, CAN_UNDO, CLEAR_TOAST, FOCUSED_ID, NAME_IS, NOTHING_TO_UNDO, PIECE_COUNT_IS,
                         SET_LOCKED, SNAPSHOT)
-from sections.canvas import (LOG_EVENTS, LOG_POINTER, MIDDLE, PRINT_REDRAWN, PRINT_WIDTH, SELECTION, VIEW,
+from canvas_driver import (LOG_EVENTS, LOG_POINTER, MIDDLE, PRINT_REDRAWN, PRINT_WIDTH, SELECTION, VIEW,
                              after_seen, move_through, piece_middle, press_at, press_key, release)
 from sections.fabric import RED, RESET, start_fabric
 from sections.grids import SASH, lay_grid

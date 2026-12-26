@@ -178,7 +178,8 @@ const SEWN_WAYS = {
 // The cuts for sewing a set one way: { made, parts, trimTo, trimmed, centre }, each part { cutW, cutH, count }.
 // args: { set, way, finished, seam, trim, corners, leg }. A part is cut to the next ⅛″; with trim, a way with n cuts it
 // larger, to the next ¼″ past n margins. A method with its own trimCut supplies the oversize rule.
-// Stitch and flip and corners have no trimTo, so they are cut exact whatever trim says.
+// Stitch and flip has no trim after sewing. A rounded blank must be
+// trimmed to its exact raw size before positioning the corner squares.
 function sewnCut(args) {
   const way = SEWN_WAYS[args.set] && SEWN_WAYS[args.set][args.way];
   if (!way) throw new Error('No way of sewing ' + args.set + ' called ' + args.way);
@@ -189,7 +190,9 @@ function sewnCut(args) {
   };
   const parts = Object.fromEntries(Object.entries(way.parts).map(([name, part]) => {
     const [w, h] = part.exact(args);
-    return [name, { cutW: cut(w), cutH: cut(h), count: part.count === 'corners' ? args.corners : part.count }];
+    const cutW = cut(w), cutH = cut(h), count = part.count === 'corners' ? args.corners : part.count;
+    const trimFirst = !way.trimTo && (cutW > w + measurements.EPS || cutH > h + measurements.EPS);
+    return [name, { cutW, cutH, count, ...(trimFirst && { trimTo: [w, h] }) }];
   }));
   return { made: way.made, parts, trimTo: way.trimTo ? way.trimTo(args) : null, trimmed, centre: way.centre ? way.centre(args) : null };
 }

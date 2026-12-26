@@ -669,116 +669,70 @@ function replaceLoosePieces(layout, kept, looseEdited) {
   return out;
 }
 
-// Pure: the change writing `edited`, view pieces an edit has changed, back where the tree keeps them, and taking the
-// pieces of removedIds off the quilt; an id the quilt does not hold is passed over, and with nothing left the tree
-// stays. givenIds are the ids the edit was given, edited's by default: a copy given whole is edited whole, whatever
-// the edit did to each of its pieces. Each piece goes by its origin:
-//   - a loose piece of the centre (in the centre's frame, writtenLoose), or a cell's own piece (in its cell's frame), is
-//     replaced or taken out;
-//   - a copy's part is written by blocks.editedCopies, which refuses what would pull a copy apart;
-//   - a plain block, setting triangle, sashing strip, cornerstone or border strip takes a new fabric or print placement
-//     in its slot, and every plain block, every setting triangle, every sashing strip and cornerstone of a grid, or the
-//     four strips of a border may go together; slotRefusal refuses the rest, before anything else is looked at. Sashing
-//     taken off closes its gaps (borders.gapsClosed), and a border's strips taken off take the border away.
-// What goes leaves the drawing order, and so does all a grid lays when withoutEmptyNodes takes it away.
+// Route edits and removals by the same origin rules. Cell pieces are
+// stored individually. Linked parts and generated slots need their old
+// placements so their owners can validate the whole change.
+function classifyPieces(pieces) {
+  const loose = [], grid = [], slots = [], parts = [], borders = [];
+  for (const piece of pieces) {
+    const kind = piece.origin.kind;
+    if (kind === LOOSE) loose.push(piece);
+    else if (kind === CELL) grid.push(piece);
+    else if (kind === PART) parts.push(piece);
+    else if (isSlot(piece)) {
+      slots.push(piece);
+      (kind === BORDER ? borders : grid).push(piece);
+    }
+  }
+  return { loose, grid, slots, parts, borders };
+}
+
+// Validate complete slots before changing linked blocks. A copy given
+// whole is edited whole even if only some of its pieces changed.
+function writeLinkedPieces(state, edited, removed, beforeOf, givenIds) {
+  if (edited.slots.length || removed.slots.length) {
+    const refusal = slotRefusal(state, { edited: edited.slots, removed: removed.slots, beforeOf, givenIds });
+    if (refusal) return refusal;
+  }
+  const grids = edited.grid.length || removed.grid.length
+    ? writtenGrids(state, edited.grid, removed.grid, beforeOf)
+    : state.layout.centre.grids;
+  if (!edited.parts.length && !removed.parts.length) return { ok: true, blocks: state.blocks, grids };
+  const given = new Set(givenIds);
+  return blocksApi.editedCopies(state, {
+    grids, edited: edited.parts, removed: removed.parts, beforeOf, isGiven: id => given.has(id),
+  });
+}
+
+// Parts removed from a copy can affect other copies. Only the block
+// editor knows which of their ids disappear. Empty grids take their
+// remaining generated pieces out of the drawing order as well.
+function removedPieceIds(removed, copiesGone, gridsGone) {
+  const gone = new Set();
+  for (const piece of removed) if (piece.origin.kind !== PART) gone.add(piece.id);
+  for (const id of copiesGone || []) gone.add(id);
+  for (const id of gridsGone || []) gone.add(id);
+  return gone;
+}
+
 function applyPiecesChange(state, edited, removedIds, getGivenIds) {
-  const removed = removedIds.length ? selectPieces(state.pieces, removedIds) : [];
+  const removed = selectPieces(state.pieces, removedIds);
   if (!edited.length && !removed.length) return changeWith(state, {});
-  const looseEdited = [], laidEdited = [], editedSlots = [], editedGridPieces = [], editedParts = [], editedBorders = [];
-  for (let i = 0; i < edited.length; i++) {
-    const p = edited[i], kind = p.origin.kind;
-    if (kind === LOOSE) {
-      looseEdited.push(p);
-    } else if (kind === CELL) {
-      editedGridPieces.push(p);
-    } else {
-      laidEdited.push(p);
-      if (kind === PART) {
-        editedParts.push(p);
-      } else if (LAID_REFUSALS.has(kind)) {
-        editedSlots.push(p);
-        if (kind === BORDER) editedBorders.push(p);
-        else editedGridPieces.push(p);
-      }
-    }
-  }
-  let gone = null;
-  const removedSlots = [], removedGridPieces = [], removedParts = [], removedBorders = [];
-  if (removed.length) {
-    gone = new Set();
-    for (let i = 0; i < removed.length; i++) {
-      const p = removed[i], kind = p.origin.kind;
-      if (kind !== PART) gone.add(p.id);
-      if (kind === PART) {
-        removedParts.push(p);
-      } else if (kind === CELL) {
-        removedGridPieces.push(p);
-      } else if (LAID_REFUSALS.has(kind)) {
-        removedSlots.push(p);
-        if (kind === BORDER) removedBorders.push(p);
-        else removedGridPieces.push(p);
-      }
-    }
-  }
-  let beforeOf = null;
-  if (laidEdited.length) {
-    beforeOf = new Map();
-    if (laidEdited.length === 1 && typeof laidEdited[0].id === 'string') {
-      const target = laidEdited[0].id;
-      for (let i = 0; i < state.pieces.length; i++) {
-        const p = state.pieces[i];
-        if (p.id === target) beforeOf.set(target, p);
-      }
-    } else {
-      const laidIds = new Set();
-      for (let i = 0; i < laidEdited.length; i++) laidIds.add(laidEdited[i].id);
-      for (let i = 0; i < state.pieces.length; i++) {
-        const p = state.pieces[i];
-        if (laidIds.has(p.id)) beforeOf.set(p.id, p);
-      }
-    }
-  }
-  let touchedIds = null;
-  if (editedSlots.length || removedSlots.length) {
-    touchedIds = getGivenIds().concat(removedIds);
-    const slotsRefused = slotRefusal(state, { edited: editedSlots, removed: removedSlots, beforeOf, givenIds: touchedIds });
-    if (slotsRefused) return slotsRefused;
-  }
+  const changes = classifyPieces(edited), deletions = classifyPieces(removed);
+  const linked = changes.parts.concat(changes.slots);
+  const beforeOf = new Map(selectPieces(state.pieces, linked.map(p => p.id)).map(p => [p.id, p]));
+  const givenIds = linked.length || deletions.parts.length || deletions.slots.length
+    ? getGivenIds().concat(removedIds) : [];
+  const copies = writeLinkedPieces(state, changes, deletions, beforeOf, givenIds);
+  if (!copies.ok) return copies;
+  const tidy = withoutEmptyNodes(copies.blocks, copies.grids);
+  const gone = removedPieceIds(removed, copies.gone, tidy.gone);
   const { centre } = state.layout;
-  const grids = editedGridPieces.length || removedGridPieces.length
-    ? writtenGrids(state, editedGridPieces, removedGridPieces, beforeOf)
-    : centre.grids;
-  let blocks = state.blocks, afterGrids = grids, copiesGone = null;
-  if (editedParts.length || removedParts.length) {
-    if (!touchedIds) touchedIds = getGivenIds().concat(removedIds);
-    const given = new Set(touchedIds);
-    const copies = blocksApi.editedCopies(state, {
-      grids, edited: editedParts, removed: removedParts, beforeOf, isGiven: (id) => given.has(id),
-    });
-    if (!copies.ok) return copies;
-    blocks = copies.blocks;
-    afterGrids = copies.grids;
-    copiesGone = copies.gone;
-  }
-  const tidy = blocks.length || afterGrids.length
-    ? withoutEmptyNodes(blocks, afterGrids)
-    : { blocks, grids: afterGrids, gone: null };
-  if (copiesGone && copiesGone.length) {
-    if (!gone) gone = new Set();
-    for (let i = 0; i < copiesGone.length; i++) gone.add(copiesGone[i]);
-  }
-  if (tidy.gone && tidy.gone.length) {
-    if (!gone) gone = new Set();
-    for (let i = 0; i < tidy.gone.length; i++) gone.add(tidy.gone[i]);
-  }
-  const hasGone = Boolean(gone && gone.size);
-  const kept = hasGone ? centre.pieces.filter((p) => !gone.has(p.id)) : centre.pieces;
-  const pieces = looseEdited.length ? replaceLoosePieces(state.layout, kept, looseEdited) : kept;
-  const order = hasGone ? state.order.filter((id) => !gone.has(id)) : state.order;
+  const kept = gone.size ? centre.pieces.filter(p => !gone.has(p.id)) : centre.pieces;
+  const pieces = changes.loose.length ? replaceLoosePieces(state.layout, kept, changes.loose) : kept;
+  const order = gone.size ? state.order.filter(id => !gone.has(id)) : state.order;
   const written = pieces === centre.pieces && tidy.grids === centre.grids ? centre : { ...centre, pieces, grids: tidy.grids };
-  const borders = editedBorders.length || removedBorders.length
-    ? writtenBorders(state.layout.borders, editedBorders, removedBorders, beforeOf)
-    : state.layout.borders;
+  const borders = writtenBorders(state.layout.borders, changes.borders, deletions.borders, beforeOf);
   const closedCentre = written.grids === centre.grids ? written : bordersApi.gapsClosed(state, written);
   const layout = { ...state.layout, centre: closedCentre, borders };
   return changeWith(state, { tree: { blocks: tidy.blocks, layout, order } });
@@ -800,9 +754,8 @@ function writtenLoose(layout, stored, edited) {
 // own entry, then the border's fabric is promoted (layout.promoted), and a border whose strips are taken away goes
 // (slotRefusal has let only all four go). The same array when no strip is touched.
 function writtenBorders(borders, edited, removed, beforeOf) {
-  const bordersOf = (pieces) => pieces.filter((piece) => piece.origin.kind === BORDER);
-  const restyled = byNode(bordersOf(edited)), taken = new Set(bordersOf(removed).map((piece) => piece.origin.node));
-  if (!restyled.size && !taken.size) return borders;
+  if (!edited.length && !removed.length) return borders;
+  const restyled = byNode(edited), taken = new Set(removed.map((piece) => piece.origin.node));
   return borders.flatMap((border, i) => {
     const node = layoutApi.BORDER_NODE + i, strips = restyled.get(node);
     if (taken.has(node)) return [];
@@ -813,9 +766,7 @@ function writtenBorders(borders, edited, removed, beforeOf) {
 // The centre's grids as the edit leaves their slots and cells' own pieces: the same array when it touches neither.
 function writtenGrids(state, edited, removed, beforeOf) {
   const { grids } = state.layout.centre, definitions = new Map(state.blocks.map((d) => [d.id, d]));
-  const isGridPiece = (p) => isSlot(p) || p.origin.kind === CELL;
-  const editedOf = byNode(edited.filter(isGridPiece)), removedOf = byNode(removed.filter(isGridPiece));
-  if (!editedOf.size && !removedOf.size) return grids;
+  const editedOf = byNode(edited), removedOf = byNode(removed);
   return grids.map((grid) => {
     const changed = editedOf.get(grid.id) || [], taken = removedOf.get(grid.id) || [];
     if (!changed.length && !taken.length) return grid;

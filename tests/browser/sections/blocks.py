@@ -10,7 +10,7 @@ import json
 from common import BOOTED
 from guide import GUIDE_OPEN, close_guide
 from page_state import CANVAS, NOTICE_SAYS, PIECE_COUNT_IS, SELECTION_SIZE_IS, SET_SELECTION, TOAST_IS
-from sections.canvas import (DRAWN, LOG_POINTER, client_at, drawn_elsewhere, move_through, piece_middle, press_at,
+from canvas_driver import (DRAWN, LOG_POINTER, client_at, drawn_elsewhere, move_through, piece_middle, press_at,
                              press_rotate_handle, release, turn_through)
 from sections.fabric import PIECE_MIDDLE, click_fabric, drop_fabric
 

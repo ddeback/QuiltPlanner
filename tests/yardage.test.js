@@ -783,6 +783,75 @@
     assert.deepEqual(diagMitred81.join, { fullStrips: 0, endPiece: 30.125, pieces: 3, diagonal: true });
   });
 
+  test('yardage: diagonal joins keep both mitres clear after redistributing the pieces', () => {
+    const opts = { mitred: true, diagonal: true }, settings = S({ width: 20 });
+    const blocked = Y.joinLayout(47, 10.5, 4, settings, opts);
+    assert.deepEqual([blocked.join, blocked.tooBig, blocked.minimumEnd], [null, true, 23]);
+    // 20 + 18 + 20 less two 9″ overlaps makes 40″. Equal thirds
+    // would put both end seams inside the clearance zone.
+    const exact = Y.joinLayout(40, 9, 1, settings, opts);
+    assert.deepEqual(exact.join, { fullStrips: 0, endPiece: 20, middle: [{ count: 1, length: 18 }],
+      pieces: 3, diagonal: true });
+    const fractional = Y.joinLayout(375.625, 17.75, 1, S({ width: 20.01, seam: 0.125 }), { mitred: true });
+    assert.deepEqual([fractional.join.pieces, fractional.join.endPiece], [20, 20]);
+    assert.near(fractional.join.middle.reduce((v, m) => v + m.length * m.count, 40) - 19 * 0.25, 375.625);
+    const example = row({ name: 'mitred border strip', finished: [37, 8.5], cutW: 40, cutH: 9,
+      mitredBorder: true, diagonalJoin: true }, 1);
+    const planned = Y.planFabric([example], settings, 'fatQuarter')[0];
+    assert.equal(planned.unit, 'fatQuarter');
+    assert.ok(Q.cuttingPage.rowText(planned, settings).detail.includes('two ends 20″ each and 1 piece 18″ for the middle'));
+    // Check the end lengths after cutting away any excess, across
+    // exact, rounded and multi-piece runs including a split middle.
+    for (const length of [27.875, 32, 33, 35.625, 40, 47, 50.125, 50.625, 66.375, 99]) {
+      for (const width of [4.5, 8, 8.5, 9, 9.125, 10.5]) {
+        const { join, tooBig } = Y.joinLayout(length, width, 1, settings, opts);
+        const clear = 2 * width + 2;
+        if (tooBig) {
+          assert.ok(clear > 20 || length + width < 2 * clear);
+          continue;
+        }
+        const total = length + (join.pieces - 1) * width;
+        const excess = join.middle ? 0 : join.pieces * join.endPiece - total;
+        const first = join.fullStrips ? 20 : join.endPiece - excess / 2;
+        const last = join.fullStrips ? total - join.fullStrips * 20 : first;
+        assert.ok(first >= clear && last >= clear && first <= 20 && last <= 20);
+        if (join.middle) {
+          assert.near(2 * first + join.middle.reduce((v, m) => v + m.length * m.count, 0), total);
+          assert.ok(join.middle.every(m => m.length >= width + 1 && m.length <= 20));
+        }
+      }
+    }
+  });
+
+  test('yardage: an impossible fat-quarter mitre switches to feasible yardage on screen and paper', () => {
+    const square = fx.shape('square', { size: 24 });
+    const state = fx.v2(fx.state({ quilt: { width: 24, height: 24 }, shapes: [square],
+      fabrics: [fx.fabric('Ink', 'A'), { ...fx.fabric('Gold', 'B'), boughtAs: 'fatQuarter' }],
+      pieces: [fx.at(square, 0, 0, { fabricId: 'A' })] }));
+    const edit = Q.borders.addBorder(state, { width: 10, fabricId: 'B', mitred: true, diagonalJoin: true }, Q.store.uid);
+    const framed = Q.editCore.preview(state, edit), guide = Q.cuttingPage.build(framed);
+    const gold = guide.fabrics[1], [border] = gold.rows;
+    assert.deepEqual([border.unit, border.unitMiss, border.strips, border.join.endPiece], ['yd', true, 8, 28.75]);
+    assert.near(2 * border.join.endPiece - border.stripHeight, 47);
+    assert.deepEqual([gold.amount.usedInches, gold.buy.toBuy], [84, 2.625]);
+    assert.ok(guide.checks.find(c => c.kind === 'unitMiss').text.includes('23″ at each end'));
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, framed, () => '', { print });
+      assert.ok(page.includes('2 pieces 28¾″') && page.includes('47″ long when joined'));
+      assert.ok(!page.includes('4 pieces 19⅝″'));
+    }
+    // When even the bolt is too narrow for the joins, only free
+    // fabric can turn lengthwise. A directional print needs a warning.
+    const narrow = { ...framed, quilt: { ...framed.quilt, fabricWidth: 20 } };
+    const single = Q.cuttingPage.build(narrow).fabrics[1].rows[0];
+    assert.deepEqual([single.join, single.stripHeight, single.tooBig], [null, 47, false]);
+    narrow.fabrics = narrow.fabrics.map(f => ({ ...f, directional: true }));
+    const blocked = Q.cuttingPage.build(narrow), unavailable = blocked.fabrics[1].rows[0];
+    assert.ok(unavailable.tooBig && !unavailable.join && blocked.fabrics[1].amount.atLeast);
+    assert.ok(Q.cuttingPage.rowText(unavailable, blocked.settings).detail.includes('Choose wider fabric'));
+    assert.ok(!Q.assemblyViews.html(narrow, blocked).includes('Use diagonal joins'));
+  });
+
   test('yardage (R21): continuous 45° bias-tube binding solver, multi-square splits, and precut eligibility', () => {
     // Exact asymmetric 2-seam formula on 24″ square (2.5″ strip, ¼″ seam): 6 rows -> (6*23.25 + 0.5)*√2 - 2.5 ≈ 195.49″ (vs naive 230.4″).
     const y24 = Y.biasSquareYield(24, 2.5, 0.25);

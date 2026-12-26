@@ -100,13 +100,19 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
 
 /* ---------------------------------------------------------------- segmented control */
 .segmented { display: inline-flex; padding: 3px; gap: 2px; background: #ece9e3; border-radius: 9px; }
-.segmented button {
+.segmented button, #export-format label {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: 0; background: transparent; padding: 6px 12px; border-radius: 7px; cursor: pointer;
   color: var(--muted); font-weight: 500; transition: background .12s, color .12s;
 }
-.segmented button:hover { color: var(--text); }
-.segmented button.active { background: var(--panel); color: var(--text); box-shadow: var(--shadow-sm); }
+.segmented button:hover, #export-format label:hover { color: var(--text); }
+.segmented button.active, #export-format label:has(:checked) { background: var(--panel); color: var(--text); box-shadow: var(--shadow-sm); }
+#export-format label { flex: 1; position: relative; }
+#export-format input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+#export-format label:has(:focus-visible) { outline: 2px solid var(--select); }
+@media (forced-colors: active) {
+  #export-format input { position: static; opacity: 1; }
+}
 .segmented.wide, .segmented.tabs { display: flex; }
 .segmented.wide button, .segmented.tabs button { flex: 1; }
 
@@ -190,7 +196,7 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
 .fabric-item:hover .edit, .fabric-item:focus-visible .edit, .fabric-item:has(:focus-visible) .edit { opacity: 1; pointer-events: auto; }
 
 /* ---------------------------------------------------------------- stage */
-.stage-wrap { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.stage-wrap { position: relative; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
 .stage {
   position: absolute; inset: 0; overflow: hidden;
   background-color: var(--bg);
@@ -201,6 +207,20 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
 .stage.panning { cursor: grabbing; }
 .quilt-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; outline: none; }
 .quilt-canvas:focus-visible { outline: 2px solid var(--select); outline-offset: -2px; }
+#canvas-hint {
+  display: none; position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%);
+  width: max-content; max-width: 90%; text-align: center; font-size: 13px; pointer-events: none;
+  background: var(--panel); padding: 4px 10px; border-radius: var(--radius-sm); box-shadow: var(--shadow);
+}
+.stage:has(.quilt-canvas:focus-visible):has(.piece):not(:has(.sel-outline)) + #canvas-hint { display: block; }
+#piece-picker-help { padding: 12px 20px; margin: 0; border-bottom: 1px solid var(--line); }
+#piece-options { padding-block: 6px; }
+#piece-options label { padding: 8px; overflow-wrap: anywhere; border-radius: var(--radius-sm); }
+#piece-options label:focus-within { background: var(--accent-soft); }
+#piece-options input { flex: none; }
+#piece-options .block-choice { font-weight: 600; }
+#piece-options .block-part { padding-left: 30px; }
+#piece-count { flex: 1; color: var(--muted); font-size: 12px; }
 .quilt-bg { filter: drop-shadow(0 6px 18px rgba(31, 28, 25, .14)) drop-shadow(0 1px 2px rgba(31, 28, 25, .1)); }
 .quilt-edge { stroke: rgba(31, 28, 25, .18); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
 .quilt-label { fill: var(--muted); font-family: var(--font); font-weight: 500; pointer-events: none; }
@@ -244,6 +264,13 @@ button svg, .btn svg { width: 16px; height: 16px; fill: none; stroke: currentCol
   font-variant-numeric: tabular-nums; font-weight: 500; cursor: pointer; color: #4a4540;
 }
 .zoom-readout:hover { background: #efece7; }
+
+/* With both side panels open, the stage can be only 257px wide. Keep all seven
+   actions in reach. The readout duplicates the Fit button. */
+@container (max-width: 344px) {
+  .float-bar { gap: 1px; padding: 3px; }
+  .float-bar .divider, .float-bar .zoom-readout { display: none; }
+}
 
 /* ---------------------------------------------------------------- inspector */
 .insp-head { padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
@@ -1116,7 +1143,8 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
     --print-rule: #8a8178;
     text-align: left; color: var(--print-ink); font: 10.5pt/1.4 var(--font);
   }
-  #print-area.cutting-guide .cg-print { width: 100%; border-collapse: collapse; }
+  /* The title and fabric names contribute to the minimum width of the entire packet. */
+  #print-area.cutting-guide .cg-print { width: 100%; border-collapse: collapse; overflow-wrap: anywhere; }
   #print-area.cutting-guide .cg-print > thead > tr > td,
   #print-area.cutting-guide .cg-print > tbody > tr > td { padding: 0; vertical-align: top; }
   #print-area.cutting-guide .cg-head { padding-bottom: 3mm; margin-bottom: 4mm; border-bottom: 0.3mm solid var(--print-rule); }
@@ -1200,7 +1228,9 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area.templates .tpl { position: absolute; }
   #print-area.templates .tpl-shape { overflow: visible; }
   #print-area.templates .tpl-lines span,
-  #print-area.templates .tpl-caption span { display: block; height: 0.16in; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #print-area.templates .tpl-caption span { display: block; height: 0.16in; white-space: nowrap; }
+  #print-area.templates .tpl-lines span:first-child { display: flex; }
+  #print-area.templates .tpl-lines b { overflow: hidden; text-overflow: ellipsis; }
   #print-area.templates .tpl-caption { padding-top: 0.08in; font-size: 8pt; }
   #print-area.templates .tpl-cut { fill: none; stroke: #000; stroke-width: 0.01; }
   #print-area.templates .tpl-sew { fill: none; stroke: #555; stroke-width: 0.01; stroke-dasharray: 0.08 0.05; }

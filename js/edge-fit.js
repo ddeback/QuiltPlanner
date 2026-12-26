@@ -11,12 +11,16 @@ import { measurements } from './measurements.js';
 const NEAR = measurements.JOIN_TOLERANCE;
 const near = (a, b) => Math.abs(a - b) <= NEAR;
 
+function oriented(box, width, height = width) {
+  return (box.w > box.h) !== (width > height) ? { width: height, height: width } : { width, height };
+}
+
 // A unit occupies its finished box on the drawing. Its edges for sewing come
 // from the cut or trim target, oriented as placed, regardless of strip direction.
 function unitsOf(state, settings, cut, pieces) {
   const shapes = new Map(state.shapes.map((shape) => [shape.id, shape]));
   const units = [], slots = layout.slotsByPiece(state);
-  function add(ids, width, height, needsTrim = false) {
+  function add(ids, width, height, trimTo) {
     const outlines = ids.map((id) => {
       const piece = pieces.get(id);
       return geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
@@ -25,14 +29,14 @@ function unitsOf(state, settings, cut, pieces) {
     const area = outlines.reduce((sum, points) => sum + Math.abs(geo.signedArea(points)), 0);
     // A rotated diamond or a partly filled box has no such straight seam.
     if (box.w <= NEAR || box.h <= NEAR || Math.abs(area - box.w * box.h) > NEAR * (box.w + box.h)) return;
-    if ((box.w > box.h) !== (width > height)) [width, height] = [height, width];
     const slot = slots.get(ids[0]);
     const sash = ids.length === 1 && slot?.kind === 'strip';
-    units.push({ box, ids, width, height, sash, slot, needsTrim });
+    const trim = trimTo && oriented(box, ...trimTo);
+    units.push({ box, ids, ...oriented(box, width, height), sash, slot, trim });
   }
   for (const { recipe, pieceIds } of cut.rows) {
     if (recipe.kind !== 'rect' || recipe.mitredBorder || recipe.sewn) continue;
-    for (const id of pieceIds) add([id], recipe.cutW, recipe.cutH, !!recipe.trimTo);
+    for (const id of pieceIds) add([id], recipe.cutW, recipe.cutH, recipe.trimTo);
   }
   for (const { pieceIds, side } of cutPlan.looseSquares(cut.rows, pieces, shapes)) {
     const unfinished = measurements.unfinished(side, settings.seam);
@@ -114,7 +118,7 @@ function worstFit(units, seam, across) {
   return worst;
 }
 
-function check({ across, at, long, short, difference }, pieces) {
+function check({ across, at, long, short, difference }, pieces, afterTrim) {
   const F = cutPlan.formatTarget;
   const name = ({ edges }) => {
     if (edges.length > 1) return edges.length + '-piece ' + (across ? 'row' : 'column');
@@ -130,8 +134,8 @@ function check({ across, at, long, short, difference }, pieces) {
   const advice = edges.some(({ unit }) => unit.sash)
     ? ' Measure the sewn ' + (across ? 'row' : 'column') + ' before cutting sashing to length.'
     : ' Check the sewn edges before joining them.';
-  const trim = edges.some(({ unit }) => unit.needsTrim);
-  const text = (trim ? 'Before trimming, at ' : 'At ') + where + ', the ' + name(long) + ' measures ' +
+  const trim = edges.some(({ unit }) => unit.trim);
+  const text = (trim ? 'Before trimming, at ' : afterTrim ? 'After trimming, at ' : 'At ') + where + ', the ' + name(long) + ' measures ' +
     F(long.length) + ' unfinished and the adjoining ' + name(short) + ' measures ' + F(short.length) +
     ' (' + F(difference) + ' difference).' + (trim ? ' Follow the trim targets in the cutting list before sewing.' : '') + advice;
   return { kind: 'edgeFit', level: 'warn', text, pieceIds, fabricIds };
@@ -149,7 +153,7 @@ function outsideRun(units, across, at, far, start, span, seam) {
     edges.push({ start: across ? minX : minY, end: across ? maxX : maxY,
       length: across ? unit.width : unit.height, unit });
   }
-  if (edges.length < 2) return null;
+  if (!edges.length || (edges.length === 1 && edges[0].unit.ids.length === 1)) return null;
   edges.sort((a, b) => a.start - b.start);
   let cursor = start, sewn = 2 * seam;
   for (const edge of edges) {
@@ -166,7 +170,9 @@ function outsideRun(units, across, at, far, start, span, seam) {
 // exactly once by the same size rectangular cut. Other layouts get the
 // measured edge and a caution, never a guessed finished size.
 function uniformCuts(state, units, seam) {
-  if (units.length !== state.pieces.length || !units.length || state.layout?.borders?.length) return null;
+  // An exact repeat keeps its trim even when reused as an entire grid.
+  if (units.length !== state.pieces.length || !units.length || state.layout?.borders?.length ||
+      state.pieces.some((p) => p.exactCut)) return null;
   const { width, height } = state.quilt;
   const { width: cutW, height: cutH, box } = units[0];
   const across = Math.round(width / box.w), down = Math.round(height / box.h);
@@ -203,7 +209,7 @@ function partialSizeCheck(units, pieces, seam) {
   return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
 }
 
-function sizeDrift(state, units, pieces, seam) {
+function sizeDrift(state, units, pieces, seam, afterTrim) {
   const borders = state.layout?.borders || [];
   const left = layout.toQuilt(borders, 0), top = layout.toQuilt(borders, 0, 'y');
   const { width, height } = state.layout?.centre || state.quilt;
@@ -216,23 +222,27 @@ function sizeDrift(state, units, pieces, seam) {
   const spans = [row, column].filter(Boolean);
   const pieceIds = [...new Set(spans.flatMap((r) => r.edges.flatMap((e) => e.unit.ids)))];
   const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
-  const asCut = uniformCuts(state, units, seam);
+  const asCut = afterTrim ? null : uniformCuts(state, units, seam);
   const describe = (r) => {
     const side = r.across ? (r.far ? 'bottom' : 'top') : (r.far ? 'right' : 'left');
-    return 'The ' + side + ' edge' + (borders.length ? ' of the centre' : '') + ' joins ' + r.edges.length +
-      ' pieces to measure ' + exact(r.sewn) + ' unfinished (target ' + exact(r.target) + ').';
+    return 'The ' + side + ' edge' + (borders.length ? ' of the centre' : '') +
+      (r.edges.length === 1 ? ' measures ' : ' joins ' + r.edges.length + ' pieces to measure ') + exact(r.sewn) + ' unfinished (target ' + exact(r.target) + ').';
   };
   const advice = asCut
     ? 'With these cuts the quilt finishes at ' + exact(asCut.width) + ' × ' + exact(asCut.height) +
       '. To change that size, resize the design and check the new cutting list before buying fabric.'
     : 'Make a test block and check the sewn edges before cutting the remaining pieces. Resize if the cuts do not fit.';
-  const text = 'Rounded cuts change the sewn size. ' + spans.map(describe).join(' ') + ' ' + advice;
-  return { asCut, warning: { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds } };
+  const trim = !asCut && spans.some((r) => r.edges.some(({ unit }) => unit.trim));
+  const text = (trim ? 'Before trimming, the edges differ from the design. ' : 'Rounded cuts change the sewn size. ') +
+    spans.map(describe).join(' ') + ' ' +
+    (trim ? 'Follow the trim targets in the cutting list before sewing.' : advice);
+  const warning = { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
+  return { asCut, warning, mismatch: warning };
 }
 
 // A border can meet unassembled triangles. Even without a measurable
 // neighbour, each complete run must fit between its two corner squares.
-function borderDrift(units, pieces, seam) {
+function borderDrift(units, pieces, seam, afterTrim) {
   const runs = new Map();
   for (const unit of units) {
     const { slot } = unit;
@@ -256,28 +266,73 @@ function borderDrift(units, pieces, seam) {
   const fabricIds = [...new Set(pieceIds.map((id) => pieces.get(id).fabricId))];
   const short = issues.find((run) => run.sewn < run.target);
   const { side, sewn, target } = short || issues[0];
-  const text = 'Before trimming, the ' + side + ' border run measures ' + exact(sewn) +
+  const timing = afterTrim ? 'After trimming, the ' : 'Before trimming, the ';
+  const text = timing + side + ' border run measures ' + exact(sewn) +
     ' unfinished between the corners. The target is ' + exact(target) + (short
       ? '. These cuts are too short. Resize the border to a ruler-friendly repeat before cutting.'
+      : afterTrim ? '. Check the repeat size before cutting the border.'
       : '. Trim each patch to the cutting list target before joining the border.');
   return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
 }
 
-function analyze(state, settings, cut) {
-  // A recipe's exact dimensions already include snapping to a nearby ruler
-  // mark. Even tiny changes can add up across a row, so compare the runs.
-  const pieces = new Map(state.pieces.map((p) => [p.id, p]));
-  const units = unitsOf(state, settings, cut, pieces);
+function measureRuns(state, settings, units, pieces, afterTrim = false) {
   const horizontal = worstFit(units, settings.seam, true), vertical = worstFit(units, settings.seam, false);
   const repeated = horizontal && vertical && near(horizontal.long.length, vertical.long.length) && near(horizontal.short.length, vertical.short.length);
-  const mismatches = [horizontal, repeated ? null : vertical].filter(Boolean).map((fit) => check(fit, pieces));
+  const mismatches = [horizontal, repeated ? null : vertical].filter(Boolean).map((fit) => check(fit, pieces, afterTrim));
   // When adjoining runs disagree, resolve those first. There is no
   // consistent sewn dimension to report for the complete top yet.
-  const border = borderDrift(units, pieces, settings.seam);
+  const border = borderDrift(units, pieces, settings.seam, afterTrim);
   if (border) mismatches.unshift(border);
-  if (mismatches.length) return { checks: mismatches };
-  const { asCut, warning } = sizeDrift(state, units, pieces, settings.seam);
-  return { asCut, checks: warning ? [warning] : [] };
+  if (mismatches.length) return { checks: mismatches, mismatch: mismatches[0], border };
+  const { asCut, warning, mismatch } = sizeDrift(state, units, pieces, settings.seam, afterTrim);
+  return { asCut, mismatch, checks: warning ? [warning] : [] };
+}
+
+// A mitre has no rectangular seam to compare. Its long edge deliberately
+// includes tails, but the pressed width must still match the drawn band.
+function mitreMismatch(state, rows, seam) {
+  for (const { recipe, pieceIds, fabricId } of rows) {
+    if (!recipe.mitredBorder) continue;
+    const raw = Math.min(...(recipe.trimTo || [recipe.cutW, recipe.cutH]));
+    const width = measurements.finished(raw, seam);
+    const slot = layout.slotsByPiece(state).get(pieceIds[0]);
+    const expected = state.layout?.borders[slot?.border]?.width;
+    if (expected === undefined || near(width, expected)) continue;
+    const text = 'The mitred border would finish ' + exact(width) + ' wide. The target is ' + exact(expected) +
+      '. Check the strip width before sewing.';
+    return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds: [fabricId] };
+  }
+}
+
+// A single compound unit that fills the entire top also provides both
+// dimensions directly. No extrapolation across unmeasured pieces.
+function compoundSize(state, units, seam) {
+  if (units.length !== 1) return;
+  const [{ ids, box, width, height }] = units;
+  if (ids.length < 2 || ids.length !== state.pieces.length || !near(box.minX, 0) || !near(box.minY, 0) ||
+      !near(box.w, state.quilt.width) || !near(box.h, state.quilt.height)) return;
+  return { w: measurements.finished(width, seam), h: measurements.finished(height, seam) };
+}
+
+// Keep the guide's pre-trim examples, but only reject an exact fit for a
+// measurable difference that remains after following the cutting list.
+// A verified as-cut grid uses its stock whole and has no trim step.
+function analyze(state, settings, cut) {
+  const pieces = new Map(state.pieces.map((p) => [p.id, p]));
+  const units = unitsOf(state, settings, cut, pieces);
+  const mitre = mitreMismatch(state, cut.rows, settings.seam);
+  if (mitre) return { checks: [mitre], mismatch: mitre };
+  const before = measureRuns(state, settings, units, pieces);
+  if (before.asCut || !units.some((u) => u.trim)) {
+    return { ...before, compound: compoundSize(state, units, settings.seam) };
+  }
+  const trimmed = units.map((u) => u.trim ? { ...u, ...u.trim, trim: null } : u);
+  const after = measureRuns(state, settings, trimmed, pieces, true);
+  if (!after.mismatch) return { checks: before.checks };
+  // Keep a separate pieced-border trim reminder when a centre join
+  // still disagrees. The reminder carries the between-corners target.
+  if (before.border && !after.border) after.checks.unshift(before.border);
+  return after;
 }
 
 const checks = (state, settings, cut) => analyze(state, settings, cut).checks;

@@ -112,15 +112,14 @@ function borderLine(state, raw, options = {}) {
   return plainLine(anotherBorderText(state) + cutText(state, what, width, change.tree.layout, options?.endWidth) + piecesGapText(state));
 }
 
-function rulerText({ sizes, offRuler, width }) {
+function rulerText({ sizes, offRuler, edgeFit }) {
   if (!sizes) return '';
   if (!offRuler) return ' Every finished size stays on the ⅛″ ruler.';
   const verb = offRuler === 1 ? 'is' : 'are';
-  // A width off the ruler prints as "about …", and "exactly about" says nothing.
-  const outcome = cutPlan.isMultiple(width, cutPlan.eighthInch)
-    ? `will not measure exactly ${cutPlan.formatInches(width)}`
-    : 'will not come out at exactly that size';
-  return ` ${offRuler} of ${sizes} finished sizes ${verb} off the ⅛″ ruler, so the sewn quilt ${outcome}.`;
+  // Only the shared fit check can predict a sewn size. An oversize blank
+  // may still produce the requested dimension after trimming.
+  const advice = edgeFit ? '' : ' Check the cutting list for trim targets and measure a test block.';
+  return ` ${offRuler} of ${sizes} finished sizes ${verb} off the ⅛″ ruler.` + advice;
 }
 
 function resizeLine(state, raw) {

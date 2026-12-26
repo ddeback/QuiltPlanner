@@ -40,7 +40,7 @@ async function run(mode, action) {
   } catch (cause) {
     let message = 'This browser cannot access your saved blocks. Check your site storage settings.';
     if (cause?.name === 'QuotaExceededError') message = 'Browser storage is full. Free some space or download a block file.';
-    if (cause?.name === 'BlockedError') message = 'Close other QuiltPlanner tabs and try the block library again.';
+    if (cause?.name === 'BlockedError') message = 'Close other Quilt Designer tabs and try the block library again.';
     throw new Error(message, { cause });
   } finally {
     db?.close();

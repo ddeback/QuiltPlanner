@@ -25,7 +25,7 @@ from collections import namedtuple
 from guide import GUIDE_OPEN, close_guide
 from page_state import (CANVAS, LOCKED_IS, NAME_IS, NOTICE_AND_QUILT, PIECE_COUNT_IS, SHAPE_DIALOG_CLOSED,
                         SHAPE_DIALOG_OPEN, SNAPSHOT, TOAST_IS)
-from sections.canvas import SELECTION, VIEW
+from canvas_driver import SELECTION, VIEW
 from sections.controls import names_of
 from sections.editing import click_library_shape, press
 from sections.fabric import PHOTO

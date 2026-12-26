@@ -69,6 +69,8 @@ const groups = [
     'allocation-views',
     'draft-assembly',
     'assembly-views',
+    'cut-instructions',
+    'purchase-views',
     'cutting-views',
     'cutting-page',
     'cutting-charts',

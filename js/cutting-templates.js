@@ -13,7 +13,6 @@ const {
   templateRowsByKey,
   whysNotPrinted,
   templatePages,
-  templateCaption,
   boxWidth,
   arrowStrokes,
 } = templatePlan;
@@ -36,22 +35,28 @@ const inches = (v) => String(Math.round(v * 1e4) / 1e4 + 0);
 const strokeData = (points) => 'M' + points.map(([x, y]) => inches(x) + ' ' + inches(y)).join(' L');
 const pathData = (points) => strokeData(points) + ' Z';
 
-function templateCaptionHtml(entry, seam) {
-  return `<p class="tpl-caption">${templateCaption(entry, seam).map((line) => `<span>${esc(line)}</span>`).join('')}</p>`;
+function templateCaptionHtml(entry, part) {
+  const lines = part ? entry.caption.slice(part.start, part.end) : entry.caption;
+  if (part?.start) lines.unshift(`Template ${part.number}, continued`);
+  if (part?.more) lines.push(`Template ${part.number} continues on the next page.`);
+  return `<p class="tpl-caption">${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</p>`;
 }
 
 const grainPathHtml = (grain) => (grain.none ? '' : `<path class="tpl-grain" d="${arrowStrokes(grain).map(strokeData).join(' ')}"/>`);
 const notchPathHtml = (notches) =>
   (notches && notches.length ? `<path class="tpl-notch" d="${notches.map(strokeData).join(' ')}"/>` : '');
 
-function templateBoxHtml(entry, spot, seam) {
+function templateBoxHtml(entry, spot) {
+  const box = `<div class="tpl" style="left:${inches(spot.x)}in;top:${inches(spot.y)}in;width:${inches(boxWidth(entry))}in">`;
+  const caption = templateCaptionHtml(entry, spot.part);
+  if (spot.part?.start) return box + caption + '</div>';
   const w = inches(entry.w), h = inches(entry.h);
   const cutD = entry.cutPath || pathData(entry.cuttingLine);
   const sewD = entry.sewPath || pathData(entry.outline);
-  return `<div class="tpl" style="left:${inches(spot.x)}in;top:${inches(spot.y)}in;width:${inches(boxWidth(entry))}in">` +
+  return box +
     `<svg class="tpl-shape" width="${w}in" height="${h}in" viewBox="0 0 ${w} ${h}">` +
     `<path class="tpl-cut" d="${cutD}"/><path class="tpl-sew" d="${sewD}"/>${notchPathHtml(entry.notches)}${grainPathHtml(entry.grain)}</svg>` +
-    templateCaptionHtml(entry, seam) + '</div>';
+    caption + '</div>';
 }
 
 // On every page: the 1″ test square, and the words that say which page it is and how to print, measure and cut. Each
@@ -76,7 +81,7 @@ function templatesHtml(guide, state) {
   const hasDirectional = list.some((entry) => !entry.why && entry.directional);
   const byKey = new Map(list.map((entry) => [entry.key, entry]));
   return pages.map((spots, i) => `<section class="tpl-page">${templateHeadHtml(state, guide.settings.seam, i + 1, pages.length, hasDirectional)}` +
-    `<div class="tpl-body">${spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot, guide.settings.seam)).join('')}</div></section>`).join('');
+    `<div class="tpl-body">${spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot)).join('')}</div></section>`).join('');
 }
 
 export const cuttingTemplates = {

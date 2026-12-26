@@ -58,18 +58,46 @@ function smallestRotation(items) {
   return best;
 }
 
-function sameWalkRotated(a, b) {
+function sameWalkRotated(a, b, lengthSlack = SAME_SIDE, turnSlack = ANGLE_SLACK) {
   if (a.length !== b.length) return false;
   const n = a.length;
   for (let r = 0; r < n; r++) {
     let ok = true;
     for (let i = 0; i < n && ok; i++) {
       const x = a[i], y = b[(i + r) % n];
-      ok = Math.abs(x[0] - y[0]) <= SAME_SIDE && Math.abs(x[1] - y[1]) <= ANGLE_SLACK;
+      ok = Math.abs(x[0] - y[0]) <= lengthSlack && Math.abs(x[1] - y[1]) <= turnSlack;
     }
     if (ok) return true;
   }
   return false;
+}
+
+// Only arithmetic noise from turning or reflecting an identical outline
+// is allowed here. The ruler tolerances used to recognise shapes are too wide.
+function sameDrawing(a, b) {
+  const walk = outlineWalk(a);
+  const matches = pts => sameWalkRotated(walk, outlineWalk(pts), 1e-9, 1e-9);
+  return matches(b) || matches(b.map(([x, y]) => [-x, y]));
+}
+
+// Group by the actual blank on either side of a ruler mark. Including
+// stock even on a lone drawing also makes its progress key independent
+// of whether another size happens to appear in the same guide.
+function withStock(recipe, shape, scale, drawings) {
+  const stock = recipe.cutW + 'x' + recipe.cutH;
+  const key = recipe.key + '|stock|' + stock;
+  if (recipe.directional) return { ...recipe, key };
+
+  // A free template may turn or flip. Two congruent outlines can have
+  // different bounding boxes when drawn in different frames. Only do
+  // the precise comparison if the rounded outline matches across sizes.
+  const options = drawings.get(recipe.key) || [];
+  const points = () => cutMeasures.cleanOutline(shape.points).map(([x, y]) => [x * scale, y * scale]);
+  const match = options.find(other => other.stock !== stock && sameDrawing(points(), other.points()));
+  if (match) return { ...recipe, key: match.key };
+  options.push({ key, stock, points });
+  drawings.set(recipe.key, options);
+  return { ...recipe, key };
 }
 
 // Some builds clamp a param; the template shows the value the shape is really drawn with.
@@ -122,4 +150,4 @@ function templateRecipe(shape, pts, params, scale, seam, print = null) {
   };
 }
 
-export const cutTemplates = { templateRecipe, templateWire, templateLines };
+export const cutTemplates = { templateRecipe, templateWire, templateLines, withStock };

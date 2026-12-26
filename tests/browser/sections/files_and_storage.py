@@ -10,9 +10,9 @@ from urllib.parse import urljoin
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from common import BOOTED
-from page_state import CLEAR_TOAST, FINISH_READ, HOLD_READ, NOTICE_AND_QUILT, TWO_FRAMES
+from page_state import CLEAR_TOAST, CONFIRM_GONE, FINISH_READ, HOLD_READ, NOTICE_AND_QUILT, TWO_FRAMES
 from sections.block_library import FILE, open_library
-from sections.canvas import LOG_EVENTS, LOG_POINTER, MIDDLE, POINTER_MOVED_TO, open_touch_app, release
+from canvas_driver import LOG_EVENTS, LOG_POINTER, MIDDLE, POINTER_MOVED_TO, open_touch_app, release
 from sections.fabric import PHOTO
 from sections.shapes import IMPORT_LINE, open_import_with_picture
 
@@ -156,11 +156,108 @@ def superseded_file_reads(run):
               and run.js("() => Q.store.state.name") == "Second")
 
     hold_read()
+    run.page.dispatch_event("#open-input", "cancel")
+    run.js(FINISH_READ, False)
+    run.js(TWO_FRAMES)
+    run.check("files: cancelling a new picker supersedes an unfinished Open",
+              run.js("() => Q.store.state.name") == "Second")
+
+    hold_read()
     run.js("() => Q.store.newProject(true)")
     run.js(CLEAR_TOAST)
     run.js(FINISH_READ, True)
     run.js(TWO_FRAMES)
     run.check("files: a superseded error stays out of the new quilt", not run.toast() and not run.state()["pieces"])
+
+
+def edits_during_open(run):
+    page = run.page
+    photo = {**NO_PICTURE, "dataUrl": "data:image/png;base64," + run.js(PHOTO)}
+    incoming = quilt_file("Incoming", fabric=photo).encode()
+    prompt = page.locator("dialog[open] .confirm-text")
+
+    def hold(method):
+        run.js("() => { delete window.finishRead; }")
+        run.js(HOLD_READ, method)
+        page.set_input_files("#open-input", {"name": "incoming.quilt", "mimeType": "application/json", "buffer": incoming})
+        page.wait_for_function("() => !!window.finishRead")
+
+    def keep_edit(label, history):
+        before = run.js(FILE)
+        saved = run.js("() => Q.store.flushPending()")
+        run.js(FINISH_READ, False)
+        prompt.wait_for()
+        cancel = page.locator("dialog[open] [value=no]")
+        focused = cancel.evaluate("button => button === document.activeElement")
+        cancel.click()
+        run.wait_until(CONFIRM_GONE)
+        run.check(f"files: cancelling Open keeps the saved {label} and history",
+                  saved["ok"] and focused and run.js(FILE) == before
+                  and run.js("() => [Q.store.canUndo(), Q.store.canRedo()]") == history)
+
+    open_file(run, quilt_file("Original"), "Opened")
+    hold("decode")
+    page.fill("#project-name", "My work")
+    page.keyboard.press("Enter")
+    keep_edit("rename", [True, False])
+    hold("text")
+    run.click("#btn-undo")
+    keep_edit("Undo", [False, True])
+    hold("text")
+    run.js("() => Q.store.setGuideState({cutDone: {'c1|binding|2.5|0.25': 1}})")
+    keep_edit("cutting progress", [False, True])
+    before = run.js(FILE)
+    page.reload()
+    page.wait_for_function(BOOTED)
+    run.check("files: the retained quilt and progress survive reload",
+              run.js(FILE) == before and json.loads(before)["quilt"]["cutDone"] == {"c1|binding|2.5|0.25": 1})
+
+    hold("text")
+    run.js("() => Q.store.setCuttingSettings({seamAllowance: 0.375})")
+    run.js(FINISH_READ, False)
+    prompt.wait_for()
+    run.js("() => Q.store.setGuideState({cutDone: {'c1|binding|2.5|0.25': 2}})")
+    current = run.js(FILE)
+    page.click("dialog[open] [value=yes]")
+    run.wait_until(CONFIRM_GONE)
+    run.check("files: the replacement decision only covers changes made before the question",
+              run.js(FILE) == current and "quilt changed again" in run.toast())
+
+    hold("text")
+    run.js("() => Q.store.setCuttingSettings({seamAllowance: 0.5})")
+    run.js(FINISH_READ, False)
+    prompt.wait_for()
+    page.click("dialog[open] [value=yes]")
+    page.wait_for_function("() => Q.store.state.name === 'Incoming'")
+    run.check("files: explicitly accepting Open after a preference change replaces the quilt",
+              not run.js("() => Q.store.canUndo()") and run.save_and_reopen()["ok"]
+              and run.js("() => Q.store.state.name") == "Incoming")
+
+
+def held_new(run):
+    open_file(run, quilt_file("Saved work"), "Opened")
+    before = run.js(FILE)
+    run.save_and_reopen()
+    page = run.page
+    page.focus("#btn-new")
+    page.keyboard.down("Enter")
+    cancel = page.locator("dialog[open] [value=no]")
+    cancel.wait_for()
+    page.keyboard.down("Enter")
+    page.keyboard.up("Enter")
+    run.check("files: holding Enter on New leaves the confirmation open on Cancel",
+              cancel.is_visible() and cancel.evaluate("button => button === document.activeElement") and run.js(FILE) == before)
+    page.keyboard.press("Enter")
+    run.wait_until(CONFIRM_GONE)
+    run.check("files: a fresh Enter on Cancel preserves the autosave",
+              run.save_and_reopen()["ok"] and run.js(FILE) == before)
+    page = run.page
+    page.locator("#btn-new").press("Enter")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    run.wait_until(CONFIRM_GONE)
+    run.check("files: a deliberate keyboard choice of Start new persists a blank quilt",
+              run.save_and_reopen()["ok"] and not run.state()["pieces"] and not run.js("() => Q.store.canUndo()"))
 
 
 REPAIRED = "Opened with repairs"
@@ -537,6 +634,8 @@ def run_quilt_file_safety(run):
     far_piece_put_back(run)
     v2_repairs_said(run)
     superseded_file_reads(run)
+    edits_during_open(run)
+    held_new(run)
     repaired_library(run)
     format_1_file_refused(run)
     damaged_picture(run)

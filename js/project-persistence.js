@@ -293,7 +293,7 @@ function create(storeOptions, snapshot, onStatus) {
     if (!superseded()) accept(record);
   }
 
-  return { read, holdWrites, resumeWrites, scheduleSave, saveProject, markFabric,
+  return { read, holdWrites, resumeWrites, scheduleSave, saveProject, markFabric, editGeneration: () => generation,
     closeDatabase, saveStatus, saveNow, flushPending, onPending };
 }
 export const projectPersistence = { create };

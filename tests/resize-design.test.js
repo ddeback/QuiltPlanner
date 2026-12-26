@@ -156,6 +156,41 @@
   // The state with the change applied, as Q.quiltEdits.applyChange applies it.
   const resized = (state, change) => fx.applied(state, change);
 
+  test('resize: a hidden default definition must still reopen at its original scale', async () => {
+    const shape = fx.shape('square', { size: 0.125 }), fabric = fx.fabric('Blue');
+    const square = fx.piece(shape, { x: 2, y: 2, scale: 32, fabricId: fabric.id });
+    const base = quiltOf({ shapes: [shape], fabrics: [fabric], pieces: [square], quilt: { width: 4, height: 4 } });
+    const pair = repeated(base, 2, 1, { layout: 'alternate', plainFabricId: fabric.id });
+    const { state, exportProjectFile } = Q.store;
+    Q.store.importProjectFile(exportProjectFile(pair));
+    try {
+      assert.ok(Q.quiltEdits.applyChange(Q.quiltEdits.removePieces(state, [square.id])).applied);
+      assert.deepEqual([state.quilt.width, state.pieces.length, state.pieces[0].origin.kind], [8, 1, 'plain']);
+      const before = exportProjectFile(), revision = Q.store.revisionOf(state);
+      const refused = Q.resizeDesign.preview(state, 256);
+      assert.deepEqual(refused, { ok: false, message: 'That would make a piece too big.' });
+      assert.deepEqual(Q.resizeDesign.resize(state, 256), refused);
+      const tree = { ...Q.editCore.treeOf(state), blocks: Q.blockMath.scaledDefinitions(state.blocks, 32) };
+      assert.deepEqual(Q.quiltEdits.applyChange(Q.editCore.changeWith(state, { tree })),
+        { applied: false, reason: 'refused', message: refused.message });
+      assert.equal(exportProjectFile(), before);
+      assert.equal(Q.store.revisionOf(state), revision);
+      assert.ok(Q.store.undo().applied && state.pieces.length === 2 && !Q.store.canUndo());
+      assert.ok(Q.store.redo().applied && exportProjectFile() === before);
+
+      // 32 × (250 / 8) reaches the maximum scale exactly.
+      assert.ok(Q.quiltEdits.applyChange(Q.resizeDesign.resize(state, 250)).applied);
+      const saved = exportProjectFile();
+      assert.ok((await Q.store.flushPending()).ok);
+      await Q.store.load();
+      assert.equal(state.blocks[0].parts[0].scale, 1000);
+      assert.deepEqual(Q.store.lastRepairs(), Q.store.NO_REPAIRS);
+      assert.equal(Q.blockLibrary.fromFile(saved)[0].clipboard.pieces[0].scale, 1000);
+    } finally {
+      await Q.store.saveNow();
+    }
+  });
+
   test.each('Pinwheel: preview and packet flag the same short row for every triangle method',
     fx.seams.map(seam => ({ label: Q.cutPlan.formatTarget(seam), seam })), ({ seam }) => {
       const unit = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'pinwheel'));
@@ -359,6 +394,25 @@
       assert.deepEqual(opened.pieces, resized(state, change).pieces);
       assert.deepEqual(opened.order, state.order);
     }
+  });
+
+  test('resize: a turned square feature spans two rectangular cells', () => {
+    const shape = fx.shape('rectangle', { w: 12, h: 6 });
+    const grid = repeated(quiltOf({ shapes: [shape], pieces: [fx.at(shape, 0, 0)] }), 3, 4);
+    const entry = fx.sampleBlocks().find((b) => b.slug === 'pinwheel');
+    entry.copy = { ...entry.copy, rotation: 90 };
+    const span = { index: 1, across: 1, down: 2 };
+    const state = Q.editCore.preview(grid, Q.featureBlock.change(grid, { ...span, entry }, uid));
+    assert.deepEqual([state.quilt.width, state.quilt.height], [36, 24]);
+    const preview = Q.resizeDesign.preview(state, 72);
+    assert.deepEqual([preview.ok, preview.width, preview.height], [true, 72, 48]);
+    const next = Q.editCore.preview(state, Q.resizeDesign.resize(state, 72));
+    const file = JSON.parse(Q.store.exportProjectFile(next)), opened = fx.viewFile(file);
+    const [restored] = opened.layout.centre.grids, cell = restored.cells[span.index];
+    const feature = opened.blocks.find((b) => b.id === cell.block);
+    assert.deepEqual([feature.width, feature.height, cell.copy.rotation, restored.span], [24, 24, 90, span]);
+    assert.deepEqual(opened.pieces, next.pieces);
+    assert.deepEqual(Q.store.readProjectFile(file).repairs, Q.store.NO_REPAIRS);
   });
 
   // ---------------------------------------------------------------- linked blocks (D3a fix wave)

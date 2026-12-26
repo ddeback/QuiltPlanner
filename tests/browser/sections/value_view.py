@@ -138,6 +138,7 @@ def first_turn_on_says_why(run):
 def button_and_key_toggle(run):
     run.page.click("#btn-value")
     clicked = view(run)
+    run.page.focus(CANVAS)
     run.page.keyboard.press("b")
     pressed = view(run)
     run.check("value_view: the button turns it on and B turns it off: the class, aria-pressed and the pill follow",

@@ -28,7 +28,7 @@ function open() {
   const controls = html`<div class="plan-pair">${field('width', 'Width', width)}${field('height', 'Length', height)}</div>
       <label class="check"><input type="checkbox" id="target-keep" checked> Keep all ${grid.cells.length} sewn blocks</label>
       <p class="hint">Block dimensions stay fixed. Only the outer border, sashing and optional row or column counts change.</p>
-      <label class="field"><span>Exact fits</span><select id="target-fit"></select></label>
+      <label class="field"><span>Layout options</span><select id="target-fit"></select></label>
       ${layoutDialog.fabricField(state, 'target-sash', 'New sashing')}
       ${layoutDialog.fabricField(state, 'target-border', 'New border')}
       <p class="hint" id="target-summary"></p>`;
@@ -57,7 +57,7 @@ function open() {
     $('summary').textContent = [description(p), p.removed && `Remove ${p.removed} blocks from the right or bottom.`,
       p.added && `Make ${p.added} more blocks.`, p.butted && 'Switch to butted corners.'].filter(Boolean).join(' ');
     set(change, change.unchanged ? 'This is your current layout.' :
-      `Finished size ${F(next.quilt.width)} × ${F(next.quilt.height)}.`);
+      `Design target ${cutPlan.formatTarget(next.quilt.width)} × ${cutPlan.formatTarget(next.quilt.height)}. Measure a sewn block to confirm the fit.`);
   }
   function refresh() {
     const read = (name) => quiltTools.parseInches($(name).value);

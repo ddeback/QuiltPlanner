@@ -4,9 +4,87 @@
 
 Base merge decisions on production correctness, preservation of work, usable workflows and architecture. Record durations for drift separately. No elapsed-time threshold currently has supporting user evidence or release authority. [Test policy and history](tests/README.md#what-can-block-a-merge).
 
-The former five-second cache check inferred a cache hit from a six-second server delay. The replacement withholds the response and checks the actual editor state, service worker and release versions. A page that fails to initialize during a partial deployment remains a separate functional issue.
+The former five-second cache check inferred a cache hit from a six-second server delay. The replacement withholds the response and checks the actual editor state, service worker and release versions. See S6 for recovery when a partially deployed module prevents startup.
+
+## Context7 review follow-up
+
+**24 findings fixed and six refactors complete on development.** The IDs below refer to the full-application [4e0f6c5 review baseline](https://github.com/ddeback/QuiltPlanner/tree/4e0f6c5e3e4ce09be79a04169512cd217e4059d8). The earlier reviews record their own baselines. This work keeps Format 2, variable seam allowances and the static GitHub Pages release process.
+
+**For existing projects**, check previously completed template rows again. Older marks that omit the blank dimensions remain in the file. They cannot safely identify the stock that was cut. An unchanged cut keeps its new checkmark when the fabric is renamed.
+
+### Preserving work and recovering the editor
+
+| ID | Status | What changed and how to check it |
+| --- | --- | --- |
+| S1 | Fixed | [Open](js/store.js) tracks the durable edit generation from the file read through decoding and confirmation. [Browser cases](tests/browser/sections/files_and_storage.py) cover a later edit, progress, Undo, cancelling, competing opens and reload. |
+| S2 | Fixed | [Block Studio](js/block-studio.js) refreshes uploaded fabrics by ID. The [draft test](tests/browser/sections/block_library.py) keeps the name, pieces and undo history. A replaced source cannot overwrite linked copies. |
+| S3 | Fixed | [Edit validation](js/edit-core.js) checks every retained definition. The [unplaced default](tests/resize-design.test.js) refuses scale 1,024 without changing history. Scale 1,000 reopens without repair. |
+| S4 | Fixed | [Paste](js/paste-preview.js) prepares the same project as Apply. Placing a second Nine Patch beside a sawtooth border shows the refusal before submission. The [dialog test](tests/browser/sections/plan.py) corrects the placement and checks Apply and Undo. |
+| S5 | Fixed | [Resize](js/quilt-tools.js) distinguishes an off-ruler blank from a sewn-size discrepancy. The [18½″ Nine Patch](tests/quilt-tools.test.js) can reach its target after trimming. |
+| S6 | Fixed | [Startup](index.html) catches failed imports and boot rejections outside the application module graph. The [staged release test](tests/browser/sections/offline.py) keeps Retry keyboard accessible, verifies the previous release offline and then installs the complete update. |
+
+### Production and block reuse
+
+| ID | Status | What changed and how to check it |
+| --- | --- | --- |
+| Q1 | Fixed | [Edge fitting](js/edge-fit.js) preserves exact trims after unlinking a piano-key border, saving the run and reusing it. [Twenty keys](tests/border-assembly.test.js) finish at 40.1″ × 4.01″. |
+| Q2 | Fixed | [Template grouping](js/cut-templates.js) separates 5″ and 5⅛″ blanks in [either order](tests/guide-direction.test.js). The larger circle triggers a charm warning and a yardage estimate. Congruent free templates can still turn or flip. |
+| Q3 | Fixed | The [progress key](js/production.js) includes the grouped stock even for one template. Changing the [print angle](tests/guide-direction.test.js) from 9.803° to 9.815° retires the tick. Renaming the fabric preserves it. |
+| Q4 | Fixed | [Allocation](js/cut-allocation.js) carries the blank, raw cut, shape, template, print direction and sewing target into [assembly](js/assembly-views.js). [Screen and print cases](tests/assembly-plan.test.js) distinguish a 19⅛″ × 12½″ blank from its 20½″ × 2½″ strip and cover mitred trapezoids. |
+| Q5 | Fixed | [Target search and Apply](js/target-size.js) both reject measured discrepancies that persist after trimming. The [62⅛″ × 64⅛″ Cubes case](tests/target-size.test.js) has a ⅛″ mismatch. Unverified choices are labelled design targets. |
+| Q6 | Fixed | [Mitred strips](js/measurements.js) preserve corner tails and trim across the proper axis. The [31 15/16″ top](tests/assembly-plan.test.js) requires a 2 9/16″ width trim from 2⅝″ stock. The backing reflects that trim. |
+| Q7 | Fixed | [Stitch and flip](js/cut-triangles.js) calls for trimming the raw base before adding corners. The [7.4″ square](tests/recipe-goldens.test.js) starts at 7.9″ after trimming. A 41¾″ usable width supplies one binding strip and 41½″ takes two. |
+| Q8 | Fixed | [Strip planning](js/yardage.js) checks both ends after redistribution. The [10″ mitred border](tests/yardage.test.js) needs 23″ of clearance per end. On a 40″ bolt the guide replaces the inadequate fat quarters with two 28¾″ segments per edge and 2⅝ yd in total. |
+| Q9 | Fixed | [Resize](js/resize-design.js) checks the block actually placed in each cell. A [turned square feature](tests/resize-design.test.js) on a rectangular grid resizes from 36″ × 24″ to 72″ × 48″ and reopens intact. |
+| Q10 | Fixed | [Writing](js/cutting-page.js) and [reading](js/record-checks.js) use the same tick limits. [The count test](tests/guide-progress.test.js) keeps 1,000,000 and explains why 71 × 71 × 200 cuts cannot be marked in one row. |
+
+### Keyboard, tablet and printed output
+
+| ID | Status | What changed and how to check it |
+| --- | --- | --- |
+| U1 | Fixed | [Confirmations](js/ui.js) focus Cancel and suppress repeated activation. [Holding Enter on New](tests/browser/sections/files_and_storage.py) leaves the saved quilt intact. A separate activation can still start a new project. |
+| U2 | Fixed | [Template packing](js/template-plan.js) counts caption lines and adds continuation pages. [Letter and A4 PDFs](tests/browser/sections/printed_instructions.py) retain both faces and all counts for 78 fabrics with 1″ calibration marks. Long template titles may shorten to keep page numbers visible. |
+| U3 | Fixed | [Print styles](css/styles.css) wrap long names in the production packet. The [PDF test](tests/browser/sections/printed_instructions.py) checks the last quantity and strip arithmetic on both paper sizes. |
+| U4 | Fixed | [The toolbar](css/styles.css) adapts to the space inside the canvas. [Hit tests](tests/browser/sections/access.py) reach the buttons at 761, 768, 812 and 838 pixels. |
+| U5 | Fixed | [The canvas](js/editor.js) opens a keyboard picker with Enter. [Tests](tests/browser/sections/access.py) select one patch, multiple patches and a linked block. Single-letter commands apply only with canvas focus. |
+| U6 | Fixed | [Progress controls](js/cutting-views.js) include a fabric and letter in their accessible names, including on loose quilts with identical cuts. [Keyboard checks](tests/browser/sections/access.py) distinguish Cream and Navy. |
+| U7 | Fixed | [Inspector redraws](js/inspector.js) preserve keyboard focus and the next tab stop after changing a checkbox. [The browser test](tests/browser/sections/access.py) checks the resulting focus. |
+| U8 | Fixed | [Toolbar buttons](js/app.js) announce pressed state. [Export](index.html) uses a radio group. [The browser test](tests/browser/sections/access.py) confirms one selected format as the choice changes. |
+
+### Six refactors in order
+
+1. **Editing.** [Piece edits](js/quilt-edits.js) classify edits and deletions once, check linked copies and slots before publishing, and reconcile removed IDs with the drawing order. `applyPiecesChange` went from 102 lines with 25 `if` statements to 22 lines with two.
+2. **Quilt checks.** [Seam analysis](js/quilt-checks.js) shares spatial searches between corners, passing edges and strip neighbours. The vertex and seam-density checks now separate geometric tests from sewing advice.
+3. **Assembly.** [Block rows](js/assembly-plan.js) validate the layout, consume each patch once, identify blocks and frames, then build row diagrams or feature sections. `blockRows` went from 99 lines with 26 `if` statements to 21 lines with four.
+4. **Production packet.** The former 1,032-line renderer now separates [cutting instructions](js/cut-instructions.js), [purchases](js/purchase-views.js) and [screen and print layout](js/cutting-views.js). The inspector and guide share the same cutting instructions.
+5. **Geometry.** [Offset calculations](js/geometry.js) share straight edges and flat corners. Arc offsets, line-to-arc intersections, cusp handling and notch placement have separate functions. `offsetBulgeWire` went from 103 lines to 14.
+6. **Test organization.** [Guide fixtures](tests/guide-fixtures.js) support 13 files grouped by task. [Storage fixtures](tests/storage-fixtures.js) support seven store and worker files. [Canvas tests](tests/browser/sections/canvas.py) share a [gesture driver](tests/browser/canvas_driver.py). Comparison before and after the split preserved the 385 guide registrations, 301 storage cases and 90 canvas functions and classes. New checks were added separately.
+
+The integration pass also separated [keyboard commands by focus](js/app.js), isolated the [drawing preview](js/builder.js) and shared [fabric normalization](js/record-checks.js) across creation, editing and reopening. The [checked measurement contracts](js/measurements.js) cover rectangle stock, template blanks, border cuts and sewn units. Project guidance now consistently describes relative JavaScript modules, local assets and HTTP or HTTPS.
+
+A syntax-tree scan of application JavaScript and the service worker found that the longest `if` / `else if` chain fell from 21 branches to five. The deepest nested `if` fell from four levels to three, counting an `else if` as a sibling and starting fresh inside each function. [Piece edits](js/quilt-edits.js) and [geometry](js/geometry.js) are still the two largest handwritten modules at 1,095 and 1,050 lines. These measurements help locate related decisions when the rules change.
+
+### Production and integration evidence
+
+| Reference quilt | Finished sizes | Patches | Cut first | Sew first | Sew and trim |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Mixed sampler | 48″, 60″, 72″ | 179 | 3½ yd | 3⅞ yd | 3⅞ yd |
+| Sawtooth Star | 36″, 45″, 54″ | 153 | 1¾ yd | 1¾ yd | 1⅞ yd |
+| Pinwheel | 40″, 50″, 60″ | 128 | 2¼ yd | 2¼ yd | 2¼ yd |
+
+The yardages above sum the separately rounded top fabrics at the first listed size, ¼″ seams, 40″ usable width and 10% waste. Backing and binding are separate. The [production verifier](tests/sample-production.test.mjs) checks both along with batting, strip supply, unit yields, edge matches and assembly checkpoints.
+
+- **Full production matrix.** 936 cases passed across 13 samples, four examples and nine edited layouts. The run covered 202,896 patch checks, 15,000 cutting rows, 1,836 assembly rows, 4,428 sashing slots and 2,844 fabric purchases. The CSV matched the 4e0f6c5 baseline byte for byte.
+- **Reference quilts.** 720 cases passed, including 180 from the full matrix. The three sizes, four seam allowances (⅛″, ¼″, ⅜″ and ½″) and three methods ran at usable width and waste pairs of 20″ and 25%, 36″ and 0%, 40″ and 10%, and 42″ and 15%. The 720-row CSV matched the 4e0f6c5 reference export byte for byte. Across both runs there were 1,476 distinct configurations. Preview, Apply and reopen agreed. Loose and linked Star and Pinwheel cuts and purchases matched. Linked copies provided assembly rows. [Reproduction commands](tests/README.md#reproduce-a-cutting-list).
+- **Project files.** The nine production fixtures and six additional files from the original review opened without repairs. After exporting and reopening, all 15 reproduced their printed guide text.
+- **Join arithmetic.** A separate numeric sweep checked both ends in 2,127,928 mitred join configurations across 11 widths and all four seam allowances, including diagonal joins and widths between ruler marks.
+- **Architecture.** The [system map and directory](ARCHITECTURE.md#system-map) account for 86 modules. All 67 illustrated arrows are direct imports. The complete graph has 503 imports, zero cycles and 26 modules reachable from production. Production remains independent of the store, rendering and sample data.
+- **Local verification.** Sample synchronization passed 27 cases and Format 1 conversion passed 24. The strict measurement type check, offline cache inventory of 93 files and release stamping passed. All 2,034 module checks passed across geometry (232), design (431), cutting (821), editor (248) and storage (302). Chromium passed 822 desktop checks across 24 sections and 389 phone checks across 11 sections. The desktop total includes a separate 52-check Shapes rerun. Its old keyboard test assumed a second Enter confirmed removal. The updated test checks that Cancel receives focus first and then uses Tab to choose Remove. Timing records are for drift only.
+- **Limits.** Local Chromium and PDF measurements cover the browser and paper layouts. Physical sewing, a physical printer, dedicated screen-reader software and live deployment were outside this run. When a directional strip cannot accommodate a safe join, the guide flags its amount as a minimum and advises changing the fabric width or join.
 
 ## Code smell review
+
+This section describes the previous round. See the [Context7 follow-up](#context7-review-follow-up) for the latest status.
 
 **All eight defects from the [50406ff baseline](https://github.com/ddeback/QuiltPlanner/tree/50406ff14edb9122433302bc68119d98b81c5922) are fixed on development.** The six refactors below are complete. This section tracks the code smell review separately from the earlier merge review. Project files remain Format 2.
 
@@ -15,12 +93,12 @@ The former five-second cache check inferred a cache hit from a six-second server
 | Finding | Result and regression check |
 | --- | --- |
 | 1. Resize could lose a grid or its sashing on reopen | **Fixed.** [Edit validation](js/edit-core.js) and the reader share dimension limits. In the [Nine Patch stress case](tests/store.test.js), a 1,000″ cell reopens with all 71 pieces. A 1,004″ cell or oversized sashing is refused before the project changes. |
-| 2. Directional cuts depended on drawing order | **Fixed.** [Recipe lookup](js/cut-plan.js) keeps the normalized print angle. At 0.499° and 0.501° the [two orders](tests/cutting-guide.test.js) both give one rectangle, one template, a width warning and at least ½ yd on 40″ fabric. |
+| 2. Directional cuts depended on drawing order | **Fixed.** [Recipe lookup](js/cut-plan.js) keeps the normalized print angle. At 0.499° and 0.501° the [two orders](tests/guide-direction.test.js) both give one rectangle, one template, a width warning and at least ½ yd on 40″ fabric. |
 | 3. A resized pieced border changed cuts after saving | **Fixed.** [Layout views](js/layout.js) distinguish exact shape parameters even if labels coincide. The [24″ Pinwheel resized to 24.0001″](tests/pieced-borders.test.js) gives 3″ and 2⅝″ cut widths before and after reopening. The test also resizes back. |
-| 4. The guide could promise too small a blank | **Fixed.** [Templates](js/cut-templates.js) use the full cutting outline. A 5.003427″ span needs a 5⅛″ blank and rules out a 5″ charm square. [Tests](tests/cutting-guide.test.js) cover exact fits and two nearly identical directional outlines requiring different blanks, in both orders. |
+| 4. The guide could promise too small a blank | **Fixed.** [Templates](js/cut-templates.js) use the full cutting outline. A 5.003427″ span needs a 5⅛″ blank and rules out a 5″ charm square. [Tests](tests/guide-direction.test.js) cover exact fits and two nearly identical directional outlines requiring different blanks, in both orders. |
 | 5. Preview enabled a change that Apply refused | **Fixed.** [Change blocks and Change border](js/quilt-tools.js) prepare the complete proposed layout. [Both previews](tests/quilt-tools.test.js) disable Apply with the same reason when an outer pieced border would no longer fit. |
 | 6. Locked Undo depended on JSON property order | **Fixed.** [History](js/project-history.js) compares layout values while ignoring fabric choices. [Locked fabric changes](tests/borders.test.js) undo and redo after field reordering. Piece order and block identity still matter. |
-| 7. Sewing directions rounded a known centre | **Fixed.** [Sewing instructions](js/sewing-instructions.js) preserve precise ruler marks for hourglass and flying-geese units. A 3⅝″ Ohio Star unit shows 1 13/16″ from each side [on screen and in print](tests/cutting-guide.test.js). |
+| 7. Sewing directions rounded a known centre | **Fixed.** [Sewing instructions](js/sewing-instructions.js) preserve precise ruler marks for hourglass and flying-geese units. A 3⅝″ Ohio Star unit shows 1 13/16″ from each side [on screen and in print](tests/guide-trimming.test.js). |
 | 8. Damaged palette order could duplicate a fabric | **Fixed.** [Restore](js/project-files.js) consumes each fabric ID once and appends omitted fabrics in order. [Storage tests](tests/store.test.js) cover duplicate and missing IDs and a second restore. |
 
 ### Six refactors completed in order
@@ -58,16 +136,11 @@ The [system map](ARCHITECTURE.md#system-map) covers 84 modules in 18 aspects. Al
 
 ### Separate findings from the earlier merge review
 
-The split-border backing and damaged-photo cases now have regression coverage. Keep these other findings open for separate verification and correction before release.
-
-- A pending Open can replace a newer edit. A completed fabric upload can close an unfinished block draft.
-- Border instructions can treat directional template stock as a strip. Exact-size proposals can miss short edges. A turned square feature on rectangular cells can prevent a resize.
-- Retain the mitre width trim, stitch-and-flip square and fat-quarter diagonal join cases for production checks.
-- A partial online deployment can leave the editor disabled even though the offline installer rejects an inconsistent release.
+The additional cases raised in this review are now resolved. See S1–S2 and S6 for edits, drafts and release recovery, and Q4–Q9 for border templates, exact sizing, mitres, stitch and flip and turned features.
 
 ## 0.8.0 development review
 
-This historical section records the earlier findings and module counts at the revisions identified below. See the [code smell review](#code-smell-review) for the current development results.
+This historical section records the earlier findings and module counts at the revisions identified below. See the [Context7 follow-up](#context7-review-follow-up) for the latest results.
 
 **All six findings from [the pre-merge baseline](https://github.com/ddeback/QuiltPlanner/tree/fc9a13fa8fb4c2f60cec8a05d2a791ac1820bd5a) are fixed.** The [two follow-up findings from the wider review](#wider-review-follow-up) are also fixed on `development`. They concerned damaged fabric images and the order of overlapping pieces.
 
@@ -201,7 +274,7 @@ All three items identified after [`f2b6e95`](https://github.com/ddeback/QuiltPla
 
 | Order | Status | Implementation and evidence |
 | --- | --- | --- |
-| 1. Separate cutting progress | **Complete** | [The store](js/store.js) emits `cut-progress` for a checkmark change alone. The guide redraws while the editor retains its inspector, fabric tiles and focus. Combined changes to progress and stock still refresh amounts. [Store tests](tests/store.test.js) and [browser checks](tests/browser/sections/guide_packet.py) cover clearing, editing copies and assigning binding. |
+| 1. Separate cutting progress | **Complete** | [The store](js/store.js) emits `cut-progress` for a checkmark change alone. The guide redraws while the editor retains its inspector, fabric tiles and focus. Combined changes to progress and stock still refresh amounts. [Store tests](tests/store-guide.test.js) and [browser checks](tests/browser/sections/guide_packet.py) cover clearing, editing copies and assigning binding. |
 | 2. Synchronize sample quilts | **Complete** | [One tracked Node command](scripts/sync-samples.mjs) regenerates the offline picker from 13 source quilts. [Local checks](tests/check.sh), [test workflow](.github/workflows/test.yml) and [Pages](.github/workflows/pages.yml) call its read-only check directly. [22 tests](tests/sync-samples.test.mjs) replace the two shell tests that needed untracked Python tools. They exercise stale data, reordered cards, missing files, invalid patches, unexpected guide checks and regeneration. |
 | 3. Keep the legacy converter independent | **Complete** | [23 converter cases](tests/upgrade-v1-quilt.test.mjs) include the isolated CLI and comparisons with the app for common settings, sewing choices, stock and saved marks. The tests exposed a binding mismatch. [The converter](scripts/upgrade-v1-quilt.mjs) now retains bias and omits default or invalid binding values just as the app does. |
 

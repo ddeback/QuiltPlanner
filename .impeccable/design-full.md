@@ -78,7 +78,7 @@ Normative UI tokens live in frontmatter (`rust-plum` 8.65:1 AAA on white; 7.26:1
 **The Neutral Canvas Rule.** Chrome never tints user fabric swatches or quilt photos.
 
 ## Typography
-System sans-serif (`file://` offline). `label` is uppercase, `0.06em`.
+System sans-serif (available offline). `label` is uppercase, `0.06em`.
 
 ## Layout
 Grid `264px 1fr 288px`, `56px` topbar; sheets below `760px`.
@@ -96,4 +96,4 @@ Buttons/toggles (`34px`, `7px` radius), topbar (`30×30` `.logo` + title input),
 ### Do:
 - **Do** keep **Quilt Designer** exact and `?v=dev` / `release` meta intact.
 ### Don't:
-- **Don't** add external fonts/CDNs, ES modules, or `.logo` SVG fill overrides.
+- **Don't** add external fonts, CDNs, or `.logo` SVG fill overrides.

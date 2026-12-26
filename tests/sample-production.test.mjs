@@ -27,8 +27,16 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const args = process.argv.slice(2);
 const focus = args.includes('--focus');
 if (focus) args.splice(args.indexOf('--focus'), 1);
+// Exercise different bolts and waste allowances without copying the
+// reference calculations or changing the default sample settings.
+const stockIndex = args.indexOf('--stock');
+const stock = stockIndex < 0 ? null : args.splice(stockIndex, 3).slice(1).map(Number);
+const [fabricWidth, wastePercent] = stock || [40, 10];
+if (stock && (!focus || stock.length !== 2 || !(fabricWidth >= 20 && fabricWidth <= 120) ||
+    !(wastePercent >= 0 && wastePercent <= 50)))
+  throw new Error('Use --focus --stock <usable inches 20–120> <waste percent 0–50>');
 if (args.length && (args.length !== 2 || args[0] !== '--csv' || args[1].startsWith('--')))
-  throw new Error('Usage: node tests/sample-production.test.mjs [--focus] [--csv path]');
+  throw new Error('Usage: node tests/sample-production.test.mjs [--focus [--stock inches percent]] [--csv path]');
 const sampler = 'examples/Mixed-sampler-48.quilt';
 const repeats = [
   { slug: 'sawtooth-star', linked: 'Linked Sawtooth Star', side: 3, patches: 17, check: checkReferenceStars },
@@ -384,7 +392,7 @@ function checkGroups(groups, seam, mode) {
 
 function checkGuide(plan, pieces, seam, mode) {
   const missing = new Map(pieces), allocations = plan.allocations;
-  assert.deepEqual(plan.settings, {seam,width:40,waste:10,backingExtra:4,bindingStrip:2.5,copies:1},'sample settings');
+  assert.deepEqual(plan.settings, {seam,width:fabricWidth,waste:wastePercent,backingExtra:4,bindingStrip:2.5,copies:1},'sample settings');
   assert.equal(allocations.count,pieces.size);
   const starts = checkGroups(plan.sewing.groups,seam,mode);
   for (const c of plan.checks) {
@@ -399,15 +407,15 @@ function checkGuide(plan, pieces, seam, mode) {
     for (const [j,row] of f.rows.entries()) {
       const r = row.recipe;
       stripPlan(row,j,f,plan.settings);
-      assert.equal(row.width,40);
+      assert.equal(row.width,fabricWidth);
       if (row.join) {
-        assert.equal(row.join.pieces, Math.ceil((r.cutW-2*seam)/(40-2*seam)));
+        assert.equal(row.join.pieces, Math.ceil((r.cutW-2*seam)/(fabricWidth-2*seam)));
         assert(!row.join.diagonal && !r.mitredBorder);
-        assert(row.join.endPiece >= 1+2*seam && row.join.endPiece <= 40,'end length');
+        assert(row.join.endPiece >= 1+2*seam && row.join.endPiece <= fabricWidth,'end length');
       } else if (r.kind==='strip') {
         assert.equal(row.spare,row.strips*row.perStrip-row.count);
       } else {
-        const ways = [[r.cutH,r.cutW],[r.cutW,r.cutH]].map(([h,w])=>[h*Math.ceil(row.cuts / fit(40,w)),h]);
+        const ways = [[r.cutH,r.cutW],[r.cutW,r.cutH]].map(([h,w])=>[h*Math.ceil(row.cuts / fit(fabricWidth,w)),h]);
         ways.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
         assert.equal(row.stripHeight,ways[0][1],'initial strip orientation');
       }
@@ -430,7 +438,7 @@ function checkGuide(plan, pieces, seam, mode) {
       })), 'allocation destinations');
     }
     const inches = sum(f.rows,r=>r.strips*r.stripHeight);
-    const yards = yardage(inches+Math.max(2,0.1*inches));
+    const yards = yardage(inches+Math.max(2,wastePercent/100*inches));
     near(f.amount.usedInches,inches,'total strip use');
     assert.deepEqual([f.amount.value,f.buy.toBuy],[yards,yards],'rounded allowance for '+f.name);
     totals.fabricPurchases++;
@@ -448,7 +456,7 @@ function checkFinishing(plan,pieces,seam) {
   near(box.w,w,'finished width'); near(box.h,h,'finished height');
   const W=up(w+8), H=up(h+8);
   assert.deepEqual([backing.needW,backing.needH,batting.w,batting.h],[W,H,W,H]);
-  for (const [bolt,actual] of [[40,backing.standard],[106,backing.wide]]) {
+  for (const [bolt,actual] of [[fabricWidth,backing.standard],[106,backing.wide]]) {
     const ways=[];
     for (const [span,panelLength] of [[W,H],[H,W]]) {
       let n=1;
@@ -461,17 +469,17 @@ function checkFinishing(plan,pieces,seam) {
   }
   const need=2*(w+h)+12;
   let strips=1;
-  while(strips*40-(strips-1)*2.5<need-1e-7) strips++;
+  while(strips*fabricWidth-(strips-1)*2.5<need-1e-7) strips++;
   const inches=2.5*strips+2;
   assert.deepEqual(binding,{strips,stripWidth:2.5,inches,yards:yardage(inches)},'straight binding');
   totals.finishing++;
   const bias = yardagePlan.finishing({...s,quilt:{...s.quilt,bindingGrain:'bias'}},plan.settings).binding;
   for (let n=1;n<=4;n++) {
-    for (let k=1;k<=320;k++) {
+    for (let k=1;k<=fabricWidth*8;k++) {
       const side=k/8, lanes=Math.floor((side-seam)/(2.5*Math.SQRT2));
       const made=n*((side-3*seam)*lanes*Math.SQRT2+2*seam*Math.SQRT2-2.5)-(n-1)*2.5;
       if(made<need-1e-7) continue;
-      const bands=Math.ceil(n/fit(40,side));
+      const bands=Math.ceil(n/fit(fabricWidth,side));
       assert.deepEqual([bias.squares,bias.squareSide,bias.strips,bias.yards],[n,side,bands,yardage(bands*side+2)],'continuous bias');
       near(bias.yieldInches,made,'bias yield');
       totals.biasBinding++;
@@ -675,7 +683,7 @@ function guideFor({ before, width, pieces }, seam, mode) {
   }
 
   store.importProjectFile(before);
-  store.setCuttingSettings({ seamAllowance: seam });
+  store.setCuttingSettings(stock ? { seamAllowance: seam, fabricWidth, wastePercent } : { seamAllowance: seam });
   store.setGuideState({ sewing: { triangles: mode } });
   const change = resizeDesign.resize(s, width);
   assert(change.ok, change.message);
@@ -777,8 +785,8 @@ function fail(context,error) {
 }
 const scope = focus ? '48″ sampler, loose and linked Sawtooth Star and Pinwheel' :
   samples.length + ' samples and ' + examples.length + ' examples, plus ' + variants.size + ' edited layouts';
-console.log(scope + '. ' + perDesign + ' combinations each, at 40″ usable width with 10% waste.');
-output.push('design,scale,seam_inches,triangle_mode,width,height,patches,cut_rows,top_yd,binding_yd,backing_40_yd,backing_106_yd,notices');
+console.log(scope + '. ' + perDesign + ' combinations each, at ' + fabricWidth + '″ usable width with ' + wastePercent + '% waste.');
+output.push('design,scale,seam_inches,triangle_mode,width,height,patches,cut_rows,top_yd,binding_yd,backing_' + fabricWidth + '_yd,backing_106_yd,notices');
 for (const file of designs) {
   const yards=[];
   for (const scale of scales) {

@@ -44,6 +44,8 @@ jobs:
 
       - name: Install Playwright Python driver and Chromium
         run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
           python3 -m pip install --quiet playwright==1.63.0
           python3 -m playwright install chromium
 

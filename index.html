@@ -127,6 +127,7 @@
 
     <section class="stage-wrap">
       <div class="stage" id="stage"></div>
+      <div id="canvas-hint">Press Enter to select patches or blocks</div>
       <div class="stage-notes">
         <div class="stage-pills">
           <button class="stage-pill locked-pill" id="locked-pill" hidden><svg><use href="#i-lock"/></svg><span>Layout locked · choosing fabrics</span></button>
@@ -310,6 +311,21 @@
     <input type="file" id="import-input" accept="image/*" hidden>
   </dialog>
 
+  <dialog id="piece-picker" class="modal" aria-labelledby="piece-picker-title" aria-describedby="piece-picker-help">
+    <header class="modal-head">
+      <h2 id="piece-picker-title">Select patches and blocks</h2>
+      <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <p id="piece-picker-help" class="hint">Use the arrow keys to browse, Space to check or uncheck, then Enter to apply. Positions give the patch centre in inches from the left and top.</p>
+    <div class="modal-body" id="piece-options" role="group" aria-label="Patches and blocks"></div>
+    <footer class="modal-foot">
+      <button class="link-btn" id="piece-clear">Clear all</button>
+      <span id="piece-count" role="status"></span>
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn primary" id="piece-apply">Apply</button>
+    </footer>
+  </dialog>
+
   <!-- Export -->
   <dialog id="export-dialog" class="modal" aria-labelledby="export-dialog-title">
     <header class="modal-head">
@@ -317,10 +333,10 @@
       <button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
     </header>
     <div class="modal-body stack">
-      <div class="segmented wide" id="export-format">
-        <button data-format="png" class="active">PNG</button>
-        <button data-format="jpeg">JPEG</button>
-        <button data-format="pdf">PDF</button>
+      <div class="segmented wide" id="export-format" role="radiogroup" aria-label="File format">
+        <label><input type="radio" name="format" data-format="png" value="png" checked>PNG</label>
+        <label><input type="radio" name="format" data-format="jpeg" value="jpeg">JPEG</label>
+        <label><input type="radio" name="format" data-format="pdf" value="pdf">PDF</label>
       </div>
       <label class="field"><span>Quality</span>
         <select id="export-dpi">
@@ -892,6 +908,8 @@
         <dt>Click a shape in the library</dt><dd>Add it next to the selected piece</dd>
         <dt><kbd>Shift</kbd> + click</dt><dd>Select several pieces</dd>
         <dt>Drag on empty space</dt><dd>Box-select pieces</dd>
+        <dt><kbd>Enter</kbd> on the canvas</dt><dd>Select patches and blocks. Use arrows to browse, Space to toggle and Enter to apply.</dd>
+        <dt>Canvas shortcuts</dt><dd>Focus the quilt canvas to use the letter keys, zoom or nudge.</dd>
         <dt><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></dt><dd>Rotate 90° clockwise / anticlockwise</dd>
         <dt><kbd>H</kbd> / <kbd>V</kbd></dt><dd>Mirror horizontally / vertically</dd>
         <dt><kbd>Ctrl</kbd>+<kbd>D</kbd></dt><dd>Duplicate selection alongside</dd>
@@ -945,6 +963,7 @@
       "./js/builder.js": "./js/builder.js?v=dev",
       "./js/colour-picker.js": "./js/colour-picker.js?v=dev",
       "./js/cut-allocation.js": "./js/cut-allocation.js?v=dev",
+      "./js/cut-instructions.js": "./js/cut-instructions.js?v=dev",
       "./js/cut-measures.js": "./js/cut-measures.js?v=dev",
       "./js/cut-plan.js": "./js/cut-plan.js?v=dev",
       "./js/cut-recipes.js": "./js/cut-recipes.js?v=dev",
@@ -988,6 +1007,7 @@
       "./js/project-files.js": "./js/project-files.js?v=dev",
       "./js/project-history.js": "./js/project-history.js?v=dev",
       "./js/project-persistence.js": "./js/project-persistence.js?v=dev",
+      "./js/purchase-views.js": "./js/purchase-views.js?v=dev",
       "./js/quilt-checks.js": "./js/quilt-checks.js?v=dev",
       "./js/quilt-edits.js": "./js/quilt-edits.js?v=dev",
       "./js/quilt-tools.js": "./js/quilt-tools.js?v=dev",
@@ -1013,7 +1033,26 @@
     }
   }
   </script>
-  <script type="module" src="js/app.js?v=dev"></script>
   <!-- End generated modules -->
+  <dialog id="startup-failure" aria-labelledby="startup-title" aria-describedby="startup-help">
+    <h2 id="startup-title">Quilt Designer couldn’t start</h2>
+    <p id="startup-help">Some files may still be updating. Check your connection and try again.</p>
+    <button type="button" autofocus>Retry</button>
+  </dialog>
+  <script type="module">
+    // The import map stamps the entry and all its dependencies. Keep recovery
+    // independent of that graph so a missing export can never disable Retry.
+    try {
+      const { boot } = await import('./js/app.js');
+      await boot();
+    } catch (error) {
+      console.info('Quilt Designer startup failed', error);
+      document.body.inert = true;
+      const recovery = document.getElementById('startup-failure');
+      recovery.addEventListener('cancel', event => event.preventDefault());
+      recovery.querySelector('button').addEventListener('click', () => location.reload());
+      recovery.showModal();
+    }
+  </script>
 </body>
 </html>

@@ -203,18 +203,17 @@ function mitredBorderAllowance(seam) {
 
 function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
   const directional = printTurn !== null, vertical = directional && printTurn % 2 === 1;
-  const inner = snapEighth(params.top * scale), outer = snapEighth(params.bottom * scale), width = snapEighth(params.h * scale);
+  const inner = params.top * scale, outer = params.bottom * scale, width = params.h * scale;
   const length = outer + mitredBorderAllowance(seam), height = measurements.unfinished(width, seam);
-  const { cutW, cutH, exactW, exactH } = vertical
-    ? measurements.stockSize(height, length)
-    : measurements.stockSize(length, height);
+  const stock = measurements.mitredStrip(length, height, vertical);
+  const { cutW, cutH } = stock;
   const finished = vertical ? [width, outer] : [outer, width];
   const diag = shape.diagonalJoin === true;
   return {
     kind: 'rect', key: rectangleKey('mitre', directional, diag, cutW, cutH, finished),
     shapeType: shape.type, name: 'mitred border strip', mitredBorder: true, innerLength: inner,
-    finished, measures: [], cutW, cutH, exactW, exactH, piecesPerCut: 1,
-    odd: overCut(cutW, exactW) || overCut(cutH, exactH), chiral: false,
+    finished, measures: [], ...stock, piecesPerCut: 1,
+    odd: overCut(vertical ? cutW : cutH, height), chiral: false,
     ...(diag ? { diagonalJoin: true } : {}),
     ...(directional ? { directional: true } : {}),
   };

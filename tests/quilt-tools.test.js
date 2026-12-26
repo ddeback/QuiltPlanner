@@ -165,22 +165,35 @@
       }
     }
   });
-  test('tools: the resize line says whether the sewn quilt will measure the new width', () => {
+  test('tools: the resize line counts off-ruler sizes without predicting an unverified finished size', () => {
     const T = Q.quiltTools.resizeText;
+    const advice = ' Check the cutting list for trim targets and measure a test block.';
     assert.equal(T(one(36, 48), '48'), 'The quilt becomes 48″ × 64″. Every finished size stays on the ⅛″ ruler.');
-    assert.equal(T(one(36, 36), '40'), 'The quilt becomes 40″ × 40″. 1 of 1 finished sizes is off the ⅛″ ruler, so the sewn quilt will not measure exactly 40″.');
+    assert.equal(T(one(36, 36), '40'), 'The quilt becomes 40″ × 40″. 1 of 1 finished sizes is off the ⅛″ ruler.' + advice);
     // 9″ × 37/36 is 9¼″, on the ruler; the other four are not
-    assert.equal(T(five(), '37'), 'The quilt becomes 37″ × 37″. 4 of 5 finished sizes are off the ⅛″ ruler, so the sewn quilt will not measure exactly 37″.');
+    assert.equal(T(five(), '37'), 'The quilt becomes 37″ × 37″. 4 of 5 finished sizes are off the ⅛″ ruler.' + advice);
     assert.equal(T(quiltOf({ quilt: { width: 36, height: 36 } }), '40'), 'The quilt becomes 40″ × 40″.');
     assert.equal(T(templates(), '40'), 'The quilt becomes 40″ × 40″. Pieces cut with a template are not checked against the ruler.');
-    assert.equal(T(one(100, 50), '101'), 'The quilt becomes 101″ × 50½″. 1 of 1 finished sizes is off the ⅛″ ruler, so the sewn quilt will not measure exactly 101″.');
+    assert.equal(T(one(100, 50), '101'), 'The quilt becomes 101″ × 50½″. 1 of 1 finished sizes is off the ⅛″ ruler.' + advice);
     assert.equal(T(one(36, 48), '36'), 'The quilt is already that wide');
     assert.equal(T(one(36, 48), '500'), 'New width: 1″ to 400″');
     assert.equal(T(one(36, 48), 'x'), 'Type a size such as 2.5 or 2 1/2');
   });
   test('tools: a resize to a width off the ⅛″ ruler promises no exact size', () => {
     assert.equal(Q.quiltTools.resizeText(one(36, 36), '40.2'),
-      'The quilt becomes about 40¼″ × about 40¼″. 1 of 1 finished sizes is off the ⅛″ ruler, so the sewn quilt will not come out at exactly that size.');
+      'The quilt becomes about 40¼″ × about 40¼″. 1 of 1 finished sizes is off the ⅛″ ruler. Check the cutting list for trim targets and measure a test block.');
+  });
+  test('tools: a trimmed border can meet the exact width even when the blanks are off the ruler', () => {
+    const nine = Q.blockLibrary.stateOf(fx.sampleBlocks().find((b) => b.slug === 'nine-patch'));
+    const top = Q.editCore.preview(nine, Q.borders.addBorder(nine, { width: 2, fabricId: nine.fabrics[0].id }, Q.store.uid));
+    const message = Q.quiltTools.resizeText(top, '18.5');
+    const next = Q.editCore.preview(top, Q.resizeDesign.resize(top, 18.5));
+    const guide = Q.production.build(next);
+    const cuts = guide.fabrics.flatMap((fabric) => fabric.rows.map((row) => row.recipe));
+    const square = cuts.find((r) => r.name === 'square'), border = cuts.find((r) => r.trimTo?.[0] === 19);
+    const seam = guide.settings.seam;
+    assert.equal(3 * (square.cutW - 2 * seam) + 2 * (border.trimTo[1] - 2 * seam), 18.5);
+    assert.ok(message.includes('Before trimming') && message.includes('trim targets') && !message.includes('will not measure exactly'), message);
   });
   test('tools: the sashing line gives the block size, the cut and the new size, or says why not', () => {
     const T = Q.quiltTools.sashingText;

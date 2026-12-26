@@ -7,7 +7,7 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 | `static` | JavaScript syntax, native module linking and dependency checks, the test inventory, saved examples, project conversion, offline cache and release stamp |
 | `production` | Every sample and example quilt, seven sampler edits, linked Sawtooth Star and linked Pinwheel at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
 | `modules` | Measurement type checks and functional tests in Chromium over local HTTP. Run `npm ci` and set `CHROME_PATH` if necessary. |
-| `ui` | Full application workflows at desktop and phone widths. Install Python Playwright and its Chromium browser. Set `PYTHON` to the interpreter in your environment. `BROWSER_JOBS` sets workers per viewport and defaults to one. |
+| `ui` | Full application workflows at desktop and phone widths. Install Python Playwright, its Chromium browser and `pdftotext` (from `poppler-utils`) for checking printed instructions. Set `PYTHON` to the interpreter in your environment. `BROWSER_JOBS` sets workers per viewport and defaults to one. |
 | `all` | All four groups |
 
 The [test workflow](../.github/workflows/test.yml) calls this same entry point for both jobs. The first runs `bash tests/check.sh static production modules`, including the production matrix. The other runs `bash tests/check.sh ui`. Both commands run locally without hosted CI.
@@ -56,13 +56,22 @@ The standalone Format 1 converter has no application dependency. When a shared c
 ```sh
 node tests/sample-production.test.mjs --csv /tmp/quilt-guides.csv
 node tests/sample-production.test.mjs --focus --csv /tmp/reference-quilts.csv
+node tests/sample-production.test.mjs --focus --stock 20 25 --csv /tmp/narrow-quilts.csv
 ```
 
 The full run checks 936 cases across 26 designs. Use `--focus` for the 180 cases that compare the preview with the applied and reopened project. These cover the 48″, 60″ and 72″ sampler, the 36″, 45″ and 54″ Sawtooth Star and the 40″, 50″ and 60″ Pinwheel.
 
+With `--focus`, the optional `--stock` arguments give usable fabric width in inches and waste percentage. The default is 40″ and 10%. For the other reference runs use `20 25`, `36 0` or `42 15`. The independent checks use those values for strip capacity, top fabric, binding and backing.
+
 The Star and Pinwheel each run as loose patches and as linked library blocks. The cuts and purchases must agree, with three assembly rows for the linked Star and four for the linked Pinwheel. The check reconstructs unfinished block and row widths from the exact cut or trim measurements. It also checks four flying geese per Star in sew-first modes and 32 starting squares per fabric for the Pinwheel’s 64 half-square triangle units.
 
 The test starts with placed patch outlines. It checks that every edge meets its neighbors or the perimeter exactly once, including T joints and borders. It checks cut dimensions, strip ends and joins, starting squares and yield, separate purchase rounding for each fabric, backing options, binding, and batting. For linked blocks it compares the assembly plan with the positions of blocks, sashing, cornerstones and borders. Loose sample quilts use the patch checks and have no linked assembly rows. A correct result is a mathematical check. Make a test block before cutting a whole quilt.
+
+## Find a regression test
+
+The cutting suite groups buying, progress, strip pictures, sewing methods, template printing and linked layouts in separate files. [Guide fixtures](guide-fixtures.js) share projects and dialog setup. The storage suite splits history, guide changes, file handling, edits, recovery and service workers from the IndexedDB tests in [store.test.js](store.test.js). Register each file once in [index.html](index.html).
+
+The browser canvas section runs the interruption, gesture and rendering cases with the [shared driver](browser/canvas_driver.py). The [access checks](browser/sections/access.py) cover keyboard navigation and tablet controls. The [printed packet checks](browser/sections/printed_instructions.py) inspect actual PDF text and calibration marks.
 
 ## Narrow a failure
 

@@ -178,6 +178,8 @@ function init(stageEl) {
       drag = null;
     }
     if (reason === 'load') {
+      // A file may finish opening after the picker has listed the previous quilt.
+      document.getElementById('piece-picker')?.close();
       copiedElsewhere = Boolean(clipboard);
       editor.selection.clear();
       fit();
@@ -190,6 +192,8 @@ function init(stageEl) {
 const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 const isTyping = (e) => {
   const t = e.target;
+  // Checkboxes keep focus when the inspector redraws. Undo and redo still apply to the quilt.
+  if (t?.type === 'checkbox' && (e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) return false;
   if (t && t.tagName === 'INPUT' && t.type === 'range') return SLIDER_KEYS.has(e.key);
   return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 };
@@ -239,6 +243,94 @@ function selectAll() {
 
 function clearSelection() {
   if (editor.selection.size) setSelection([]);
+}
+
+// Build the keyboard list only while it is open. A block checkbox changes
+// its own patches, and reflects a partial selection when just some are checked.
+function pickPieces() {
+  const { pieces, shapes, fabrics } = S();
+  if (!pieces.length) return ui.toast('Add some pieces to the quilt first');
+  const dialog = document.getElementById('piece-picker');
+  const list = document.getElementById('piece-options');
+  const selected = new Set(editor.selection);
+  const names = new Map(shapes.map((shape) => [shape.id, shape.name]));
+  const colours = new Map(fabrics.map((fabric) => [fabric.id, fabric.name]));
+  const blocks = placedBlockById(), seen = new Set();
+  const options = [];
+  let patch = 0, current = 0;
+  list.replaceChildren();
+
+  function addChoice(label, ids, cls) {
+    const row = document.createElement('label'), box = document.createElement('input');
+    row.className = 'check ' + cls;
+    box.type = 'checkbox';
+    box.tabIndex = -1;
+    const index = options.length;
+    box.addEventListener('focus', () => {
+      options[current].box.tabIndex = -1;
+      current = index;
+      box.tabIndex = 0;
+    });
+    box.addEventListener('change', () => {
+      for (const id of ids) box.checked ? selected.add(id) : selected.delete(id);
+      syncChecks();
+    });
+    row.append(box, label);
+    list.append(row);
+    options.push({ box, ids });
+  }
+  function syncChecks() {
+    for (const { box, ids } of options) {
+      box.checked = ids.every((id) => selected.has(id));
+      box.indeterminate = !box.checked && ids.some((id) => selected.has(id));
+    }
+    document.getElementById('piece-count').textContent = selected.size + ' selected';
+  }
+  for (const piece of pieces) {
+    const block = blocks.get(piece.id);
+    if (block) {
+      if (seen.has(block)) continue;
+      seen.add(block);
+      addChoice(`Block ${seen.size} · ${block.definition.name}`, block.pieces.map((p) => p.id), 'block-choice');
+    }
+    for (const p of block ? block.pieces : [piece]) {
+      const shape = names.get(p.shapeId) || 'Unknown shape';
+      const fabric = colours.get(p.fabricId) || 'No fabric yet';
+      const position = `${geo.round(p.x)}″ across, ${geo.round(p.y)}″ down`;
+      addChoice(`Patch ${++patch} · ${shape} · ${fabric} · ${position}`, [p.id], block ? 'block-part' : '');
+    }
+  }
+
+  syncChecks();
+  // One Tab stop for the list, so Cancel and Apply stay in easy reach on a large quilt.
+  current = Math.max(0, options.findIndex(({ box }) => box.checked));
+  options[current].box.tabIndex = 0;
+  const apply = document.getElementById('piece-apply'), clear = document.getElementById('piece-clear');
+  list.onkeydown = (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const next = { ArrowUp: current - 1, ArrowDown: current + 1, ArrowLeft: current - 1, ArrowRight: current + 1,
+      Home: 0, End: options.length - 1 }[event.key];
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (!event.repeat) apply.click();
+    } else if (next !== undefined) {
+      event.preventDefault();
+      options[next]?.box.focus();
+    }
+  };
+  clear.onclick = () => { selected.clear(); syncChecks(); options[0].box.focus(); };
+  apply.onclick = () => {
+    dialog.close();
+    setSelection(selected);
+    frameSelection();
+  };
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    list.replaceChildren();
+    list.onkeydown = clear.onclick = apply.onclick = dialog.onclose = null;
+  };
+  dialog.showModal();
+  options[current].box.focus();
 }
 
 // ---------------------------------------------------------------- linked blocks
@@ -731,6 +823,7 @@ Object.assign(editor, {
   selectedPieces,
   selectionBounds,
   setSelection,
+  pickPieces,
   selectAll,
   clearSelection,
   cancelDrag,

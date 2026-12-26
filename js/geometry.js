@@ -144,13 +144,16 @@ const lineCrossing = (a, b) => plus(a.p, times(a.u, cross(minus(b.p, a.p), b.u) 
 // Each edge as its line { p, u }, its outward normal, and its line moved out along that normal by distance.
 // sign: the sign of the outline's signed area, which says which side is out.
 function offsetEdges(points, distance, sign) {
-  return points.map((p, i) => {
-    const u = unit(minus(points[(i + 1) % points.length], p)), normal = [sign * u[1], -sign * u[0]];
-    return { line: { p, u }, normal, offset: { p: plus(p, times(normal, distance)), u } };
-  });
+  return points.map((p, i) => offsetLine(p, points[(i + 1) % points.length], distance, sign));
+}
+
+function offsetLine(p, next, distance, sign) {
+  const u = unit(minus(next, p)), normal = [sign * u[1], -sign * u[0]];
+  return { line: { p, u }, normal, offset: { p: plus(p, times(normal, distance)), u } };
 }
 
 // A corner of the cutting line at one point.
+const flatCorner = (enter, leave) => ({ points: [enter, leave], enter, leave, isFlat: true });
 const cornerAt = (p) => ({ points: [p], enter: p, leave: p, isFlat: false });
 
 // Straight on, the corner has no point: a's offset ends where b's begins. Facing, the offsets have crossed or meet
@@ -167,7 +170,7 @@ function outwardCorner(a, b, mitre, distance) {
   if (dot(minus(mitre, apex), bisector) <= OFFSET_MITRE_LIMIT * distance + OFFSET_SLACK) return cornerAt(mitre);
   const onFlat = (line) => plus(line.p, times(line.u, (distance - dot(minus(line.p, apex), bisector)) / dot(line.u, bisector)));
   const enter = onFlat(a.offset), leave = onFlat(b.offset);
-  return { points: [enter, leave], enter, leave, isFlat: true };
+  return flatCorner(enter, leave);
 }
 
 // How the cutting line passes the corner between edge a and the edge b after it: { points, enter, leave, isFlat },
@@ -898,90 +901,58 @@ function bulgeBetweenOnCircle(p0, p1, center, sweepSign) {
   return Math.tan(dTheta / 4);
 }
 
-// Exact analytical outward parallel offset of a bulge wire by seam distance, returning { wire, flats, notches } or null.
-function offsetBulgeWire(wire, distance) {
-  if (!Array.isArray(wire) || wire.length < 2) return null;
-  if (!(typeof distance === 'number' && Number.isFinite(distance) && distance > OFFSET_SLACK)) return null;
-  const area = signedBulgeArea(wire);
-  if (!(Math.abs(area) > OFFSET_SLACK)) return null;
-  const sign = Math.sign(area);
-  const n = wire.length;
-
-  const prims = [];
-  for (let i = 0; i < n; i++) {
-    const p0 = wire[i].p, p1 = wire[(i + 1) % n].p, b = wire[i].bulge || 0;
-    if (Math.abs(b) <= OFFSET_SLACK) {
-      const u = unit(minus(p1, p0)), normal = [sign * u[1], -sign * u[0]];
-      prims.push({
-        kind: 'line', p0, p1, u, normal,
-        line: { p: p0, u },
-        offset: { p: plus(p0, times(normal, distance)), u },
-        tStart: u, tEnd: u,
-      });
-    } else {
-      const arc = arcFromBulge(p0, p1, b);
-      if (!arc) return null;
-      const isConvex = sign * b > 0;
-      const newR = isConvex ? arc.radius + distance : arc.radius - distance;
-      if (!(newR > OFFSET_SLACK)) return null;
-      const sSign = b > 0 ? 1 : -1;
-      const tanAt = (pt) => unit([sSign * -(pt[1] - arc.center[1]), sSign * (pt[0] - arc.center[0])]);
-      prims.push({
-        kind: 'arc', p0, p1, bulge: b, sweepSign: sSign, arc, isConvex,
-        center: arc.center, newR,
-        tStart: tanAt(p0), tEnd: tanAt(p1),
-      });
-    }
+// The sign of the wire sets the outside. A concave arc loses radius.
+function offsetWireEdge({ p: p0, bulge = 0 }, { p: p1 }, distance, sign) {
+  if (Math.abs(bulge) <= OFFSET_SLACK) {
+    const edge = offsetLine(p0, p1, distance, sign);
+    return { ...edge, kind: 'line', p0, tStart: edge.line.u, tEnd: edge.line.u };
   }
+  const arc = arcFromBulge(p0, p1, bulge);
+  if (!arc) return null;
+  const newR = arc.radius + (sign * bulge > 0 ? distance : -distance);
+  if (!(newR > OFFSET_SLACK)) return null;
+  const sweepSign = Math.sign(bulge);
+  const tangent = ([x, y]) => unit([sweepSign * (arc.center[1] - y), sweepSign * (x - arc.center[0])]);
+  return { kind: 'arc', p0, arc, center: arc.center, newR, sweepSign, tStart: tangent(p0), tEnd: tangent(p1) };
+}
 
-  const corners = [];
-  let flats = 0;
-  for (let i = 0; i < n; i++) {
-    const prev = prims[(i + n - 1) % n], curr = prims[i];
-    const v = curr.p0;
-    if (prev.kind === 'line' && curr.kind === 'line') {
-      const c = offsetCorner(prev, curr, distance, sign);
-      if (!c || c.isFacing) return null;
-      if (c.isFlat) flats += 1;
-      corners.push(c);
-    } else if (prev.kind === 'arc' && curr.kind === 'arc') {
-      if (dist(prev.center, curr.center) <= 1e-5 && Math.abs(prev.newR - curr.newR) <= 1e-5) {
-        const radial = unit(minus(v, curr.center));
-        const pt = plus(curr.center, times(radial, curr.newR));
-        corners.push({ points: [pt], enter: pt, leave: pt, isFlat: false });
-      } else {
-        return null;
-      }
-    } else {
-      // Line-Arc or Arc-Line corner at vertex v
-      const tIn = prev.tEnd, tOut = curr.tStart;
-      const linePrim = prev.kind === 'line' ? prev : curr;
-      const arcPrim = prev.kind === 'arc' ? prev : curr;
-      // Check for sharp outward cusp exceeding OFFSET_MITRE_LIMIT (e.g. 0° corner on r === size Drunkard's Path)
-      const turn = cross(tIn, tOut);
-      const isOutwardSharp = (dot(tIn, tOut) < -0.999999) ||
-        (turn * sign > 0 && 1 / Math.max(1e-9, Math.sqrt((1 + dot(tIn, tOut)) / 2)) > OFFSET_MITRE_LIMIT + OFFSET_SLACK);
-      if (isOutwardSharp) {
-        const bisector = dot(tIn, tOut) < -0.999999 ? tIn : unit(minus(tIn, tOut));
-        const flatOrigin = plus(v, times(bisector, distance));
-        const flatDir = [-bisector[1], bisector[0]];
-        const flatLine = { p: flatOrigin, u: flatDir };
-        if (Math.abs(cross(linePrim.offset.u, flatLine.u)) <= OFFSET_SLACK) return null;
-        const onLine = lineCrossing(linePrim.offset, flatLine);
-        const onArc = lineCircleNearest(flatLine, arcPrim.center, arcPrim.newR, v);
-        if (!onArc) return null;
-        const enter = prev.kind === 'line' ? onLine : onArc;
-        const leave = prev.kind === 'line' ? onArc : onLine;
-        flats += 1;
-        corners.push({ points: [enter, leave], enter, leave, isFlat: true });
-      } else {
-        const hit = lineCircleNearest(linePrim.offset, arcPrim.center, arcPrim.newR, v);
-        if (!hit) return null;
-        corners.push({ points: [hit], enter: hit, leave: hit, isFlat: false });
-      }
-    }
+// A line meeting an arc can form a cusp (as in a full-radius Drunkard’s
+// Path). Keep the flat perpendicular to the bisector and preserve which
+// end of the flat meets the arc, including on a mirrored template.
+function lineArcCorner(prev, curr, distance, sign) {
+  const lineFirst = prev.kind === 'line';
+  const line = (lineFirst ? prev : curr).offset, arc = lineFirst ? curr : prev;
+  const v = curr.p0, incoming = prev.tEnd, outgoing = curr.tStart;
+  const cosine = dot(incoming, outgoing), cusp = cosine < -0.999999;
+  const outward = cross(incoming, outgoing) * sign > 0;
+  const tooLong = 1 / Math.sqrt((1 + cosine) / 2) > OFFSET_MITRE_LIMIT + OFFSET_SLACK;
+  if (!cusp && !(outward && tooLong)) {
+    const hit = lineCircleNearest(line, arc.center, arc.newR, v);
+    return hit && cornerAt(hit);
   }
+  const bisector = cusp ? incoming : unit(minus(incoming, outgoing));
+  const flat = { p: plus(v, times(bisector, distance)), u: [-bisector[1], bisector[0]] };
+  if (Math.abs(cross(line.u, flat.u)) <= OFFSET_SLACK) return null;
+  const onLine = lineCrossing(line, flat);
+  const onArc = lineCircleNearest(flat, arc.center, arc.newR, v);
+  if (!onArc) return null;
+  return lineFirst ? flatCorner(onLine, onArc) : flatCorner(onArc, onLine);
+}
 
+function wireCorner(prev, curr, distance, sign) {
+  if (prev.kind !== curr.kind) return lineArcCorner(prev, curr, distance, sign);
+  if (curr.kind === 'line') {
+    const corner = offsetCorner(prev, curr, distance, sign);
+    return corner.isFacing ? null : corner;
+  }
+  // Adjacent arcs must belong to the same circle.
+  if (dist(prev.center, curr.center) > 1e-5 || Math.abs(prev.newR - curr.newR) > 1e-5) return null;
+  const radial = unit(minus(curr.p0, curr.center));
+  return cornerAt(plus(curr.center, times(radial, curr.newR)));
+}
+
+function joinWireEdges(prims, corners, distance) {
+  const n = prims.length;
   const outWire = [];
   const notches = [];
   const notchLen = Math.min(DEFAULT_NOTCH_LENGTH, 0.6 * distance);
@@ -989,7 +960,7 @@ function offsetBulgeWire(wire, distance) {
     const c = corners[i], nextC = corners[(i + 1) % n], prim = prims[i];
     if (c.points.length === 2) outWire.push({ p: c.points[0], bulge: 0 });
     if (prim.kind === 'line') {
-      if (dot(minus(nextC.enter, c.leave), prim.u) <= OFFSET_SLACK) return null;
+      if (dot(minus(nextC.enter, c.leave), prim.line.u) <= OFFSET_SLACK) return null;
       outWire.push({ p: c.leave, bulge: 0 });
     } else {
       const newBulge = bulgeBetweenOnCircle(c.leave, nextC.enter, prim.center, prim.sweepSign);
@@ -1000,7 +971,23 @@ function offsetBulgeWire(wire, distance) {
       notches.push([cutMid, plus(cutMid, times(inward, notchLen))]);
     }
   }
-  return { wire: outWire, flats, notches };
+  return { wire: outWire, flats: corners.filter(c => c.isFlat).length, notches };
+}
+
+// Exact analytical outward parallel offset of a bulge wire by seam distance, returning { wire, flats, notches } or null.
+function offsetBulgeWire(wire, distance) {
+  if (!Array.isArray(wire) || wire.length < 2) return null;
+  if (!(typeof distance === 'number' && Number.isFinite(distance) && distance > OFFSET_SLACK)) return null;
+  const area = signedBulgeArea(wire);
+  if (!(Math.abs(area) > OFFSET_SLACK)) return null;
+  const sign = Math.sign(area);
+  const n = wire.length;
+
+  const edges = wire.map((edge, i) => offsetWireEdge(edge, wire[(i + 1) % n], distance, sign));
+  if (edges.includes(null)) return null;
+  const corners = edges.map((edge, i) => wireCorner(edges[(i + n - 1) % n], edge, distance, sign));
+  if (corners.includes(null)) return null;
+  return joinWireEdges(edges, corners, distance);
 }
 
 export { M };

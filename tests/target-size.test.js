@@ -126,6 +126,64 @@
     }
   });
 
+  test('target size: reject short cube rows before and after adding unequal borders', () => {
+    const single = Q.blockLibrary.stateOf(Q.squareCubes.blocks()[0]);
+    const five = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 5, down: 5 }, uid));
+    const resized = preview(five, Q.resizeDesign.resize(five, 60.125));
+    const bordered = preview(resized, Q.borders.addBorder(resized, { width: 1, endWidth: 2 }, uid));
+    const spec = { across: 5, down: 5, gap: 0, width: 1, endWidth: 2, targetWidth: 62.125, targetHeight: 64.125 };
+    for (const base of [resized, bordered]) {
+      const state = fx.viewFile(JSON.parse(exportProjectFile(base))), original = exportProjectFile(state);
+      const { choices, message } = Q.targetSize.find(state, { width: 62.125, height: 64.125 });
+      assert.deepEqual(choices, []);
+      assert.ok(message.includes('No exact fit') && message.includes(base === resized ? '60½″' : '⅛″ difference'));
+      const edit = change(state, spec, {}, uid);
+      assert.ok(!edit.ok && edit.message === message);
+      assert.equal(exportProjectFile(state), original);
+    }
+    const guide = Q.cuttingPage.build(bordered);
+    assert.equal(guide.checks.filter(c => c.kind === 'edgeFit').length, 2);
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, bordered, () => '', { print });
+      assert.ok(page.includes('60⅝″ unfinished') && page.includes('60½″ (⅛″ difference)'));
+    }
+  });
+
+  test('target size: test a newly framed candidate even when the current block has no complete run', () => {
+    const square = fx.shape('square', { size: 2.004 });
+    const loose = fx.v2(fx.state({ quilt: { width: 2.004, height: 2.004 }, shapes: [square],
+      fabrics: [fx.fabric('Ink', 'ink')], pieces: [fx.at(square, 0, 0, { fabricId: 'ink' })] }));
+    const block = Q.blockLibrary.stateOf(Q.blockLibrary.fromSelection(loose, loose.order, 'Small repeat'));
+    const target = { width: 10.016, height: 10.016, keepBlocks: false };
+    const spec = { targetWidth: target.width, targetHeight: target.height, across: 4, down: 4, gap: 0, width: 1 };
+    assert.ok(!Q.productionCuts.analyze(block).mismatch);
+    assert.ok(!options(block, target).some(p => p.width === 1 && !p.gap));
+    const edit = change(block, spec, {}, uid);
+    assert.ok(!edit.ok && edit.message.includes('No exact fit'), edit.message);
+  });
+
+  test('target size: equal stock lengths can hide a mismatch after trimming', () => {
+    const shapes = [1.004, 1.06, 2.064].map(w => fx.shape('rectangle', { w, h: 1.5 }));
+    const pieces = [[0, 0], [1.004, 0], [0, 1.5]].map(([x, y], i) => fx.at(shapes[i], x, y, { fabricId: 'A' }));
+    const state = fx.v2(fx.state({ quilt: { width: 2.064, height: 3 }, shapes, pieces, fabrics: [fx.fabric('Ink', 'A')] }));
+    // Both rows initially measure 2⅝″ unfinished. The first patch
+    // snapped down to 1″ and cannot be trimmed up to match.
+    const result = Q.productionCuts.analyze(state);
+    assert.equal(result.mismatch.kind, 'edgeFit');
+    assert.ok(result.mismatch.text.includes('After trimming') && result.mismatch.text.includes('0.004″ difference'));
+  });
+
+  test('target size: a real trim resolves a pre-trim discrepancy', () => {
+    const nine = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'nine-patch'));
+    const framed = preview(nine, Q.borders.addBorder(nine, { width: 2 }, uid));
+    const resized = preview(framed, Q.resizeDesign.resize(framed, 18.5));
+    const check = Q.productionCuts.analyze(resized);
+    assert.ok(check.checks.some(c => c.text.includes('Before trimming')));
+    assert.ok(!check.mismatch);
+    const [fit] = options(resized, { width: 18.875, height: 18.875 });
+    assert.deepEqual(size(apply(resized, fit)), [18.875, 18.875]);
+  });
+
   test('target size: one undo restores the original grid, border, sashing and drawing order', async () => {
     const { state } = Q.store;
     Q.store.importProjectFile(exportProjectFile(sampler()));

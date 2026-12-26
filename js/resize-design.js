@@ -40,9 +40,14 @@ function invalidTurns(blocks, grids) {
   const byId = new Map(blocks.map((block) => [block.id, block]));
   return grids.some((grid) => {
     const block = byId.get(grid.block);
-    if (!block || blockMath.isSquareBlock(block)) return false;
-    if (grid.arrangement === blockMath.ON_POINT || grid.arrangement === 'turned') return true;
-    return grid.cells.some(({ copy }) => copy && blockMath.coveringTurn(grid.arrangement, block, copy.rotation) === null);
+    if (!block) return false;
+    if ((grid.arrangement === blockMath.ON_POINT || grid.arrangement === 'turned') && !blockMath.isSquareBlock(block)) return true;
+    // A feature can span several rectangular cells and be square itself.
+    return grid.cells.some((cell) => {
+      if (!cell.copy) return false;
+      const definition = byId.get(cell.block || grid.block);
+      return !definition || blockMath.coveringTurn(grid.arrangement, definition, cell.copy.rotation) === null;
+    });
   });
 }
 

@@ -317,7 +317,7 @@
       "Do keep Quilt Designer exact and ?v=dev / release meta intact."
     ],
     "donts": [
-      "Don't add external fonts/CDNs, ES modules, or .logo SVG fill overrides."
+      "Don't add external fonts, CDNs, or .logo SVG fill overrides."
     ]
   }
 }

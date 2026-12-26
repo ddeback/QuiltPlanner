@@ -346,7 +346,7 @@ function openSheet(name) {
 function updateSelBar() {
   const has = editor.selection.size > 0;
   $('#sel-bar').hidden = !has || !!document.body.dataset.sheet;
-  $('[data-sel=multi]').classList.toggle('on', editor.multiSelect);
+  showToggle($('[data-sel=multi]'), editor.multiSelect);
   $('#nav-inspector-label').textContent = has ? 'Piece' : 'Quilt';
 }
 
@@ -433,9 +433,9 @@ function initMoreMenu() {
 // ---------------------------------------------------------------- export dialog
 function initExport() {
   const d = $('#export-dialog');
-  let format = 'png';
+  const selectedFormat = () => $('#export-format input:checked').value;
   const update = () => {
-    for (const b of $$('#export-format [data-format]')) b.classList.toggle('active', b.dataset.format === format);
+    const format = selectedFormat();
     $('#export-page-field').hidden = format !== 'pdf';
     $('#export-caption-field').hidden = format !== 'pdf';
     const q = S().quilt;
@@ -446,17 +446,13 @@ function initExport() {
       (format === 'pdf' ? `Quilt image ${px}, fitted to one page.` : `Image size ${px}.`) +
       (dpi < want ? ` (Reduced from ${want} px/in — this quilt is large.)` : '');
   };
-  for (const b of $$('#export-format [data-format]')) {
-    b.addEventListener('click', () => {
-      format = b.dataset.format;
-      update();
-    });
-  }
+  $('#export-format').addEventListener('change', update);
   $('#export-dpi').addEventListener('change', update);
   $('#export-go').addEventListener('click', async () => {
     const btn = $('#export-go');
     btn.disabled = true;
     btn.classList.add('busy');
+    const format = selectedFormat();
     const opts = {
       format,
       dpi: +$('#export-dpi').value,
@@ -513,7 +509,7 @@ function initToolbar() {
       store.saveStatus().reason === 'unread'
         ? "Your saved quilt couldn't be read. Starting a new quilt saves over it, with its shapes and fabrics. To try reading it again, reload the page instead."
         : 'Start a new quilt? The current design will be cleared (your shape and fabric libraries are kept). Save a file first if you want to keep it.';
-    const ok = await ui.confirm(question, 'Start new');
+    const ok = await ui.confirm(question, 'Start new', true);
     if (ok) store.newProject(true);
   });
   $('#btn-save').addEventListener('click', () => {
@@ -522,23 +518,34 @@ function initToolbar() {
     ui.toast('Quilt file saved to your downloads');
   });
   $('#btn-open').addEventListener('click', () => $('#open-input').click());
+  $('#open-input').addEventListener('cancel', () => fileGeneration++);
   $('#open-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
-    if (!file) return;
     const request = ++fileGeneration;
+    if (!file) return;
     // Opening a file lifts the store's hold on writes, so it saves over a saved quilt that could not be read.
     if (store.saveStatus().reason === 'unread') {
       const ok = await ui.confirm(
         "Your saved quilt couldn't be read. Opening a file saves over it, with its shapes and fabrics. To try reading it again, reload the page instead.",
-        'Open file'
+        'Open file', true
       );
       if (!ok || request !== fileGeneration) return;
     }
     try {
-      const text = await file.text();
-      if (request !== fileGeneration) return;
-      if (!await store.openBrowserFile(text, () => request === fileGeneration)) return;
+      const approveReplacement = (changed) => {
+        // Typing a name commits on blur. Keep it even if Open finishes mid-word.
+        if (document.activeElement === name && name.value !== S().name) {
+          ui.toast('Open cancelled while you were editing the quilt name.');
+          return false;
+        }
+        const drafting = $('#draft-dialog').open;
+        if (!changed && !drafting) return true;
+        const warning = changed ? 'The quilt changed while the file was opening. ' : '';
+        const discard = drafting ? ' and discard the block draft' : '';
+        return ui.confirm(warning + `Replace this quilt${discard} with “${file.name}”? This cannot be undone.`, 'Open file', true);
+      };
+      if (!await store.openBrowserFile(file, () => request === fileGeneration, approveReplacement)) return;
       const repaired = ui.repairNotice(store.lastRepairs());
       if (repaired) noticeAfterOpen(repaired);
       else ui.toast(`Opened “${S().name}”`);
@@ -645,11 +652,15 @@ function toggleLock() {
   ui.toast(locked ? 'Layout locked — pieces stay put, but you can still choose fabrics' : 'Layout unlocked');
 }
 
+function showToggle(button, on) {
+  button.classList.toggle('on', on);
+  button.setAttribute('aria-pressed', on);
+}
+
 function renderLock() {
   const locked = !!S().locked;
   const btn = $('#btn-lock');
-  btn.classList.toggle('on', locked);
-  btn.setAttribute('aria-pressed', locked);
+  showToggle(btn, locked);
   // The tooltip says what a click does, but the name stays 'Lock the layout (L)': a toggle keeps one name and
   // aria-pressed says the state.
   btn.dataset.tip = locked ? 'Unlock the layout (L)' : "Lock the layout so pieces can't be moved (L)";
@@ -665,9 +676,7 @@ function toggleValueView() {
 
 let valueViewExplained = false; // the first turn on since the page loaded says what to look for
 function followValueView(on) {
-  const btn = $('#btn-value');
-  btn.classList.toggle('on', on);
-  btn.setAttribute('aria-pressed', on);
+  showToggle($('#btn-value'), on);
   ui.showPill($('#value-pill'), on);
   // The swatches of the side panel and the fabric library turn grey by CSS.
   document.body.classList.toggle('value-view', on);
@@ -679,40 +688,48 @@ function followValueView(on) {
 
 // ---------------------------------------------------------------- keyboard
 function initKeyboard() {
-  window.addEventListener('keydown', (e) => {
+  // Browser modifiers work throughout the editor. Unmodified characters
+  // belong to the focused canvas, never a toolbar or inspector control.
+  const commands = new Map([
+    ['z', e => e.shiftKey ? redoStep() : undoStep()], ['y', () => redoStep()],
+    ['d', () => editor.duplicateSelected()], ['c', () => editor.copySelected()],
+    ['x', () => editor.cutSelected()], ['v', () => editor.paste()],
+    ['a', () => editor.selectAll()], ['s', () => $('#btn-save').click()],
+    ['p', () => $('#btn-print').click()],
+  ]);
+  const once = action => e => { if (!e.repeat && !editor.isDragging()) action(); };
+  const nudge = (dx, dy) => e => {
+    const step = e.shiftKey ? 1 : S().quilt.snapStep || 0.25;
+    editor.nudge(dx * step, dy * step);
+  };
+  const canvas = new Map([
+    ['enter', once(() => editor.pickPieces())], ['b', once(toggleValueView)], ['l', () => toggleLock()],
+    ['r', e => editor.rotateSelected(e.shiftKey ? -90 : 90)],
+    ['h', () => editor.flipSelected('h')], ['v', () => editor.flipSelected('v')],
+    ['+', () => editor.zoomIn()], ['=', () => editor.zoomIn()],
+    ['-', () => editor.zoomOut()], ['_', () => editor.zoomOut()], ['0', () => fitBelowNotes()],
+    ['arrowleft', nudge(-1, 0)], ['arrowright', nudge(1, 0)],
+    ['arrowup', nudge(0, -1)], ['arrowdown', nudge(0, 1)],
+  ]);
+
+  function shortcut(e) {
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) return commands.get(key);
+    // Holding Escape after cancelling a drag must preserve its selection.
+    if (key === 'escape') return () => {
+      if (!editor.cancelDrag() && !e.repeat) editor.clearSelection();
+    };
+    if ((key === 'delete' || key === 'backspace') && e.target.closest?.('#stage, #inspector'))
+      return () => editor.deleteSelected();
+    if (e.target === $('#stage .quilt-canvas')) return canvas.get(key);
+  }
+
+  window.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.altKey || editor.isTyping(e) || document.querySelector('dialog[open]')) return;
-    const mod = e.ctrlKey || e.metaKey;
-    const k = e.key.toLowerCase();
-    const q = S().quilt;
-    let handled = true;
-    if (mod && k === 'z' && !e.shiftKey) undoStep();
-    else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redoStep();
-    else if (mod && k === 'd') editor.duplicateSelected();
-    else if (mod && k === 'c') editor.copySelected();
-    else if (mod && k === 'x') editor.cutSelected();
-    else if (mod && k === 'v') editor.paste();
-    else if (mod && k === 'a') editor.selectAll();
-    else if (mod && k === 's') $('#btn-save').click();
-    else if (mod && k === 'p') $('#btn-print').click();
-    else if (mod) handled = false;
-    else if (k === 'delete' || k === 'backspace') editor.deleteSelected();
-    // Held down, Escape repeats: the repeat must not clear the selection the first press kept by ending a drag.
-    else if (k === 'escape') { if (!editor.cancelDrag() && !e.repeat) editor.clearSelection(); }
-    else if (k === 'l') toggleLock();
-    // Held down, B would flicker the view on and off; and the view never changes under a drag.
-    else if (k === 'b') { if (!e.repeat && !editor.isDragging()) toggleValueView(); }
-    else if (k === 'r') editor.rotateSelected(e.shiftKey ? -90 : 90);
-    else if (k === 'h') editor.flipSelected('h');
-    else if (k === 'v') editor.flipSelected('v');
-    else if (k === '+' || k === '=') editor.zoomIn();
-    else if (k === '-' || k === '_') editor.zoomOut();
-    else if (k === '0') fitBelowNotes();
-    else if (k.startsWith('arrow')) {
-      const step = e.shiftKey ? 1 : q.snapStep || 0.25;
-      const d = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] }[k];
-      editor.nudge(...d);
-    } else handled = false;
-    if (handled) e.preventDefault();
+    const action = shortcut(e);
+    if (!action) return;
+    e.preventDefault();
+    action(e);
   });
 }
 
@@ -724,8 +741,8 @@ function refresh(reason) {
   if (reason !== 'selection') {
     $('#project-name').value = S().name;
     const q = S().quilt;
-    $('#btn-grid').classList.toggle('on', q.showGrid);
-    $('#btn-snap').classList.toggle('on', q.snapGrid || q.snapPieces);
+    showToggle($('#btn-grid'), q.showGrid);
+    showToggle($('#btn-snap'), q.snapGrid || q.snapPieces);
   }
   renderLock();
   renderFabricLibrary();
@@ -786,7 +803,7 @@ const sampleNextSteps = [
 ];
 
 
-async function boot() {
+export async function boot() {
   // Until IndexedDB returns, the empty startup state has no known revision.
   // Keep the editor subscribed for its first fit, but defer user input.
   document.body.inert = true;
@@ -826,5 +843,3 @@ async function boot() {
   if (started) noticeAfterOpen(started);
   refresh('load');
 }
-
-boot();

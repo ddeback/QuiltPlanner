@@ -29,12 +29,8 @@ const {
   nameOrUntitled,
   newFabric,
   colourOr,
-  FALLBACK_FABRIC_COLOUR,
-  DEFAULT_PICTURE_WIDTH,
   isSize,
-  positiveOr,
   RASTER_IMAGE_MIMES,
-  normalizedDataUrl,
   recordFields,
   NO_REPAIRS,
   wasRepaired,
@@ -234,9 +230,17 @@ function newProject(keepLibrary) {
 const readBrowserFile = (data) => fabricAssets.checkPictures(readProjectFile(data));
 const importProjectFile = (text) => openFile(readProjectFile(JSON.parse(text)));
 
-async function openBrowserFile(text, isCurrent) {
+async function openBrowserFile(file, isCurrent, approveReplacement) {
+  // Include the file read as well as image decoding. Undo and cutting
+  // progress advance this generation, and saving never resets it.
+  const started = persistence.editGeneration();
+  const text = await file.text();
+  if (!isCurrent()) return false;
   const record = await readBrowserFile(JSON.parse(text));
   if (!isCurrent()) return false;
+  const ready = persistence.editGeneration();
+  if (!await approveReplacement(ready !== started) || !isCurrent()) return false;
+  if (ready !== persistence.editGeneration()) throw new Error('The quilt changed again. Open the file again to replace it.');
   openFile(record);
   return true;
 }
@@ -315,11 +319,6 @@ function setGuideState(changes) {
   emit(fields.length === 1 && fields[0] === 'cutDone' ? 'cut-progress' : 'cutting');
 }
 
-const MUTABLE_FABRIC_FIELDS = Object.freeze({
-  color: new Set(recordFields.colorFabric.filter((k) => k !== 'id')),
-  image: new Set(recordFields.imageFabric.filter((k) => k !== 'id')),
-});
-
 function addFabric(fabric, options = {}) {
   const f = newFabric(fabric, fabric?.id === undefined ? uid('fab') : fabric.id);
   if (fabricById(f.id)) throw new TypeError('Fabric id must be unique.');
@@ -332,56 +331,14 @@ function addFabric(fabric, options = {}) {
 function updateFabric(id, changes) {
   const f = fabricById(id);
   if (!f || !isPlainObject(changes)) return;
-  const nextKind = hasOwn(changes, 'kind') && changes.kind !== undefined ? changes.kind : f.kind;
-  if (!hasOwn(MUTABLE_FABRIC_FIELDS, nextKind)) throw new TypeError('Unsupported fabric kind.');
-  const allowed = MUTABLE_FABRIC_FIELDS[nextKind];
-  const nextDataUrl =
-    nextKind === 'image' && (hasOwn(changes, 'dataUrl') || f.kind !== 'image')
-      ? normalizedDataUrl(hasOwn(changes, 'dataUrl') ? changes.dataUrl : f.dataUrl)
-      : null;
-  const kindChanged = nextKind !== f.kind;
-  const hadImage = f.kind === 'image';
-  let touched = false;
-  for (const [k, v] of Object.entries(changes)) {
-    if (!allowed.has(k)) continue;
-    touched = true;
-    if (k === 'directional') {
-      if (v === true) f.directional = true;
-      else delete f.directional;
-    } else if (k === 'boughtAs') {
-      if (typeof v === 'string') f.boughtAs = v;
-      else delete f.boughtAs;
-    } else if (k === 'color') {
-      f.color = colourOr(v, FALLBACK_FABRIC_COLOUR);
-    } else if (k === 'dataUrl') {
-      f.dataUrl = nextDataUrl;
-    } else if (k === 'widthIn') {
-      f.widthIn = positiveOr(v, DEFAULT_PICTURE_WIDTH);
-    } else if (k === 'name') {
-      if (typeof v === 'string') f.name = v;
-    } else if (k === 'imgW' || k === 'imgH') {
-      if (isSize(v)) f[k] = v;
-    } else if (v === undefined) {
-      delete f[k];
-    } else {
-      f[k] = v;
-    }
-  }
-  if (!touched) return;
-  if (kindChanged) {
-    if (nextKind === 'image') {
-      delete f.color;
-      f.dataUrl = nextDataUrl;
-      f.widthIn = positiveOr(f.widthIn, DEFAULT_PICTURE_WIDTH);
-    } else {
-      delete f.dataUrl;
-      delete f.imgW;
-      delete f.imgH;
-      delete f.widthIn;
-      f.color = colourOr(f.color, FALLBACK_FABRIC_COLOUR);
-    }
-  }
-  if (hadImage && (kindChanged || hasOwn(changes, 'dataUrl'))) releaseFabricAsset(id);
+  const next = RC.editedFabric(f, changes);
+  if (!next) return;
+  // Validate the entire record before mutating the live object or
+  // releasing its image. Keep references held by the fabric dialog.
+  const release = f.kind === 'image' && (next.kind !== f.kind || hasOwn(changes, 'dataUrl'));
+  for (const key of Object.keys(f)) if (!hasOwn(next, key)) delete f[key];
+  Object.assign(f, next);
+  if (release) releaseFabricAsset(id);
   markFabric(f.id);
   commit('fabrics');
 }

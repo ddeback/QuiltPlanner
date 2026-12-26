@@ -391,136 +391,126 @@ function pointSegmentDist(pt, a, b) {
   return { d: Math.hypot(pt[0] - (a[0] + t * dx), pt[1] - (a[1] + t * dy)), t };
 }
 
-// Builds interior vertex clusters over unique (non-stacked) readable pieces and detects valence >= 6 swirl hubs
-// and closed interior Y-seam vertices lacking any 180° colinear through-running seam.
-function vertexTopologyAdvisories(uniqueItems, w, h, settings, fabricIds) {
-  if (uniqueItems.length < 2) return [];
-  // Skip expensive T-junction ray scans on huge synthetic stress grids (> 5,000 pieces) while still clustering vertices.
-  const checkT = uniqueItems.length <= 5000;
-  const cellStep = 0.05;
-  const clusters = [];
-  const grid = new Map();
-  const gKey = (gx, gy) => gx + ',' + gy;
-
-  function findOrCreateCluster(pt) {
-    const gx = Math.floor(pt[0] / cellStep), gy = Math.floor(pt[1] / cellStep);
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const list = grid.get(gKey(gx + dx, gy + dy));
-        if (!list) continue;
-        for (const idx of list) {
-          const c = clusters[idx];
-          if (Math.hypot(c.pt[0] - pt[0], c.pt[1] - pt[1]) <= NEAR) return c;
-        }
-      }
+// All three searches visit buckets left to right, top to bottom, so
+// coincident vertices keep the same representative in piece order.
+function seamIndex(step) {
+  const buckets = new Map();
+  function* keys({ minX, minY, maxX, maxY }) {
+    const x = Math.floor(minX / step), y = Math.floor(minY / step);
+    const cols = Math.floor(maxX / step) - x, rows = Math.floor(maxY / step) - y;
+    for (let dx = 0; dx <= cols; dx++) {
+      for (let dy = 0; dy <= rows; dy++) yield (x + dx) + ',' + (y + dy);
     }
-    const cluster = { pt: [pt[0], pt[1]], entries: new Map(), rays: [], sectorSum: 0 };
-    const idx = clusters.length;
-    clusters.push(cluster);
-    const key = gKey(gx, gy);
-    if (grid.has(key)) grid.get(key).push(idx);
-    else grid.set(key, [idx]);
-    return cluster;
   }
-
-  function addRay(rays, deg) {
-    const d = normDeg360(deg);
-    if (!rays.some((r) => angleDiffDeg(r, d) <= Y_SEAM_COLINEAR_DEG)) rays.push(d);
+  function put(box, value) {
+    for (const key of keys(box)) {
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(value);
+    }
   }
+  function* near(box) {
+    for (const key of keys(box)) {
+      const bucket = buckets.get(key);
+      if (bucket) yield* bucket;
+    }
+  }
+  return { put, near };
+}
 
-  // 1. Register every piece vertex and its two incident boundary rays + interior sector angle.
-  const itemEdges = [];
-  for (let idx = 0; idx < uniqueItems.length; idx++) {
-    const it = uniqueItems[idx];
-    const curved = it.shape.type === 'circle' || it.shape.type === 'quarterCircle' || it.shape.type === 'drunkardsPath';
-    if (curved) continue;
-    const pts = cutPlan.cleanOutline(it.points) || it.points;
-    const n = pts.length;
+function seamBox(a, b = a, margin = NEAR) {
+  return {
+    minX: Math.min(a[0], b[0]) - margin, maxX: Math.max(a[0], b[0]) + margin,
+    minY: Math.min(a[1], b[1]) - margin, maxY: Math.max(a[1], b[1]) + margin,
+  };
+}
+
+function vertexAt(index, clusters, pt) {
+  for (const cluster of index.near(seamBox(pt))) {
+    if (geo.dist(cluster.pt, pt) <= NEAR) return cluster;
+  }
+  const cluster = { pt, entries: new Map(), rays: [], sectorSum: 0 };
+  clusters.push(cluster);
+  index.put(seamBox(pt, pt, 0), cluster);
+  return cluster;
+}
+
+function addRay(rays, deg) {
+  const d = normDeg360(deg);
+  if (!rays.some(r => angleDiffDeg(r, d) <= Y_SEAM_COLINEAR_DEG)) rays.push(d);
+}
+
+const direction = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+const curvedPatch = it => ['circle', 'quarterCircle', 'drunkardsPath'].includes(it.shape.type);
+
+function registerCorner(cluster, idx, it, prev, next, sign, p) {
+  if (cluster.entries.has(idx)) return;
+  addRay(cluster.rays, direction(p, prev));
+  addRay(cluster.rays, direction(p, next));
+  // A reflex corner contributes more than 180 degrees.
+  const u = geo.unit([prev[0] - p[0], prev[1] - p[1]]), v = geo.unit([next[0] - p[0], next[1] - p[1]]);
+  const angle = Math.atan2(geo.cross(v, u) * sign, geo.dot(v, u)) * 180 / Math.PI;
+  cluster.sectorSum += angle <= 0 ? angle + 360 : angle;
+  cluster.entries.set(idx, it);
+}
+
+// A seam passing through a cluster contributes a half turn. An endpoint
+// was already counted as a corner and must not be counted again.
+function registerPassingEdges(interior, edges) {
+  const index = seamIndex(2);
+  for (const c of interior) index.put(seamBox(c.pt, c.pt, 0), c);
+  for (const { idx, it, a, b } of edges) {
+    const box = seamBox(a, b);
+    for (const c of index.near(box)) {
+      if (c.entries.has(idx)) continue;
+      const [x, y] = c.pt;
+      if (x < box.minX || x > box.maxX || y < box.minY || y > box.maxY) continue;
+      if (pointSegmentDist(c.pt, a, b).d > NEAR) continue;
+      const dir = direction(a, b);
+      addRay(c.rays, dir);
+      addRay(c.rays, dir + 180);
+      c.sectorSum += 180;
+      c.entries.set(idx, it);
+    }
+  }
+}
+
+function interiorVertices(items, w, h) {
+  // Keep clustering large quilts, omitting the existing expensive T-junction scan.
+  const checkT = items.length <= 5000;
+  const vertices = seamIndex(0.05), clusters = [], edges = [];
+  for (const [idx, it] of items.entries()) {
+    if (curvedPatch(it)) continue;
+    const pts = cutPlan.cleanOutline(it.points) || it.points, n = pts.length;
     const sign = Math.sign(geo.signedArea(pts)) || 1;
-    const edges = [];
     for (let i = 0; i < n; i++) {
       const prev = pts[(i + n - 1) % n], p = pts[i], next = pts[(i + 1) % n];
-      edges.push({ a: p, b: next, minX: Math.min(p[0], next[0]) - NEAR, maxX: Math.max(p[0], next[0]) + NEAR, minY: Math.min(p[1], next[1]) - NEAR, maxY: Math.max(p[1], next[1]) + NEAR });
-      const c = findOrCreateCluster(p);
-      if (!c.entries.has(idx)) {
-        const rayPrev = (Math.atan2(prev[1] - p[1], prev[0] - p[0]) * 180) / Math.PI;
-        const rayNext = (Math.atan2(next[1] - p[1], next[0] - p[0]) * 180) / Math.PI;
-        addRay(c.rays, rayPrev);
-        addRay(c.rays, rayNext);
-        // Interior angle of polygon corner at p (handles reflex > 180° corners accurately)
-        const u1 = geo.unit([prev[0] - p[0], prev[1] - p[1]]), u2 = geo.unit([next[0] - p[0], next[1] - p[1]]);
-        const cr = geo.cross(u2, u1) * sign, dt = geo.dot(u2, u1);
-        let ang = (Math.atan2(cr, dt) * 180) / Math.PI;
-        if (ang <= 0) ang += 360;
-        c.sectorSum += ang;
-        c.entries.set(idx, it);
-      }
+      registerCorner(vertexAt(vertices, clusters, p), idx, it, prev, next, sign, p);
+      if (checkT) edges.push({ idx, it, a: p, b: next });
     }
-    if (checkT) itemEdges.push({ idx, it, edges });
   }
-
-  // 2. Register T-junction passing edges (a straight edge whose interior passes within NEAR of an interior cluster).
-  const interiorClusters = clusters.filter(({ pt, entries }) =>
+  const interior = clusters.filter(({ pt, entries }) =>
     entries.size >= 2 && pt[0] > NEAR && pt[0] < w - NEAR && pt[1] > NEAR && pt[1] < h - NEAR);
+  if (checkT && interior.length) registerPassingEdges(interior, edges);
+  return interior;
+}
 
-  if (checkT && interiorClusters.length) {
-    // Bucket interior clusters on a 2″ coarse grid so each piece edge only probes nearby clusters.
-    const cStep = 2;
-    const cBuckets = new Map();
-    interiorClusters.forEach((c) => {
-      const k = Math.floor(c.pt[0] / cStep) + ',' + Math.floor(c.pt[1] / cStep);
-      if (cBuckets.has(k)) cBuckets.get(k).push(c);
-      else cBuckets.set(k, [c]);
-    });
-    for (const { idx, it, edges } of itemEdges) {
-      for (const e of edges) {
-        const x0 = Math.floor(e.minX / cStep), x1 = Math.floor(e.maxX / cStep);
-        const y0 = Math.floor(e.minY / cStep), y1 = Math.floor(e.maxY / cStep);
-        for (let gx = x0; gx <= x1; gx++) {
-          for (let gy = y0; gy <= y1; gy++) {
-            const list = cBuckets.get(gx + ',' + gy);
-            if (!list) continue;
-            for (const c of list) {
-              if (c.entries.has(idx)) continue;
-              if (c.pt[0] < e.minX || c.pt[0] > e.maxX || c.pt[1] < e.minY || c.pt[1] > e.maxY) continue;
-              if (pointSegmentDist(c.pt, e.a, e.b).d <= NEAR) {
-                const dir = (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI;
-                addRay(c.rays, dir);
-                addRay(c.rays, dir + 180);
-                c.sectorSum += 180;
-                c.entries.set(idx, it);
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+function isYSeam({ sectorSum, rays }) {
+  if (Math.abs(sectorSum - 360) > 6) return false;
+  return !rays.some(a => rays.some(b => Math.abs(angleDiffDeg(a, b) - 180) <= Y_SEAM_COLINEAR_DEG));
+}
 
-  const swirlItems = new Map();
-  let swirlHubs = 0;
-  const ySeamItems = new Map();
-  let ySeamVertices = 0;
-
-  for (const c of interiorClusters) {
+function vertexTopologyAdvisories(uniqueItems, w, h, settings, fabricIds) {
+  if (uniqueItems.length < 2) return [];
+  const swirlItems = new Map(), ySeamItems = new Map();
+  let swirlHubs = 0, ySeamVertices = 0;
+  for (const c of interiorVertices(uniqueItems, w, h)) {
     if (c.entries.size >= SWIRL_MIN_PIECES) {
-      swirlHubs += 1;
+      swirlHubs++;
       for (const [idx, it] of c.entries) swirlItems.set(idx, it);
     }
-    if (c.entries.size >= 2 && Math.abs(c.sectorSum - 360) <= 6) {
-      let hasThroughLine = false;
-      for (let i = 0; i < c.rays.length && !hasThroughLine; i++) {
-        for (let j = i + 1; j < c.rays.length; j++) {
-          if (Math.abs(angleDiffDeg(c.rays[i], c.rays[j]) - 180) <= Y_SEAM_COLINEAR_DEG) {
-            hasThroughLine = true;
-            break;
-          }
-        }
-      }
-      if (!hasThroughLine) {
-        ySeamVertices += 1;
-        for (const [idx, it] of c.entries) ySeamItems.set(idx, it);
-      }
+    if (isYSeam(c)) {
+      ySeamVertices++;
+      for (const [idx, it] of c.entries) ySeamItems.set(idx, it);
     }
   }
 
@@ -564,78 +554,63 @@ function stripColinear(pts) {
   return out.length >= 3 ? out : pts;
 }
 
-function seamDensityWaveAdvisory(uniqueItems, fabricIds) {
-  if (uniqueItems.length < WAVE_MIN_SEAMS + 2 || uniqueItems.length > 5000) return null;
-  const eStep = 4;
-  const edgeBuckets = new Map();
-  const longEdges = [];
-  const allEdges = [];
-  for (let idx = 0; idx < uniqueItems.length; idx++) {
-    const it = uniqueItems[idx];
-    if (it.shape.type === 'circle' || it.shape.type === 'quarterCircle' || it.shape.type === 'drunkardsPath') continue;
-    const pts = stripColinear(cutPlan.cleanOutline(it.points) || it.points), n = pts.length;
-    if (n > 12) continue;
-    for (let i = 0; i < n; i++) {
-      const a = pts[i], b = pts[(i + 1) % n], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+function straightEdges(items) {
+  const index = seamIndex(4), longEdges = [];
+  for (const [idx, it] of items.entries()) {
+    if (curvedPatch(it)) continue;
+    const pts = stripColinear(cutPlan.cleanOutline(it.points) || it.points);
+    if (pts.length > 12) continue;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], len = geo.dist(a, b);
       if (len < 0.25) continue;
-      const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
-      const box = { minX: Math.min(a[0], b[0]) - NEAR, maxX: Math.max(a[0], b[0]) + NEAR, minY: Math.min(a[1], b[1]) - NEAR, maxY: Math.max(a[1], b[1]) + NEAR };
-      const rec = { idx, it, a, b, len, ux, uy, box };
-      const edgeIdx = allEdges.length;
-      allEdges.push(rec);
-      const x0 = Math.floor(box.minX / eStep), x1 = Math.floor(box.maxX / eStep);
-      const y0 = Math.floor(box.minY / eStep), y1 = Math.floor(box.maxY / eStep);
-      for (let gx = x0; gx <= x1; gx++) {
-        for (let gy = y0; gy <= y1; gy++) {
-          const k = gx + ',' + gy;
-          if (edgeBuckets.has(k)) edgeBuckets.get(k).push(edgeIdx);
-          else edgeBuckets.set(k, [edgeIdx]);
-        }
-      }
-      if (len >= WAVE_MIN_SPAN) longEdges.push(rec);
+      const edge = { idx, it, a, b, len, ux: (b[0] - a[0]) / len, uy: (b[1] - a[1]) / len, box: seamBox(a, b) };
+      index.put(edge.box, edge);
+      if (len >= WAVE_MIN_SPAN) longEdges.push(edge);
     }
   }
-  if (!longEdges.length) return null;
+  return { index, longEdges };
+}
 
+// Project the neighbour onto the length of the strip. Accept either
+// polygon winding and ignore neighbours that touch only at an endpoint.
+function sharedInterval(edge, other) {
+  if (other.idx === edge.idx || !boxesMeet(edge.box, other.box)) return null;
+  const { a, ux, uy, len } = edge;
+  if (Math.abs(ux * other.ux + uy * other.uy) < 0.999) return null;
+  if (Math.abs((other.a[0] - a[0]) * -uy + (other.a[1] - a[1]) * ux) > NEAR) return null;
+  const project = p => (p[0] - a[0]) * ux + (p[1] - a[1]) * uy;
+  const t0 = project(other.a), t1 = project(other.b);
+  const lo = Math.max(0, Math.min(t0, t1)), hi = Math.min(len, Math.max(t0, t1));
+  return hi - lo > NEAR * 2 ? { lo, hi } : null;
+}
+
+function denseNeighbours(edge, index) {
+  const abutters = new Map();
+  let start = Infinity, end = -Infinity;
+  // An edge can span several buckets, and a piece can have several edges.
+  for (const other of new Set(index.near(edge.box))) {
+    const shared = sharedInterval(edge, other);
+    if (!shared) continue;
+    abutters.set(other.idx, other.it);
+    start = Math.min(start, shared.lo);
+    end = Math.max(end, shared.hi);
+  }
+  const seams = abutters.size - 1, span = end - start;
+  return seams >= WAVE_MIN_SEAMS && span >= WAVE_MIN_SPAN - NEAR && seams / span >= WAVE_DENSITY_PER_24 - 1e-6
+    ? abutters : null;
+}
+
+function seamDensityWaveAdvisory(uniqueItems, fabricIds) {
+  if (uniqueItems.length < WAVE_MIN_SEAMS + 2 || uniqueItems.length > 5000) return null;
+  const { index, longEdges } = straightEdges(uniqueItems);
   const flagged = new Map();
   let waveLines = 0;
-  for (const le of longEdges) {
-    const abutters = new Map();
-    const seen = new Set();
-    let spanLo = Infinity, spanHi = -Infinity;
-    const x0 = Math.floor(le.box.minX / eStep), x1 = Math.floor(le.box.maxX / eStep);
-    const y0 = Math.floor(le.box.minY / eStep), y1 = Math.floor(le.box.maxY / eStep);
-    for (let gx = x0; gx <= x1; gx++) {
-      for (let gy = y0; gy <= y1; gy++) {
-        const list = edgeBuckets.get(gx + ',' + gy);
-        if (!list) continue;
-        for (const edgeIdx of list) {
-          if (seen.has(edgeIdx)) continue;
-          seen.add(edgeIdx);
-          const oe = allEdges[edgeIdx];
-          if (oe.idx === le.idx || !boxesMeet(le.box, oe.box)) continue;
-          // Opposite-directed colinear shared boundary: u_long · u_other ≈ -1 (or ±1 if winding differs)
-          if (Math.abs(le.ux * oe.ux + le.uy * oe.uy) < 0.999) continue;
-          const perp = Math.abs((oe.a[0] - le.a[0]) * -le.uy + (oe.a[1] - le.a[1]) * le.ux);
-          if (perp > NEAR) continue;
-          const t0 = (oe.a[0] - le.a[0]) * le.ux + (oe.a[1] - le.a[1]) * le.uy;
-          const t1 = (oe.b[0] - le.a[0]) * le.ux + (oe.b[1] - le.a[1]) * le.uy;
-          const lo = Math.max(0, Math.min(t0, t1)), hi = Math.min(le.len, Math.max(t0, t1));
-          if (hi - lo > NEAR * 2) {
-            abutters.set(oe.idx, oe.it);
-            if (lo < spanLo) spanLo = lo;
-            if (hi > spanHi) spanHi = hi;
-          }
-        }
-      }
-    }
-    const seams = abutters.size - 1;
-    const sharedSpan = spanHi - spanLo;
-    if (seams >= WAVE_MIN_SEAMS && sharedSpan >= WAVE_MIN_SPAN - NEAR && seams / sharedSpan >= WAVE_DENSITY_PER_24 - 1e-6) {
-      waveLines += 1;
-      flagged.set(le.idx, le.it);
-      for (const [idx, it] of abutters) flagged.set(idx, it);
-    }
+  for (const edge of longEdges) {
+    const neighbours = denseNeighbours(edge, index);
+    if (!neighbours) continue;
+    waveLines++;
+    flagged.set(edge.idx, edge.it);
+    for (const [idx, it] of neighbours) flagged.set(idx, it);
   }
   if (!waveLines) return null;
   const items = [...flagged.values()];

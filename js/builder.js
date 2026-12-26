@@ -393,6 +393,20 @@ function closeShape() {
   validate();
 }
 
+function drawOpenPath(svg, pts, cursor, fs) {
+  const d = 'M' + pts.map(p => p.join(' ')).join('L');
+  el('path', { d, class: 'draw-line', 'vector-effect': 'non-scaling-stroke' }, svg);
+  if (!cursor) return;
+  const last = pts[pts.length - 1], [x, y] = cursor;
+  el('line', { x1: last[0], y1: last[1], x2: x, y2: y, class: 'draw-preview', 'vector-effect': 'non-scaling-stroke' }, svg);
+  const len = geo.dist(last, cursor);
+  if (!len) return;
+  // Keep the length clear of a finger on touch screens.
+  const touch = coarse(), lift = touch ? 3.2 : 0.8;
+  const label = el('text', { x: x + fs * 0.8, y: y - fs * lift, 'font-size': fs * (touch ? 1.6 : 1.1), class: 'draw-len' }, svg);
+  label.textContent = fmtIn(len);
+}
+
 function renderDraw() {
   const svg = $('#draw-svg');
   if (!svg) return;
@@ -424,19 +438,7 @@ function renderDraw() {
     if (draw.closed) {
       el('path', { d: geo.polygonPath(pts), class: 'draw-shape', 'vector-effect': 'non-scaling-stroke' }, svg);
     } else {
-      const d = 'M' + pts.map((p) => p.join(' ')).join('L');
-      el('path', { d, class: 'draw-line', 'vector-effect': 'non-scaling-stroke' }, svg);
-      if (draw.cursor) {
-        const last = pts[pts.length - 1];
-        el('line', { x1: last[0], y1: last[1], x2: draw.cursor[0], y2: draw.cursor[1], class: 'draw-preview', 'vector-effect': 'non-scaling-stroke' }, svg);
-        const len = Math.hypot(draw.cursor[0] - last[0], draw.cursor[1] - last[1]);
-        if (len > 0) {
-          // Keep the length readout clear of a finger on touch screens.
-          const lift = coarse() ? 3.2 : 0.8;
-          const t = el('text', { x: draw.cursor[0] + fs * 0.8, y: draw.cursor[1] - fs * lift, 'font-size': fs * (coarse() ? 1.6 : 1.1), class: 'draw-len' }, svg);
-          t.textContent = fmtIn(len);
-        }
-      }
+      drawOpenPath(svg, pts, draw.cursor, fs);
     }
     const r = n / (coarse() ? 55 : 110);
     if (draw.closed) {

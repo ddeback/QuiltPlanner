@@ -10,7 +10,7 @@ window.toastsSeen, so a toast shown twice is seen twice.
 from page_state import CANVAS, GRID_COUNT_IS, PIECE_COUNT_IS, SELECTION_SIZE_IS, TOAST_IS
 from sections.blocks import (ADD_PLAIN_SQUARE, BLOCKS_STAY, DIALOG_CLOSED, DIALOG_OPEN, LAY_NINE, LINE_IS,
                              drag_piece, lay_nine_for_drag, select, type_counts)
-from sections.canvas import MOVED_BY, release
+from canvas_driver import MOVED_BY, release
 
 NAME = "grids"
 PHONE = False

@@ -5,6 +5,7 @@ import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 import { yardage } from './yardage.js';
 
+const BINDING_GRAIN = 'cut straight across the fabric, not on the bias';
 const NO_FABRIC_LETTER = '–';
 const NO_FABRIC_NAME = 'No fabric yet';
 const EPS = cutPlan.tolerance;
@@ -137,6 +138,7 @@ const join = (parts) => parts.filter(Boolean).join(' · ');
 
 export const guideFields = {
   patches, join,
+  BINDING_GRAIN,
   leansLeft,
   cutSizeText,
   templateSize,

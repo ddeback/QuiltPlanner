@@ -48,7 +48,10 @@ function createStage(editor, { getDrag, placedBlockById }) {
   function mount(stageEl) {
     stage = stageEl;
     stageRect = null;
-    svg = el('svg', { class: 'quilt-canvas', tabindex: '0' }, stage);
+    svg = el('svg', {
+      class: 'quilt-canvas', tabindex: '0', role: 'group', 'aria-label': 'Quilt canvas',
+      'aria-describedby': 'canvas-hint', 'aria-keyshortcuts': 'Enter', 'aria-haspopup': 'dialog',
+    }, stage);
     defs = el('defs', {}, svg);
     addValueFilter(el('defs', {}, svg));
     const world = el('g', {}, svg);

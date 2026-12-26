@@ -25,8 +25,8 @@ const F = cutPlan.formatInches;
 const types = { square: 'Square', hst: 'Half-square triangle', qst: 'Hourglass' };
 
 function open() {
-  const state = store.state, fabrics = state.fabrics;
-  if (!fabrics.length) {
+  const state = store.state;
+  if (!state.fabrics.length) {
     document.getElementById('bl-status').textContent = 'Add a fabric to your quilt before designing a block.';
     return;
   }
@@ -36,10 +36,14 @@ function open() {
     .map((d) => ({ d, draft: blockDraft.read(d, state.shapes) })).filter((s) => s.draft);
   const board = $('board'), status = $('status'), save = $('apply'), count = $('count');
   const one = $('first'), two = $('second'), dialog = $('dialog');
-  const swatches = html`${fabrics.map((f) => html`<option value="${f.id}">${f.name}</option>`)}`;
-  one.innerHTML = two.innerHTML = swatches;
-  one.selectedIndex = 0;
-  two.selectedIndex = Math.min(1, fabrics.length - 1);
+  function refreshFabrics(first, second) {
+    const { fabrics } = state;
+    one.innerHTML = two.innerHTML = html`${fabrics.map((f) => html`<option value="${f.id}">${f.name}</option>`)}`;
+    if (store.fabricById(first)) one.value = first;
+    if (store.fabricById(second)) two.value = second;
+    else two.selectedIndex = Math.min(1, fabrics.length - 1);
+  }
+  refreshFabrics();
   $('source').innerHTML = html`<option value="">New square block</option>
       ${sources.map(({ d }, i) => html`<option value="${i}">${names.get(d.id)} · ${F(d.width)}</option>`)}`;
   $('sym').value = 'none';
@@ -49,7 +53,11 @@ function open() {
   const unit = () => ({ type: $('type').value, primary: one.value, secondary: two.value, rotation: Number($('turn').value) });
   const size = () => quiltTools.parseInches($('size').value);
   const action = () => $('action').value === 'replace';
-  const draft = () => ({ name: $('name').value.trim(), size: size(), across, cells, fabrics });
+  const draft = () => ({ name: $('name').value.trim(), size: size(), across, cells, fabrics: state.fabrics });
+  function checkSource() {
+    // A later edit can keep the id while replacing the original definition.
+    if (!state.blocks.includes(source.d)) throw new Error('The linked block changed. Save a variation instead.');
+  }
   function message(line, error = false) {
     status.textContent = line;
     status.classList.toggle('plan-error', error);
@@ -66,6 +74,7 @@ function open() {
     }
     $('scale').textContent = F(side / across) + ' units · ' + F(measurements.unfinished(side / across, seam)) + ' before joining with ' + F(seam) + ' seams.';
     try {
+      const { fabrics } = state;
       const preview = blockDraft.entry(draft());
       const buttons = cells.map((u, i) => {
         const desc = 'Row ' + (Math.floor(i / across) + 1) + ', column ' + (i % across + 1) + ' · ' + types[u.type] + ' · ' +
@@ -75,6 +84,7 @@ function open() {
             tabindex="${focus === i ? 0 : -1}" style="left:${100 * (i % across) / across}%;top:${100 * Math.floor(i / across) / across}%;width:${100 / across}%;height:${100 / across}%"></button>`;
       });
       board.innerHTML = html`<div class="plan-image" style="--ratio:1">${blockPicker.picture(preview, 'draft-picture')}${buttons}</div>`;
+      if (action()) checkSource();
       if (action() && !source.copies.ok) return message(source.copies.message, true);
       if (action() && !mixedGrids.sameSize(source.d, preview))
         return message('Keep the original size to update linked copies, or save a variation.', true);
@@ -135,12 +145,14 @@ function open() {
   const controls = dialog.querySelector('.modal-body');
   controls.inert = false;
   // The same dialog can reopen before a previous IndexedDB request settles.
-  save.onclick = async function submit() {
-    const current = () => dialog.open && save.onclick === submit;
+  const current = () => dialog.open && save.onclick === submit;
+  async function submit() {
     if (!current() || save.disabled) return;
     save.disabled = true;
+    controls.inert = true;
     try {
       if (action()) {
+        checkSource();
         const change = blockDraft.updateLinked(state, source.d.id, draft(), store.uid);
         if (change.unchanged) throw new Error('Paint a different arrangement before updating.');
         const result = quiltEdits.applyChange(change);
@@ -151,7 +163,6 @@ function open() {
         ui.toast('Linked blocks updated');
       } else {
         const next = blockDraft.entry(draft());
-        controls.inert = true;
         message('Saving block…');
         const id = await savedBlocks.add(next.name, blockLibrary.toFile(next));
         if (!current()) return;
@@ -164,14 +175,26 @@ function open() {
       save.disabled = false;
       message(err.message, true);
     }
-  };
+  }
+  save.onclick = submit;
+  // An upload can finish while this draft or its save is in progress. The
+  // painted cells and their history reference fabrics by id, not by position.
+  const stop = store.onDesignChange((reason) => {
+    if (!current() || reason === 'load') return;
+    refreshFabrics(one.value, two.value);
+    if (controls.inert) return;
+    if (source) source.copies = gridEdits.linkedCopies(state, source.d.id);
+    if (state.locked) $('action').value = 'save';
+    const onBoard = board.contains(document.activeElement);
+    if (onBoard) focus = Number(document.activeElement.dataset.cell);
+    render();
+    if (onBoard) board.querySelector('[data-cell="' + focus + '"]')?.focus({ preventScroll: true });
+  });
+  dialog.addEventListener('close', stop, { once: true });
   begin();
   dialog.showModal();
 }
 function init() {
   document.getElementById('bl-draft').onclick = open;
-  store.onDesignChange(() => {
-    if ($('dialog').open) $('dialog').close();
-  });
 }
 export const blockStudio = { init };

@@ -46,10 +46,27 @@
     const [saved] = Q.blockLibrary.fromFile(Q.blockLibrary.toFile(entry));
     const block = Q.blockLibrary.stateOf(saved);
     assert.equal(block.pieces.length, 20);
-    for (const fabric of Q.cuttingPage.build(block).fabrics) {
-      assert.equal(fabric.rows.length, 1);
-      assert.deepEqual(fabric.rows[0].recipe.trimTo, [4.51, 2.505]);
+    const guide = Q.cuttingPage.build(block), trim = 'trim to 4.51″ × 2.505″ before sewing';
+    assert.ok(!guide.asCut);
+    assert.deepEqual(raw(guide.assembly.centre), [40.6, 4.51]);
+    assert.deepEqual(guide.finishing.box, { w: 40.1, h: 4.01 });
+    assert.equal(guide.finishing.backing.needW, 48.125);
+    assert.ok(Q.cuttingPage.cutLine(block, [block.pieces[0]]).includes(trim));
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, block, () => '', { print });
+      assert.ok(page.includes(trim) && !page.includes('42½″'));
     }
+    const done = {};
+    for (const fabric of guide.fabrics) {
+      assert.equal(fabric.rows.length, 1);
+      const [row] = fabric.rows;
+      assert.deepEqual(row.recipe.trimTo, [4.51, 2.505]);
+      assert.ok(!row.asCut && row.key !== Q.cuttingPage.rowKey({ ...row, asCut: true }, guide.settings));
+      done[row.key] = row.count;
+    }
+    const checked = { ...block, quilt: { ...block.quilt, cutDone: done } };
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(checked)));
+    for (const fabric of Q.cuttingPage.build(reopened).fabrics) assert.ok(fabric.rows[0].tick.ticked);
   });
 
   test('piano keys: flag the untrimmed run even when the adjacent pinwheel has no rectangular edges', () => {
@@ -64,7 +81,7 @@
     const keys = guide.fabrics.flatMap(f => f.rows).filter(r => r.count === 128);
     assert.equal(keys.length, 2);
     for (const row of keys) {
-      const text = Q.cuttingViews.rowText(row, guide.settings).main;
+      const text = Q.cuttingPage.rowText(row, guide.settings).main;
       assert.ok(text.includes('trim to 1⅝″ × 1 1/16″ before sewing'), text);
     }
   });
@@ -87,7 +104,7 @@
       const r = row.recipe;
       assert.near(Math.min(r.exactW, r.exactH), rawKey);
       assert.equal(Math.min(r.cutW, r.cutH), 2.125 + 2 * seam);
-      const text = Q.cuttingViews.rowText(row, guide.settings).main;
+      const text = Q.cuttingPage.rowText(row, guide.settings).main;
       assert.ok(text.includes(Q.cutPlan.formatTarget(rawKey)), text);
       for (const id of row.pieceIds) ids.delete(id);
     }

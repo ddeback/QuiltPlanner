@@ -5,14 +5,13 @@ import { blockLayouts } from './block-layouts.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
 import { geo } from './geometry.js';
-import { layout } from './layout.js';
 import { markup } from './markup.js';
 import { quiltChecks } from './quilt-checks.js';
 import { quiltEdits } from './quilt-edits.js';
 import { store } from './store.js';
 
 function picture(svg, view, added) {
-  const { width, height } = view, pad = Math.max(width, height) / 24;
+  const { width, height } = view.quilt, pad = Math.max(width, height) / 24;
   svg.setAttribute('viewBox', [-pad, -pad, width + pad * 2, height + pad * 2].join(' '));
   // Show placement only. No image assets are opened or registered by a preview.
   const paths = [[], []];
@@ -49,19 +48,20 @@ function open(clipboard, apply, entry = null) {
     const plan = corner.every((v) => v !== null && v >= 0 && v <= editCore.CANVAS_SIDE.max)
       ? quiltEdits.paste(state, clipboard, { corner }, store.uid)
       : { ok: false, message: 'Enter each distance in inches, starting at zero.' };
-    candidate = plan.ok ? plan : null;
+    const prepared = editCore.prepare(state, plan);
+    candidate = prepared.ok ? plan : null;
     submit.disabled = !candidate;
     if (!candidate) {
       svg.replaceChildren();
       size.textContent = '';
-      warning.textContent = plan.message;
+      warning.textContent = prepared.message;
       return;
     }
-    const view = layout.view(plan.tree, layout.libraryOf(state.shapes).concat(plan.shapes));
+    const view = prepared.project;
     const added = new Set(plan.added), hits = quiltChecks.overlapWith(view, (p) => added.has(p.id));
     picture(svg, view, added);
-    const facts = ['Quilt ' + inches(view.width) + ' × ' + inches(view.height)];
-    const grids = plan.tree.layout.centre.grids.length - centre.grids.length;
+    const facts = ['Quilt ' + inches(view.quilt.width) + ' × ' + inches(view.quilt.height)];
+    const grids = view.layout.centre.grids.length - centre.grids.length;
     if (grids) facts.push(count(grids, 'linked block'));
     if (plan.fabrics.length) facts.push(count(plan.fabrics.length, 'new fabric'));
     if (plan.shapes.length) facts.push(count(plan.shapes.length, 'new shape'));

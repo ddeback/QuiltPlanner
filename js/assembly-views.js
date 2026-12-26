@@ -165,22 +165,49 @@ function sectionHtml(state, sections, draw) {
 
 // Use the actual cut sizes, including mitre tails and directional fabric
 // orientation. A pair may be split between two fabrics and two rows.
+function borderCutLabel(cut, side) {
+  let method = cut.stock ? 'trim to ' : '';
+  if (cut.template) method = cut.inner ? 'template trapezoid, raw span ' : 'template rectangle, raw ';
+  return (cut.ref ? cut.ref + ' · ' : '') + side + ' · ' + method + dimensions(cut.width, cut.height);
+}
+
 function pairLabel(cuts, start) {
   const [a, b] = cuts.slice(start, start + 2);
   const pair = edges.slice(start, start + 2).join(' and ');
-  const label = (cut, side) => cut.ref + ' · ' + side + ' · ' + dimensions(cut.width, cut.height);
   if (!a || !b) return pair[0].toUpperCase() + pair.slice(1);
-  return a.ref === b.ref ? label(a, pair) + ' each' : label(a, edges[start]) + ' / ' + label(b, edges[start + 1]);
+  if (a.ref && a.ref === b.ref && a.width === b.width && a.height === b.height) return borderCutLabel(a, pair) + ' each';
+  return borderCutLabel(a, edges[start]) + ' / ' + borderCutLabel(b, edges[start + 1]);
 }
 
-function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts }) {
+function prepareTemplate(cut, side, seam) {
+  const { ref, stock, target, inner, rotation, template } = cut;
+  const outline = inner ? 'an isosceles trapezoid with ' + F(inner) + ' inner edge, ' +
+    F(Math.max(target.w, target.h)) + ' outer edge and ' + F(Math.min(target.w, target.h)) + ' depth'
+    : 'a ' + dimensions(target.w, target.h) + ' rectangle';
+  const prepare = template.printed ? 'Use the full-size template. Align the print arrow with the top of the fabric.'
+    : 'For the sewing line, draw ' + outline + ' in its quilt position. Add ' + F(seam) +
+      ' on every edge for the cutting line. Mark the print direction ' + rotation + '° clockwise from upright.';
+  return html`<p><strong>${ref && ref + ' · '}${side} template</strong> · ${dimensions(stock.w, stock.h)} blank.
+    ${prepare} ${template.reversed && 'Turn the template over.'}
+    Align the template with the print facing up and cut on the outer line.
+    ${template.printed && 'In the quilt, the print runs ' + rotation + '° clockwise from upright.'}
+    ${inner && 'Match the short edge to the centre.'}</p>`;
+}
+
+function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts }, seam) {
+  if (cuts.some((c) => c?.tooBig))
+    return html`<p class="as-note">Border ${number} · Resolve the fabric width or join in the cutting list before sewing this border.</p>`;
+  const templates = cuts.filter((c) => c?.template);
   const oneFabric = fabricIds.every((id) => id === fabricIds[0]);
   return html`<div class="as-border">
       <h3>Border ${number} · ${F(width)}${endWidth && ' sides, ' + F(endWidth) + ' ends'} finished · ${mitred ? 'Mitred' : 'Butted'} corners${oneFabric && ' · ' + sides[0]}</h3>
       ${!oneFabric && html`<p>${edges.map((side, i) => side[0].toUpperCase() + side.slice(1) + ' in ' + sides[i]).join(' · ')}</p>`}
-      ${diagonalJoin && html`<p>Use diagonal joins where strips need piecing.</p>`}
+      ${diagonalJoin && templates.length < 4 && html`<p>Use diagonal joins where strips need piecing.</p>`}
+      ${cuts.map((cut, i) => cut?.template && prepareTemplate(cut, edges[i], seam))}
       ${mitred ? html`<p><strong>${pairLabel(cuts, 0)}</strong><br><strong>${pairLabel(cuts, 2)}</strong></p>
-        <p>Measure through the centre both ways. Centre the extra-long strips on all four edges. Start and end each seam one seam allowance from the raw corners. Match adjacent strips and sew the 45° mitres. Check that each corner lies flat before trimming.</p>`
+        <p>Measure through the centre both ways. ${templates.length
+          ? 'Match the seam markings on each template piece.' + (templates.length < 4 ? ' Centre the extra-long strips on the remaining edges.' : '')
+          : 'Centre the extra-long strips on all four edges.'} Start and end each seam one seam allowance from the raw corners. Match adjacent strips and sew the 45° mitres. Check that each corner lies flat before trimming.</p>`
       : html`<p><strong>1. ${pairLabel(cuts, 0)}</strong><br>Measure down the centre before trimming. Sew the left and right strips first.
           Check for ${dimensions(outer.unfinishedWidth, inner.unfinishedHeight)} unfinished.</p>
         <p><strong>2. ${pairLabel(cuts, 2)}</strong><br>With the sides attached, measure across the centre before trimming. Sew on the top and bottom strips.</p>`}
@@ -275,7 +302,7 @@ function planHtml(state, guide, picture = '') {
       ${note && html`<p class="as-note">${note}</p>`}
       ${(grid || sections || borders.length > 0) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
       ${borders.length > 0 && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}
-      ${borders.map((layer) => layer.pattern ? piecedBorderHtml(layer, renderer.draw) : borderHtml(layer))}
+      ${borders.map((layer) => layer.pattern ? piecedBorderHtml(layer, renderer.draw) : borderHtml(layer, seam))}
     </section>`);
 }
 

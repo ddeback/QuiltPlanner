@@ -5,7 +5,7 @@ import { blockLayouts } from './block-layouts.js';
 import { blockLibrary } from './block-library.js';
 import { cutPlan } from './cut-plan.js';
 import { cuttingPage } from './cutting-page.js';
-import { cuttingViews } from './cutting-views.js';
+import { guideMaterials } from './guide-materials.js';
 import { editCore } from './edit-core.js';
 import { editor } from './editor.js';
 import { exporter } from './export.js';
@@ -85,7 +85,7 @@ function sewingInfo(entry) {
     const f = state.fabrics.find((fabric) => fabric.id === fabricId);
     const swatch = f?.kind === 'image' ? html`<img alt="" class="mini-swatch" src="${f.dataUrl}">` :
       html`<i class="mini-swatch" style="background:${f?.color || '#ded8cc'}"></i>`;
-    return html`<li>${swatch}<span>${f?.name || 'No fabric yet'}</span><b>${cuttingViews.needed(amount)}</b></li>`;
+    return html`<li>${swatch}<span>${f?.name || 'No fabric yet'}</span><b>${guideMaterials.needed(amount)}</b></li>`;
   });
   const cuts = fabrics.map(({ name, rows }) => html`<h4>${name}</h4>
       <ul>${rows.map((r) => html`<li>${cuttingPage.rowText(r, settings).main}</li>`)}</ul>`);

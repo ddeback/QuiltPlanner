@@ -242,6 +242,99 @@
     assert.ok(!mitres.includes('left and right strips first'));
   });
 
+  function directionalBorder(mitred, angles, width = 16, height = 24) {
+    const cloth = { id: 'birds', name: 'Birds', kind: 'image', directional: true, imgW: 1, imgH: 1,
+      widthIn: 8, dataUrl: QTestStore.PNG };
+    const centre = fx.shape('rectangle', { w: width, h: height });
+    const base = fx.v2(fx.state({ quilt: { width, height }, fabrics: [fx.fabric('Ink', 'ink'), cloth],
+      shapes: [centre], pieces: [fx.at(centre, 0, 0, { fabricId: 'ink' })] }));
+    const framed = add(base, Q.borders.addBorder, { width: 2, fabricId: cloth.id, mitred });
+    const file = JSON.parse(Q.store.exportProjectFile(framed));
+    for (const [side, rotation] of Object.entries(angles)) file.layout.borders[0].own[side].fill = { rotation };
+    return fx.viewFile(file);
+  }
+
+  test.each('assembly: an angled print needs a shaped piece cut from the blank', [
+    { label: 'butted', mitred: false, blank: [19.125, 12.5], rotation: 30, raw: 20.5 },
+    { label: 'mitred', mitred: true, blank: [18.375, 11.625], rotation: 210, raw: 20 + (1 + Math.SQRT2) / 2 },
+  ], ({ mitred, blank, rotation, raw }) => {
+    const state = directionalBorder(mitred, { top: 30 });
+    const guide = Q.cuttingPage.build(state);
+    const top = guide.assembly.borders[0].cuts[2];
+    assert.deepEqual([top.stock.w, top.stock.h], blank);
+    assert.deepEqual(top.target, { w: 20, h: 2 });
+    assert.near(top.width, raw);
+    assert.near(top.height, 2.5);
+    assert.equal(top.rotation, rotation);
+    assert.equal(top.template.key, guide.fabrics[1].rows.find(r => r.recipe.kind === 'template').recipe.key);
+    assert.ok(html(state).includes('top template'));
+    for (const print of [false, true]) {
+      const page = document.createElement('div');
+      page.innerHTML = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      const words = page.querySelector('.as-border').textContent;
+      assert.ok(words.includes(top.ref + ' · top template') && words.includes('Add ¼″ on every edge'));
+      assert.ok(words.includes(mitred ? '16″ inner edge, 20″ outer edge and 2″ depth' : 'template rectangle, raw 20½″ × 2½″'));
+      assert.ok(!words.includes('top · 19⅛″ × 12½″') && !words.includes('extra-long strips on all four edges'));
+      assert.ok(words.includes('20″ × 28″ finished'));
+    }
+  });
+
+  test('assembly: a small angled border points to its full-size printed template', () => {
+    const state = directionalBorder(false, { top: 30 }, 2, 4);
+    const guide = Q.cuttingPage.build(state), top = guide.assembly.borders[0].cuts[2];
+    assert.ok(top.template.printed);
+    const assembly = html(state, guide);
+    assert.ok(assembly.includes('Use the full-size template.') && assembly.includes('30° clockwise'));
+    assert.ok(!assembly.includes('For the sewing line, draw'));
+  });
+
+  test('assembly: opposite and reversed template placements keep their own face and turn', () => {
+    const state = directionalBorder(true, { top: 30, bottom: 30, left: 330, right: 330 });
+    const guide = Q.cuttingPage.build(state), cuts = guide.assembly.borders[0].cuts;
+    assert.deepEqual(cuts.map(c => c.rotation), [60, 240, 210, 30]);
+    assert.near(cuts[0].width, 2.5);
+    assert.near(cuts[0].height, 28 + (1 + Math.SQRT2) / 2);
+    assert.equal(cuts[2].ref, cuts[3].ref);
+    assert.ok(!html(state, guide).includes('extra-long strips'));
+    // A reversed template row must retain that direction through allocation.
+    const row = guide.fabrics[1].rows.find(r => r.recipe.key === cuts[2].template.key);
+    row.reversed = true;
+    assert.ok(html(state, { ...guide, assembly: build(state, guide) }).includes('Turn the template over.'));
+  });
+
+  test('assembly: mitred strips keep the tails while trimming only the width in print order', () => {
+    const centre = fx.shape('square', { size: 27.8125 });
+    const fabric = { id: 'B', name: 'Birds', kind: 'image', directional: true, imgW: 1, imgH: 1,
+      widthIn: 8, dataUrl: QTestStore.PNG };
+    const file = fx.v2File(fx.state({ quilt: { width: 27.8125, height: 27.8125 },
+      fabrics: [fx.fabric('Ink', 'A'), fabric], shapes: [centre], pieces: [fx.at(centre, 0, 0, { fabricId: 'A' })] }));
+    const own = {};
+    for (const side of ['left', 'right', 'top', 'bottom']) {
+      own[side] = { id: side };
+      file.order.push(side);
+    }
+    own.left.fill = { rotation: 90 };
+    file.layout.borders = [{ width: 2.0625, fabric: 'B', mitred: true, own }];
+    const state = fx.viewFile(file), guide = Q.cuttingPage.build(state), { cuts, outer } = guide.assembly.borders[0];
+    assert.deepEqual(cuts.map(c => [c.width, c.height]), [[2.5625, 35], [35, 2.5625], [35, 2.5625], [35, 2.5625]]);
+    assert.near(27.8125 + 2 * (cuts[0].width - 2 * guide.settings.seam), outer.width);
+    assert.deepEqual(guide.finishing.box, { w: 31.9375, h: 31.9375 });
+    assert.deepEqual([guide.finishing.backing.standard.panels, guide.finishing.backing.standard.yards], [1, 1.25]);
+    const left = state.pieces.find(p => p.id === 'left');
+    assert.ok(Q.cuttingPage.cutLine(state, [left]).includes('trim to 2 9/16″ × 35″'));
+    for (const print of [false, true]) {
+      const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      for (const words of ['cut 2⅝″ × 35″, trim to 2 9/16″ × 35″ before sewing',
+        'cut 35″ × 2⅝″, trim to 35″ × 2 9/16″ before sewing', '31 15/16″ × 31 15/16″ finished'])
+        assert.ok(page.includes(words), words);
+    }
+    const { cut, settings, mismatch } = Q.productionCuts.analyze(state);
+    assert.ok(!mismatch);
+    const rows = cut.rows.map(r => r.recipe.mitredBorder ? { ...r, recipe: { ...r.recipe, trimTo: undefined } } : r);
+    const problem = Q.edgeFit.analyze(state, settings, { ...cut, rows }).mismatch;
+    assert.ok(problem.text.includes('2⅛″ wide'));
+  });
+
   test('assembly: a temporary join keeps the cutting list block numbers when an unused default drops out', () => {
     const state = sampler(), [first, second] = state.blocks;
     first.name = second.name = 'Star';

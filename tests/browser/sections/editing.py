@@ -1,6 +1,6 @@
 """Section editing: adding/duplicating/copying/pasting/cutting/deleting pieces, transforms, ordering, and lock."""
 
-from page_state import (CAN_UNDO, CLEAR_TOAST, LOCKED_IS, NOTHING_FOCUSED, NOTHING_TO_UNDO, PIECE_COUNT_IS,
+from page_state import (CAN_UNDO, CANVAS, CLEAR_TOAST, LOCKED_IS, NOTHING_FOCUSED, NOTHING_TO_UNDO, PIECE_COUNT_IS,
                         SET_SELECTION, TOAST_IS)
 from sections.shapes import LOCK_TOAST, open_shapes_project
 
@@ -185,7 +185,7 @@ def pieces_cut(run):
 
 def pieces_delete(run):
     start = start_pieces(run, ["sq0", "sq2"])
-    press(run, "Delete")
+    run.page.press(CANVAS, "Delete")
     check_removed(run, "pieces: the Delete key takes the selection off the quilt and selects nothing", start, ["sq0", "sq2"])
     check_one_undo(run, "pieces: one undo brings the deleted pieces back", start)
 
@@ -231,7 +231,7 @@ def pieces_locked(run):
         ("Ctrl+D", lambda: press(run, "Control+d")),
         ("Ctrl+V", lambda: press(run, "Control+v")),
         ("Ctrl+X", lambda: press(run, "Control+x")),
-        ("the Delete key", lambda: press(run, "Delete")),
+        ("the Delete key", lambda: run.page.press(CANVAS, "Delete")),
     ]
     check_locked_edits(run, start, attempts, ["sq3"], count=7)
 
@@ -257,7 +257,9 @@ PLACES = """() => ({ at: Object.fromEntries(Q.store.state.pieces.map((p) => [p.i
 
 
 def start_transforms(run, selection):
-    return start_pieces(run, selection, with_tilted=True), run.js(PLACES)
+    start = start_pieces(run, selection, with_tilted=True)
+    run.page.focus(CANVAS)
+    return start, run.js(PLACES)
 
 
 def set_box(run, box, value):
@@ -353,6 +355,7 @@ def transforms_locked(run):
     run.wait_until(LOCKED_IS, arg=True)
     shown = run.js("(controls) => controls.filter((c) => document.querySelector('#inspector ' + c))", PANEL_CONTROLS)
     note = run.js("() => !!document.querySelector('#inspector .locked-note')")
+    run.page.focus(CANVAS)
     run.check("locked: the panel shows the locked note and none of the turn, mirror, size, place or order controls",
               note and shown == [], shown=shown, note=note)
     # The panel's controls call these editor functions; while locked they are hidden, so the calls stand in for them.

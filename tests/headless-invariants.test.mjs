@@ -10,15 +10,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 execFileSync(process.execPath, [path.join(repoRoot, 'scripts/sync-modules.mjs'), '--check'], { stdio: 'inherit' });
 
-// Only the entry point gets a script tag. Static imports at every depth need
+// The recovery script loads only the entry point. Imports at every depth need
 // the page's release stamp, including on a site mounted in a subdirectory.
 const html = (file) => fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
 const app = html(path.join(repoRoot, 'index.html'));
 const maps = [...app.matchAll(/<script\b[^>]*\stype=["']importmap["'][^>]*>([\s\S]*?)<\/script>/gi)];
-const entries = [...app.matchAll(/<script\b[^>]*\ssrc=["']([^"']+)["'][^>]*>/gi)];
+const entries = [...app.matchAll(/<script\b[^>]*\stype=["']module["'][^>]*>([\s\S]*?)<\/script>/gi)];
 assert.equal(maps.length, 1, 'The application needs a single import map');
-assert.deepEqual(entries.map((entry) => entry[1]), ['js/app.js?v=dev']);
-assert.match(entries[0][0], /\stype=["']module["']/);
+assert.equal(entries.length, 1);
+assert.doesNotMatch(app, /<script\b[^>]*\ssrc=/i);
+assert.deepEqual([...entries[0][1].matchAll(/import\(['"]([^'"]+)['"]\)/g)].map(m => m[1]), ['./js/app.js']);
 assert.ok(maps[0].index < entries[0].index, 'Install the import map before loading the application');
 assert.deepEqual(JSON.parse(maps[0][1]).imports,
   Object.fromEntries(APP_MODULES.map((name) => [`./js/${name}.js`, `./js/${name}.js?v=dev`])));

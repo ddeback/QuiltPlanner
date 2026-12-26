@@ -13,7 +13,7 @@ Read [Project files](QUILT_FORMAT.md) for the data contract, [Cutting methods](C
 
 Start with the [module directory by domain aspect](#modules-by-domain-aspect) to locate a change. Use the maps below to find its callers and dependencies. The [runtime diagram](#runtime-and-data-flow) follows a quilt through the application.
 
-**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 84 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
+**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 86 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
 
 ### Application, editing and storage
 
@@ -81,6 +81,11 @@ A stored block definition describes one design. Each grid cell gives a copy its 
 flowchart TD
     cutting_page["cutting-page.js"] --> production["production.js"]
     cutting_page --> cutting_views["cutting-views.js"]
+    cutting_page --> cut_instructions["cut-instructions.js"]
+    cutting_views --> cut_instructions
+    cutting_views --> purchase_views["purchase-views.js"]
+    purchase_views --> guide_materials["guide-materials.js"]
+    cut_instructions --> sewing_instructions["sewing-instructions.js"]
     cutting_views --> assembly_views["assembly-views.js"]
     assembly_views --> assembly_plan["assembly-plan.js"]
     assembly_views --> draft_assembly["draft-assembly.js"]
@@ -164,7 +169,9 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 |  | [`sewing-instructions.js`](js/sewing-instructions.js) | Write sewing steps for the chosen cutting method |
 | Production packet | [`cutting-guide.js`](js/cutting-guide.js) | Control the guide dialog, settings and print actions |
 |  | [`cutting-page.js`](js/cutting-page.js) | Connect the calculated guide to progress, stock and page views |
-|  | [`cutting-views.js`](js/cutting-views.js) | Render the shopping list, cuts, fabric details and finishing instructions |
+|  | [`cutting-views.js`](js/cutting-views.js) | Compose the screen and printed packet from the same guide |
+|  | [`cut-instructions.js`](js/cut-instructions.js) | Describe cuts, joins, trims and sewing for the guide and inspector |
+|  | [`purchase-views.js`](js/purchase-views.js) | Present fabric requirements, finishing supplies, on-hand stock and the shopping list |
 |  | [`cutting-svg.js`](js/cutting-svg.js) | Draw scaled cuts and strip diagrams |
 |  | [`allocation-views.js`](js/allocation-views.js) | Display cut destinations and subcut instructions |
 |  | [`assembly-views.js`](js/assembly-views.js) | Draw the assembly diagrams and display checkpoints |
@@ -244,6 +251,8 @@ flowchart TD
 
 [App startup](js/app.js) wires the controls and loads the most recent project. Input stays inactive until the first database read resolves, so an early edit cannot overwrite a saved project with the empty startup state. The editor observes the initial load to fit the quilt. The storage banner, repair notices and controls then reflect the opened project.
 
+The recovery script in [index.html](index.html) imports [app.js](js/app.js) through the release map and awaits `boot()`. While the editor is inert, a failed import, missing export or rejected boot opens a native modal containing Retry. Retrying reloads the page without clearing caches or project data.
+
 [App startup](js/app.js) is the one browser entry point. Each module names its dependencies in relative imports. The generated import map in [index.html](index.html) stamps every dependency for the same release, even when a file imports another file several levels down. The [service worker](sw.js) fetches and caches scripts and styles under those same stamped URLs, so a module keeps its release URL offline. The [manifest](scripts/module-manifest.mjs) groups modules for tests. Only the browser test fixtures expose the old `Q` namespace.
 
 ## Blocks, grids and edits
@@ -272,7 +281,7 @@ The result carries `asCut` separately from the list of warnings. Suppressing a m
 
 The layout view keys generated shapes by exact dimensions and construction flags. A display label cannot determine which recipe to use. [Measurements](js/measurements.js) keeps the precision of a single drawn coordinate separate from the allowance for aligning several joined edges. A single rounded position can extend half a drawing step past the canvas. Backing uses the canvas edge in that case and includes larger overhangs.
 
-Rectangles, mitred strips and templates all use `measurements.stockSize` to round outward from exact stock dimensions. Directional lookups use the normalized print angle. If a rounded template outline covers different oriented stock sizes, the guide separates those cutting rows and drawings. Other template keys and saved progress remain stable. Placement instructions use the precision of the trim target.
+Rectangles, mitred strips and templates all use `measurements.stockSize` to round outward from exact stock dimensions. Directional lookups use the normalized print angle. Each grouped template key includes its stock dimensions, even when there is only one drawing. Free templates normalize the axes. If the stock dimensions differ, only a congruent rotated or mirrored free outline can share a drawing. A directional print keeps its own axes. Placement instructions use the precision of the trim target.
 
 [Cut recipes](js/cut-recipes.js) describe ruler cuts, diagonal cuts, strips and templates. [Cut plan](js/cut-plan.js) groups compatible patches and recognizes units that can be sewn together. The selected method determines starting shapes, batch counts, spares and trim instructions. A geometric triangle in the quilt may use a share of a larger starting square.
 
@@ -284,7 +293,7 @@ For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares
 
 ### Yardage and stock
 
-[The production calculation](js/production.js) supplies each fabric's rows to [yardage](js/yardage.js). The planner accounts for usable width, directional fabric, precut dimensions, reusable strip ends and any required joins. A cut that cannot be planned in the chosen stock needs an explicit fallback or a warning.
+[The production calculation](js/production.js) supplies each fabric's rows to [yardage](js/yardage.js). The planner accounts for usable width, directional fabric, precut dimensions, reusable strip ends and any required joins. Mitred joins need clearance at both ends after redistribution. A precut that cannot supply that length triggers a new estimate for the whole fabric by the yard. A free print can be turned down the bolt. An impossible directional cut carries a warning.
 
 For a top fabric bought by the yard, add the greater of 2″ or the configured waste percentage of the planned length. Divide by 36 and round up to the next ⅛ yd. Apply that calculation once per fabric. Precuts use whole-unit packing. A binding assigned to a top fabric joins that fabric's plan when the stock supports it. [Guide materials](js/guide-materials.js) separates requirements, matching stock, purchases and finishing supplies. Backing options and separate binding have their own allowances.
 
@@ -292,11 +301,11 @@ For a top fabric bought by the yard, add the greater of 2″ or the configured w
 
 [Production cuts](js/production-cuts.js) supplies the verified sewn size to [finished-size search](js/target-size.js) and the guide. Removing a border can change whether the listed cuts need trimming. A layout that would sew to 24½″ cannot qualify as an exact fit for 24¼″. Assembly uses the same measurement for blocks, rows, feature sections and the final centre. Drawing coordinates stay in the original layout so the diagrams still line up.
 
-[Cut allocation](js/cut-allocation.js) connects each combined row to the physical patches that consume it. [Assembly](js/assembly-plan.js) uses these references, actual joins, cell orientation, sashing and border order. Complete linked layouts can supply rows or sections. Loose patchwork can have valid cuts and purchases without a linked sewing sequence. The app should explain any layout it cannot resolve.
+[Cut allocation](js/cut-allocation.js) connects each combined row to the physical patches that consume it. [Assembly](js/assembly-plan.js) uses these references, actual joins, cell orientation, sashing and border order. Assembly checks the grid, consumes every patch ID once, counts the actual block copies and then builds straight rows or feature sections. A template border records its cutting reference, raw shape, print orientation, stock and sewing target separately. Mitred strip trims preserve the corner tails. A stitch-and-flip base is trimmed before attaching corners. Loose patchwork can have valid cuts and purchases without a linked sewing sequence. The app should explain any layout it cannot resolve.
 
 A pair of compatible half-square triangles or a complete hourglass can form a measurable edge even when the fabrics preclude a sew-first batch. The guide measures these units after joining. A framed design retains its verified strip sequence when saved and reused as an ordinary linked block. [Block math](js/block-math.js) defines the four strip IDs, their orientation and the expected dimensions. [Feature placement](js/feature-block.js) moves those IDs inward when framing a saved design again. [Section assembly](js/section-assembly.js) checks the actual strip outlines at each depth and orders the steps from the inside out. Files that already lost inner strip IDs cannot recover those steps from names alone. Border directions follow each edge's diagram if fabric edits break the original repeat.
 
-[Assembly views](js/assembly-views.js) draw and describe the planned rows and borders. [Allocation views](js/allocation-views.js) format the distribution of cuts. [Template planning](js/template-plan.js) decides printability, orientation and page placement before [the renderer](js/cutting-templates.js) creates the printable page.
+[Assembly views](js/assembly-views.js) draw and describe the planned rows and borders. [Allocation views](js/allocation-views.js) format the distribution of cuts. [Template planning](js/template-plan.js) decides printability, orientation, caption space and continuation sheets before [the renderer](js/cutting-templates.js) creates the printable page.
 
 [Print area](js/print-area.js) manages a single print surface and page style. Browser Print and explicit print controls share that surface. [Picture export](js/export.js) captures project state before images finish decoding. [Templates](js/cutting-templates.js) include a calibration square. Check the printed square at actual size before cutting templates. On phones the guide keeps navigation available while settings can collapse.
 
@@ -312,11 +321,11 @@ The editor and design previews subscribe through [`store.onDesignChange`](js/sto
 | Open or start a project | `load` | Replace the project, reset history and refit. Dismiss outstanding tools and confirmations. Ignore pending photos from the previous project. |
 | Autosave succeeds or fails and status changes | `save-status` | Update storage feedback independently of the design. |
 
-[Design change notifications](js/store.js) invalidate open previews whenever their layout or libraries change. Each block draft owns its save handler. A delayed success or failure can only affect the draft that initiated the save.
+[Design change notifications](js/store.js) invalidate open previews whenever their layout or libraries change. Each block draft owns its save handler. A delayed success or failure can only affect the draft that initiated the save. Palette additions refresh draft choices by fabric ID. Updating a linked definition requires the original source to remain current.
 
-Cutting progress lives in `quilt.cutDone`. Each opaque key identifies a physical cut and the value records the count. A trim target or a straight binding strip's usable length can change the key. If an older mark lacks required measurements, recheck the cut. Undoing a design edit can bring an earlier matching mark back. The guide provides its own undo for clearing marks.
+Cutting progress lives in `quilt.cutDone`. Each opaque key identifies a physical cut and the value records the count. The template blank, trim target and usable binding length all participate in matching. Saving and reopening use the same key and count limits. If an older mark lacks required measurements, recheck the cut. Undoing a design edit can bring an earlier matching mark back. The guide provides its own undo for clearing marks.
 
-[History](js/project-history.js) owns structural snapshots and lock checks. [Project files](js/project-files.js) encode and decode the records. [Fabric assets](js/fabric-assets.js) own temporary browser image URLs. The synchronous reader checks the file structure, raster type and encoding. Browser Open, library import and autosave recovery also decode the pictures on a detached project. After that wait, each checks that the read is still current before replacing the quilt or library view. Picture export stops if a print used by the top cannot render.
+[History](js/project-history.js) owns structural snapshots and lock checks. [Project files](js/project-files.js) encode and decode the records. [Fabric assets](js/fabric-assets.js) own temporary browser image URLs. The synchronous reader checks the file structure, raster type and encoding. Browser Open, library import and autosave recovery also decode the pictures on a detached project. Browser Open records the durable edit generation before reading the file. It checks request identity across the read and image decoding, requests confirmation for intervening edits or a draft, then checks the generation again before replacing anything. Picture export stops if a print used by the top cannot render.
 
 [Persistence](js/project-persistence.js) tracks the newest edit separately from the last completed save. An earlier write cannot mark a later edit saved. Loading flushes pending edits first and preserves the open design if the flush fails. Hiding the app starts a pending save, though a browser that is forcibly terminated can interrupt the transaction.
 

@@ -44,6 +44,10 @@ const rowCheck = (kind, level, rows, text) => ({
 function unitMissChecks(missed, fabrics) {
   return [...yardage.rowsByFabric(missed)].map(([fabricId, rows]) => {
     const fabric = fabrics.get(fabricId), n = rowPieces(rows), words = UNIT_WORDS[yardage.unitFor(fabric)];
+    const clearance = rows.reduce((max, row) => Math.max(max, row.missedEnd || 0), 0);
+    if (clearance) return rowCheck('unitMiss', 'warn', rows, 'The mitres need at least ' + cutPlan.formatTarget(clearance) +
+      ' at each end to keep the joins clear. The pieces from ' + words.withArticle +
+      ' cannot meet that clearance, so ' + fabric.name + ' is counted by the yard.');
     return rowCheck('unitMiss', 'warn', rows, plural(n, 'piece') + ' of ' + fabric.name + (n === 1 ? ' is' : ' are') +
       ' too big for ' + words.withArticle + ', so ' + fabric.name + ' is counted by the yard');
   });
@@ -165,7 +169,7 @@ function build(state) {
   const withTick = (row) => {
     // The guide, the block preview and saved progress must all agree on
     // whether a rounded rectangle is used whole or trimmed to the design.
-    if (measured && row.recipe?.kind === 'rect') row.asCut = true;
+    if (asCut && row.recipe?.kind === 'rect') row.asCut = true;
     const key = keyFor(row);
     return { ...row, key, tick: tickOf(state.quilt, key, tickCount(row)) };
   };
@@ -263,7 +267,7 @@ function fnv1a(text) {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-// A template is known by its outline (its recipe key, already rounded and the same through turns and mirrors), never
+// A template is known by its outline and required stock (both in its grouped recipe key), never
 // by its shape's name, so renaming a shape keeps its tick. A ruler cut is known by what the guide says of it, never by
 // its recipe key, whose numbers differ between browsers.
 // A part sewn first is known by its kind, way and part as well as its cut, so it never shares the key of a plain square;

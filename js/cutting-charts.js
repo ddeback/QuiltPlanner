@@ -57,7 +57,7 @@ function squares(unit, way, seam) {
     batch: batch + extra + 'Choose standard or oversized squares. Pair right sides together. After pressing, square up to the unfinished size.',
     tip, source,
     allowance: hourglass ? '' : {
-      oneAtATime: 'The oversized cut adds QuiltPlanner’s trimming allowance.',
+      oneAtATime: 'The oversized cut adds Quilt Designer’s trimming allowance.',
       twoAtATime: 'The guide allows 1″ over finished size for oversized squares. Baird allows more.',
       eightAtATime: 'For trimming, the guide starts ¼″ smaller than Baird’s first oversized option.',
     }[way],
@@ -133,7 +133,7 @@ function chartHtml({ unit, method, seam, oversize, matches = new Set() }) {
         <thead><tr>${chart.headers.map((h) => html`<th scope="col">${h}</th>`)}</tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <p class="chart-source">${seam !== 0.25 ? 'QuiltPlanner calculated these cuts for the selected seam.' : chart.allowance || 'Cut sizes include the guide’s seam allowance.'}
+      <p class="chart-source">${seam !== 0.25 ? 'Quilt Designer calculated these cuts for the selected seam.' : chart.allowance || 'Cut sizes include the guide’s seam allowance.'}
         <a href="${url}" target="_blank" rel="noopener noreferrer">¼″ seam reference · Julie Baird${url.endsWith('.pdf') ? ' (PDF)' : ''}</a></p>
     </article>`);
 }

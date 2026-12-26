@@ -2,8 +2,10 @@
 
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
+import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { layout as layoutApi } from './layout.js';
+import { measurements } from './measurements.js';
 
 const { isBindingRow, patches, join } = guideFields;
 const uses = {
@@ -89,7 +91,7 @@ const reference = (fabric, index) => fabric.letter + (index + 1);
 // as well. Match the saved strip IDs rather than guessing from the sizes.
 const edgePairs = [['left', 'right'], ['top', 'bottom']];
 function borderUses(row, state) {
-  if (!state.layout?.borders.length || row.recipe?.kind !== 'rect') return [];
+  if (!state.layout?.borders.length || !['rect', 'template'].includes(row.recipe?.kind)) return [];
   const uses = [], slots = layoutApi.slotsByPiece(state);
   const sides = new Map();
   for (const id of row.pieceIds) {
@@ -105,7 +107,8 @@ function borderUses(row, state) {
     if (!count) return;
     const position = layer.mitred ? guideFields.andList([...uprights, ...crosswise]) + ' · mitred corners'
       : join([uprights.length && 'attach ' + uprights.join(' and ') + ' first', crosswise.length && 'attach ' + crosswise.join(' and ') + ' second']);
-    const advice = layer.mitred ? 'Keep the extra length for the mitres.'
+    const advice = row.recipe.kind === 'template' ? 'Cut the border shape from the blank with the template before sewing.'
+      : layer.mitred ? 'Keep the extra length for the mitres.'
       : uprights.length && crosswise.length ? 'Measure through the centre before trimming each pair.'
       : crosswise.length ? 'With the sides attached, measure across the centre before trimming.'
       : 'Measure down the centre before trimming.';
@@ -133,12 +136,18 @@ function borderLabel(row, state) {
 
 // Match by physical patch id. A lengthwise cut may be longer than the
 // fabric is wide, and a precut can require joins on a much shorter run.
-function cutsForPieces(fabrics, ids) {
+function cutsForPieces(fabrics, ids, templateWhys) {
   const cuts = new Map();
   for (const fabric of fabrics) {
     fabric.rows.forEach((row, index) => {
       if (!row.pieceIds.length) return;
-      const cut = { ref: fabric.letter && reference(fabric, index), width: row.recipe.cutW, height: row.recipe.cutH,
+      const { cutW, cutH, trimTo } = row.recipe;
+      const cut = { ref: fabric.letter && reference(fabric, index), width: cutW, height: cutH,
+        ...(!row.asCut && trimTo && { trimTo }),
+        ...(row.recipe.kind === 'template' && { template: {
+          key: row.recipe.key, reversed: !!row.reversed, printed: templateWhys?.get(row.recipe.key) === '',
+        } }),
+        ...(row.tooBig && { tooBig: true }),
         ...(row.join && { joinWidth: row.width }),
         ...(row.sewn && { sewn: row.sewn.set }) };
       for (const id of row.pieceIds) {
@@ -151,7 +160,23 @@ function cutsForPieces(fabrics, ids) {
 
 function borderCuts(layout, guide) {
   if (!guide || !layout.borders.length) return new Map();
-  return cutsForPieces(guide.fabrics, new Set(layoutApi.borderSlots(layout).map((slot) => slot.id)));
+  const slots = layoutApi.borderSlots(layout);
+  const cuts = cutsForPieces(guide.fabrics, new Set(slots.map((slot) => slot.id)), guide.templateWhys);
+  for (const { border, shape, pose, entry, id, box } of slots) {
+    const cut = cuts.get(id);
+    if (!cut || cut.tooBig || layout.borders[border].pattern) continue;
+    if (cut.trimTo) {
+      const [width, height = width] = cut.trimTo;
+      cuts.set(id, { ...cut, stock: { w: cut.width, h: cut.height }, width, height });
+    }
+    if (!cut.template) continue;
+    // The same template can supply both sides. Its orientation and the
+    // seam-line dimensions belong to this placement, not the shared blank.
+    const line = geo.offsetOutline(geo.pieceWorldPoints(pose, shape), guide.settings.seam);
+    const rotation = geo.normAngle(pose.rotation + (entry.fill?.rotation || 0));
+    cuts.set(id, measurements.borderTemplate(cut, geo.bounds(line.points), box, rotation, shape.params.top));
+  }
+  return cuts;
 }
 
 function build(state, guide) {

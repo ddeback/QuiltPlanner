@@ -33,7 +33,7 @@ The whole app is a set of static files that runs in a browser with no account, n
 ## Capabilities and Constraints
 
 - Capabilities are listed in `README.md` (Features) and `CHANGELOG.md`; the `.quilt` file is specified in `QUILT_FORMAT.md`.
-- Browser-only is an invariant that outranks any feature: no network calls beyond the app's own files, no build step, classic scripts. Rules: `CLAUDE.md`.
+- The app runs entirely in the browser. Serve its own files over HTTP or HTTPS. Use relative native JavaScript modules with no runtime build step or external services. See [Architecture](ARCHITECTURE.md) and [Development](README.md#development).
 - Terminology is fixed by `GLOSSARY.md` (quilt file, saved quilt, piece, finished size, cut size, triangle to trim, cut a little large, join).
 - Amounts in the guide are estimates that round up; the app says to check them before cutting.
 - Undecided: one word or two for a fabric's "photo" and a pattern's "picture".
