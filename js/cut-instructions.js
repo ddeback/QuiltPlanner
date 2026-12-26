@@ -151,12 +151,6 @@ function trimText(r) {
   return ' — cut large and trim after sewing: the exact square is ' + F(r.exactW);
 }
 
-// A single strip is as long as its cuts, read up to the ruler. A giving row has no used width: its one strip is cut
-// whole, since another row's cuts come from what is left of it (Call C-6).
-const isOneStrip = (row) => row.strips === 1 && row.usedWidth !== null;
-const oneStripText = (row) => '1 strip ' + F(row.stripHeight) + ' × ' + F(cutPlan.roundUp(row.usedWidth, cutPlan.eighthInch));
-const stripsText = (row, length) => plural(row.strips, 'strip') + ' ' + F(row.stripHeight) + ' × ' + length;
-
 // Count only the pieces still needed from new strips. In particular, a square
 // that supplies two or four triangles is still one cut at this stage.
 function perStripText(row) {
@@ -177,23 +171,16 @@ function isWholePrecut(row, precut) {
 }
 
 // A whole precut can still need trimming or a diagonal cut.
-function precutSquareText(row) {
-  const words = UNIT_WORDS[row.unit], precut = yardage.units[row.unit];
-  if (isWholePrecut(row, precut)) {
-    const used = 'use ' + plural(row.strips, words.one, words.many);
-    if (row.recipe.kind !== 'rect' || (row.recipe.trimTo && !row.asCut)) return used;
-    return used + (row.strips === 1 ? ' as it is' : ' as they are');
-  }
-  const source = precutSourceText(row, precut, words);
-  if (isOneStrip(row)) return oneStripText(row) + source;
-  return stripsText(row, F(row.width) + source) + perStripText(row);
+function wholePrecutText(row, words) {
+  const used = 'use ' + plural(row.strips, words.one, words.many);
+  if (row.recipe.kind !== 'rect' || (row.recipe.trimTo && !row.asCut)) return used;
+  return used + (row.strips === 1 ? ' as it is' : ' as they are');
 }
 
 // The squares a row's strips come from, each giving the whole strips it holds; nothing when its fabric's rows share
 // their squares, since its section then says how to cut them.
 function precutSourceText(row, precut, words) {
   if (row.sharesPrecuts) return '';
-  if (isOneStrip(row)) return ' (from ' + words.withArticle + ')';
   const perSquare = cutPlan.fitsAcross(precut.length, row.stripHeight);
   const full = Math.floor(row.strips / perSquare), last = row.strips % perSquare;
   if (!full) return ' (from ' + words.withArticle + ')';
@@ -201,40 +188,38 @@ function precutSourceText(row, precut, words) {
   return ' (' + plural(full, words.one, words.many) + ' × ' + perSquare + ' strips + ' + plural(last, 'strip') + ' from the last square)';
 }
 
-// A fat quarter's strips run along its long side.
-function fatQuarterText(row) {
-  const fatQuarter = UNIT_WORDS.fatQuarter.withArticle;
-  if (isOneStrip(row)) return oneStripText(row) + ' (from ' + fatQuarter + ')';
-  return stripsText(row, F(row.width) + ' (the long side of ' + fatQuarter + ')') + perStripText(row);
-}
-
-// By the yard, and from a jelly roll, whose strips are the width of their fabric.
-function fabricWidthText(row) {
-  if (isOneStrip(row)) return oneStripText(row);
-  return stripsText(row, 'width of fabric') + perStripText(row);
-}
-
+// A single strip is as long as its cuts, rounded up to the ruler. A row giving away its end
+// has no used width and needs the full strip, even when there is only one (Call C-6).
 function stripText(row) {
-  if (row.unit === 'fatQuarter') return fatQuarterText(row);
-  if (isPrecutSquare(row.unit)) return precutSquareText(row);
-  return fabricWidthText(row);
+  const { unit } = row, words = UNIT_WORDS[unit], precut = yardage.units[unit];
+  const square = isPrecutSquare(unit), fatQuarter = unit === 'fatQuarter';
+  if (square && isWholePrecut(row, precut)) return wholePrecutText(row, words);
+  const strips = plural(row.strips, 'strip') + ' ' + F(row.stripHeight) + ' × ';
+  if (row.strips === 1 && row.usedWidth !== null) {
+    const source = fatQuarter || (square && !row.sharesPrecuts) ? ' (from ' + words.withArticle + ')' : '';
+    return strips + F(cutPlan.roundUp(row.usedWidth, cutPlan.eighthInch)) + source;
+  }
+  let length = 'width of fabric';
+  if (fatQuarter) length = F(row.width) + ' (the long side of ' + words.withArticle + ')';
+  if (square) length = F(row.width) + precutSourceText(row, precut, words);
+  return strips + length + perStripText(row);
 }
 
 // Pieces sewn end to end lose two seam allowances a join; pieces that join longer than the cut are trimmed. A full
 // strip is as long as the width the row is planned at: a fat quarter's or a jelly roll strip's, not the fabric width setting.
 function joinText(row, settings) {
   const j = row.join, cut = row.recipe.cutW, seams = j.pieces - 1;
+  const seamKind = j.diagonal ? 'diagonal' : 'straight';
   const loss = j.diagonal ? row.stripHeight : 2 * settings.seam;
   if (j.middle) {
     const middle = andList(j.middle.map((m) => plural(m.count, 'piece') + ' ' + F(m.length)));
     return 'for each strip, cut two ends ' + F(j.endPiece) + ' each and ' + middle + ' for the middle. ' +
-      'Sew end to end with ' + (j.diagonal ? 'diagonal' : 'straight') + ' seams to make ' + F(cut);
+      'Sew end to end with ' + seamKind + ' seams to make ' + F(cut);
   }
   const joined = j.fullStrips * row.width + (j.pieces - j.fullStrips) * j.endPiece - seams * loss;
   const pieces = j.fullStrips
     ? 'sew ' + plural(j.fullStrips, 'full strip') + ' and 1 piece ' + F(j.endPiece) + ' end to end'
     : 'cut ' + j.pieces + ' pieces ' + F(j.endPiece) + ' and sew them end to end';
-  const seamKind = j.diagonal ? 'diagonal' : 'straight';
   const sewn = seams === 1 ? ' with a ' + seamKind + ' seam' : ' with ' + seamKind + ' seams';
   const trim = row.recipe.mitredBorder && !j.fullStrips ? ', then trim equally from both ends to ' : ', then trim to ';
   const ending = joined > cut + EPS ? trim + F(cut) : ', ' + F(cut) + ' long when joined';
@@ -345,12 +330,12 @@ function rowText(row, settings) {
 const BIAS_BINDING_GRAIN = 'continuous 45° bias tube: bisect each square on the diagonal, offset by one strip width, sew into a tube and rotary-slice continuously';
 
 function biasBindingRowText(row, settings) {
-  const stripW = F(row.bindingStrip || (settings && settings.bindingStrip) || 2.5);
+  const stripW = F(row.bindingStrip || settings?.bindingStrip || 2.5);
   const sqText = plural(row.squares, 'square') + ' ' + F(row.squareSide);
   const joined = row.squares > 1 ? ', tubes joined with diagonal seams' : '';
-  const source = row.unit === 'fatQuarter'
-    ? (row.perStrip > 1 ? stripText(row) : plural(row.squares, 'square') + ' (1 from each ' + UNIT_WORDS.fatQuarter.one + ')')
-    : stripText(row);
+  const source = row.unit !== 'fatQuarter' || row.perStrip > 1
+    ? stripText(row)
+    : plural(row.squares, 'square') + ' (1 from each ' + UNIT_WORDS.fatQuarter.one + ')';
   return {
     main: 'Binding (45° bias): ' + sqText + ' for ' + stripW + ' continuous bias strip' + joined,
     detail: source + '; ' + BIAS_BINDING_GRAIN,
@@ -477,18 +462,17 @@ function sewnCutLine(sewnAs, state, seam) {
 function cutLine(state, pieces) {
   if (!pieces.length) return '';
   const settings = cutPlan.settings(state.quilt), sewing = cutPlan.sewingOf(state.quilt);
-  const sewnAs = isCuttingFirst(sewing) ? null : cutPlan.sewnPieces(state, settings, sewing, pieces.map((p) => p.id));
-  const answers = sewnAs ? pieces.map((p) => sewnAs.get(p.id)) : [];
-  if (answers.some((answer) => answer !== undefined)) {
-    return answers.every((answer) => answer === answers[0]) ? sewnCutLine(answers[0], state, settings.seam) : '';
+  if (!isCuttingFirst(sewing)) {
+    const ids = pieces.map((p) => p.id), sewnAs = cutPlan.sewnPieces(state, settings, sewing, ids);
+    const first = sewnAs.get(ids[0]);
+    if (ids.some((id) => sewnAs.get(id) !== first)) return '';
+    if (first) return sewnCutLine(first, state, settings.seam);
   }
   const cut = selectionCut(state, pieces, settings.seam);
   if (!cut) return '';
   const r = cut.recipe;
-  if (r.trimTo && state.pieces.length) {
-    if (productionCuts.analyze(state, settings, sewing).asCut) {
-      return cutInstruction(r) + ' Use as cut. It finishes ' + asCutFinish(r, settings.seam) + '.';
-    }
+  if (r.trimTo && state.pieces.length && productionCuts.analyze(state, settings, sewing).asCut) {
+    return cutInstruction(r) + ' Use as cut. It finishes ' + asCutFinish(r, settings.seam) + '.';
   }
   return cutLineText(r, settings.seam);
 }

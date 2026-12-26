@@ -161,6 +161,7 @@
     const before = churnSewn(), [first, second] = wholeSets(before).triangleSquares, navy = first.pieceIds[1];
     const st = { ...before, pieces: before.pieces.map((p) => (p.id === navy ? { ...p, fabricId: 'fabric-cream' } : p)) };
     assert.equal(CP.cutLine(st, piecesOf(st, [navy, second.pieceIds[0]])), '');
+    assert.equal(CP.cutLine(st, piecesOf(st, [second.pieceIds[0], navy])), '', 'the sewn triangle is selected first');
     assert.equal(CP.cutLine(st, piecesOf(st, [navy])), CHURN_TRIANGLE);
   });
   test('side panel: under sew first every piece of the three samples gets the line of the set the guide puts it in', () => {

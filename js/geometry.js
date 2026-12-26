@@ -705,7 +705,7 @@ function arcMidpoint(p0, p1, bulge) {
 
 // Recovers exact circular arc geometry from chord endpoints and scalar bulge b = tan(Δθ / 4).
 function arcFromBulge(p0, p1, bulge) {
-  if (!isFinitePoint(p0) || !isFinitePoint(p1) || !Number.isFinite(bulge) || Math.abs(bulge) <= OFFSET_SLACK) return null;
+  if (!Number.isFinite(bulge) || Math.abs(bulge) <= OFFSET_SLACK || !isFinitePoint(p0) || !isFinitePoint(p1)) return null;
   const dx = p1[0] - p0[0], dy = p1[1] - p0[1], chord = Math.hypot(dx, dy);
   if (!(chord > OFFSET_SLACK)) return null;
   const b2 = bulge * bulge;
@@ -814,21 +814,16 @@ function bulgeWireToSvgPath(wire, digits = 4) {
   const parts = ['M' + f(wire[0].p[0]) + ' ' + f(wire[0].p[1])];
   for (let i = 0; i < wire.length; i++) {
     const curr = wire[i], next = wire[(i + 1) % wire.length];
-    const b = curr.bulge || 0;
-    const isClosing = i === wire.length - 1;
-    if (Math.abs(b) <= OFFSET_SLACK) {
-      if (!isClosing) parts.push('L' + f(next.p[0]) + ' ' + f(next.p[1]));
-    } else {
-      const arc = arcFromBulge(curr.p, next.p, b);
-      if (!arc) {
-        if (!isClosing) parts.push('L' + f(next.p[0]) + ' ' + f(next.p[1]));
-      } else {
-        const r = f(arc.radius);
-        const largeArc = Math.abs(b) > 1 + OFFSET_SLACK ? 1 : 0;
-        const sweepFlag = b > 0 ? 1 : 0;
-        parts.push(`A${r} ${r} 0 ${largeArc} ${sweepFlag} ${f(next.p[0])} ${f(next.p[1])}`);
-      }
+    const arc = arcFromBulge(curr.p, next.p, curr.bulge);
+    if (!arc) {
+      // The closing Z already draws the final straight edge.
+      if (i < wire.length - 1) parts.push('L' + f(next.p[0]) + ' ' + f(next.p[1]));
+      continue;
     }
+    const r = f(arc.radius);
+    const largeArc = Math.abs(curr.bulge) > 1 + OFFSET_SLACK ? 1 : 0;
+    const sweepFlag = curr.bulge > 0 ? 1 : 0;
+    parts.push(`A${r} ${r} 0 ${largeArc} ${sweepFlag} ${f(next.p[0])} ${f(next.p[1])}`);
   }
   parts.push('Z');
   return parts.join(' ');
@@ -840,14 +835,10 @@ function traceBulgeWire(ctx, wire) {
   ctx.beginPath();
   ctx.moveTo(wire[0].p[0], wire[0].p[1]);
   for (let i = 0; i < wire.length; i++) {
-    const curr = wire[i], next = wire[(i + 1) % wire.length], b = curr.bulge || 0;
-    if (Math.abs(b) <= OFFSET_SLACK) {
-      if (i < wire.length - 1) ctx.lineTo(next.p[0], next.p[1]);
-    } else {
-      const arc = arcFromBulge(curr.p, next.p, b);
-      if (arc) ctx.arc(arc.center[0], arc.center[1], arc.radius, arc.startAngle, arc.endAngle, b < 0);
-      else if (i < wire.length - 1) ctx.lineTo(next.p[0], next.p[1]);
-    }
+    const curr = wire[i], next = wire[(i + 1) % wire.length];
+    const arc = arcFromBulge(curr.p, next.p, curr.bulge);
+    if (arc) ctx.arc(arc.center[0], arc.center[1], arc.radius, arc.startAngle, arc.endAngle, curr.bulge < 0);
+    else if (i < wire.length - 1) ctx.lineTo(next.p[0], next.p[1]);
   }
   ctx.closePath();
 }

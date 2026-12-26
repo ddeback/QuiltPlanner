@@ -91,8 +91,8 @@ function rowsHtml(grid, diagrams) {
       ${diagrams.detail}
       <h3>Lay out the rows</h3>
       <p>Work from left to right. Match the diagrams with the fabric faces up.${across > 1 ? ' Sew each row together and press.' : ''}</p>
-      ${s?.uprights > 0 && html`<p>Sew ${s.uprights} upright ${s.uprights === 1 ? 'strip' : 'strips'} between blocks, ${F(s.width)} wide when finished.</p>`}
-      ${s?.cornerstones > 0 && html`<p>For the sashing rows, alternate ${s.strips} strips and ${s.cornerstones} ${s.cornerstones === 1 ? 'cornerstone' : 'cornerstones'} in total. Start and end each row with a strip.
+      ${s?.uprights > 0 && html`<p>Sew ${plural(s.uprights, 'upright strip')} between blocks, ${F(s.width)} wide when finished.</p>`}
+      ${s?.cornerstones > 0 && html`<p>For the sashing rows, alternate ${s.strips} strips and ${plural(s.cornerstones, 'cornerstone')} in total. Start and end each row with a strip.
         Press seams toward the sashing strips in both kinds of row so the seams nest. Pin each cornerstone intersection.</p>`}
       ${s?.strips > 0 && !s.cornerstones && html`<p>Use one continuous strip across the quilt between each pair of block rows.
         ${s.joins.map(({ labels, ref, width, joinWidth }) => html`
@@ -194,20 +194,24 @@ function prepareTemplate(cut, side, seam) {
     ${inner && 'Match the short edge to the centre.'}</p>`;
 }
 
+function mitreAlignment(templates) {
+  if (!templates) return 'Centre the extra-long strips on all four edges.';
+  const match = 'Match the seam markings on each template piece.';
+  return templates < edges.length ? match + ' Centre the extra-long strips on the remaining edges.' : match;
+}
+
 function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts }, seam) {
   if (cuts.some((c) => c?.tooBig))
     return html`<p class="as-note">Border ${number} · Resolve the fabric width or join in the cutting list before sewing this border.</p>`;
-  const templates = cuts.filter((c) => c?.template);
+  const templateCount = cuts.filter((c) => c?.template).length;
   const oneFabric = fabricIds.every((id) => id === fabricIds[0]);
   return html`<div class="as-border">
       <h3>Border ${number} · ${F(width)}${endWidth && ' sides, ' + F(endWidth) + ' ends'} finished · ${mitred ? 'Mitred' : 'Butted'} corners${oneFabric && ' · ' + sides[0]}</h3>
       ${!oneFabric && html`<p>${edges.map((side, i) => side[0].toUpperCase() + side.slice(1) + ' in ' + sides[i]).join(' · ')}</p>`}
-      ${diagonalJoin && templates.length < 4 && html`<p>Use diagonal joins where strips need piecing.</p>`}
+      ${diagonalJoin && templateCount < edges.length && html`<p>Use diagonal joins where strips need piecing.</p>`}
       ${cuts.map((cut, i) => cut?.template && prepareTemplate(cut, edges[i], seam))}
       ${mitred ? html`<p><strong>${pairLabel(cuts, 0)}</strong><br><strong>${pairLabel(cuts, 2)}</strong></p>
-        <p>Measure through the centre both ways. ${templates.length
-          ? 'Match the seam markings on each template piece.' + (templates.length < 4 ? ' Centre the extra-long strips on the remaining edges.' : '')
-          : 'Centre the extra-long strips on all four edges.'} Start and end each seam one seam allowance from the raw corners. Match adjacent strips and sew the 45° mitres. Check that each corner lies flat before trimming.</p>`
+        <p>Measure through the centre both ways. ${mitreAlignment(templateCount)} Start and end each seam one seam allowance from the raw corners. Match adjacent strips and sew the 45° mitres. Check that each corner lies flat before trimming.</p>`
       : html`<p><strong>1. ${pairLabel(cuts, 0)}</strong><br>Measure down the centre before trimming. Sew the left and right strips first.
           Check for ${dimensions(outer.unfinishedWidth, inner.unfinishedHeight)} unfinished.</p>
         <p><strong>2. ${pairLabel(cuts, 2)}</strong><br>With the sides attached, measure across the centre before trimming. Sew on the top and bottom strips.</p>`}
@@ -283,14 +287,15 @@ function planHtml(state, guide, picture = '') {
   const plan = guide && 'assembly' in guide ? guide.assembly : assemblyPlan.build(state, guide);
   if (!plan) return '';
   const { seam, grid, sections, centre, note, borders, sizing } = plan;
-  const renderer = (grid || sections || borders.some((b) => b.pattern)) && diagramRenderer(state, picture);
+  const hasCentre = grid || sections, hasBorders = borders.length > 0;
+  const renderer = (hasCentre || borders.some((b) => b.pattern)) && diagramRenderer(state, picture);
   return String(html`<section class="as-plan">
       <h2>ASSEMBLY PLAN</h2>
       <p>For one quilt top with ${F(seam)} seams. Unfinished sizes include the seam allowance on each outer edge.</p>
       ${sizing && html`<p class="as-note"><strong>Check the size before cutting.</strong> ${sizing.text}
         ${plan.asCut ? 'The checkpoints below use the listed cuts.' :
         'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
-      ${(grid || sections) && draftAssembly.html(state, guide, seam)}
+      ${hasCentre && draftAssembly.html(state, guide, seam)}
       ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">
         <h3>Frame each block · ${count} × ${name}</h3>
         ${mirrored && html`<p>For mirrored copies, mirror the frame fabrics with the inner block.</p>`}
@@ -300,8 +305,8 @@ function planHtml(state, guide, picture = '') {
       ${sections && sectionHtml(state, sections, renderer.draw)}
       ${grid && rowsHtml(grid, diagramsHtml(state, grid, renderer))}
       ${note && html`<p class="as-note">${note}</p>`}
-      ${(grid || sections || borders.length > 0) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
-      ${borders.length > 0 && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}
+      ${(hasCentre || hasBorders) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
+      ${hasBorders && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}
       ${borders.map((layer) => layer.pattern ? piecedBorderHtml(layer, renderer.draw) : borderHtml(layer, seam))}
     </section>`);
 }

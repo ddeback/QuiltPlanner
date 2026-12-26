@@ -59,25 +59,22 @@ const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) 
 const toHex = (rgb) => '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
 const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
+const greys = [[0.9, 'White'], [0.75, 'Light grey'], [0.4, 'Grey'], [0.15, 'Dark grey']];
+const hues = [[15, 'Red'], [40, 'Orange'], [65, 'Yellow'], [160, 'Green'], [195, 'Teal'], [255, 'Blue'], [290, 'Purple'], [340, 'Pink'], [360, 'Red']];
+
+function hue(r, g, b, max, range) {
+  const sector = max === r ? ((g - b) / range) % 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+  return (sector * 60 + 360) % 360;
+}
+
 // A friendly name like "Dark blue" for a colour.
 function colourName([r, g, b]) {
   const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255;
   const l = (max + min) / 2;
   const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
-  let h = 0;
-  if (max !== min) {
-    const d = max - min, R = r / 255, G = g / 255, B = b / 255;
-    h = max === R ? ((G - B) / d) % 6 : max === G ? (B - R) / d + 2 : (R - G) / d + 4;
-    h = (h * 60 + 360) % 360;
-  }
-  if (s < 0.12 || l > 0.95 || l < 0.08) {
-    if (l > 0.9) return 'White';
-    if (l > 0.75) return 'Light grey';
-    if (l > 0.4) return 'Grey';
-    if (l > 0.15) return 'Dark grey';
-    return 'Black';
-  }
-  const hues = [[15, 'Red'], [40, 'Orange'], [65, 'Yellow'], [160, 'Green'], [195, 'Teal'], [255, 'Blue'], [290, 'Purple'], [340, 'Pink'], [360, 'Red']];
+  if (s < 0.12 || l > 0.95 || l < 0.08) return greys.find(([limit]) => l > limit)?.[1] ?? 'Black';
+
+  const h = hue(r / 255, g / 255, b / 255, max, max - min);
   let name = hues.find(([lim]) => h < lim)[1];
   if (name === 'Orange' && l < 0.35) name = 'Brown';
   if (name === 'Yellow' && s < 0.5 && l > 0.7) name = 'Cream';
@@ -179,9 +176,9 @@ function bestCount(scores) {
 }
 
 // ------------------------------------------------------------------ analysis
-// Precompute which atom each sample belongs to (or -1 when it's too close to a cut line).
-const ATOM_OF = (() => {
-  const out = new Int8Array(SAMPLES * SAMPLES);
+// Every cell uses the same interior samples. Skip seam pixels once here.
+const interiorSamples = (() => {
+  const out = [];
   const r2 = Math.SQRT1_2;
   for (let j = 0; j < SAMPLES; j++) {
     for (let i = 0; i < SAMPLES; i++) {
@@ -191,8 +188,9 @@ const ATOM_OF = (() => {
         u < EDGE || u > 1 - EDGE || v < EDGE || v > 1 - EDGE ||
         Math.abs(dx) < EDGE || Math.abs(dy) < EDGE ||
         Math.abs(dx - dy) * r2 < EDGE || Math.abs(dx + dy) * r2 < EDGE;
-      const k = Math.floor((Math.atan2(dy, dx) + Math.PI) / (Math.PI / 4));
-      out[j * SAMPLES + i] = nearLine ? -1 : Math.min(7, k);
+      if (nearLine) continue;
+      const atom = Math.floor((Math.atan2(dy, dx) + Math.PI) / (Math.PI / 4));
+      out.push({ x: i, y: j, atom });
     }
   }
   return out;
@@ -212,27 +210,25 @@ function sampleImage(img, crop, cols, rows) {
 // Per-cell atom statistics: count, Lab sums, sum of squares and RGB sums.
 function atomStats(data, cols, rows) {
   const width = cols * SAMPLES;
+  const samples = interiorSamples.map(({ x, y, atom }) => ({ offset: (y * width + x) * 4, atom }));
   const cells = [];
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const atoms = Array.from({ length: 8 }, () => ({ n: 0, lab: [0, 0, 0], sq: 0, rgb: [0, 0, 0] }));
-      for (let j = 0; j < SAMPLES; j++) {
-        for (let i = 0; i < SAMPLES; i++) {
-          const a = ATOM_OF[j * SAMPLES + i];
-          if (a < 0) continue;
-          const p = ((row * SAMPLES + j) * width + col * SAMPLES + i) * 4;
-          const r = data[p], g = data[p + 1], b = data[p + 2];
-          const lab = srgbToLab(r, g, b);
-          const t = atoms[a];
-          t.n++;
-          t.lab[0] += lab[0];
-          t.lab[1] += lab[1];
-          t.lab[2] += lab[2];
-          t.sq += lab[0] * lab[0] + lab[1] * lab[1] + lab[2] * lab[2];
-          t.rgb[0] += r;
-          t.rgb[1] += g;
-          t.rgb[2] += b;
-        }
+      const base = (row * width + col) * SAMPLES * 4;
+      for (const { offset, atom } of samples) {
+        const p = base + offset;
+        const r = data[p], g = data[p + 1], b = data[p + 2];
+        const lab = srgbToLab(r, g, b);
+        const t = atoms[atom];
+        t.n++;
+        t.lab[0] += lab[0];
+        t.lab[1] += lab[1];
+        t.lab[2] += lab[2];
+        t.sq += lab[0] * lab[0] + lab[1] * lab[1] + lab[2] * lab[2];
+        t.rgb[0] += r;
+        t.rgb[1] += g;
+        t.rgb[2] += b;
       }
       cells.push({ row, col, atoms });
     }
@@ -318,50 +314,60 @@ function kmeans(points, k) {
   return { centers, assign };
 }
 
-// Build the palette. With colourCount = 0 ("auto"), over-cluster and then merge colours that
-// are too close to tell apart.
+const weight = (group) => group.members.reduce((sum, point) => sum + point.w, 0);
+
+// Ties stay with the first pair in palette order. A pair at the threshold
+// remains separate, as in the original automatic colour selection.
+function closestPair(groups) {
+  let best = 14 ** 2, pair = null;
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const distance = dist2(groups[i].lab, groups[j].lab);
+      if (distance >= best) continue;
+      best = distance;
+      pair = [i, j];
+    }
+  }
+  return pair;
+}
+
+function mergeSimilar(groups) {
+  for (let pair = closestPair(groups); pair; pair = closestPair(groups)) {
+    const [i, j] = pair, target = groups[i];
+    target.members.push(...groups[j].members);
+    const w = weight(target);
+    target.lab = [0, 1, 2].map((c) => target.members.reduce((s, p) => s + p.lab[c] * p.w, 0) / w);
+    groups.splice(j, 1);
+  }
+}
+
+// Fold specks under 0.5% of the quilt into their nearest colours. The
+// receiving group may become large enough to keep before its own turn.
+function foldSpecks(groups) {
+  const total = groups.reduce((s, g) => s + weight(g), 0);
+  for (const g of groups.slice().sort((a, b) => weight(a) - weight(b))) {
+    if (groups.length < 3) break;
+    if (weight(g) >= total * 0.005) continue;
+    groups.splice(groups.indexOf(g), 1);
+    for (const p of g.members) {
+      const near = groups.reduce((a, o) => (dist2(o.lab, p.lab) < dist2(a.lab, p.lab) ? o : a));
+      near.members.push(p);
+    }
+  }
+}
+
 function buildPalette(points, colourCount) {
-  const auto = !colourCount;
-  let { centers, assign } = kmeans(points, auto ? 24 : colourCount);
-  let groups = centers.map((c, j) => ({ lab: c, members: [] }));
-  points.forEach((p, i) => groups[assign[i]].members.push(p));
-  groups = groups.filter((g) => g.members.length);
-  if (auto) {
-    const MERGE = 14 ** 2;
-    for (;;) {
-      let bi = -1, bj = -1, bd = MERGE;
-      for (let i = 0; i < groups.length; i++) {
-        for (let j = i + 1; j < groups.length; j++) {
-          const d = dist2(groups[i].lab, groups[j].lab);
-          if (d < bd) {
-            bd = d;
-            bi = i;
-            bj = j;
-          }
-        }
-      }
-      if (bi < 0) break;
-      const a = groups[bi], b = groups[bj];
-      a.members.push(...b.members);
-      const w = a.members.reduce((s, p) => s + p.w, 0);
-      a.lab = [0, 1, 2].map((c) => a.members.reduce((s, p) => s + p.lab[c] * p.w, 0) / w);
-      groups.splice(bj, 1);
-    }
-    // Fold away specks (under 0.5% of the quilt) into their nearest colour.
-    const total = groups.reduce((s, g) => s + g.members.reduce((a, p) => a + p.w, 0), 0);
-    const weight = (g) => g.members.reduce((a, p) => a + p.w, 0);
-    for (const g of groups.slice().sort((a, b) => weight(a) - weight(b))) {
-      if (groups.length < 3 || weight(g) >= total * 0.005) continue;
-      groups.splice(groups.indexOf(g), 1);
-      for (const p of g.members) {
-        const near = groups.reduce((a, o) => (dist2(o.lab, p.lab) < dist2(a.lab, p.lab) ? o : a));
-        near.members.push(p);
-      }
-    }
+  const { centers, assign } = kmeans(points, colourCount || 24);
+  const clusters = centers.map((lab) => ({ lab, members: [] }));
+  points.forEach((p, i) => clusters[assign[i]].members.push(p));
+  const groups = clusters.filter((g) => g.members.length);
+  if (!colourCount) {
+    mergeSimilar(groups);
+    foldSpecks(groups);
   }
   return groups
     .map((g) => {
-      const w = g.members.reduce((s, p) => s + p.w, 0);
+      const w = weight(g);
       const rgb = [0, 1, 2].map((c) => g.members.reduce((s, p) => s + p.rgb[c] * p.w, 0) / w);
       for (const p of g.members) p.group = g;
       g.rgb = rgb;
@@ -399,14 +405,19 @@ function cellPieces(col, row, atomColours) {
   return pieces;
 }
 
+// Pairs of atoms follow the top, right, bottom and left sides clockwise.
+const quadrantCentres = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]];
+const sideCentres = [[0.5, 0.25], [0.75, 0.5], [0.5, 0.75], [0.25, 0.5]];
 function arcPiece(col, row, start, len, colour) {
   const c = (dx, dy, kind, rotation) => ({ kind, cx: col + dx, cy: row + dy, rotation, colour });
-  if (len === 4) {
-    if (start % 2) return { 7: c(0.5, 0.5, 'hst', 0), 1: c(0.5, 0.5, 'hst', 90), 3: c(0.5, 0.5, 'hst', 180), 5: c(0.5, 0.5, 'hst', 270) }[start];
-    return { 0: c(0.5, 0.25, 'rect', 0), 2: c(0.75, 0.5, 'rect', 90), 4: c(0.5, 0.75, 'rect', 0), 6: c(0.25, 0.5, 'rect', 90) }[start];
+  const side = Math.floor(start / 2), rotation = side * 90;
+  if (len === 4 && start % 2) return c(0.5, 0.5, 'hst', (rotation + 90) % 360);
+  if (len === 2 && start % 2 === 0) {
+    const [x, y] = quadrantCentres[side];
+    return c(x, y, 'quad', 0);
   }
-  if (start % 2) return { 1: c(0.5, 0.25, 'qst', 0), 3: c(0.75, 0.5, 'qst', 90), 5: c(0.5, 0.75, 'qst', 180), 7: c(0.25, 0.5, 'qst', 270) }[start];
-  return { 0: c(0.25, 0.25, 'quad', 0), 2: c(0.75, 0.25, 'quad', 0), 4: c(0.75, 0.75, 'quad', 0), 6: c(0.25, 0.75, 'quad', 0) }[start];
+  const [x, y] = sideCentres[side];
+  return len === 4 ? c(x, y, 'rect', rotation % 180) : c(x, y, 'qst', rotation);
 }
 
 function analyse(img, opts) {

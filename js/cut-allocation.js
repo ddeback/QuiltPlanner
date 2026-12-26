@@ -64,15 +64,15 @@ function requirements(state, guide) {
   const byPiece = destinations(state);
   const labels = { block: 'Blocks', cell: 'Blocks', plain: 'Plain blocks', loose: 'Patchwork',
     strip: 'Sashing', cornerstone: 'Cornerstones', triangle: 'Setting triangles' };
+  function roleLabel(use) {
+    if (use.kind !== 'border') return labels[use.kind] || 'Patchwork';
+    if (state.layout.borders.length > 1) return use.name.replace('border', 'Border');
+    return use.role ? 'Border ' + use.label : 'Border';
+  }
   return guide.fabrics.map((fabric) => {
     const roles = new Set();
     for (const row of fabric.rows) {
-      for (const id of row.pieceIds) {
-        const use = byPiece.get(id);
-        if (use.kind === 'border') roles.add(state.layout.borders.length > 1 ? use.name.replace('border', 'Border')
-          : use.role ? 'Border ' + use.label : 'Border');
-        else roles.add(labels[use.kind] || 'Patchwork');
-      }
+      for (const id of row.pieceIds) roles.add(roleLabel(byPiece.get(id)));
     }
     const ordered = [...roles].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
     if (fabric.rows.some(isBindingRow)) ordered.push('Binding');
@@ -86,6 +86,14 @@ const increment = (counts, use, n) => counts.set(use, (counts.get(use) || 0) + n
 const total = (items) => items.reduce((sum, item) => sum + item.count, 0);
 
 const reference = (fabric, index) => fabric.letter + (index + 1);
+
+function borderAdvice(recipe, layer, uprights, crosswise) {
+  if (recipe.kind === 'template') return 'Cut the border shape from the blank with the template before sewing.';
+  if (layer.mitred) return 'Keep the extra length for the mitres.';
+  if (!crosswise.length) return 'Measure down the centre before trimming.';
+  if (!uprights.length) return 'With the sides attached, measure across the centre before trimming.';
+  return 'Measure through the centre before trimming each pair.';
+}
 
 // A single cutting row may supply several edges, or even other patches
 // as well. Match the saved strip IDs rather than guessing from the sizes.
@@ -107,12 +115,7 @@ function borderUses(row, state) {
     if (!count) return;
     const position = layer.mitred ? guideFields.andList([...uprights, ...crosswise]) + ' · mitred corners'
       : join([uprights.length && 'attach ' + uprights.join(' and ') + ' first', crosswise.length && 'attach ' + crosswise.join(' and ') + ' second']);
-    const advice = row.recipe.kind === 'template' ? 'Cut the border shape from the blank with the template before sewing.'
-      : layer.mitred ? 'Keep the extra length for the mitres.'
-      : uprights.length && crosswise.length ? 'Measure through the centre before trimming each pair.'
-      : crosswise.length ? 'With the sides attached, measure across the centre before trimming.'
-      : 'Measure down the centre before trimming.';
-    uses.push({ number: index + 1, count, position, advice });
+    uses.push({ number: index + 1, count, position, advice: borderAdvice(row.recipe, layer, uprights, crosswise) });
   });
   return uses;
 }
@@ -165,16 +168,16 @@ function borderCuts(layout, guide) {
   for (const { border, shape, pose, entry, id, box } of slots) {
     const cut = cuts.get(id);
     if (!cut || cut.tooBig || layout.borders[border].pattern) continue;
-    if (cut.trimTo) {
+    if (cut.template) {
+      // The same template can supply both sides. Its orientation and the
+      // seam-line dimensions belong to this placement, not the shared blank.
+      const line = geo.offsetOutline(geo.pieceWorldPoints(pose, shape), guide.settings.seam);
+      const rotation = geo.normAngle(pose.rotation + (entry.fill?.rotation || 0));
+      cuts.set(id, measurements.borderTemplate(cut, geo.bounds(line.points), box, rotation, shape.params.top));
+    } else if (cut.trimTo) {
       const [width, height = width] = cut.trimTo;
       cuts.set(id, { ...cut, stock: { w: cut.width, h: cut.height }, width, height });
     }
-    if (!cut.template) continue;
-    // The same template can supply both sides. Its orientation and the
-    // seam-line dimensions belong to this placement, not the shared blank.
-    const line = geo.offsetOutline(geo.pieceWorldPoints(pose, shape), guide.settings.seam);
-    const rotation = geo.normAngle(pose.rotation + (entry.fill?.rotation || 0));
-    cuts.set(id, measurements.borderTemplate(cut, geo.bounds(line.points), box, rotation, shape.params.top));
   }
   return cuts;
 }

@@ -291,24 +291,23 @@ const cancelPress = () => {
   pressTimer = null;
 };
 
+function appendCorner(p) {
+  const last = draw.pts[draw.pts.length - 1];
+  if (!last || !near(last, p, 1e-6)) draw.pts.push(p);
+}
+
 function onDrawUp(e) {
   cancelPress();
   draw.dragIdx = -1;
   dragStart = null;
-  if (pendingTouch) {
-    pendingTouch = false;
-    const p = draw.cursor || boardPoint(e); // where the finger was aimed, not where it lifted
-    const first = draw.pts[0];
-    if (draw.pts.length >= 3 && near(first, p, tolerance() * 1.5)) {
-      closeShape();
-    } else {
-      const last = draw.pts[draw.pts.length - 1];
-      if (!last || !near(last, p, 1e-6)) draw.pts.push(p);
-    }
-    draw.cursor = null;
-    renderDraw();
-    validate();
-  }
+  if (!pendingTouch) return;
+  pendingTouch = false;
+  const p = draw.cursor || boardPoint(e); // where the finger was aimed, not where it lifted
+  draw.cursor = null;
+  if (draw.pts.length >= 3 && near(draw.pts[0], p, tolerance() * 1.5)) return closeShape();
+  appendCorner(p);
+  renderDraw();
+  validate();
 }
 
 // A lost touch changes nothing: it adds no corner, does not close the shape, and a corner being dragged goes back to
@@ -329,8 +328,8 @@ function onDrawCancel() {
 
 function onDrawMove(e) {
   const p = boardPoint(e);
-  if (pressTimer && draw.dragIdx >= 0 && !near(p, draw.pts[draw.dragIdx], tolerance() * 0.5)) cancelPress();
   if (draw.dragIdx >= 0) {
+    if (pressTimer && !near(p, draw.pts[draw.dragIdx], tolerance() * 0.5)) cancelPress();
     draw.pts[draw.dragIdx] = p;
     validate();
   }
@@ -338,32 +337,37 @@ function onDrawMove(e) {
   renderDraw();
 }
 
+function pressCorner(e, i) {
+  // A closed outline must keep at least three corners.
+  const removable = !draw.closed || draw.pts.length > 3;
+  if (e.button === 2 || e.altKey) {
+    if (removable) draw.pts.splice(i, 1);
+    return;
+  }
+  if (!draw.closed && i === 0 && draw.pts.length >= 3) {
+    draw.closed = true;
+    return;
+  }
+  draw.dragIdx = i;
+  dragStart = { at: draw.pts[i], made: false };
+  if (e.pointerType !== 'touch' || !removable) return;
+  pressTimer = setTimeout(() => {
+    pressTimer = null;
+    draw.dragIdx = -1;
+    dragStart = null;
+    draw.pts.splice(i, 1);
+    if (!draw.pts.length) draw.closed = false;
+    renderDraw();
+    validate();
+  }, 550);
+}
+
 function onDrawDown(e) {
   const p = boardPoint(e);
   const t = e.target;
   $('#draw-svg').setPointerCapture(e.pointerId);
   if (t.classList.contains('vertex')) {
-    const i = +t.dataset.i;
-    if (e.button === 2 || e.altKey) {
-      if (draw.pts.length > 3 || !draw.closed) draw.pts.splice(i, 1);
-      if (!draw.pts.length) draw.closed = false;
-    } else if (!draw.closed && i === 0 && draw.pts.length >= 3) {
-      closeShape();
-    } else {
-      draw.dragIdx = i;
-      dragStart = { at: draw.pts[i], made: false };
-      if (e.pointerType === 'touch' && (draw.pts.length > 3 || !draw.closed)) {
-        pressTimer = setTimeout(() => {
-          pressTimer = null;
-          draw.dragIdx = -1;
-          dragStart = null;
-          draw.pts.splice(i, 1);
-          if (!draw.pts.length) draw.closed = false;
-          renderDraw();
-          validate();
-        }, 550);
-      }
-    }
+    pressCorner(e, +t.dataset.i);
   } else if (t.classList.contains('midpoint')) {
     const i = +t.dataset.i;
     draw.pts.splice(i + 1, 0, p);
@@ -373,8 +377,7 @@ function onDrawDown(e) {
     pendingTouch = true;
     draw.cursor = p;
   } else if (e.button === 0 && !draw.closed) {
-    const last = draw.pts[draw.pts.length - 1];
-    if (!last || !near(last, p, 1e-6)) draw.pts.push(p);
+    appendCorner(p);
   }
   renderDraw();
   validate();
@@ -393,7 +396,7 @@ function closeShape() {
   validate();
 }
 
-function drawOpenPath(svg, pts, cursor, fs) {
+function drawOpenPath(svg, pts, cursor, fs, touch) {
   const d = 'M' + pts.map(p => p.join(' ')).join('L');
   el('path', { d, class: 'draw-line', 'vector-effect': 'non-scaling-stroke' }, svg);
   if (!cursor) return;
@@ -402,15 +405,12 @@ function drawOpenPath(svg, pts, cursor, fs) {
   const len = geo.dist(last, cursor);
   if (!len) return;
   // Keep the length clear of a finger on touch screens.
-  const touch = coarse(), lift = touch ? 3.2 : 0.8;
+  const lift = touch ? 3.2 : 0.8;
   const label = el('text', { x: x + fs * 0.8, y: y - fs * lift, 'font-size': fs * (touch ? 1.6 : 1.1), class: 'draw-len' }, svg);
   label.textContent = fmtIn(len);
 }
 
-function renderDraw() {
-  const svg = $('#draw-svg');
-  if (!svg) return;
-  const n = draw.board;
+function drawGrid(svg, n, fs) {
   const m = n * 0.04;
   svg.setAttribute('viewBox', `${-m} ${-m} ${n + m * 2} ${n + m * 2}`);
   svg.innerHTML = '';
@@ -425,49 +425,54 @@ function renderDraw() {
   }
   el('path', { d: minor, class: 'board-minor', 'vector-effect': 'non-scaling-stroke' }, svg);
   el('path', { d: major, class: 'board-major', 'vector-effect': 'non-scaling-stroke' }, svg);
-  const fs = n / 40;
   for (let v = majorStep; v < n; v += majorStep * (n > 12 ? 2 : 1)) {
     const t = el('text', { x: v, y: -m * 0.3, 'font-size': fs, class: 'board-label' }, svg);
     t.textContent = v;
     const t2 = el('text', { x: -m * 0.5, y: v + fs * 0.35, 'font-size': fs, class: 'board-label' }, svg);
     t2.textContent = v;
   }
+}
 
-  const pts = draw.pts;
-  if (pts.length) {
-    if (draw.closed) {
-      el('path', { d: geo.polygonPath(pts), class: 'draw-shape', 'vector-effect': 'non-scaling-stroke' }, svg);
-    } else {
-      drawOpenPath(svg, pts, draw.cursor, fs);
-    }
-    const r = n / (coarse() ? 55 : 110);
-    if (draw.closed) {
-      pts.forEach((p, i) => {
-        const q = pts[(i + 1) % pts.length];
-        el('circle', { cx: (p[0] + q[0]) / 2, cy: (p[1] + q[1]) / 2, r: r * 0.8, class: 'midpoint', 'data-i': i }, svg);
-      });
-    }
+function drawHandles(svg, pts, touch) {
+  const r = draw.board / (touch ? 55 : 110);
+  if (draw.closed) {
     pts.forEach((p, i) => {
-      const cls = 'vertex' + (i === 0 && !draw.closed ? ' first' : '');
-      el('circle', { cx: p[0], cy: p[1], r: i === 0 && !draw.closed ? r * 1.5 : r * 1.2, class: cls, 'data-i': i }, svg);
+      const q = pts[(i + 1) % pts.length];
+      el('circle', { cx: (p[0] + q[0]) / 2, cy: (p[1] + q[1]) / 2, r: r * 0.8, class: 'midpoint', 'data-i': i }, svg);
     });
   }
-  if (draw.cursor && !draw.closed) {
-    el('circle', { cx: draw.cursor[0], cy: draw.cursor[1], r: n / 160, class: 'draw-cursor' }, svg);
-  }
+  pts.forEach((p, i) => {
+    const first = i === 0 && !draw.closed;
+    el('circle', { cx: p[0], cy: p[1], r: first ? r * 1.5 : r * 1.2, class: first ? 'vertex first' : 'vertex', 'data-i': i }, svg);
+  });
+}
 
-  const status = $('#draw-status');
-  const c = draw.cursor && !coarse() ? `Cursor ${fmtIn(draw.cursor[0])}, ${fmtIn(draw.cursor[1])}` : '';
-  let info;
-  const tap = coarse() ? 'Tap' : 'Click';
-  if (!pts.length) info = coarse() ? 'Touch the grid, slide to aim, and lift to place the first corner.' : 'Click on the grid to place the first corner.';
-  else if (!draw.closed) info = pts.length < 3 ? `Keep ${coarse() ? 'tapping' : 'clicking'} to add corners.` : `${tap} the first point${coarse() ? '' : ' (or press Enter)'} to finish.`;
-  else {
-    const b = geo.bounds(pts);
-    info = `${pts.length} corners · ${fmtIn(b.w)} × ${fmtIn(b.h)} · drag points to adjust, ${tap.toLowerCase()} a midpoint to add one, ${coarse() ? 'long-press' : 'right-click'} a point to remove it`;
+function drawingHint(pts, touch) {
+  if (!pts.length) return touch ? 'Touch the grid, slide to aim, and lift to place the first corner.' : 'Click on the grid to place the first corner.';
+  if (!draw.closed) {
+    if (pts.length < 3) return `Keep ${touch ? 'tapping' : 'clicking'} to add corners.`;
+    return touch ? 'Tap the first point to finish.' : 'Click the first point (or press Enter) to finish.';
   }
-  status.textContent = [info, c].filter(Boolean).join('   ·   ');
-  $('#draw-close').disabled = draw.closed || pts.length < 3;
+  const b = geo.bounds(pts);
+  return `${pts.length} corners · ${fmtIn(b.w)} × ${fmtIn(b.h)} · drag points to adjust, ${touch ? 'tap' : 'click'} a midpoint to add one, ${touch ? 'long-press' : 'right-click'} a point to remove it`;
+}
+
+function renderDraw() {
+  const svg = $('#draw-svg');
+  if (!svg) return;
+  const { board, pts, cursor, closed } = draw;
+  const fs = board / 40, touch = coarse();
+  drawGrid(svg, board, fs);
+  if (pts.length) {
+    if (closed) el('path', { d: geo.polygonPath(pts), class: 'draw-shape', 'vector-effect': 'non-scaling-stroke' }, svg);
+    else drawOpenPath(svg, pts, cursor, fs, touch);
+    drawHandles(svg, pts, touch);
+  }
+  if (cursor && !closed) el('circle', { cx: cursor[0], cy: cursor[1], r: board / 160, class: 'draw-cursor' }, svg);
+
+  const c = cursor && !touch ? `Cursor ${fmtIn(cursor[0])}, ${fmtIn(cursor[1])}` : '';
+  $('#draw-status').textContent = [drawingHint(pts, touch), c].filter(Boolean).join('   ·   ');
+  $('#draw-close').disabled = closed || pts.length < 3;
   $('#draw-undo').disabled = !pts.length;
 }
 
@@ -479,13 +484,7 @@ function currentPoints() {
 
 function autoName() {
   if (nameTouched) return;
-  let name = '';
-  if (tab === 'basic') {
-    name = basicName();
-  } else {
-    name = 'Custom shape';
-  }
-  $('#shape-name').value = name;
+  $('#shape-name').value = tab === 'basic' ? basicName() : 'Custom shape';
 }
 
 // A side on the eighth-inch ruler is written as the cutting guide writes it (2⅛″), any other as the sizes are (2.3″).

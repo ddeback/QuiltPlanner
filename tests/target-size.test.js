@@ -94,6 +94,35 @@
     assert.deepEqual(options(partial, { width: 400, height: 52 }), []);
   });
 
+  test('target size: trade sashing for more columns in either direction near the canvas limit', () => {
+    const single = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'nine-patch'));
+    const row = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 25, down: 1 }, uid));
+    const start = preview(row, Q.borders.addSashing(row, { width: 4 }, uid));
+    // Fitting 28 columns with the original 4″ strips would exceed 400″.
+    const moreColumns = apply(start, { across: 28, down: 1, gap: 2, width: 0, targetWidth: 390, targetHeight: 12 });
+    const restored = apply(moreColumns, { across: 25, down: 1, gap: 4, width: 0, targetWidth: 396, targetHeight: 12 });
+    assert.deepEqual(grid(restored), grid(start));
+    assert.deepEqual(restored.order, start.order);
+  });
+
+  test('target size: Apply rechecks counts, strip widths and patch capacity before making pieces', () => {
+    const single = Q.blockLibrary.stateOf(Q.squareCubes.blocks()[0]);
+    const spec = { across: 1, down: 1, gap: 0, width: 0 };
+    let issued = 0;
+    for (const [fields, message] of [
+      [{ gap: 2 }, 'valid block counts'],
+      [{ endWidth: 1 }, 'valid block counts'],
+      [{ added: 1 }, 'grid has changed'],
+      [{ removed: 1 }, 'grid has changed'],
+      [{ targetHeight: 13 }, 'grid has changed'],
+      [{ across: 10, down: 10 }, 'too many patches'],
+    ]) {
+      const edit = change(single, { ...spec, ...fields }, {}, (kind) => kind + '_' + (++issued));
+      assert.ok(!edit.ok && edit.message.includes(message), edit.message);
+    }
+    assert.equal(issued, 0);
+  });
+
   test('target size: find a three-quarter inch sash when no preset fits four sewn blocks', () => {
     const single = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'nine-patch'));
     const state = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 2, down: 2 }, uid));

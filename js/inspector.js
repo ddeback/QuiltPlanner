@@ -298,19 +298,15 @@ const placesTyped = (text) => (/e/i.test(text) ? 0 : (text.split('.')[1] || '').
 // True when the typed text is the value, written to the places typed: 3.125 for an edge at 3.1249618.
 const readsAs = (text, value) => Number.isFinite(value) && +value.toFixed(Math.min(placesTyped(text), 20)) === +text;
 
-function selectionHtml(sel) {
-  const single = sel.length === 1 ? sel[0] : null;
-  const shape = single && store.shapeById(single.shapeId);
-  // Null when no selected piece has a shape to draw; such a selection has no size or place to show.
-  const b = editor.selectionBounds(sel);
-  const fabricIds = new Set(sel.map((p) => p.fabricId || ''));
-  const fabric = fabricIds.size === 1 && store.fabricById([...fabricIds][0]);
-  const fill = (single || sel[0]).fill || {};
-  const shown = shownSelectionValues(sel, b);
-  const cut = cuttingPage.cutLine(S(), sel);
-
-  const fabricBlock = fabric
-    ? html`<div class="current-fabric"><i class="swatch" style="${ui.swatchStyle(fabric)}"></i>
+function selectionFabricHtml(sel) {
+  const first = sel[0], id = first.fabricId || '';
+  const mixed = sel.some((piece) => (piece.fabricId || '') !== id);
+  const fabric = !mixed && store.fabricById(id);
+  if (!fabric) return html`<button class="btn block dashed" id="s-pick-fabric">${icon('fabric')}${
+        mixed ? 'Mixed fabrics — choose one' : 'Choose a fabric'
+      }</button>`;
+  const fill = first.fill || {};
+  return html`<div class="current-fabric"><i class="swatch" style="${ui.swatchStyle(fabric)}"></i>
           <div><strong>${fabric.name}</strong><span>${fabric.kind === 'color' ? fabric.color : 'Print'}${fabric.directional ? ' · directional' : ''}</span></div>
           <button class="icon-btn xs" id="s-same-fabric" data-tip="Select every piece in this fabric" aria-label="Select every piece in this fabric">${icon('select')}</button>
           <button class="icon-btn xs" id="s-clear-fabric" data-tip="Remove fabric" aria-label="Remove fabric">${icon('x')}</button></div>${fabric.kind === 'image' && html`
@@ -318,10 +314,16 @@ function selectionHtml(sel) {
           <label class="slider"><span>Print angle</span><output>${fill.rotation || 0}°</output><input type="range" id="s-frot" min="0" max="359" step="1" value="${fill.rotation || 0}"></label>
           <label class="slider"><span>Shift across</span><output>${fmt(fill.offsetX || 0)}″</output><input type="range" id="s-fx" min="-12" max="12" step="0.05" value="${fill.offsetX || 0}"></label>
           <label class="slider"><span>Shift down</span><output>${fmt(fill.offsetY || 0)}″</output><input type="range" id="s-fy" min="-12" max="12" step="0.05" value="${fill.offsetY || 0}"></label>
-          <button class="link-btn" id="s-reset-fill">Reset print placement</button>`}`
-    : html`<button class="btn block dashed" id="s-pick-fabric">${icon('fabric')}${
-        fabricIds.size > 1 ? 'Mixed fabrics — choose one' : 'Choose a fabric'
-      }</button>`;
+          <button class="link-btn" id="s-reset-fill">Reset print placement</button>`}`;
+}
+
+function selectionHtml(sel) {
+  const single = sel.length === 1 ? sel[0] : null;
+  const shape = single && store.shapeById(single.shapeId);
+  // Null when no selected piece has a shape to draw; such a selection has no size or place to show.
+  const b = editor.selectionBounds(sel);
+  const shown = shownSelectionValues(sel, b);
+  const cut = cuttingPage.cutLine(S(), sel);
 
   return html`
       <div class="insp-head">
@@ -329,7 +331,7 @@ function selectionHtml(sel) {
         ${b ? html`<p>${fmt(b.w)}″ × ${fmt(b.h)}″</p>` : ''}
         ${cut ? html`<p class="insp-cut">${cut}</p>` : ''}
       </div>
-      <section class="insp-section"><h4>Fabric</h4>${fabricBlock}</section>
+      <section class="insp-section"><h4>Fabric</h4>${selectionFabricHtml(sel)}</section>
       <section class="insp-section">
         <button class="btn block sm" id="s-save-block">${icon('blocks')}Save as block</button>
         <button class="btn block sm" id="s-copy">${icon('copy')}Copy to another quilt</button>

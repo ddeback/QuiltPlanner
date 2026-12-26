@@ -163,30 +163,36 @@ function sashingPlaces(grid, cellW, cellH) {
   const { width, cornerstones } = grid.sashing, { across, down } = grid;
   const blockLeft = (c) => grid.left + c * (cellW + width), blockTop = (r) => grid.top + r * (cellH + width);
   const gapLeft = (c) => blockLeft(c) - width, gapTop = (r) => blockTop(r) - width;
-  const fullWidth = geo.round(across * cellW + (across - 1) * width);
-  const upright = [], acrossStrips = [], corners = [];
+  // An internal seam disappears only when the feature covers both ends.
+  // For a cornerstone the two opposite cells determine all four.
+  const internal = (r, c, dr, dc) => grid.span && inSpan(grid, r, c) && inSpan(grid, r + dr, c + dc);
+  const slots = [];
   for (let r = 0; r < down; r++) {
     for (let c = 1; c < across; c++) {
-      if (grid.span && inSpan(grid, r, c - 1) && inSpan(grid, r, c)) continue;
-      upright.push(sashingStrip(`u:r${r}:c${c - 1}`, 'upright', { left: gapLeft(c), top: blockTop(r), w: width, h: cellH }));
+      if (internal(r, c, 0, -1)) continue;
+      slots.push(sashingStrip(`u:r${r}:c${c - 1}`, 'upright', { left: gapLeft(c), top: blockTop(r), w: width, h: cellH }));
+    }
+  }
+  if (!cornerstones) {
+    const fullWidth = geo.round(across * cellW + (across - 1) * width);
+    for (let r = 1; r < down; r++) {
+      slots.push(sashingStrip(`a:r${r - 1}`, 'across', { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
+    }
+    return slots;
+  }
+  for (let r = 1; r < down; r++) {
+    for (let c = 0; c < across; c++) {
+      if (internal(r, c, -1, 0)) continue;
+      slots.push(sashingStrip(`a:r${r - 1}:c${c}`, 'across', { left: blockLeft(c), top: gapTop(r), w: cellW, h: width }));
     }
   }
   for (let r = 1; r < down; r++) {
-    if (!cornerstones) acrossStrips.push(sashingStrip(`a:r${r - 1}`, 'across', { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
-    else for (let c = 0; c < across; c++) {
-      if (grid.span && inSpan(grid, r - 1, c) && inSpan(grid, r, c)) continue;
-      acrossStrips.push(sashingStrip(`a:r${r - 1}:c${c}`, 'across', { left: blockLeft(c), top: gapTop(r), w: cellW, h: width }));
+    for (let c = 1; c < across; c++) {
+      if (internal(r, c, -1, -1)) continue;
+      slots.push(cornerstone(`k:r${r - 1}:c${c - 1}`, { left: gapLeft(c), top: gapTop(r), w: width, h: width }));
     }
   }
-  if (cornerstones) {
-    for (let r = 1; r < down; r++) {
-      for (let c = 1; c < across; c++) {
-        if (grid.span && inSpan(grid, r - 1, c - 1) && inSpan(grid, r, c)) continue;
-        corners.push(cornerstone(`k:r${r - 1}:c${c - 1}`, { left: gapLeft(c), top: gapTop(r), w: width, h: width }));
-      }
-    }
-  }
-  return [...upright, ...acrossStrips, ...corners];
+  return slots;
 }
 
 // Keep the shape-and-pose contract used by editing and file repair.

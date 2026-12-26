@@ -219,36 +219,39 @@ function placedBlocks(state) {
   return found;
 }
 
+// A detached design can carry part links without a layout. Infer each
+// placement once from its first known part, keeping the original order.
+function turnsFromLinks(state) {
+  const turns = new Map(), definitions = definitionsOf(state);
+  if (!definitions.length || !Array.isArray(state.pieces)) return turns;
+  const byDef = new Map(definitions.map((d) => [d.id, { definition: d, parts: partsById(d) }]));
+  for (const p of state.pieces) {
+    const link = p.block;
+    if (!link) continue;
+    const entry = byDef.get(link.id), part = entry?.parts.get(link.part);
+    if (!part) continue;
+    const key = groupKey(link);
+    if (!turns.has(key)) turns.set(key, placementOf(entry.definition, part, p).rotation);
+  }
+  return turns;
+}
+
 function blockTurnOf(state) {
-  const rawGrids = state && state.layout && state.layout.centre && state.layout.centre.grids;
+  const rawGrids = state?.layout?.centre?.grids;
   if (Array.isArray(rawGrids)) {
-    let grids = null;
+    let grids;
     return (piece) => {
-      const origin = piece && piece.origin;
-      if (!origin || origin.kind !== PART_KIND) return 0;
-      if (!grids) grids = new Map(rawGrids.map((grid) => [grid.id, grid]));
-      const grid = grids.get(origin.node), cell = grid && grid.cells[origin.cell];
-      return cell && cell.copy ? cell.copy.rotation : 0;
+      const origin = piece?.origin;
+      if (origin?.kind !== PART_KIND) return 0;
+      grids ??= new Map(rawGrids.map((grid) => [grid.id, grid]));
+      const copy = grids.get(origin.node)?.cells[origin.cell]?.copy;
+      return copy ? copy.rotation : 0;
     };
   }
-  let turns = null;
+  let turns;
   return (piece) => {
-    if (!piece || !piece.block) return 0;
-    if (!turns) {
-      turns = new Map();
-      const definitions = definitionsOf(state);
-      if (definitions.length && Array.isArray(state.pieces)) {
-        const byDef = new Map(definitions.map((d) => [d.id, { definition: d, parts: partsById(d) }]));
-        for (const p of state.pieces) {
-          const link = p.block;
-          const entry = link && byDef.get(link.id);
-          const part = entry && entry.parts.get(link.part);
-          if (!part) continue;
-          const key = groupKey(link);
-          if (!turns.has(key)) turns.set(key, placementOf(entry.definition, part, p).rotation);
-        }
-      }
-    }
+    if (!piece?.block) return 0;
+    turns ??= turnsFromLinks(state);
     return turns.get(groupKey(piece.block)) || 0;
   };
 }

@@ -230,6 +230,53 @@
     assert.deepEqual(db().transactions.slice(before), [['kv', 'fabrics']], 'the save rewrote the fabric library');
   });
 
+  // An origin clear may also interrupt the first open after the close event.
+  // No transaction has started yet. A second tab can still win the revision.
+  function interruptedOpen(name, next) {
+    let attempts = 0;
+    return {
+      get attempts() { return attempts; },
+      open(...args) {
+        if (++attempts > 1 && next) return next.open(...args);
+        const req = {};
+        queueMicrotask(() => {
+          req.error = new DOMException('The connection was closed.', name);
+          req.onerror();
+        });
+        return req;
+      },
+    };
+  }
+
+  storeTest('store: concurrent saves share one retry after a forced close interrupts reopening', async () => {
+    await fresh();
+    browserCloses(db().connections[0]);
+    const empty = memoryIndexedDB(), interrupted = interruptedOpen('AbortError', empty);
+    await withIndexedDB(interrupted, async () => {
+      S().name = 'First save';
+      const first = store().saveNow();
+      S().name = 'Latest save';
+      const last = store().saveNow();
+      assert.ok((await first).ok && (await last).ok);
+      assert.equal(interrupted.attempts, 2);
+      const { project, fabrics } = await stored(empty);
+      assert.equal(project.name, 'Latest save');
+      assert.deepEqual(fabrics, S().fabrics);
+    });
+  });
+
+  storeTest('store: a repeated disconnect stops after one retry and a refused open never retries', async () => {
+    for (const [name, attempts] of [['UnknownError', 2], ['SecurityError', 1], ['VersionError', 1]]) {
+      await fresh();
+      browserCloses(db().connections[0]);
+      const interrupted = interruptedOpen(name);
+      await withIndexedDB(interrupted, async () => {
+        assert.equal((await store().saveNow()).reason, 'unavailable');
+        assert.equal(interrupted.attempts, attempts, name);
+      });
+    }
+  });
+
   storeTest('store: a version change closes the connection', async () => {
     await fresh();
     const [first] = db().connections;
@@ -275,6 +322,23 @@
       frame.remove();
     }
   }
+
+  storeTest('store: reconnecting after a failed open still honours the other tab’s revision', async () => {
+    await fresh();
+    browserCloses(db().connections[0]);
+    await withOtherTab(async (other) => {
+      other.state.name = 'Newer quilt';
+      assert.ok((await other.saveNow()).ok);
+    });
+    const saved = await stored();
+    assert.equal(saved.project.name, 'Newer quilt');
+    const interrupted = interruptedOpen('AbortError', db());
+    await withIndexedDB(interrupted, async () => {
+      assert.equal((await store().saveNow()).reason, 'conflict');
+      assert.equal(interrupted.attempts, 2);
+      assert.deepEqual(await stored(), saved);
+    });
+  });
 
   storeTest('store: a stale project-only save cannot pair the old quilt with a new palette', async () => {
     await fresh();

@@ -46,7 +46,6 @@ const {
   onWheel,
   setValueView,
   valueView,
-  render,
   renderKeepingDrag,
   drawPieces,
   selectedPieces,
@@ -163,7 +162,7 @@ function init(stageEl) {
       e.preventDefault();
       const hit = document.elementFromPoint(e.clientX, e.clientY);
       const g = hit && hit.closest('.piece');
-      if (!g) return ui && ui.toast('Drop the fabric onto a piece');
+      if (!g) return ui.toast('Drop the fabric onto a piece');
       const id = g.dataset.id;
       applyFabric(fabricId, editor.selection.has(id) ? [...editor.selection] : [id]);
     }
@@ -399,6 +398,10 @@ function boxedSelection(base, box, outlines) {
 const dragThreshold = (isTouch) => (isTouch ? 6 : 3);
 
 // ---------------------------------------------------------------- pointer interaction
+function panFrom(sx, sy) {
+  return { mode: 'pan', sx, sy, vx: editor.view.x, vy: editor.view.y };
+}
+
 function onPointerDown(e) {
   clearMoveQueue();
   invalidateStageRect();
@@ -415,71 +418,76 @@ function onPointerDown(e) {
     }
     if (touches.size > 2) return;
   }
-  const world = clientToWorld(e);
-  const target = e.target;
-
   if (e.button === 1 || (e.button === 0 && spaceDown) || e.button === 2) {
-    drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y };
+    drag = panFrom(e.clientX, e.clientY);
     stage.classList.add('panning');
-  } else if (e.button !== 0) {
-    return;
-  } else if (target.closest('.rot-handle')) {
-    const sel = selectedPieces();
-    const b = selectionBounds(sel);
-    const c = [b.minX + b.w / 2, b.minY + b.h / 2];
-    drag = {
-      mode: 'rotate',
-      center: c,
-      startAngle: Math.atan2(world[1] - c[1], world[0] - c[0]),
-      ids: sel.map((p) => p.id),
-      pieces: sel,
-      preview: null,
-      deg: 0,
-    };
-  } else if (target.closest('.piece')) {
-    const id = target.closest('.piece').dataset.id;
-    const isAdding = e.shiftKey || e.ctrlKey || e.metaKey || editor.multiSelect;
-    if (isAdding) toggleOnPress(id);
-    const single = isAdding ? null : selectOnPress(id);
-    const sel = selectedPieces();
-    // Either drag keeps `single` until the pointer passes the drag threshold, so a second click on a placed block
-    // selects one piece while the layout is locked too, for a fabric to follow that part.
-    const refusal = S().locked ? null : quiltEdits.moveRefusal(S(), sel.map((p) => p.id));
-    if (S().locked) {
-      drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y, touch: isTouch, single };
-    } else if (refusal) {
-      // Nothing selected can move (laid strips, whole blocks of a larger grid): the press pans as it does while the
-      // layout is locked, and the refusal shows once, as the pointer passes the drag threshold (design §9.1).
-      drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y, touch: isTouch, single, refusal };
-    } else if (sel.some(hasOutline)) {
-      // A piece with no outline (its shape is missing) is not drawn, so a drag of only those has nothing to follow
-      // and nothing to measure for a snap.
-      drag = {
-        mode: 'move',
-        touch: isTouch,
-        origin: world,
-        ids: sel.map((p) => p.id),
-        pieces: sel,
-        offset: null,
-        single,
-      };
-    }
-  } else if (isTouch) {
-    // One finger on empty space pans; a tap without moving clears the selection.
-    drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: editor.view.x, vy: editor.view.y, tap: true };
+  } else if (e.button === 0) {
+    startPrimaryDrag(e, isTouch);
   } else {
-    const keep = e.shiftKey || editor.multiSelect;
-    drag = {
-      mode: 'marquee',
-      origin: world,
-      base: keep ? new Set(editor.selection) : new Set(),
-      before: new Set(editor.selection),
-      outlines: null,
-      outlinesOf: null,
-    };
-    if (!keep) clearSelection();
+    return;
   }
   if (drag) svg.setPointerCapture(e.pointerId);
+}
+
+function startPrimaryDrag(e, touch) {
+  const hit = e.target.closest('.rot-handle, .piece');
+  if (hit?.classList.contains('rot-handle')) return startRotation(clientToWorld(e));
+  if (hit) return startPieceDrag(e, hit.dataset.id, touch);
+  if (touch) {
+    // One finger on empty space pans; a tap without moving clears the selection.
+    drag = { ...panFrom(e.clientX, e.clientY), tap: true };
+    return;
+  }
+  const keep = e.shiftKey || editor.multiSelect;
+  const before = new Set(editor.selection);
+  drag = {
+    mode: 'marquee',
+    origin: clientToWorld(e),
+    base: keep ? before : new Set(),
+    before,
+    outlines: null,
+    outlinesOf: null,
+  };
+  if (!keep) clearSelection();
+}
+
+function startRotation(world) {
+  const pieces = selectedPieces();
+  const b = selectionBounds(pieces);
+  const center = [b.minX + b.w / 2, b.minY + b.h / 2];
+  drag = {
+    mode: 'rotate',
+    center,
+    startAngle: Math.atan2(world[1] - center[1], world[0] - center[0]),
+    ids: pieces.map((p) => p.id),
+    pieces,
+    preview: null,
+    deg: 0,
+  };
+}
+
+function startPieceDrag(e, id, touch) {
+  const origin = clientToWorld(e);
+  let single = null;
+  if (e.shiftKey || e.ctrlKey || e.metaKey || editor.multiSelect) toggleOnPress(id);
+  else single = selectOnPress(id);
+
+  // A second click on a placed block selects one piece even while locked. Both pan and move keep `single`
+  // until the drag threshold, when a refusal to move a laid strip or block also shows once (design §9.1).
+  const state = S();
+  if (state.locked) {
+    drag = { ...panFrom(e.clientX, e.clientY), touch, single };
+    return;
+  }
+  const pieces = selectedPieces();
+  const ids = pieces.map((p) => p.id);
+  const refusal = quiltEdits.moveRefusal(state, ids);
+  if (refusal) {
+    drag = { ...panFrom(e.clientX, e.clientY), touch, single, refusal };
+  } else if (pieces.some(hasOutline)) {
+    // A selection with no outline has nothing to follow or measure for a snap.
+    drag = { mode: 'move', touch, origin, ids, pieces, offset: null, single };
+  }
 }
 
 // Ends whatever gesture is in progress without applying it (a second finger, Escape, pointercancel, a lost button or
@@ -511,7 +519,7 @@ function isDragOutdated(held) {
 }
 
 function pinchState() {
-  const [a, b] = [...touches.values()];
+  const [a, b] = touches.values();
   return { mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dist: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])) };
 }
 
@@ -570,68 +578,83 @@ function onPointerMove(e) {
 
 function applyPointerMove(e) {
   if (!drag) return;
-  const world = clientToWorld(e);
-  if (drag.mode === 'pinch') {
-    if (touches.size < 2) return;
-    const p = pinchState();
-    const r = getStageRect();
-    const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (drag.scale * p.dist) / drag.dist));
-    editor.view = { scale, x: drag.anchor[0] - (p.mid[0] - r.left) / scale, y: drag.anchor[1] - (p.mid[1] - r.top) / scale };
-    updateViewBox();
-  } else if (drag.mode === 'pan') {
-    const moved = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
-    if (drag.tap && moved > 6) drag.tap = false;
-    if (drag.single && moved >= dragThreshold(drag.touch)) drag.single = null;
-    if (drag.refusal && moved >= dragThreshold(drag.touch)) {
-      if (ui) ui.toast(drag.refusal);
-      drag.refusal = null;
-    }
-    editor.view.x = drag.vx - (e.clientX - drag.sx) / editor.view.scale;
-    editor.view.y = drag.vy - (e.clientY - drag.sy) / editor.view.scale;
-    updateViewBox();
-  } else if (drag.mode === 'move') {
-    let dx = world[0] - drag.origin[0];
-    let dy = world[1] - drag.origin[1];
-    if (!drag.movingPts) {
-      if (Math.hypot(dx, dy) * editor.view.scale < dragThreshold(drag.touch)) return;
-      drag.single = null;
-      prepareMove(drag);
-    }
-    const snapped = e.altKey ? { dx, dy } : snapDelta(dx, dy, drag);
-    const outlined = drag.offset !== null;
-    drag.offset = [snapped.dx, snapped.dy];
-    noteDrawnAway(drag);
-    updatePieceTransforms(drag.pieces, drag.offset);
-    if (outlined) shiftMoveOverlay(drag, snapped.snapPoint);
-    else renderOverlay(snapped);
-  } else if (drag.mode === 'rotate') {
-    const c = drag.center;
-    const a = Math.atan2(world[1] - c[1], world[0] - c[0]);
-    let deg = ((a - drag.startAngle) * 180) / Math.PI;
-    deg = e.shiftKey ? Math.round(deg) : Math.round(deg / 15) * 15;
-    if (drag.drawnDeg === deg) return;
-    // Turned back to 0° the drag shows, and on release applies, nothing.
-    drag.deg = deg;
-    drag.drawnDeg = deg;
-    drag.preview = deg !== 0 ? quiltEdits.rotatePieces(drag.pieces, c, deg) : null;
-    const shown = drag.preview || drag.pieces;
-    noteDrawnAway(drag);
-    updatePieceTransforms(shown);
-    renderOverlay({ angle: shown.length === 1 ? geo.normAngle(shown[0].rotation || 0) : deg });
-  } else if (drag.mode === 'marquee') {
-    const [ox, oy] = drag.origin;
-    const r = { x: Math.min(ox, world[0]), y: Math.min(oy, world[1]), width: Math.abs(world[0] - ox), height: Math.abs(world[1] - oy) };
-    // Worked out on the first move, and again when the quilt's piece list is replaced (an undo mid-drag).
-    if (drag.outlinesOf !== S().pieces) {
-      drag.outlines = pieceOutlines(S().pieces);
-      drag.outlinesOf = S().pieces;
-    }
-    const box = { minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height };
-    const next = boxedSelection(drag.base, box, drag.outlines);
-    const unchanged = sameSet(next, editor.selection);
-    editor.selection = next;
-    if (!unchanged || !shiftMarqueeOverlay(r)) renderOverlay({ marquee: r });
+  switch (drag.mode) {
+    case 'pinch': return updatePinch(drag);
+    case 'pan': return updatePan(drag, e);
+    case 'move': return previewMove(drag, clientToWorld(e), e.altKey);
+    case 'rotate': return previewRotation(drag, clientToWorld(e), e.shiftKey);
+    case 'marquee': return updateMarquee(drag, clientToWorld(e));
   }
+}
+
+function updatePinch(d) {
+  if (touches.size < 2) return;
+  const p = pinchState();
+  const r = getStageRect();
+  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (d.scale * p.dist) / d.dist));
+  editor.view = { scale, x: d.anchor[0] - (p.mid[0] - r.left) / scale, y: d.anchor[1] - (p.mid[1] - r.top) / scale };
+  updateViewBox();
+}
+
+function updatePan(d, e) {
+  const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+  if (d.tap && Math.hypot(dx, dy) > 6) d.tap = false;
+  if ((d.single || d.refusal) && Math.hypot(dx, dy) >= dragThreshold(d.touch)) {
+    d.single = null;
+    if (d.refusal) ui.toast(d.refusal);
+    d.refusal = null;
+  }
+  editor.view.x = d.vx - dx / editor.view.scale;
+  editor.view.y = d.vy - dy / editor.view.scale;
+  updateViewBox();
+}
+
+function previewMove(d, world, altKey) {
+  const dx = world[0] - d.origin[0], dy = world[1] - d.origin[1];
+  const first = d.offset === null;
+  if (first) {
+    if (Math.hypot(dx, dy) * editor.view.scale < dragThreshold(d.touch)) return;
+    d.single = null;
+    prepareMove(d);
+  }
+  const snapped = altKey ? { dx, dy } : snapDelta(dx, dy, d);
+  d.offset = [snapped.dx, snapped.dy];
+  noteDrawnAway(d);
+  updatePieceTransforms(d.pieces, d.offset);
+  if (first) renderOverlay(snapped);
+  else shiftMoveOverlay(d, snapped.snapPoint);
+}
+
+function previewRotation(d, world, shiftKey) {
+  const c = d.center;
+  const a = Math.atan2(world[1] - c[1], world[0] - c[0]);
+  const degrees = ((a - d.startAngle) * 180) / Math.PI;
+  const deg = shiftKey ? Math.round(degrees) : Math.round(degrees / 15) * 15;
+  if (d.drawnDeg === deg) return;
+  // Turned back to 0° the drag shows, and on release applies, nothing.
+  d.deg = deg;
+  d.drawnDeg = deg;
+  d.preview = deg !== 0 ? quiltEdits.rotatePieces(d.pieces, c, deg) : null;
+  const shown = d.preview || d.pieces;
+  noteDrawnAway(d);
+  updatePieceTransforms(shown);
+  renderOverlay({ angle: shown.length === 1 ? geo.normAngle(shown[0].rotation || 0) : deg });
+}
+
+function updateMarquee(d, [x, y]) {
+  const [ox, oy] = d.origin;
+  const r = { x: Math.min(ox, x), y: Math.min(oy, y), width: Math.abs(x - ox), height: Math.abs(y - oy) };
+  // Worked out on the first move, and again when the quilt's piece list is replaced (an undo mid-drag).
+  const pieces = S().pieces;
+  if (d.outlinesOf !== pieces) {
+    d.outlines = pieceOutlines(pieces);
+    d.outlinesOf = pieces;
+  }
+  const box = { minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height };
+  const next = boxedSelection(d.base, box, d.outlines);
+  const unchanged = sameSet(next, editor.selection);
+  editor.selection = next;
+  if (!unchanged || !shiftMarqueeOverlay(r)) renderOverlay({ marquee: r });
 }
 
 function onPointerUp(e) {
@@ -641,8 +664,8 @@ function onPointerUp(e) {
   const d = drag;
   if (d.mode === 'pinch') {
     // Lifting one finger of a pinch: carry on panning with the other.
-    const rest = [...touches.values()][0];
-    drag = rest ? { mode: 'pan', sx: rest[0], sy: rest[1], vx: editor.view.x, vy: editor.view.y } : null;
+    const [rest] = touches.values();
+    drag = rest ? panFrom(...rest) : null;
     return;
   }
   // Cleared before the release applies, so the redraw on the change's own notice shows the quilt, not the preview.
@@ -658,11 +681,11 @@ function onPointerUp(e) {
     updatePieceTransforms(d.pieces);
   } else if (d.single) {
     // A click on a piece of the placed block that was the whole selection.
-    setSelection([d.single]);
+    return setSelection([d.single]);
   } else if (d.mode === 'marquee') {
-    setSelection(editor.selection);
+    return setSelection(editor.selection);
   } else if (d.mode === 'pan' && d.tap && !editor.multiSelect) {
-    clearSelection();
+    return clearSelection();
   }
   renderOverlay();
 }
@@ -698,7 +721,7 @@ const placement = (at) => ({ at, afterIds: [...editor.selection], centre: viewCe
 // While the layout is locked nothing may move, appear or disappear; fabrics can still change.
 function layoutLocked() {
   if (!S().locked) return false;
-  if (ui) ui.toast('The layout is locked — use the lock button to unlock it');
+  ui.toast('The layout is locked — use the lock button to unlock it');
   return true;
 }
 
@@ -707,7 +730,7 @@ function layoutLocked() {
 function applyEdit(change) {
   const result = quiltEdits.applyChange(change);
   if (result.reason === 'locked') layoutLocked();
-  if (result.reason === 'refused' && result.message && ui) ui.toast(result.message);
+  if (result.reason === 'refused' && result.message) ui.toast(result.message);
   return result.applied;
 }
 
@@ -715,7 +738,7 @@ function applyEdit(change) {
 // of what it added (whole blocks left unlinked past the most grids a quilt holds) shows as a notice until the next edit.
 function applyAddition(change) {
   if (!applyEdit(change)) return false;
-  if (change.notice && ui) ui.notice(change.notice, [], { untilEdit: true });
+  if (change.notice) ui.notice(change.notice, [], { untilEdit: true });
   if (change.added.length) setSelection(change.added);
   return true;
 }

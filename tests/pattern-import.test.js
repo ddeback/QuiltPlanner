@@ -112,6 +112,47 @@
     assert.equal(colourName([170, 200, 240]), 'Light blue');
   });
 
+  // Sample actual pixels, including a contrasting seam between colours.
+  function analyseCells(cols, colourAt, colours = 0) {
+    const canvas = document.createElement('canvas');
+    canvas.width = cols * 16;
+    canvas.height = 16;
+    const ctx = canvas.getContext('2d');
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        ctx.fillStyle = colourAt(Math.floor(x / 16), x % 16, y);
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    return Q.patternImport.analyse(canvas, {
+      crop: { x: 0, y: 0, w: canvas.width, h: canvas.height },
+      cols, rows: 1, detail: 50, colours, triangles: true, splits: true,
+    });
+  }
+
+  test('pattern import: adjacent triangle squares and an hourglass keep their orientation and ignore seam lines', () => {
+    const result = analyseCells(3, (cell, x, y) => {
+      if (x === y || x + y === 15) return 'red';
+      const dark = [x + y < 16, x > y, Math.abs(x - 7.5) < Math.abs(y - 7.5)];
+      return dark[cell] ? 'black' : 'white';
+    });
+    const dark = result.pieces.filter((p) => result.allPalette[p.colour].hex === '#000000');
+    assert.equal(result.palette.length, 2);
+    assert.equal(result.pieces.length, 8);
+    assert.deepEqual(dark.map(({ kind, cx, cy, rotation }) => [kind, cx, cy, rotation]), [
+      ['hst', 0.5, 0.5, 0], ['hst', 1.5, 0.5, 90],
+      ['qst', 2.5, 0.25, 0], ['qst', 2.5, 0.75, 180],
+    ]);
+  });
+
+  test('pattern import: automatic merging combines close shades, an explicit palette keeps them separate', () => {
+    const shades = (cell) => ['#111111', '#171717', '#eeeeee'][cell];
+    const auto = analyseCells(3, shades), manual = analyseCells(3, shades, 3);
+    assert.deepEqual(auto.palette.map((g) => g.hex), ['#141414', '#eeeeee']);
+    assert.deepEqual(auto.pieces.map((p) => p.colour), [0, 0, 1]);
+    assert.deepEqual(manual.pieces.map((p) => manual.allPalette[p.colour].hex), [0, 1, 2].map(shades));
+  });
+
   // ---------------------------------------------------------------- importChange
   // Results in the shape analyse gives them: palette colours { index, lab, rgb, hex }, and pieces
   // { kind, cx, cy, rotation, colour } in grid units. White is Lab (100, 0, 0) and black (0, 0, 0).

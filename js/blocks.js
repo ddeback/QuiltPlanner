@@ -287,11 +287,6 @@ function settingTriangles(state, counts, fabricId, newId, added) {
   return { fabric: editCore.knownFabric(state, fabricId), own };
 }
 
-// A piece's own fields but its link.
-const unlinked = ({ block, ...plain }) => plain;
-// The piece linked as the same part of placed block `placed`, or with no link when placed is null.
-const relinked = (piece, placed) => (placed === null ? unlinked(piece) : { ...piece, block: { ...piece.block, placed } });
-
 // A laid piece as a piece the tree stores, measured from (left, top): no origin or link, and a print placement.
 function storedFrom({ origin, block, ...piece }, left, top) {
   return { ...piece, x: geo.round(piece.x - left), y: geo.round(piece.y - top), fill: piece.fill || {} };

@@ -159,6 +159,51 @@ function recoveredMembers(grids) {
   return members;
 }
 
+// A saved hint may only point to a separate one-cell grid exactly at
+// this empty position. Never consume a member twice, even across parents.
+function memberAt(parent, key, child, place, claimed, taken) {
+  if (!place || String(place.index) !== key || Object.keys(parent.cells[key]).length) return false;
+  if (!child || child === parent || claimed.has(child.id) || taken.has(child.id)) return false;
+  if (child.id !== memberId(parent.id, key) && !serialMember.test(child.id)) return false;
+  return child.arrangement === 'straight' && !child.sashing && child.cells.length === 1 &&
+    child.cells[0].copy && place.left === child.left && place.top === child.top;
+}
+
+// Only restore a feature after its neighbours have claimed their cells.
+// A rejected span leaves its child as an independent grid.
+function restoreFeature(grid, span, child, blocks) {
+  const { index } = span;
+  grid.cells[index] = { ...child.cells[0], block: child.block };
+  if (!validSpan({ ...grid, span }, blocks)) {
+    grid.cells[index] = {};
+    return false;
+  }
+  grid.span = span;
+  return true;
+}
+
+function restoreMembers(grid, size, members, span, context) {
+  const { nodes, byId, claimed, blocks } = context;
+  const places = layoutApi.placesOf(grid, size), cells = grid.cells.slice(), taken = new Set();
+  let feature;
+  for (const [key, id] of Object.entries(members)) {
+    if (!Object.hasOwn(places, key)) continue;
+    const child = nodes.get(id);
+    if (!memberAt(grid, key, child, places[key], claimed, taken)) continue;
+    if (!sameSize(size, byId.get(child.block))) {
+      if (span?.index === places[key].index) feature = child;
+      continue;
+    }
+    cells[key] = child.block === grid.block ? child.cells[0] : { ...child.cells[0], block: child.block };
+    taken.add(id);
+  }
+  const restored = { ...grid, cells };
+  if (feature && restoreFeature(restored, span, feature, blocks)) taken.add(feature.id);
+  if (!taken.size) return;
+  for (const id of taken) claimed.set(id, null);
+  claimed.set(grid.id, restored);
+}
+
 // Only use the hints after the normal reader has validated the component
 // grids. If a member was moved, edited into another layout or removed, keep
 // the independent grids. A stale hint can never take away a patch.
@@ -168,47 +213,20 @@ function restore(tree) {
   const recovered = explicit ? new Map() : recoveredMembers(originals);
   if (!explicit && !recovered.size && !originals.some((g) => g.span)) return tree;
   const grids = originals.map(({ members, span, ...grid }) => grid);
-  const seen = new Set(), combined = new Map();
   const nodes = new Map(grids.map((g) => [g.id, g]));
   const byId = new Map(tree.blocks.map((d) => [d.id, d]));
+  // A claimed parent becomes its combined grid. Its children disappear
+  // from the top level only after the parent has accepted them.
+  const claimed = new Map();
+  const context = { nodes, byId, claimed, blocks: tree.blocks };
   for (const original of originals) {
     const members = explicit ? original.members : recovered.get(original.id);
-    if (!geo.isPlainObject(members)) continue;
-    const g = nodes.get(original.id), size = byId.get(g?.block);
-    if (!size || g.arrangement === 'onPoint' || g.triangles || seen.has(g.id) || combined.has(g.id)) continue;
-    const places = layoutApi.placesOf(g, size), cells = g.cells.slice(), taken = new Set();
-    let feature;
-    for (const [key, id] of Object.entries(members)) {
-      const child = nodes.get(id), p = places[key];
-      if (!Object.hasOwn(places, key) || !p || String(p.index) !== key || Object.keys(cells[key]).length || !child || child === g ||
-        (id !== memberId(g.id, key) && !serialMember.test(id)) ||
-        seen.has(id) || taken.has(id) || combined.has(id) || child.arrangement !== 'straight' ||
-        child.sashing || child.cells.length !== 1 || !child.cells[0].copy ||
-        p.left !== child.left || p.top !== child.top) continue;
-      if (!sameSize(size, byId.get(child.block))) {
-        if (explicit && original.span?.index === p.index) feature = child;
-        continue;
-      }
-      cells[key] = child.block === g.block ? child.cells[0] : { ...child.cells[0], block: child.block };
-      taken.add(id);
-    }
-    // Validate the feature last, after other members have claimed their
-    // cells. An occupied covered cell invalidates the span, never the copy.
-    const restored = { ...g, cells };
-    if (feature) {
-      const { index } = original.span;
-      cells[index] = { ...feature.cells[0], block: feature.block };
-      if (validSpan({ ...restored, span: original.span }, tree.blocks)) {
-        restored.span = original.span;
-        taken.add(feature.id);
-      } else cells[index] = {};
-    }
-    if (taken.size) {
-      for (const id of taken) seen.add(id);
-      combined.set(g.id, restored);
-    }
+    if (!geo.isPlainObject(members) || claimed.has(original.id)) continue;
+    const grid = nodes.get(original.id), size = byId.get(grid.block);
+    if (!size || grid.arrangement === 'onPoint' || grid.triangles) continue;
+    restoreMembers(grid, size, members, explicit ? original.span : undefined, context);
   }
-  const restored = grids.filter((g) => !seen.has(g.id)).map((g) => combined.get(g.id) || g);
+  const restored = grids.map((g) => claimed.has(g.id) ? claimed.get(g.id) : g).filter(Boolean);
   return { ...tree, layout: withGrids(tree.layout, restored) };
 }
 

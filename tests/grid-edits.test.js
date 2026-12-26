@@ -96,6 +96,20 @@
     checkFile(next);
   });
 
+  test('grid edits: a checkerboard counts a reordered copy and a replacement, leaving the third copy intact', () => {
+    const entry = layeredBlock(), row = repeat(entry, 3, 1), { id } = grid(row);
+    const [a, b] = ids(row, 0), [c, d] = ids(row, 1), [e, f] = ids(row, 2);
+    const start = reopen({ ...row, order: [b, c, e, d, a, f] });
+    const saved = { ...entry, copy: turn }, other = solid('Green');
+    const edit = checkerboard(start, id, saved, other, uid);
+    assert.deepEqual([edit.count, edit.added.length], [2, 1]);
+    const next = apply(start, edit);
+    assert.deepEqual(next.order, [a, e, b, f, ...edit.added]);
+    for (const i of [0, 2]) assert.deepEqual(grid(next).cells[i], grid(start).cells[i]);
+    assert.ok(checkerboard(next, id, saved, other, uid).unchanged);
+    checkFile(next);
+  });
+
   test('grid edits: moving into a hole carries ids, print, turn and mirror without disturbing the other copies', () => {
     const entry = solid('Blue');
     entry.copy = turn;

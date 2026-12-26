@@ -63,10 +63,26 @@ function drawCanvas(st, images, { dpi = 100, seams = true, transparent = false }
   const shapesById = new Map(st.shapes.map((s) => [s.id, s]));
   const fabricsById = new Map(st.fabrics.map((f) => [f.id, f]));
   const patterns = new Map();
-  const patternFor = (fabric, img) => {
+  function fillFor(p, shape) {
+    const fabric = p.fabricId && fabricsById.get(p.fabricId);
+    if (fabric?.kind === 'color') return fabric.color;
+    if (fabric?.kind !== 'image') return '#e4ded3';
+    const img = images.get(fabric.id);
     if (!patterns.has(fabric.id)) patterns.set(fabric.id, ctx.createPattern(img, 'repeat'));
-    return patterns.get(fabric.id);
-  };
+    const pattern = patterns.get(fabric.id);
+    if (!pattern) throw missingPrint(fabric);
+    const { w, h } = geo.fabricTile(p, fabric);
+    const pm = M.multiply(geo.fabricMatrix(p, shape), M.scale(w / img.naturalWidth, h / img.naturalHeight));
+    pattern.setTransform(new DOMMatrix(pm));
+    return pattern;
+  }
+
+  // All outlines use quilt coordinates, including the hairline strokes
+  // that cover antialiasing gaps when the visible seam option is off.
+  function traceOutline(p, shape, wire) {
+    if (wire) geo.traceBulgeWire(ctx, geo.transformBulgeWire(wire, geo.pieceMatrix(p, shape)));
+    else trace(geo.pieceWorldPoints(p, shape));
+  }
 
   for (const p of st.pieces) {
     const shape = shapesById.get(p.shapeId);
@@ -76,26 +92,12 @@ function drawCanvas(st, images, { dpi = 100, seams = true, transparent = false }
     ctx.setTransform(...m);
     if (wire) geo.traceBulgeWire(ctx, wire);
     else trace(shape.points);
-    const fabric = p.fabricId && fabricsById.get(p.fabricId);
-    if (fabric?.kind === 'image') {
-      const img = images.get(fabric.id);
-      const pattern = patternFor(fabric, img);
-      if (!pattern) throw missingPrint(fabric);
-      const { w, h } = geo.fabricTile(p, fabric);
-      const pm = M.multiply(geo.fabricMatrix(p, shape), M.scale(w / img.naturalWidth, h / img.naturalHeight));
-      pattern.setTransform(new DOMMatrix(pm));
-      ctx.fillStyle = pattern;
-    } else if (fabric && fabric.kind === 'color') {
-      ctx.fillStyle = fabric.color;
-    } else {
-      ctx.fillStyle = '#e4ded3';
-    }
+    ctx.fillStyle = fillFor(p, shape);
     ctx.fill();
     // Hairline anti-aliasing gaps between neighbouring pieces: a matching stroke closes them.
     if (!seams) {
       ctx.setTransform(...base);
-      if (wire) geo.traceBulgeWire(ctx, geo.transformBulgeWire(wire, geo.pieceMatrix(p, shape)));
-      else trace(geo.pieceWorldPoints(p, shape));
+      traceOutline(p, shape, wire);
       ctx.lineWidth = 0.6 / dpi;
       ctx.strokeStyle = ctx.fillStyle;
       ctx.stroke();
@@ -111,8 +113,7 @@ function drawCanvas(st, images, { dpi = 100, seams = true, transparent = false }
       const shape = shapesById.get(p.shapeId);
       if (!shape) continue;
       const wire = geo.shapeBulgeWire(shape);
-      if (wire) geo.traceBulgeWire(ctx, geo.transformBulgeWire(wire, geo.pieceMatrix(p, shape)));
-      else trace(geo.pieceWorldPoints(p, shape));
+      traceOutline(p, shape, wire);
       ctx.stroke();
     }
   }

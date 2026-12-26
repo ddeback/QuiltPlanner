@@ -102,6 +102,6 @@ def run(run):
     run.check("mixed_grid: one undo restores the cornerstones and all four border strips", run.js(DRAWING) == samples[48])
     run.js("() => Q.store.saveNow()")
     page.reload()
-    run.wait_until(BOOTED)
+    page.wait_for_function(BOOTED)
     run.check("mixed_grid: the complete 48-inch sampler reloads as one editable grid with all nine blocks intact",
               run.js(GRIDS) == 1 and run.js(LAYOUT) == [179, 7, 9, True] and run.js(DRAWING) == samples[48])

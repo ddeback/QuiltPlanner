@@ -825,13 +825,28 @@ OPEN_VERSION_4 = """() => new Promise((done) => {
 })"""
 
 
+# Observe the same native connection the app uses. Clearing storage can
+# finish in the browser before the tab receives its connection-close event.
+OBSERVE_CLOSE = """{
+  window.QUILT_STORE_OPTIONS = { indexedDB: { open(...args) {
+    const request = indexedDB.open(...args);
+    request.addEventListener('success', () => {
+      request.result.addEventListener('close', () => { window.databaseClosed = true; });
+    });
+    return request;
+  } } };
+}"""
+
+
 def cleared_site_data(run):
+    with run.page.add_init_script(OBSERVE_CLOSE):
+        run.page.reload()
+        run.page.wait_for_function(BOOTED)
     before = run.js(RENAME_AND_SAVE, "Before clearing")
     fabrics = run.js(QUILT)["fabrics"]
     cdp = run.context.new_cdp_session(run.page)
     cdp.send("Storage.clearDataForOrigin", {"origin": run.js("() => location.origin"), "storageTypes": "indexeddb"})
-    # The connection's close event follows the clear; the page offers nothing to wait on, so give it the review's 300 ms.
-    run.page.wait_for_timeout(300)
+    run.page.wait_for_function("() => window.databaseClosed")
     after = run.js(RENAME_AND_SAVE, "After clearing")
     shown = run.js(QUILT)
     run.page.reload()

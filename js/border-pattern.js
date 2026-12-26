@@ -5,13 +5,55 @@
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 
+// Each pattern owns its pitch, patch count and one repeat in local
+// coordinates. The edge loop handles turning, placement and stable slot ids.
 const styles = {
-  sawtooth: { pitch: 1, parts: 2 },
-  geese: { pitch: 2, parts: 3 },
-  checkerboard: { pitch: 0.5, parts: 2 },
-  keys: { pitch: 0.5, parts: 1 },
-  diamond: { pitch: 1, parts: 5 },
+  sawtooth: {
+    pitch: 1, parts: 2,
+    lay(patch, unit, reverse) {
+      const half = unit / 2;
+      patch('primary', 'hst', { size: unit }, half, half, reverse ? 90 : 0);
+      patch('secondary', 'hst', { size: unit }, half, half, reverse ? 270 : 180);
+    },
+  },
+  geese: {
+    pitch: 2, parts: 3,
+    lay(patch, unit, reverse) {
+      const half = unit / 2;
+      patch('primary', 'qst', { size: 2 * unit }, unit, half, reverse ? 180 : 0);
+      patch('secondary', 'hst', { size: unit }, half, half, reverse ? 0 : 270);
+      patch('secondary', 'hst', { size: unit }, unit + half, half, reverse ? 90 : 180);
+    },
+  },
+  checkerboard: {
+    pitch: 0.5, parts: 2,
+    lay(patch, unit, reverse, index) {
+      const first = startsWithPrimary(index, reverse), half = unit / 2;
+      patch(first ? 'primary' : 'secondary', 'square', { size: half }, half / 2, half / 2);
+      patch(first ? 'secondary' : 'primary', 'square', { size: half }, half / 2, unit - half / 2);
+    },
+  },
+  keys: {
+    pitch: 0.5, parts: 1,
+    lay(patch, unit, reverse, index) {
+      const role = startsWithPrimary(index, reverse) ? 'primary' : 'secondary';
+      patch(role, 'rectangle', { w: unit, h: unit / 2 }, unit / 4, unit / 2, 90);
+    },
+  },
+  diamond: {
+    pitch: 1, parts: 5,
+    lay(patch, unit, reverse) {
+      // Keep the irrational side in the pose to avoid accumulating gaps.
+      const half = unit / 2, near = half / 2, far = unit - near;
+      patch('primary', 'square', { size: unit }, half, half, reverse ? -45 : 45, Math.SQRT1_2);
+      patch('secondary', 'hst', { size: half }, near, near, 0);
+      patch('secondary', 'hst', { size: half }, far, near, 90);
+      patch('secondary', 'hst', { size: half }, far, far, 180);
+      patch('secondary', 'hst', { size: half }, near, far, 270);
+    },
+  },
 };
+const startsWithPrimary = (index, reverse) => (index % 2 === 0) !== reverse;
 const directions = ['clockwise', 'counterclockwise'];
 const limit = 5000;
 const F = cutPlan.formatTarget;
@@ -45,7 +87,7 @@ function entries(width, height, unit, pattern) {
   if (!fit.ok) return [];
   const { across, down, pitch } = fit, reverse = pattern.direction === 'counterclockwise';
   const fullW = width + 2 * unit, fullH = height + 2 * unit, half = unit / 2;
-  const patches = [];
+  const patches = [], { lay } = styles[pattern.style];
   function add(key, role, type, params, x, y, rotation, scale = 1) {
     const shape = { type, params, word: 'Border' };
     const pose = { x: geo.round(x), y: geo.round(y), rotation: geo.normAngle(rotation), flipX: 1, flipY: 1, scale };
@@ -60,36 +102,7 @@ function entries(width, height, unit, pattern) {
         const [x, y] = position(unit + i * pitch + u, v);
         add(name + ':' + i + ':' + part++, role, type, params, x, y, turn + angle, scale);
       };
-      const alternate = (i % 2 === 0) !== reverse;
-      switch (pattern.style) {
-        case 'sawtooth':
-          patch('primary', 'hst', { size: unit }, half, half, reverse ? 90 : 0);
-          patch('secondary', 'hst', { size: unit }, half, half, reverse ? 270 : 180);
-          break;
-        case 'geese':
-          // One quarter-square triangle and two wings make a 2:1 goose.
-          patch('primary', 'qst', { size: 2 * unit }, unit, half, reverse ? 180 : 0);
-          patch('secondary', 'hst', { size: unit }, half, half, reverse ? 0 : 270);
-          patch('secondary', 'hst', { size: unit }, unit + half, half, reverse ? 90 : 180);
-          break;
-        case 'checkerboard':
-          patch(alternate ? 'primary' : 'secondary', 'square', { size: half }, half / 2, half / 2);
-          patch(alternate ? 'secondary' : 'primary', 'square', { size: half }, half / 2, unit - half / 2);
-          break;
-        case 'keys':
-          patch(alternate ? 'primary' : 'secondary', 'rectangle', { w: unit, h: half }, half / 2, half, 90);
-          break;
-        case 'diamond':
-          // Keep the irrational side in the pose. Rounding the outline of
-          // every diamond would accumulate gaps along a long border.
-          patch('primary', 'square', { size: unit }, half, half, reverse ? -45 : 45, Math.SQRT1_2);
-          for (const angle of [0, 90, 180, 270]) {
-            const u = angle === 0 || angle === 270 ? half / 2 : unit - half / 2;
-            const v = angle < 180 ? half / 2 : unit - half / 2;
-            patch('secondary', 'hst', { size: half }, u, v, angle);
-          }
-          break;
-      }
+      lay(patch, unit, reverse, i);
     }
   }
   edge('top', across, 0, (u, v) => [u, v]);

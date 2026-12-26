@@ -109,28 +109,21 @@ function isOneOf(ids) {
   return (piece) => wanted.has(piece.id);
 }
 
-// The pieces of `pieces` whose id is in `ids`, in `pieces`'s order. Matches pieces.filter(isOneOf(ids)) while
-// skipping Set allocation and hashing for one selected piece or every piece selected in drawing order (Ctrl+A).
-function selectPieces(pieces, ids) {
+// Both the general edit route and plain loose pieces keep drawing order.
+// A single id and Ctrl+A in drawing order need no lookup table.
+function selectionTest(pieces, ids) {
   if (Array.isArray(ids)) {
-    const n = ids.length;
-    if (n === 0) return [];
-    if (n === 1 && typeof ids[0] === 'string') {
-      const target = ids[0], out = [];
-      for (let i = 0; i < pieces.length; i++) if (pieces[i].id === target) out.push(pieces[i]);
-      return out;
-    }
-    if (n === pieces.length) {
-      let allMatch = true;
-      for (let i = 0; i < n; i++) {
-        if (pieces[i].id !== ids[i]) { allMatch = false; break; }
-      }
-      if (allMatch) return pieces.slice();
-    }
+    if (ids.length === 1) return (piece) => piece.id === ids[0];
+    if (ids.length === pieces.length && pieces.every((piece, i) => piece.id === ids[i])) return null;
   }
-  const wanted = new Set(ids), out = [];
-  for (let i = 0; i < pieces.length; i++) if (wanted.has(pieces[i].id)) out.push(pieces[i]);
-  return out;
+  const wanted = new Set(ids);
+  return (piece) => wanted.has(piece.id);
+}
+
+function selectPieces(pieces, ids) {
+  if (Array.isArray(ids) && !ids.length) return [];
+  const selected = selectionTest(pieces, ids);
+  return selected ? pieces.filter(selected) : pieces.slice();
 }
 
 // For placement, measure each whole linked copy by its finished frame. A
@@ -860,35 +853,17 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
   if (!isPlainLooseCentre(state)) return null;
   const view = state.pieces, stored = state.layout.centre.pieces, n = view.length;
   if (!n || (Array.isArray(ids) && !ids.length)) return changeWith(state, extra || {});
-  let allSelected = false, singleId = null, wanted = null;
-  if (Array.isArray(ids)) {
-    if (ids.length === 1 && typeof ids[0] === 'string') {
-      singleId = ids[0];
-    } else if (ids.length === n) {
-      allSelected = true;
-      for (let i = 0; i < n; i++) {
-        if (view[i].id !== ids[i]) { allSelected = false; break; }
-      }
-    }
-  }
-  if (!allSelected && singleId === null) wanted = new Set(ids);
-  const out = new Array(n);
-  let changed = false;
+  const selected = selectionTest(view, ids);
+  let out;
   for (let i = 0; i < n; i++) {
-    const v = view[i];
-    if (!allSelected && (singleId !== null ? v.id !== singleId : !wanted.has(v.id))) {
-      out[i] = stored[i];
-      continue;
-    }
-    const next = editOne(v);
-    if (next === null) {
-      out[i] = stored[i];
-    } else {
-      changed = true;
-      out[i] = next;
-    }
+    if (selected && !selected(view[i])) continue;
+    const next = editOne(view[i]);
+    if (next === null) continue;
+    // A no-op never needs a copy of the centre.
+    out ??= stored.slice();
+    out[i] = next;
   }
-  if (!changed) return changeWith(state, extra || {});
+  if (!out) return changeWith(state, extra || {});
   const { centre } = state.layout;
   const layout = { ...state.layout, centre: { ...centre, pieces: out }, borders: state.layout.borders };
   return changeWith(state, { tree: { blocks: state.blocks, layout, order: state.order }, ...(extra || {}) });

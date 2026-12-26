@@ -434,15 +434,13 @@ function renderGrid() {
   let step = q.gridSize;
   if (!(step > 0)) return;
   while (step * scale < 6) step *= 2; // keep lines at least 6px apart
-  const major = step * 4;
   let minor = '', majorD = '';
-  for (let x = step, i = 1; x < q.width - 1e-6; x += step, i++) {
-    (i % 4 === 0 ? (s) => (majorD += s) : (s) => (minor += s))(`M${fmt4(x)} 0V${q.height}`);
+  function addLine(i, line) {
+    if (i % 4 === 0) majorD += line;
+    else minor += line;
   }
-  for (let y = step, i = 1; y < q.height - 1e-6; y += step, i++) {
-    (i % 4 === 0 ? (s) => (majorD += s) : (s) => (minor += s))(`M0 ${fmt4(y)}H${q.width}`);
-  }
-  void major;
+  for (let x = step, i = 1; x < q.width - 1e-6; x += step, i++) addLine(i, `M${fmt4(x)} 0V${q.height}`);
+  for (let y = step, i = 1; y < q.height - 1e-6; y += step, i++) addLine(i, `M0 ${fmt4(y)}H${q.width}`);
   el('path', { d: minor, class: 'grid-minor', 'vector-effect': 'non-scaling-stroke' }, gridG);
   el('path', { d: majorD, class: 'grid-major', 'vector-effect': 'non-scaling-stroke' }, gridG);
 }
@@ -696,7 +694,6 @@ function noteDrawnAway(d) {
     onWheel,
     setValueView,
     valueView: () => valueView,
-    render,
     renderKeepingDrag,
     drawPieces,
     selectedPieces,

@@ -29,7 +29,7 @@ const MITRE_REFUSAL = 'Use equal side and end widths for 45° mitred corners.';
 
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-const isWidth = (width) => typeof width === 'number' && Number.isFinite(width) && width >= MIN_WIDTH && width <= MAX_WIDTH;
+const isWidth = (width) => Number.isFinite(width) && width >= MIN_WIDTH && width <= MAX_WIDTH;
 const isBlockCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BLOCKS;
 
 // A border's width as the tree stores it: rounded to geo.round's 0.0001″, as Resize stores one. The view rounds a
@@ -331,6 +331,23 @@ function overrideNotes(was, laid, answered, fabrics) {
   ].filter(Boolean);
 }
 
+// Validate the new dimensions and order before preparing the dialog notes.
+// A fabric-only edit keeps the same footprint and adds no pieces.
+function sashingTree(state, grid, cells, sashing, slots, size) {
+  const { centre } = state.layout;
+  const resized = size ? centreSizeAfter(state, grid, sashedSize(cells, grid.sashing.width), size) : {};
+  const grids = centre.grids.map((g) => (g === grid ? { ...grid, sashing } : g));
+  const layout = { ...state.layout, centre: { ...centre, ...resized, grids } };
+  const sizeRefused = (size && quiltTooBig(layout)) || newPiecesRefusal(slots.added.length);
+  if (sizeRefused) return sizeRefused;
+  const tree = { blocks: state.blocks, layout, order: gridOrderAfter(state.order, grid, slots) };
+  if (slots.added.length) {
+    const tooMany = editCore.countRefusal(layoutApi.view(tree, state.shapes), state);
+    if (tooMany) return { ok: false, message: tooMany };
+  }
+  return { ok: true, tree };
+}
+
 // Changes a grid's sashing as the Change sashing dialog's answers say: { width, cornerstones, fabricId, cornerFabricId }.
 // A width or cornerstones left undefined stays; a fabric left undefined keeps each strip's or cornerstone's own, null
 // is Choose later, and a fabric the quilt holds goes to every one of that kind whatever it had (§9.3). Slots that stay
@@ -342,13 +359,12 @@ function overrideNotes(was, laid, answered, fabrics) {
 function changeSashing(state, gridId, answers, uid) {
   const found = sashedGridOf(state, gridId);
   if (found.refusal) return found.refusal;
-  const { grid, cells } = found, was = grid.sashing, { centre } = state.layout;
-  const isNewWidth = answers.width !== undefined && answers.width !== was.width;
-  if (isNewWidth && !isWidth(answers.width)) return { ok: false, message: SASHING_WIDTH_REFUSAL };
-  const width = isNewWidth ? answers.width : was.width;
+  const { grid, cells } = found, was = grid.sashing;
+  const { width = was.width } = answers;
+  const isResized = width !== was.width;
+  if (isResized && !isWidth(width)) return { ok: false, message: SASHING_WIDTH_REFUSAL };
   const cornerstones = answers.cornerstones === undefined ? was.cornerstones : Boolean(answers.cornerstones);
-
-  if (grid.span && (isNewWidth || !cornerstones)) return spanRefusal;
+  if (grid.span && (isResized || !cornerstones)) return spanRefusal;
   const laid = laying.sashing({ ...grid, sashing: { width, cornerstones } }, cells.w, cells.h);
   const answered = { [STRIP]: answers.fabricId !== undefined, [CORNERSTONE]: cornerstones && answers.cornerFabricId !== undefined };
   const fabrics = {
@@ -357,19 +373,14 @@ function changeSashing(state, gridId, answers, uid) {
   };
   const slots = ownAfter(state, was, laid, answered, uid);
   const sashing = { width, fabric: fabrics.fabric, cornerstones, cornerFabric: fabrics.cornerFabric, own: slots.own };
-  const isUnchanged = width === was.width && cornerstones === was.cornerstones && fabrics.fabric === was.fabric &&
+  const isUnchanged = !isResized && cornerstones === was.cornerstones && fabrics.fabric === was.fabric &&
     fabrics.cornerFabric === was.cornerFabric && slots.own === was.own;
   if (isUnchanged) return unchangedChange(state);
 
-  const isResized = width !== was.width, size = sashedSize(cells, width);
-  const sized = isResized ? { ...centre, ...centreSizeAfter(state, grid, sashedSize(cells, was.width), size) } : centre;
-  const layout = { ...state.layout, centre: { ...sized, grids: centre.grids.map((g) => (g === grid ? { ...grid, sashing } : g)) } };
-  const sizeRefused = (isResized ? quiltTooBig(layout) : null) || newPiecesRefusal(slots.added.length);
-  if (sizeRefused) return sizeRefused;
-  const tree = { blocks: state.blocks, layout, order: gridOrderAfter(state.order, grid, slots) };
-  const tooMany = slots.added.length ? editCore.countRefusal(layoutApi.view(tree, state.shapes), state) : null;
-  if (tooMany) return { ok: false, message: tooMany };
-
+  const size = isResized ? sashedSize(cells, width) : null;
+  const prepared = sashingTree(state, grid, cells, sashing, slots, size);
+  if (!prepared.ok) return prepared;
+  const { tree } = prepared;
   const staying = isResized ? looseOn(layoutApi.looseInCentre(state), { left: grid.left, top: grid.top, ...size }) : [];
   const notes = overrideNotes(was, laid, answered, fabrics);
   const lost = slots.gone.length ? lostStripsNote(grid, cells, slots.own) : null;
@@ -412,6 +423,26 @@ const unlinkSashing = (state, gridId, uid) => blocks.unlinkGrid(state, gridId, u
 // A border is named by its index in the borders, innermost 0, as its strips' node names it (layout.borderIndexOf).
 const BORDER_GONE = 'That border is no longer in the quilt';
 
+// Resizing may have scaled a stored width outside the input range.
+// Validate and round only values the quilter has changed.
+function changedBorderSize(was, { width = was.width, endWidth, mitred = was.mitred, diagonalJoin = was.diagonalJoin }) {
+  if (width !== was.width) {
+    if (!isWidth(width)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
+    width = storedWidth(width);
+  }
+  const oldEnd = was.endWidth ?? was.width;
+  if (endWidth === undefined) endWidth = was.endWidth ?? width;
+  else if (endWidth !== oldEnd) {
+    if (!isWidth(endWidth)) return { ok: false, message: END_WIDTH_REFUSAL };
+    endWidth = storedWidth(endWidth);
+  }
+  if (mitred === true && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
+  const isNewWidth = width !== was.width || endWidth !== oldEnd;
+  const isLayoutEdit = isNewWidth || (mitred === true) !== (was.mitred === true) ||
+    (diagonalJoin === true) !== (was.diagonalJoin === true);
+  return { ok: true, width, endWidth, mitred: mitred === true, diagonalJoin: diagonalJoin === true, isNewWidth, isLayoutEdit };
+}
+
 // An unspecified end width follows the side width unless this border already has a separate end width. A
 // fabric left undefined keeps each strip's own, null is Choose later, and a fabric the quilt holds goes to every strip
 // whatever it had, the line first counting those that had their own (§9.3). The strips keep their ids, so it mints
@@ -419,36 +450,25 @@ const BORDER_GONE = 'That border is no longer in the quilt';
 // when it changes nothing, `unchanged`, as Change sashing's does; a fabric alone carries layout: false, so it applies
 // on a locked quilt. Only a new width keeps to ½″ to 24″: Resize scales a border past that range. A width is stored as
 // Add border stores it (storedWidth), so one typed again that rounds to the width there changes nothing.
-function changeBorder(state, index, { width: answeredWidth, endWidth: answeredEnd, fabricId, mitred: answeredMitred, diagonalJoin: answeredDiagonalJoin }) {
+function changeBorder(state, index, answers) {
   const { borders } = state.layout, was = borders[index];
   if (!was) return { ok: false, message: BORDER_GONE };
   if (was.pattern) return { ok: false, message: 'Use Pieced border to replace this pattern, or remove or unlink it first.' };
-  const isTyped = answeredWidth !== undefined && answeredWidth !== was.width;
-  if (isTyped && !isWidth(answeredWidth)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
-  const oldEnd = was.endWidth ?? was.width;
-  const isEndTyped = answeredEnd !== undefined && answeredEnd !== oldEnd;
-  if (isEndTyped && !isWidth(answeredEnd)) return { ok: false, message: END_WIDTH_REFUSAL };
-  const width = isTyped ? storedWidth(answeredWidth) : was.width;
-  const endWidth = answeredEnd === undefined ? was.endWidth ?? width : isEndTyped ? storedWidth(answeredEnd) : oldEnd;
-  const isNewWidth = width !== was.width || endWidth !== oldEnd;
-  const wasMitred = was.mitred === true;
-  const nextMitred = answeredMitred === undefined ? wasMitred : answeredMitred === true;
-  if (nextMitred && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
-  const isNewMitre = nextMitred !== wasMitred;
-  const wasDiag = was.diagonalJoin === true;
-  const nextDiag = answeredDiagonalJoin === undefined ? wasDiag : answeredDiagonalJoin === true;
-  const isNewDiag = nextDiag !== wasDiag;
+  const dimensions = changedBorderSize(was, answers);
+  if (!dimensions.ok) return dimensions;
+  const { width, endWidth, mitred, diagonalJoin, isNewWidth, isLayoutEdit } = dimensions;
+  const { fabricId } = answers;
   const isAnswered = fabricId !== undefined, fabric = answeredFabric(state, was.fabric, fabricId);
   const isRestyled = isAnswered && Object.values(was.own).some(hasOwnFabric);
   const own = isRestyled ? Object.fromEntries(Object.entries(was.own).map(([key, entry]) => [key, unstyled(entry)])) : was.own;
-  if (!isNewWidth && !isNewMitre && !isNewDiag && fabric === was.fabric && own === was.own) return unchangedChange(state);
+  if (!isLayoutEdit && fabric === was.fabric && own === was.own) return unchangedChange(state);
 
   const updatedBorder = {
     width,
     ...(endWidth !== width ? { endWidth } : {}),
     fabric,
-    ...(nextMitred ? { mitred: true } : {}),
-    ...(nextDiag ? { diagonalJoin: true } : {}),
+    ...(mitred ? { mitred } : {}),
+    ...(diagonalJoin ? { diagonalJoin } : {}),
     own,
   };
   const layout = { ...state.layout, borders: borders.map((border) => (border === was ? updatedBorder : border)) };
@@ -456,7 +476,6 @@ function changeBorder(state, index, { width: answeredWidth, endWidth: answeredEn
   if (sizeRefused) return sizeRefused;
   const strips = Object.keys(was.own).map((key) => ({ key, kind: STRIP }));
   const snapStep = isNewWidth ? borderSnapStep(state.quilt.snapStep, width, endWidth) : null;
-  const isLayoutEdit = isNewWidth || isNewMitre || isNewDiag;
   return editCore.changeWith(state, {
     quilt: snapStep === null ? {} : { snapStep },
     tree: { blocks: state.blocks, layout, order: state.order },

@@ -101,6 +101,30 @@ def cancelled_touch_slid_onto_first_corner_does_not_close(run, fingers):
               after == before and not closed and not run.js(AIM_SHOWN), before=before, after=after, closed=closed)
 
 
+def finish_and_adjust_triangle(run, fingers):
+    before = run.js(CORNERS)
+    origin = run.js(BOARD_POINT, [0.8, 0.8])
+    first = run.js(MIDDLE, '#draw-svg .vertex[data-i="0"]')
+    fingers.put_down(origin)
+    fingers.slide(origin, [(first[0] - origin[0], first[1] - origin[1])])
+    fingers.lift_all()
+    run.check("builder_safety: lifting a touch aimed at the first corner closes the triangle without adding a corner",
+              run.js(OUTLINE_CLOSED) and len(before) == 3 and run.js(CORNERS) == before and not run.js(AIM_SHOWN))
+
+    midpoint = run.js(MIDDLE, '#draw-svg .midpoint[data-i="0"]')
+    run.page.mouse.click(*midpoint)
+    run.wait_until(CORNER_COUNT_IS, arg=4)
+    fingers.put_down(midpoint)
+    run.wait_until(CORNER_COUNT_IS, arg=3)
+    fingers.lift_all()
+    after_press = run.js(CORNERS)
+    run.page.mouse.click(*first, button="right")
+    after_click = run.js(CORNERS)
+    run.check("builder_safety: long press removes the extra corner and right-click keeps the last three",
+              after_press == after_click == before and run.js(OUTLINE_CLOSED),
+              before=before, after_press=after_press, after_click=after_click)
+
+
 def unknown_type_opens_as_drawn_shape(run):
     run.js(LIBRARY_PROJECT, L_SHAPE)
     run.wait_until(LIBRARY_HOLDS, arg=2)
@@ -147,6 +171,7 @@ def run_builder_safety(run):
     click_corners(run, [(0.3, 0.3), (0.7, 0.3), (0.5, 0.7)])
     cancelled_corner_drag_puts_corner_back(run, fingers)
     cancelled_touch_slid_onto_first_corner_does_not_close(run, fingers)
+    finish_and_adjust_triangle(run, fingers)
     close_builder(run)
     unknown_type_opens_as_drawn_shape(run)
     cancelled_midpoint_drag_adds_no_corner(run, fingers)

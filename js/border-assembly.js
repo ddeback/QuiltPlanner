@@ -27,13 +27,11 @@ function build(state, index, inner, outer, { seam, size, cuts, fabric }) {
     });
     const group = byFabric.get(fabricId);
     group.count++;
-    if (cut) {
-      group.refs.add(cut.ref);
-      if (use.role !== 'corner') {
-        if (cut.sewn) sewn = true;
-        else loose = true;
-      }
-    }
+    if (!cut) continue;
+    group.refs.add(cut.ref);
+    if (use.role === 'corner') continue;
+    if (cut.sewn) sewn = true;
+    else loose = true;
   }
   if (ids.length !== fit.count)
     return { ...layer, note: 'Check the missing border patches before joining the sides.' };

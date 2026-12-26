@@ -80,6 +80,19 @@
     assert.equal(geo.pointInPolygon([-1, 1], tri), false);
   });
 
+  test('geometry: SVG and canvas keep a curved closing edge after a zero-length arc', () => {
+    const wire = [{ p: [0, 0] }, { p: [2, 0], bulge: 1 }, { p: [2, 0], bulge: -1 }];
+    assert.equal(geo.bulgeWireToSvgPath(wire), 'M0 0 L2 0 L2 0 A1 1 0 0 0 0 0 Z');
+    const calls = [];
+    geo.traceBulgeWire({
+      beginPath() {}, moveTo() {},
+      lineTo(x, y) { calls.push(['line', x, y]); },
+      arc(x, y, radius, start, end, ccw) { calls.push(['arc', x, y, radius, ccw]); },
+      closePath() { calls.push(['close']); },
+    }, wire);
+    assert.deepEqual(calls, [['line', 2, 0], ['line', 2, 0], ['arc', 1, 0, 1, true], ['close']]);
+  });
+
   test('geo.polygonPath writes an SVG path rounded to 4 places', () => {
     assert.equal(geo.polygonPath([[0, 0], [1, 0], [0, 1]]), 'M0 0L1 0L0 1Z');
     assert.equal(geo.polygonPath([[1 / 3, 2.5], [1, 0]]), 'M0.3333 2.5L1 0Z');

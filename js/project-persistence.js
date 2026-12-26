@@ -12,51 +12,65 @@ function create(storeOptions, snapshot, onStatus) {
   class SaveConflict extends Error {}
   const errorText = (err) => (err && err.message) || String(err);
 
-  let dbPromise = null;
+  function openDatabase() {
+    return new Promise((resolve, reject) => {
+      const factory = 'indexedDB' in storeOptions ? storeOptions.indexedDB : globalThis.indexedDB;
+      if (!factory) throw new Error('This browser has no IndexedDB storage.');
+      const req = factory.open(DB_NAME, DB_VERSION);
+      let created = false;
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('kv')) {
+          d.createObjectStore('kv');
+          created = true;
+        }
+        if (!d.objectStoreNames.contains('fabrics')) d.createObjectStore('fabrics', { keyPath: 'id' });
+      };
+      req.onblocked = () => {
+        // Startup continues in memory. Leave the old database alone even if
+        // the other tab closes later and the upgrade becomes unblocked.
+        req.onupgradeneeded = () => req.transaction.abort();
+        req.onsuccess = () => req.result.close();
+        reject(new DOMException('Close other Quilt Designer tabs and reload to finish updating browser storage.', 'BlockedError'));
+      };
+      req.onsuccess = () => {
+        // Only a committed upgrade can establish a new, empty store.
+        if (created) savedRevision = undefined;
+        resolve(req.result);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  let dbPromise = null, forcedClose = false;
   function db() {
-    if (!dbPromise) {
-      const opening = new Promise((resolve, reject) => {
-        const factory = 'indexedDB' in storeOptions ? storeOptions.indexedDB : globalThis.indexedDB;
-        if (!factory) throw new Error('This browser has no IndexedDB storage.');
-        const req = factory.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = () => {
-          const d = req.result;
-          if (!d.objectStoreNames.contains('kv')) {
-            // A browser clearing site data drops the connection and its
-            // entire database. The new store has no revision to match.
-            d.createObjectStore('kv');
-            savedRevision = undefined;
-          }
-          if (!d.objectStoreNames.contains('fabrics')) d.createObjectStore('fabrics', { keyPath: 'id' });
-        };
-        req.onblocked = () => {
-          // Startup continues in memory. If the other tab closes later,
-          // leave its database alone until the user retries the upgrade.
-          req.onupgradeneeded = () => req.transaction.abort();
-          req.onsuccess = () => req.result.close();
-          reject(new DOMException('Close other Quilt Designer tabs and reload to finish updating browser storage.', 'BlockedError'));
-        };
-        req.onsuccess = () => {
-          const d = req.result;
-          const dropped = () => {
-            if (dbPromise === opening) dbPromise = null;
-            markLibrary();
-          };
-          d.onclose = dropped;
-          d.onversionchange = () => {
-            d.close();
-            dropped();
-          };
-          resolve(d);
-        };
-        req.onerror = () => reject(req.error);
-      }).catch((cause) => {
-        if (dbPromise === opening) dbPromise = null;
-        throw new StorageUnavailable(errorText(cause), { cause });
-      });
-      dbPromise = opening;
-    }
-    return dbPromise;
+    if (dbPromise) return dbPromise;
+    const reconnect = forcedClose;
+    forcedClose = false;
+    const opening = openDatabase().catch((cause) => {
+      // Clearing site data can interrupt the reopen itself. Share one retry
+      // before any transaction starts. Never replay a write or an upgrade refusal.
+      if (reconnect && (cause.name === 'AbortError' || cause.name === 'UnknownError')) return openDatabase();
+      throw cause;
+    }).then((d) => {
+      function dropped(forced) {
+        if (dbPromise !== opening) return;
+        dbPromise = null;
+        forcedClose = forced;
+        markLibrary();
+      }
+      d.onclose = () => dropped(true);
+      d.onversionchange = () => {
+        d.close();
+        dropped(false);
+      };
+      return d;
+    }).catch((cause) => {
+      if (dbPromise === opening) dbPromise = null;
+      throw new StorageUnavailable(errorText(cause), { cause });
+    });
+    dbPromise = opening;
+    return opening;
   }
 
   async function closeDatabase() {

@@ -237,6 +237,7 @@
     assert.ok(text.includes('45° mitres') && text.indexOf('Border 1') < text.indexOf('Border 2'));
     assert.ok(text.includes('A3 · left and right · 39¾″ × 3¼″ each'));
     const mitres = text.slice(text.indexOf('Border 2'));
+    assert.ok(mitres.includes('Centre the extra-long strips on all four edges.'));
     assert.ok(mitres.includes('A1 · left and right · 50″ × 2¼″ each'));
     assert.ok(mitres.includes('B1 · top · 40″ × 2¼″ / A2 · bottom · 40″ × 2¼″'));
     assert.ok(!mitres.includes('left and right strips first'));
@@ -275,6 +276,7 @@
       assert.ok(words.includes(top.ref + ' · top template') && words.includes('Add ¼″ on every edge'));
       assert.ok(words.includes(mitred ? '16″ inner edge, 20″ outer edge and 2″ depth' : 'template rectangle, raw 20½″ × 2½″'));
       assert.ok(!words.includes('top · 19⅛″ × 12½″') && !words.includes('extra-long strips on all four edges'));
+      assert.equal(words.includes('Centre the extra-long strips on the remaining edges.'), mitred);
       assert.ok(words.includes('20″ × 28″ finished'));
     }
   });
@@ -295,6 +297,7 @@
     assert.near(cuts[0].width, 2.5);
     assert.near(cuts[0].height, 28 + (1 + Math.SQRT2) / 2);
     assert.equal(cuts[2].ref, cuts[3].ref);
+    assert.ok(html(state, guide).includes('Match the seam markings on each template piece.'));
     assert.ok(!html(state, guide).includes('extra-long strips'));
     // A reversed template row must retain that direction through allocation.
     const row = guide.fabrics[1].rows.find(r => r.recipe.key === cuts[2].template.key);

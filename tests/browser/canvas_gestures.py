@@ -226,6 +226,22 @@ def touch_second_finger(run, fingers):
                    places, interrupted)
 
 
+def touch_pinch(run, fingers):
+    start_canvas(run, ["sq1"])
+    before = run.js(VIEW)
+    fixed = client_at(run, [14, 16])
+    moving = [fixed[0] + 60, fixed[1]]
+    fingers.put_down(fixed)
+    fingers.put_down(moving)
+    fingers.slide(moving, [(30, 0), (60, 0)])
+    fingers.lift_all()
+    after, still = run.js(VIEW), client_at(run, [14, 16])
+    run.check("touch: doubling the distance between fingers doubles zoom about the stationary finger",
+              abs(after["scale"] / before["scale"] - 2) < 0.001 and abs(still[0] - fixed[0]) <= 1
+              and abs(still[1] - fixed[1]) <= 1 and drawn_now(run)["selection"] == ["sq1"],
+              before=before, after=after, fixed=fixed, still=still)
+
+
 def touch_blur(run, fingers):
     _, places = start_canvas(run, [])
     slide_sq1_partway(fingers)
@@ -255,5 +271,6 @@ def run_touch(run):
     fingers = open_touch_app(run)
     touch_cancel(run, fingers)
     touch_second_finger(run, fingers)
+    touch_pinch(run, fingers)
     touch_blur(run, fingers)
     touch_blur_forgets_lost_finger(run, fingers)

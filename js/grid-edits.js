@@ -18,7 +18,7 @@ const gridOf = (state, id) => state.layout.centre.grids.find((g) => g.id === id 
 const definitionOf = (state, id) => state.blocks.find((d) => d.id === id);
 const validIndex = (grid, i) => grid && Number.isInteger(i) && i >= 0 && i < grid.cells.length;
 const empty = (cell) => !cell.copy && !cell.plain && !cell.pieces;
-const designOf = (grid, cell) => cell.copy && (cell.block || grid.block);
+const linkedTo = (grid, cell, id) => cell.copy && (cell.block || grid.block) === id;
 const chooseCell = 'Choose a cell in a straight or turned block grid.';
 const unlinked = 'This cell has unlinked pieces. Move or remove those pieces first.';
 
@@ -88,43 +88,63 @@ function resolve(state, entries, uid) {
   return { ok: true, shapes, fabrics, blocks, designs };
 }
 
-// Check the complete request before making any piece ids. A large fill
-// could otherwise expand thousands of copies of a many-part definition.
-function replace(state, targets, entries, uid, keepPoses = false) {
-  if (targets.some(({ grid, index }) => grid.cells[index].pieces)) return refused(unlinked);
-  const library = resolve(state, entries, uid);
-  if (!library.ok) return library;
-  const { shapes, fabrics, blocks, designs } = library, blockId = designs[0].block.id;
+// Check the full batch before making any piece ids. A large fill or a draft
+// rebuild could otherwise expand thousands of copies of a many-part block.
+function replacementRefusal(state, adding, removing) {
+  const tooMany = editCore.newPiecesRefusal(adding);
+  if (tooMany) return tooMany;
+  const message = editCore.pieceCountRefusal(state.pieces.length + adding - removing, state);
+  return message ? refused(message) : null;
+}
+
+// A saved copy can change the drawing order of an existing design even
+// when the pose stays the same. A local id supplies no order or pose.
+function planLinkedCopy(cell, design, keepPose, layers) {
+  const { order, copy } = design;
+  const poseChanged = !keepPose && !sameValue(copy, cell.copy);
+  if (order.length > 1) {
+    const placement = { ids: order.map((part) => cell.ids[part]), next: 0, counted: poseChanged };
+    for (const id of placement.ids) layers.set(id, placement);
+  }
+  return poseChanged;
+}
+
+// Only a checkerboard has two designs, and it uses both in the same grid.
+// Replacing linked copies can span several grids with different defaults.
+function placementPlan(state, targets, entries, designs, keepPoses) {
+  const defaults = new Set(targets.map(({ grid }) => grid.block));
+  for (const id of defaults) {
+    const size = definitionOf(state, id);
+    if (designs.every(({ block }) => mixedGrids.sameSize(size, block))) continue;
+    const f = cutPlan.formatInches;
+    return refused('Choose a block that finishes at ' + f(size.width) + ' × ' + f(size.height) + ' to fit this grid.');
+  }
+
   const edits = new Map(), layers = new Map();
   let count = 0, adding = 0, removing = 0;
   for (const { grid, index, pick = 0 } of targets) {
-    const { block, order, copy } = designs[pick], size = definitionOf(state, grid.block);
-    if (!mixedGrids.sameSize(size, block)) {
-      const f = cutPlan.formatInches;
-      return refused('Choose a block that finishes at ' + f(size.width) + ' × ' + f(size.height) + ' to fit this grid.');
-    }
-    const cell = grid.cells[index], same = designOf(grid, cell) === block.id;
-    if (same) {
-      // A local id carries neither a pose nor a drawing order. A saved
-      // copy has both, even when its definition is already in the quilt.
+    const { block, order, copy } = designs[pick], cell = grid.cells[index];
+    let edit;
+    if (linkedTo(grid, cell, block.id)) {
       if (typeof entries[pick] === 'string') continue;
-      const keepPose = keepPoses || entries.length === 2 || sameValue(copy, cell.copy);
-      if (order.length > 1) {
-        const placement = { ids: order.map((part) => cell.ids[part]), next: 0, counted: !keepPose };
-        for (const id of placement.ids) layers.set(id, placement);
-      }
-      if (keepPose) continue;
+      if (!planLinkedCopy(cell, designs[pick], keepPoses || entries.length === 2, layers)) continue;
+      edit = { index, copy };
+    } else {
+      const gone = cell.plain ? [cell.plain.id] : Object.values(cell.ids || {});
+      adding += order.length;
+      removing += gone.length;
+      edit = { index, block, order, gone, copy: keepPoses ? cell.copy : copy };
     }
-    const gone = same ? [] : cell.plain ? [cell.plain.id] : Object.values(cell.ids || {});
-    if (!same) adding += order.length;
-    removing += gone.length;
     if (!edits.has(grid)) edits.set(grid, []);
-    edits.get(grid).push({ index, block, order, same, gone, copy: keepPoses ? cell.copy : copy });
+    edits.get(grid).push(edit);
     count++;
   }
-  // Fill only this copy's existing slots in back-to-front order. Other
-  // copies and loose pieces can be interleaved anywhere in the drawing.
-  let order = state.order;
+  return replacementRefusal(state, adding, removing) || { ok: true, edits, layers, count };
+}
+
+// Fill only this copy's existing slots in back-to-front order. Count each
+// reordered copy once, including when its pose also changed.
+function restoreLayers(order, layers, count) {
   if (layers.size) order = order.map((id) => {
     const placement = layers.get(id);
     if (!placement) return id;
@@ -135,12 +155,20 @@ function replace(state, targets, entries, uid, keepPoses = false) {
     }
     return next;
   });
+  return { order, count };
+}
+
+function replace(state, targets, entries, uid, keepPoses = false) {
+  if (targets.some(({ grid, index }) => grid.cells[index].pieces)) return refused(unlinked);
+  const library = resolve(state, entries, uid);
+  if (!library.ok) return library;
+  const { shapes, fabrics, blocks, designs } = library, blockId = designs[0].block.id;
+  const plan = placementPlan(state, targets, entries, designs, keepPoses);
+  if (!plan.ok) return plan;
+  const { edits } = plan;
+  let { order, count } = restoreLayers(state.order, plan.layers, plan.count);
   if (!count) return unchanged(state, blockId);
   if (!edits.size) return changeWith(state, { tree: { ...editCore.treeOf(state), order }, count, blockId });
-  const tooMany = editCore.newPiecesRefusal(adding);
-  if (tooMany) return tooMany;
-  const message = editCore.pieceCountRefusal(state.pieces.length + adding - removing, state);
-  if (message) return refused(message);
 
   const { centre } = state.layout, added = [];
   const grids = centre.grids.map((grid) => {
@@ -148,7 +176,7 @@ function replace(state, targets, entries, uid, keepPoses = false) {
     const cells = grid.cells.slice(), ids = { added: [], gone: [] };
     for (const edit of edits.get(grid)) {
       const { index, block, copy } = edit;
-      if (edit.same) {
+      if (!block) {
         cells[index] = { ...cells[index], copy: { ...copy } };
         continue;
       }
@@ -202,7 +230,7 @@ function linkedCopies(state, blockId) {
   const targets = [];
   for (const grid of state.layout.centre.grids) {
     grid.cells.forEach((cell, index) => {
-      if (cell.copy && designOf(grid, cell) === blockId) targets.push({ grid, index });
+      if (linkedTo(grid, cell, blockId)) targets.push({ grid, index });
     });
   }
   if (targets.some(({ grid }) => grid.span)) return refused('A feature block fixes the sections of this grid. Save a variation instead.');
@@ -221,10 +249,8 @@ function replaceLinked(state, blockId, entry, uid) {
 function rebuildLinked(state, source, targets, draft, uid) {
   const [design] = draft.blocks, count = targets.length;
   const adding = count * design.parts.length, removing = count * source.parts.length;
-  const tooMany = editCore.newPiecesRefusal(adding);
+  const tooMany = replacementRefusal(state, adding, removing);
   if (tooMany) return tooMany;
-  const message = editCore.pieceCountRefusal(state.pieces.length + adding - removing, state);
-  if (message) return refused(message);
 
   const shapes = patchLibrary.resolveShapes(state, draft, uid);
   const parts = design.parts.map((part) => ({ ...part, shapeId: shapes.ids.get(part.shapeId) }));

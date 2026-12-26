@@ -6,6 +6,64 @@ Base merge decisions on production correctness, preservation of work, usable wor
 
 The former five-second cache check inferred a cache hit from a six-second server delay. The replacement withholds the response and checks the actual editor state, service worker and release versions. See S6 for recovery when a partially deployed module prevents startup.
 
+## Application branching review
+
+Reviewed all 86 JavaScript modules, the service worker and the inline startup module against [development at 71872d0](https://github.com/ddeback/QuiltPlanner/tree/71872d0202054b6cb36debc2d29f6d8f61b67aa0). Changed 23 application modules. The project format, cutting rules and seam options stay the same.
+
+| Measure across application code | Before | After |
+| --- | ---: | ---: |
+| Functions with three nested `if` levels | 9 | 0 |
+| Deepest `if` nesting | 3 | 2 |
+| Deepest combined control flow, including loops and catches | 5 | 4 |
+| Most `if` statements in a function | 17 | 12 |
+| Deepest conditional expression | 4 | 3 |
+| Longest chain of `if` and `else if` conditions | 5 | 5 |
+| Highest cyclomatic complexity | 51 | 28 |
+| Highest cognitive complexity | 42 | 25 |
+
+The syntax scan counts each function separately and treats `else if` alternatives as siblings. The complexity scores come from ESLint 9.39.5 and SonarJS 3.0.7. Use these numbers to locate decisions worth reading. They do not measure correctness or response time.
+
+### Changes by workflow
+
+| Area | What changed and why |
+| --- | --- |
+| [Target size](js/target-size.js) and [replacement](js/grid-edits.js) | Size search builds one patch-count table for the 48″ sampler, down from 25 for the same 24 choices. Apply still checks current dimensions and capacity. A 12 × 12 checkerboard checks the two candidate designs against the grid size once each, down from 144 comparisons. Individual placements still account for pose, drawing order and added pieces. |
+| [Mixed grids](js/mixed-grids.js), [selection](js/quilt-edits.js) and [block turns](js/block-math.js) | Restore ordinary cells before validating a spanning feature against its neighbours. Prevent two parents claiming the same child. Share the selection decision and avoid copying unchanged pieces. Keep rotation and reflection checks explicit. |
+| [Sashing](js/laying.js), [frames](js/borders.js) and [border patterns](js/border-pattern.js) | Separate strip placement, cornerstones and border changes. Each border pattern supplies its own spacing and parts. Retain stable piece IDs and distinct side and end dimensions. |
+| [Yardage](js/yardage.js) and [cut allocation](js/cut-allocation.js) | Skip duplicate orientations for squares. Reuse the fitted column counts when sharing strip ends. Preserve directional fabric, precut limits, joins and the order in which fabric is used. |
+| [Cut instructions](js/cut-instructions.js), [assembly views](js/assembly-views.js) and [border assembly](js/border-assembly.js) | Separate mutually exclusive choices from notes that can apply together. Keep trim, grain, mitre and joining instructions when the same row needs more than one. |
+| [Canvas](js/editor.js), [drawing](js/builder.js) and [inspector](js/inspector.js) | Separate gesture selection from ongoing pointer movement. Keep pinch, cancellation, vertex removal and closure distinct. Stop checking the shared fabric as soon as the selection is known to be mixed. |
+| [Image import](js/pattern-import.js), [curves](js/geometry.js) and [export](js/export.js) | Sample interior pixels once, preserve colour tie-breaking and separate palette reduction from merging specks. Share arc decisions and drawing paths so straight and degenerate edges keep their treatment on screen and in export. |
+| [Project storage](js/project-persistence.js) | Chromium rejected a reopen while clearing site data during testing. Separate opening from connection management. After a forced close, concurrent saves share one retry if opening fails with `AbortError` or `UnknownError`. Never repeat a transaction. Reset the revision only after the new store opens successfully. |
+
+### Dead branches and decisions retained
+
+Removed the uncalled link helpers in [blocks](js/blocks.js), an unused render binding and grid calculation in the [editor stage](js/editor-stage.js), an overwritten corner assignment in [the builder](js/builder.js) and redundant module checks in the editor and [worker notifications](js/ui.js). In yardage, every caller supplies the remaining stock. Only a positive take reaches `leftAfterTake`, which guarantees at least one cut fits per column. Removed the unused fallback and impossible zero-capacity branch.
+
+The final lint scan found no further unreachable statements, duplicate conditions or branches, unused locals or dead assignments under the selected rules. Static analysis cannot establish reachability for every possible saved design.
+
+Keep the five-way [keyboard menu](js/app.js) and [guide click](js/cutting-guide.js) dispatchers readable in priority order. The 12 checks in `detailText` mostly add independent instructions. Combining those checks into a single choice would drop information. [Edge matching](js/edge-fit.js) must advance two runs without skipping a gap. [Draft decoding](js/draft-units.js) and [pieced borders](js/pieced-borders.js) still distinguish valid shapes, poses and reusable pieces. Revisit those functions when adding a new seam or shape rule.
+
+### Production verification
+
+The [production matrix](tests/sample-production.test.mjs) exercised cutting, assembly and yardage across 13 samples, four examples and nine edited layouts. The default 936 cases checked 202,896 patches, 15,000 cut rows and 1,836 assembly rows. Three additional fabric settings contributed 540 more cases. All 1,476 passed, and the output CSVs matched the baseline byte for byte.
+
+| Reference quilt | Finished sizes tested |
+| --- | --- |
+| Mixed sampler | 48″, 60″, 72″ |
+| Sawtooth Star, loose and linked | 36″, 45″, 54″ |
+| Pinwheel, loose and linked | 40″, 50″, 60″ |
+
+For each size, the runs covered ⅛″, ¼″, ⅜″ and ½″ seams and three triangle methods. The usable fabric widths and waste allowances were 20″ with 25%, 36″ with 0%, 40″ with 10% and 42″ with 15%. Loose and linked plans agreed for both Star and Pinwheel.
+
+Additional comparisons against the baseline matched 7,000 fabric plans with 38,994 individual rows, 510 screen and print guides, 420 border layouts, 2,695 sashing spans, 225 curve cases and 288 image imports. These comparisons detect changes in behaviour. The production assertions separately check that pieces, cuts, assembly and purchases reconcile.
+
+### Application verification
+
+Static checks passed. The dependency graph has zero cycles and the production calculation still reaches 26 modules. All 2,043 module checks passed, including [three storage regressions](tests/store.test.js) covering simultaneous saves, a second disconnect, permission and version errors, and a newer revision saved in another tab.
+
+The Chromium runs covered 825 desktop and 389 phone-width checks. The first runs exposed the interrupted reopen, a tooltip visibility failure and waits for the service worker and mixed-grid reload. The [storage check](tests/browser/sections/files_and_storage.py) now observes the native connection close and the [mixed-grid check](tests/browser/sections/mixed_grid.py) requires the editor to finish starting. All affected sections passed on rerun. The tooltip failure did not reproduce. Results combine the full runs and focused reruns, with durations recorded separately.
+
 ## Context7 review follow-up
 
 **24 findings fixed and six refactors complete on development.** The IDs below refer to the full-application [4e0f6c5 review baseline](https://github.com/ddeback/QuiltPlanner/tree/4e0f6c5e3e4ce09be79a04169512cd217e4059d8). The earlier reviews record their own baselines. This work keeps Format 2, variable seam allowances and the static GitHub Pages release process.

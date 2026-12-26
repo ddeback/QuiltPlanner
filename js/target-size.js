@@ -19,6 +19,7 @@ const stripWidth = (n) => n >= 0.5 && n <= 24 && Number.isInteger(n * 8);
 const close = (a, b) => Math.abs(a - b) < 1e-9;
 const { span } = gridEdits;
 const refused = (message) => ({ ok: false, message });
+const stale = 'The grid has changed. Choose a new size option.';
 
 function source(state) {
   const { borders } = state.layout;
@@ -68,6 +69,11 @@ function axis(current, target, gap, key, keepBlocks) {
   return answers;
 }
 
+function blockChanges(grid, across, down) {
+  const retained = Math.min(across, grid.across) * Math.min(down, grid.down);
+  return { added: across * down - retained, removed: grid.across * grid.down - retained };
+}
+
 function ranked(current, { width: targetWidth, height: targetHeight, keepBlocks = true }) {
   const { grid, outer } = current;
   const allowed = capacity(current), results = [];
@@ -77,13 +83,13 @@ function ranked(current, { width: targetWidth, height: targetHeight, keepBlocks 
   const rank = new Map(gaps.map((gap, i) => [gap, i]));
   for (const gap of gaps) {
     const cols = axis(current, targetWidth, gap, 'width', keepBlocks);
+    if (!cols.length) continue;
     const rows = axis(current, targetHeight, gap, 'height', keepBlocks);
     for (const { n: across, width } of cols) for (const { n: down, width: endWidth } of rows) {
       if ((width === 0) !== (endWidth === 0) || (gap && across === 1 && down === 1)) continue;
-      const retained = Math.min(across, grid.across) * Math.min(down, grid.down);
+      const { added, removed } = blockChanges(grid, across, down);
       const spec = {
-        across, down, gap, width, endWidth, targetWidth, targetHeight,
-        added: across * down - retained, removed: grid.across * grid.down - retained,
+        across, down, gap, width, endWidth, targetWidth, targetHeight, added, removed,
         butted: Boolean(outer?.mitred && width !== endWidth),
       };
       if (allowed(spec)) results.push(spec);
@@ -132,30 +138,31 @@ function find(state, target) {
 
 const options = (state, target) => find(state, target).choices;
 
+// Search constructs valid dimensions and checks capacity once per option.
+// Apply can receive an old choice or a hand-built one, so check it afresh.
 function change(state, spec, fabrics, uid) {
   const current = source(state);
   if (!current) return refused('Use a complete linked grid filling the centre, with plain borders.');
   const problem = sizeProblem(current.state);
-  return problem ? refused(problem) : propose(current, spec, fabrics, uid);
+  if (problem) return refused(problem);
+  const { across, down, gap, width, endWidth = width } = spec || {};
+  const validGap = gap === 0 || ((across !== 1 || down !== 1) && (gap === current.gap || stripWidth(gap)));
+  const validBorder = (width === 0 && endWidth === 0) || (stripWidth(width) && stripWidth(endWidth));
+  if (!isCount(across) || !isCount(down) || !validGap || !validBorder)
+    return refused('Choose a size option with valid block counts, sashing and border widths.');
+  const { added, removed } = blockChanges(current.grid, across, down);
+  if ((spec.added !== undefined && spec.added !== added) || (spec.removed !== undefined && spec.removed !== removed))
+    return refused(stale);
+  if (!capacity(current)(spec)) return refused('That layout needs too many patches. Choose fewer blocks.');
+  return propose(current, spec, fabrics, uid);
 }
 
 // Shrink existing strips before expanding the grid and widen them last.
-// Even a quilt near the canvas limit can trade a wide border for more
-// blocks. Every stage is a detached preview and only the final tree commits.
-function propose(current, spec, { borderFabricId, sashFabricId } = {}, uid) {
-  const { state, grid, outer } = current;
-  const { across, down, gap, width, endWidth = width, targetWidth, targetHeight } = spec || {};
-  if (!isCount(across) || !isCount(down) || (gap && across === 1 && down === 1) ||
-      !(gap === 0 || gap === current.gap || stripWidth(gap)) ||
-      !((width === 0 && endWidth === 0) || (stripWidth(width) && stripWidth(endWidth))))
-    return refused('Choose a size option with valid block counts, sashing and border widths.');
-  const retained = Math.min(across, grid.across) * Math.min(down, grid.down);
-  if ((spec.added !== undefined && spec.added !== across * down - retained) ||
-      (spec.removed !== undefined && spec.removed !== grid.across * grid.down - retained))
-    return refused('The grid has changed. Choose a new size option.');
-  if (!capacity(current)(spec)) return refused('That layout needs too many patches. Choose fewer blocks.');
-
-  const steps = [], quilt = {}, added = [], notes = [];
+// Even a quilt near the canvas limit can trade a wide border for more blocks.
+function resizeSteps(current, spec, { borderFabricId, sashFabricId } = {}, uid) {
+  const { grid, outer } = current;
+  const { across, down, gap, width, endWidth = width } = spec;
+  const steps = [];
   const fabricId = borderFabricId === outer?.fabric ? undefined : borderFabricId;
   const sash = { width: gap, fabricId: sashFabricId === grid.sashing?.fabric ? undefined : sashFabricId };
   const border = { width, endWidth, fabricId, mitred: Boolean(outer?.mitred && width === endWidth) };
@@ -167,16 +174,24 @@ function propose(current, spec, { borderFabricId, sashFabricId } = {}, uid) {
       width: Math.min(outer.width, width), endWidth: Math.min(end, endWidth), mitred: border.mitred,
     }));
   }
-  if (grid.sashing && gap < current.gap) steps.push((s) => gap
-    ? bordersApi.changeSashing(s, grid.id, sash, uid) : bordersApi.removeSashing(s, grid.id));
+  function resizeSash(s) {
+    if (!gap) return bordersApi.removeSashing(s, grid.id);
+    return grid.sashing ? bordersApi.changeSashing(s, grid.id, sash, uid) : bordersApi.addSashing(s, sash, uid);
+  }
+  if (gap < current.gap) steps.push(resizeSash);
   if (across !== grid.across || down !== grid.down)
     steps.push((s) => blocks.changeBlocks(s, grid.id, { across, down, layout: grid.arrangement }, uid));
-  if (gap && gap >= current.gap) steps.push((s) => grid.sashing
-    ? bordersApi.changeSashing(s, grid.id, sash, uid) : bordersApi.addSashing(s, sash, uid));
+  if (gap && gap >= current.gap) steps.push(resizeSash);
   if (width) steps.push((s) => outer ? bordersApi.changeBorder(s, last, border) : bordersApi.addBorder(s, border, uid));
+  return steps;
+}
 
-  let next = current.state;
-  for (const step of steps) {
+// Every stage is a detached preview and only the final tree commits.
+function propose(current, spec, fabrics, uid) {
+  const { state } = current, { targetWidth, targetHeight } = spec;
+  const quilt = {}, added = [], notes = [];
+  let next = state;
+  for (const step of resizeSteps(current, spec, fabrics, uid)) {
     const edit = step(next);
     if (!edit.ok) return edit;
     if (edit.unchanged) continue;
@@ -189,7 +204,7 @@ function propose(current, spec, { borderFabricId, sashFabricId } = {}, uid) {
   }
   if ((targetWidth !== undefined && !close(next.quilt.width, targetWidth)) ||
       (targetHeight !== undefined && !close(next.quilt.height, targetHeight)))
-    return refused('The grid has changed. Choose a new size option.');
+    return refused(stale);
   if (next === state) return unchangedChange(state);
   const problem = sizeProblem(next);
   if (problem) return refused(problem);

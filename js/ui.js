@@ -243,9 +243,6 @@ function libraryFocusKeeper(lib, addButton) {
 const UPDATE_READY_TOAST = 'Update ready — reload for the newest version';
 const swState = { state: 'idle', controlled: false, updateReady: false, error: null };
 const swStatus = () => ({ ...swState });
-const defaultSwToast = (msg) => {
-  if (ui && typeof ui.toast === 'function') ui.toast(msg);
-};
 const observedSw = new WeakMap();
 const observedRegs = new WeakSet();
 const trackedWorkers = new WeakSet();
@@ -333,7 +330,7 @@ function registerServiceWorker(sw, ctx) {
 function observeServiceWorker(
   sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : null,
   protocol = typeof location !== 'undefined' ? location.protocol : 'file:',
-  onToast = defaultSwToast
+  onToast = toast
 ) {
   if (!sw || protocol === 'file:') {
     resetSwState('unsupported', false);
@@ -356,7 +353,7 @@ function initServiceWorker(options) {
   if (protocol === 'file:') return observeServiceWorker(navigator.serviceWorker, protocol);
   const sw = navigator.serviceWorker;
   const isNew = !observedSw.has(sw);
-  const ctx = ensureSwContext(sw, defaultSwToast);
+  const ctx = ensureSwContext(sw, toast);
   if (isNew) resetSwState('idle', ctx.hadController);
   if (typeof document !== 'undefined' && document.readyState === 'complete') {
     return registerServiceWorker(sw, ctx);
