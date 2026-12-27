@@ -23,7 +23,7 @@
   ], ({ triangles }) => {
     const base = fx.custom([[2, 0], [7.4, 0], [7.4, 7.4], [0, 7.4], [0, 2]]);
     const corner = fx.shape('hst', { size: 2 });
-    const source = fx.v2File(fx.state({ shapes: [base, corner], fabrics: fx.sewingFabrics(),
+    const source = fx.projectFile(fx.state({ shapes: [base, corner], fabrics: fx.sewingFabrics(),
       pieces: [fx.at(base, 0, 0, { fabricId: 'cream' }), fx.at(corner, 0, 0, { fabricId: 'navy' })],
       quilt: { width: 7.4, height: 7.4, fabricWidth: 41.75, sewing: { triangles }, bindingFabricId: 'cream' } }));
     const state = fx.viewFile(source), guide = Q.cuttingPage.build(state);

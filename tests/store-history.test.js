@@ -285,7 +285,7 @@
   // redraw both key on them (task 1.5 review, I3).
   storeTest('state.shapes is the same array after a move', async () => {
     await fresh();
-    store().importProjectFile(JSON.stringify(fx.v2File(fx.nine())));
+    store().importProjectFile(JSON.stringify(fx.projectFile(fx.nine())));
     const repeat = Q.blocks.repeat(S(), S().pieces.map((p) => p.id), { name: '', across: 3, down: 3, layout: 'alternate', plainFabricId: null }, store().uid);
     assert.deepEqual(Q.quiltEdits.applyChange(repeat), APPLIED);
     const shapes = S().shapes, library = Q.layout.libraryOf(shapes);
@@ -377,7 +377,8 @@
   // that has a fabric slot of its own: stored data only, as the view lays no grid before task 1.6.
   const SASHED_GRID = () => ({
     id: 'grd_1', left: 0, top: 0, block: 'blk_1', arrangement: 'straight', across: 2, down: 1,
-    cells: [{ copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: 'pc_c1' } }, { copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: 'pc_c2' } }],
+    cells: ['pc_c1', 'pc_c2'].map(id => ({ kind: 'linked', block: 'blk_1',
+      copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: id } })),
     plainFabric: null, triangles: null,
     sashing: { width: 1, fabric: null, cornerstones: false, cornerFabric: null, own: { 'u:r0:c0': { id: 'pc_s1', fabricId: null } } },
   });
@@ -441,7 +442,9 @@
     await fresh();
     refused.counts = refusedAfter(() => applyTree((tree) => {
       gridOf(tree).across = 3;
-      gridOf(tree).cells.push({});
+      gridOf(tree).cells.push({ kind: 'empty' });
+      gridOf(tree).sashing.own['u:r0:c1'] = { id: 'pc_s2' };
+      tree.order.push('pc_s2');
     }));
     await fresh();
     refused.sashing = refusedAfter(() => applyTree((tree) => { gridOf(tree).sashing.width = 2; }));
@@ -458,10 +461,10 @@
     assert.deepEqual([store().undo(), store().redo()], [empty, empty]);
   });
 
-  storeTest('format 2: fabric-only changeBorder on a reopened mitred border undoes while layout is locked', async () => {
+  storeTest('format 3: fabric-only changeBorder on a reopened mitred border undoes while layout is locked', async () => {
     await fresh();
     const nine = fx.nine();
-    store().importProjectFile(JSON.stringify(fx.v2File({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
+    store().importProjectFile(JSON.stringify(fx.projectFile({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addBorder(S(), { width: 2, fabricId: 'cream', mitred: true }, store().uid)), APPLIED);
     const saved = store().exportProjectFile();
     await fresh();
@@ -483,7 +486,7 @@
 
   // Repeat lays its grid only from task 1.6, so the layout edits here are the ones that write the tree now: the canvas
   // size and a move.
-  storeTest('format 2: undo of a layout edit keeps the ticks and on-hand amounts typed since', async () => {
+  storeTest('format 3: undo of a layout edit keeps the ticks and on-hand amounts typed since', async () => {
     await fresh();
     const piece = addPiece(S().fabrics[0].id);
     Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), { width: 40 }));
@@ -496,7 +499,7 @@
     await store().saveNow();
   });
 
-  storeTest('format 2: an undo rebuilds the view of the restored tree, and with freezeTree the tree and view cannot be written in place', async () => {
+  storeTest('format 3: an undo rebuilds the view of the restored tree, and with freezeTree the tree and view cannot be written in place', async () => {
     await fresh();
     const piece = addPiece(null);
     Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), { width: 40, height: 44 }));
@@ -515,14 +518,14 @@
     await store().saveNow();
   });
 
-  storeTest('format 2: with freezeTree, an in-place write to a loose piece throws', async () => {
+  storeTest('format 3: with freezeTree, an in-place write to a loose piece throws', async () => {
     await fresh();
     addPiece(null);
     assert.equal(throwsTypeError(() => { S().layout.centre.pieces[0].x = 1; }), true);
     await store().saveNow();
   });
 
-  storeTest('format 2: quilt settings written in place survive the next edit, on the same quilt object', async () => {
+  storeTest('format 3: quilt settings written in place survive the next edit, on the same quilt object', async () => {
     await fresh();
     const piece = addPiece(null), quilt = S().quilt;
     store().setCuttingSettings({ seamAllowance: 0.5 });
@@ -532,7 +535,7 @@
     await store().saveNow();
   });
 
-  storeTest('format 2: the edit counter counts a layout change and an order change', async () => {
+  storeTest('format 3: the edit counter counts a layout change and an order change', async () => {
     await fresh();
     const first = addPiece(null);
     addPiece(null);
@@ -543,7 +546,7 @@
     await store().saveNow();
   });
 
-  storeTest('format 2: Remove fabric writes through the tree, taking the fabric off loose pieces and block parts', async () => {
+  storeTest('format 3: Remove fabric writes through the tree, taking the fabric off loose pieces and block parts', async () => {
     await fresh();
     const fabric = S().fabrics[0].id;
     const piece = addPiece(fabric);

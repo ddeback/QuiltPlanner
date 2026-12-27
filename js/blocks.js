@@ -1,10 +1,10 @@
-/* Linked blocks. A definition in the tree's blocks holds a block once: { id, name, width, height, parts }, each part
+/* Linked blocks. A definition in the tree's blocks holds a block once: { id, name, width, height, parts, construction? }, each part
  * { id, shapeId, x, y, rotation, flipX, flipY, scale, fabricId, fill? } with x and y its piece's box centre from the
  * block's top left, and its fabric and print placement the same in every copy. A block grid's cell holding
- * { copy, ids } is a copy (a placed block): the view lays each part there, its piece's block field reading
- * { id: <definition id>, placed: <grid id>:<cell index>, part: <part id> }. Pure: nothing here reads the store.
- * The standalone Format 1 converter upgrades legacy block records before import. */
+ * { kind: 'linked', block, copy, ids } is a copy (a placed block): the view lays each part there, its piece's block field reading
+ * { id: <definition id>, placed: <grid id>:<cell index>, part: <part id> }. Pure: nothing here reads the store. */
 
+import { blockConstruction } from './block-construction.js';
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
@@ -17,7 +17,7 @@ import { quiltChecks } from './quilt-checks.js';
 const {
   LIMITS, isBlockCount, NEAR, NEAR_ANGLE, CELL_KIND, STRAIGHT, LAYOUTS, PINWHEEL_TURNS, ON_POINT, ON_POINT_TURN,
   SIDE_TRIANGLE, CORNER_TRIANGLE, isLoose, isSquare, isSquareBlock, isNameShortEnough, areAnglesNear,
-  definitionsOf, definitionFrom, lay, placementOf, settledPlacement, isIntact, placedBlocks, blockTurnOf,
+  definitionsOf, definitionFrom, lay, placementOf, isIntact, placedBlocks, blockTurnOf,
   onPointLaying, coveringTurn, coveringGrid, hasNewPose, partFromPiece, isInsideBlock, withoutShapeParts,
   scaledDefinitions,
 } = blockMath;
@@ -142,7 +142,7 @@ function layoutRefusal(state, { blockPieces, box, laying }) {
   if (tooManyNew) return tooManyNew;
   if (definitionsOf(state).length >= LIMITS.definitions)
     return refusal(`A quilt holds at most ${LIMITS.definitions} different linked blocks: unlink some first`);
-  if (mixedGrids.storedCount(state.layout.centre.grids) >= layoutApi.MAX_GRIDS)
+  if (state.layout.centre.grids.length >= layoutApi.MAX_GRIDS)
     return refusal(`A quilt can hold ${layoutApi.MAX_GRIDS} block grids: unlink or delete one before repeating another`);
   return null;
 }
@@ -210,7 +210,7 @@ function repeat(state, ids, answers, uid) {
   if (arrangement === ON_POINT && !isWholeQuilt) return refusal(ON_POINT_WHOLE_QUILT);
   const readable = readableShapeIds(state, loose);
   // Measured in the centre, where the grid and the definition's parts are kept: the view lays them inside the borders.
-  const blockPieces = layoutApi.piecesInCentre(state.layout, loose.filter((piece) => readable.has(piece.shapeId)));
+  const blockPieces = layoutApi.piecesInCentre(state, loose.filter((piece) => readable.has(piece.shapeId)));
   const box = blockPieces.length ? editCore.piecesBox({ ...state, pieces: blockPieces }) : null;
   const misshapen = box && blockShapeRefusal(arrangement, box);
   if (misshapen) return misshapen;
@@ -221,7 +221,10 @@ function repeat(state, ids, answers, uid) {
     : gridLaying(state, box, isWholeQuilt, arrangement, answers);
   const refused = layoutRefusal(state, { blockPieces, box, laying });
   if (refused) return refused;
-  const definition = definitionFrom(blockPieces, box, { id: uid('blk'), name: typedName || nextBlockName(state) });
+  // Only grouping loose pieces creates a new sewing order from geometry.
+  // Pasting or placing a library snapshot retains its existing construction.
+  const block = definitionFrom(blockPieces, box, { id: uid('blk'), name: typedName || nextBlockName(state) });
+  const definition = blockConstruction.create(block, state.shapes);
   const fabrics = { plain: answers.plainFabricId, triangles: answers.triangleFabricId };
   return repeatedChange(state, { blockPieces, definition, laying, arrangement, across, down, fabrics }, uid);
 }
@@ -241,13 +244,13 @@ function repeatedChange(state, { blockPieces, definition, laying, arrangement, a
     if (!isPlacedBlock(cell)) {
       const plain = { id: newId() };
       added.push(plain.id);
-      return { plain };
+      return { kind: 'plain', plain };
     }
     const copy = { rotation: cell.placement.rotation, flipX: 1, flipY: 1 };
-    if (i === 0) return { copy, ids: firstIds };
+    if (i === 0) return { kind: 'linked', block: definition.id, copy, ids: firstIds };
     const cellIds = Object.fromEntries(definition.parts.map((part) => [part.id, newId()]));
     added.push(...Object.values(cellIds));
-    return { copy, ids: cellIds };
+    return { kind: 'linked', block: definition.id, copy, ids: cellIds };
   });
   const grid = {
     id: freshGridId(state, uid), left: laying.left, top: laying.top, block: definition.id, arrangement, across, down, cells,
@@ -283,11 +286,6 @@ function settingTriangles(state, counts, fabricId, newId, added) {
   return { fabric: editCore.knownFabric(state, fabricId), own };
 }
 
-// A laid piece as a piece the tree stores, measured from (left, top): no origin or link, and a print placement.
-function storedFrom({ origin, block, ...piece }, left, top) {
-  return { ...piece, x: geo.round(piece.x - left), y: geo.round(piece.y - top), fill: piece.fill || {} };
-}
-
 // Every copy whose laid pieces are all among the ids becomes a cell of loose pieces where they lie, measured from the
 // cell's corner, each keeping its id, its place in the drawing order, and its part's fabric and print placement (design
 // §9.1). A copy only partly among them stays linked. The definition stays while its grid names it.
@@ -296,22 +294,21 @@ function unlink(state, ids) {
   for (const { pieces } of placedBlocks(state).values()) {
     if (!pieces.every((piece) => given.has(piece.id))) continue;
     const { node, cell } = pieces[0].origin;
-    if (!freed.has(node)) freed.set(node, new Map());
-    freed.get(node).set(cell, pieces);
+    if (!freed.has(node)) freed.set(node, new Set());
+    freed.get(node).add(cell);
   }
   if (!freed.size) return editCore.changeWith(state, {});
   const { centre } = state.layout, definitions = new Map(definitionsOf(state).map((d) => [d.id, d]));
   const grids = centre.grids.map((grid) => {
     const cells = freed.get(grid.id);
     if (!cells) return grid;
-    const places = layoutApi.placesInQuilt(state.layout, grid, definitions.get(grid.block));
+    const places = layoutApi.placesOf(grid, definitions.get(grid.block));
     return {
       ...grid,
       cells: grid.cells.map((cell, index) => {
-        const pieces = cells.get(index);
-        if (!pieces) return cell;
-        const { left, top } = places[index];
-        return { pieces: pieces.map((piece) => storedFrom(piece, left, top)) };
+        if (!cells.has(index)) return cell;
+        const definition = definitions.get(cell.block);
+        return { kind: 'independent', pieces: layoutApi.independentPieces(definition, { ...places[index], left: 0, top: 0 }, cell) };
       }),
     };
   });
@@ -335,6 +332,15 @@ function unlinkGridLine(grid) {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
+// Setting triangles and other generated patches need a library shape once
+// they leave the grid. Keep their print placement and their existing ids.
+function detachedPieces(state, laid, uid) {
+  const inCentre = layoutApi.piecesInCentre(state, laid);
+  const { shapeIdOf, made } = editCore.libraryShapes(state, laid, uid);
+  const pieces = inCentre.map(({ origin, block, ...piece }, i) => ({ ...piece, shapeId: shapeIdOf(laid[i]), fill: piece.fill || {} }));
+  return { pieces, shapes: made };
+}
+
 // Unlink of a whole grid (design §9.3): every piece it lays becomes a loose piece of the centre where it lies, keeping
 // its id, its place in the drawing order and its fabric and print placement. A piece cut from a layout shape is cut
 // from a library shape of the same type and dimensions, creating one with the layout shape's name if needed.
@@ -343,9 +349,8 @@ function unlinkGridLine(grid) {
 function unlinkGrid(state, gridId, uid) {
   const { centre } = state.layout, grid = centre.grids.find((g) => g.id === gridId);
   if (!grid) return editCore.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
-  const laid = state.pieces.filter((piece) => piece.origin.node === gridId), laidInCentre = layoutApi.piecesInCentre(state.layout, laid);
-  const { shapeIdOf, made } = editCore.libraryShapes(state, laid, uid);
-  const freed = laid.map((piece, i) => ({ ...storedFrom(laidInCentre[i], 0, 0), shapeId: shapeIdOf(piece) }));
+  const laid = state.pieces.filter((piece) => piece.origin.node === gridId);
+  const { pieces: freed, shapes: made } = detachedPieces(state, laid, uid);
   const grids = centre.grids.filter((g) => g !== grid);
   const { blocks } = editCore.withoutEmptyNodes(state.blocks, grids);
   const freedCentre = { ...centre, pieces: centre.pieces.concat(freed), grids };
@@ -393,7 +398,7 @@ function idLedger(state, uid) {
     return entry;
   }
   const newSlot = () => reserve({});
-  const newCopy = (rotation, parts) => reserve({ copy: copyAt(rotation) }, parts);
+  const newCopy = (rotation, definition) => reserve({ kind: 'linked', block: definition.id, copy: copyAt(rotation) }, definition.parts);
   function allocate() {
     const added = [];
     const newId = () => {
@@ -415,7 +420,7 @@ function idLedger(state, uid) {
 
 // A cell as the arrangement lays it new: a copy at its turn, each part with a new id, or a plain block.
 function freshCell(definition, laid, ids) {
-  return laid.isPlain ? { plain: ids.newSlot() } : ids.newCopy(laid.rotation, definition.parts);
+  return laid.isPlain ? { kind: 'plain', plain: ids.newSlot() } : ids.newCopy(laid.rotation, definition);
 }
 
 // A cell the Layout lays again (§9.3): a copy takes the new turn, its mirrors reset, unless a plain block goes there;
@@ -477,7 +482,7 @@ function rebuiltCells({ grid, definition, next, counts }, ids) {
   const before = layoutApi.placesOf(grid, definition), after = layoutApi.placesOf({ ...grid, ...counts, arrangement: next }, definition);
   const cells = after.map((place) => {
     const old = grid.cells[place.index], laid = laidCell(next, place.row, place.col);
-    return old && old.copy && !laid.isPlain ? { copy: copyAt(laid.rotation), ids: old.ids } : freshCell(definition, laid, ids);
+    return old && old.copy && !laid.isPlain ? { ...old, copy: copyAt(laid.rotation) } : freshCell(definition, laid, ids);
   });
   grid.cells.forEach((cell, i) => {
     const isKept = cell.copy && cells[i] && cells[i].ids === cell.ids;
@@ -693,6 +698,8 @@ function changeBlocks(state, gridId, answers, uid) {
   const plain = withPlainFabric(state, grid, relaid.cells, hasPlainBlocks ? answers.plainFabricId : undefined);
   const triangles = changedTriangles(state, grid, { next, counts, answer: answers.triangleFabricId }, ids);
   const draft = { ...grid, arrangement: next, ...counts, cells: plain.cells, plainFabric: plain.plainFabric, triangles: triangles.triangles };
+  if (!mixedGrids.validTurns([draft], state.blocks))
+    return refusal('Every turned block must fit its own cell. Choose a square design or keep this grid straight.');
   const nextGrid = { ...draft, sashing: changedSashing(grid, draft, definition, ids) };
   const isLaidAgain = next !== grid.arrangement || counts.across !== grid.across || counts.down !== grid.down || triangles.isLaid;
   if (!isLaidAgain && !plain.isChanged && !triangles.isRecoloured) return unchangedChange(state);
@@ -735,13 +742,13 @@ function copiesOf(layout, pieces, gridById, definitions, isGiven) {
   for (const piece of pieces) {
     const { node, cell: index } = piece.origin, key = node + ':' + index;
     if (!copies.has(key)) {
-      const grid = gridById.get(node), cell = grid.cells[index], definition = definitions.get(cell.block || grid.block);
+      const grid = gridById.get(node), cell = grid.cells[index], definition = definitions.get(cell.block);
       // Cell spacing always comes from the base grid. A feature block
       // already includes the adjoining cells and the intervening sashing.
       if (!placesByGrid.has(grid)) placesByGrid.set(grid, layoutApi.placesInQuilt(layout, grid, definitions.get(grid.block)));
       const place = placesByGrid.get(grid)[index];
       const isWhole = definition.parts.every((part) => !isLaidId(cell.ids[part.id]) || isGiven(cell.ids[part.id]));
-      copies.set(key, { grid, index, cell, definition, place, placement: layingApi.copyPose(definition, place, cell), touched: new Map(), isWhole });
+      copies.set(key, { grid, index, cell, definition, place, placement: layingApi.copyPose(place, cell), touched: new Map(), isWhole });
     }
     copies.get(key).touched.set(piece.id, piece);
   }
@@ -808,7 +815,7 @@ function editedCopies(state, { grids, edited, removed, beforeOf, isGiven }) {
   const newCells = new Map(), gone = [];
   for (const copy of copies.filter((c) => c.isWhole)) {
     const pieces = editedPieces(copy, after), kept = pieces.filter(Boolean);
-    let cell = {};
+    let cell = { kind: 'empty' };
     if (kept.length) {
       const made = kept.length === pieces.length ? copyOf(copy, pieces) : refusal(RESHAPED);
       if (!made.ok) return made;
@@ -842,7 +849,7 @@ function editedCopies(state, { grids, edited, removed, beforeOf, isGiven }) {
   };
   const isEdited = (grid) => dropped.has(grid.block) || grid.cells.some((cell) => newCells.has(cell) || dropped.has(cell.block));
   const editedGrids = grids.some(isEdited)
-    ? grids.map((grid) => (isEdited(grid) ? { ...grid, cells: grid.cells.map((cell) => cellAfter(cell, dropped.get(cell.block || grid.block))) } : grid))
+    ? grids.map((grid) => (isEdited(grid) ? { ...grid, cells: grid.cells.map((cell) => cellAfter(cell, dropped.get(cell.block))) } : grid))
     : grids;
   const blocks = definitionsOf(state).some((d) => definitions.get(d.id) !== d) ? definitionsOf(state).map((d) => definitions.get(d.id)) : state.blocks;
   return { ok: true, blocks, grids: editedGrids, gone: gone.filter(isLaidId) };
@@ -869,11 +876,11 @@ const blocksApi = {
   isBlockName: blockMath.isBlockName,
   hasRepeatablePiece,
   repeat,
-  // laying lays an on-point grid's cells and setting triangles by it, and each copy at its settled placement.
+  // laying uses this lattice for both copies and setting triangles.
   onPointLaying,
-  settledPlacement,
   unlink,
   unlinkGrid,
+  detachedPieces,
   changeBlocks,
   gridOverlap,
   // The Change blocks dialog gives it as the setting triangles' list value for "Deleted: leave them off".
@@ -903,7 +910,7 @@ const blocksApi = {
   partFromPiece,
   isInsideBlock,
   // The turns at which a copy covers its cell (§11 step 8): layoutChecks reads a stored copy by them, and
-  // quiltEdits and v1Upgrade make a lone whole block a 1 × 1 grid.
+  // quiltEdits makes a lone whole block a 1 × 1 grid.
   coveringTurn,
   coveringGrid,
   BLOCKS_STAY,

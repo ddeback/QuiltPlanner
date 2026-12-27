@@ -48,7 +48,7 @@
 
   test('physical slots: empty, unlinked and plain cells occupy their own positions among strips and cornerstones', () => {
     const grid = { id: 'g', left: 1, top: 2, across: 2, down: 2, arrangement: 'alternate', block: base.id,
-      cells: [{ copy, ids: { p: 'a', q: 'b' } }, { plain: { id: 'c', fabricId: null } }, {}, { pieces: [{ id: 'd' }] }],
+      cells: [{ kind: 'linked', block: base.id, copy, ids: { p: 'a', q: 'b' } }, { kind: 'plain', plain: { id: 'c', fabricId: null } }, { kind: 'empty' }, { kind: 'independent', pieces: [{ id: 'd' }] }],
       plainFabric: 'red', sashing: { width: 1, cornerstones: true, fabric: 'blue', cornerFabric: 'red', own: {
         'u:r0:c0': { id: 'u' }, 'u:r1:c0': { id: 'v' }, 'a:r0:c0': { id: 's', fabricId: 'green' },
         'a:r0:c1': { id: 't' }, 'k:r0:c0': { id: 'k' },
@@ -84,7 +84,7 @@
   test('physical slots: on-point patches and setting triangles keep their turned bounds and independent drawing order', () => {
     const shape = fx.shape('square', { size: 4 }), tree = Q.layout.emptyTree(12, 12);
     const block = { ...base, width: 4, parts: [fx.at(shape, 0, 0, { id: 'part' })] };
-    const cells = fx.many(5, (i) => ({ copy: { ...copy, rotation: 45 }, ids: { part: 'c' + i } }));
+    const cells = fx.many(5, (i) => ({ kind: 'linked', block: base.id, copy: { ...copy, rotation: 45 }, ids: { part: 'c' + i } }));
     const keys = ['side:top:0', 'side:right:0', 'side:bottom:0', 'side:left:0',
       'corner:topLeft', 'corner:topRight', 'corner:bottomRight', 'corner:bottomLeft'];
     const own = Object.fromEntries(keys.map((key, i) => [key, { id: 't' + i }]));
@@ -124,7 +124,7 @@
   test('physical slots: missing data is empty and replacing only the block definitions invalidates the piece map', () => {
     assert.equal(slotsByPiece({}).size, 0);
     const grid = { id: 'g', block: base.id, arrangement: 'straight', left: 0, top: 0, across: 2, down: 1,
-      cells: [{ copy, ids: { p: 'first' } }, { copy }], sashing: { width: 1 } };
+      cells: [{ kind: 'linked', block: base.id, copy, ids: { p: 'first' } }, { copy }], sashing: { width: 1 } };
     const layout = { centre: { grids: [grid] }, borders: [] }, blocks = [base];
     assert.equal(slotsByPiece({ layout }).size, 0);
     const first = slotsByPiece({ layout, blocks });

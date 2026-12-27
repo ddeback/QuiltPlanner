@@ -2,11 +2,13 @@
 
 import { assemblyPlan } from './assembly-plan.js';
 import { cutPlan } from './cut-plan.js';
+import { compoundAssembly } from './compound-assembly.js';
 import { draftAssembly } from './draft-assembly.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { layout as layoutApi } from './layout.js';
 import { markup } from './markup.js';
+import { production } from './production.js';
 
 const { html } = markup;
 const { placedPieces, plural } = guideFields;
@@ -202,7 +204,13 @@ function mitreAlignment(templates) {
   return templates < edges.length ? match + ' Centre the extra-long strips on the remaining edges.' : match;
 }
 
-function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts }, seam) {
+const locations = { topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right' };
+function placementText({ key, ref, print }) {
+  const place = locations[key] || key[0].toUpperCase() + key.slice(1);
+  return [place, ref, print != null && 'print ' + print + '° clockwise from upright'].filter(Boolean).join(' · ');
+}
+
+function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts, placements }, seam) {
   if (cuts.some((c) => c?.tooBig))
     return html`<p class="as-note">Border ${number} · Resolve the fabric width or join in the cutting list before sewing this border.</p>`;
   const templateCount = cuts.filter((c) => c?.template).length;
@@ -210,6 +218,8 @@ function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, oute
   return html`<div class="as-border">
       <h3>Border ${number} · ${F(width)}${endWidth && ' sides, ' + F(endWidth) + ' ends'} finished · ${mitred ? 'Mitred' : 'Butted'} corners${oneFabric && ' · ' + sides[0]}</h3>
       ${!oneFabric && html`<p>${edges.map((side, i) => side[0].toUpperCase() + side.slice(1) + ' in ' + sides[i]).join(' · ')}</p>`}
+      ${placements.some(p => p.print != null) && html`<p>With the quilt top edge up,
+        orient the strips before trimming. ${placements.filter(p => p.print != null).map(placementText).join(' / ')}.</p>`}
       ${diagonalJoin && templateCount < edges.length && html`<p>Use diagonal joins where strips need piecing.</p>`}
       ${cuts.map((cut, i) => cut?.template && prepareTemplate(cut, edges[i], seam))}
       ${mitred ? html`<p><strong>${pairLabel(cuts, 0)}</strong><br><strong>${pairLabel(cuts, 2)}</strong></p>
@@ -262,15 +272,23 @@ function printDirection(rotation) {
   return ' Point the top of the print ' + toward + '.';
 }
 
-function runChangeHtml({ usual, others }, style) {
+function repeatPosition({ rotation, places, part }, style) {
+  const parity = places[0].unit % 2 ? 'Odd' : 'Even';
+  if (style === 'keys') return parity + ' keys';
+  if (style === 'checkerboard') return parity + ' pairs, ' + (part === 1 ? 'outside' : 'inside') + ' square';
+  if (style === 'geese' && part === 1) return 'Large triangle';
+  if (style === 'diamond' && part === 1) return 'Centre square';
+  return ['Upper left', 'Upper right', 'Lower right', 'Lower left'][rotation / 90] + ' triangle';
+}
+
+function runHtml({ usual, others }, style) {
   const role = usual.role === 'primary' ? 'main' : 'contrast';
   const unit = style === 'keys' ? 'key' : 'unit';
-  const part = style === 'keys' ? 'keys' : 'patches in part ' + (usual.part + 1);
-  const cue = ({ ref, rotation }) => html`${ref && ' · ' + ref}.${printDirection(rotation)}`;
-  return html`<p>${others.map((other) => {
+  const cue = ({ ref, print }) => html`${ref && ' · ' + ref}.${printDirection(print)}`;
+  return html`<p><strong>${repeatPosition(usual, style)}</strong> · ${others.map((other) => {
     const where = other.places.map(({ side, unit: n }) => side[0].toUpperCase() + side.slice(1) + ' edge, ' + unit + ' ' + n);
-    return html`${where.join(' / ')}${style !== 'keys' && ', part ' + (other.part + 1)}${cue(other)} `;
-  })}Other ${role} ${part}${cue(usual)}</p>`;
+    return html`${where.join(' / ')}${cue(other)} `;
+  })}${others.length > 0 && 'Other '}${role} ${style === 'keys' ? 'keys' : 'patches'}${cue(usual)}</p>`;
 }
 
 function piecedBorderHtml(layer, draw) {
@@ -292,19 +310,22 @@ function piecedBorderHtml(layer, draw) {
           ${borderInstructions(layer)}
           <p>Check one unit along the top edge at <strong>${unfinished(unit)} unfinished</strong>.</p></figcaption>
       </figure>
-      <p>Lay out each run ${layout}, with the outside edge away from you. Work left to right and press after each join.</p>
-      ${layer.changes?.map((change) => runChangeHtml(change, pattern.style))}
+      <p>Lay out each run ${layout}, with the outside edge away from you. Number units left to right on each run.
+        Start at the top left for the top, top right for the right, bottom right for the bottom and bottom left for the left. Press after each join.</p>
+      ${layer.runs.map(run => runHtml(run, pattern.style))}
       <p><strong>1. Left and right · ${down} per side</strong><br>
         Check each side at ${unfinished(side)} unfinished. Sew both to the centre.
         Check for ${unfinished(afterSides)} unfinished.</p>
       <p><strong>2. Top and bottom · ${across} per end</strong><br>
-        Check each run at ${unfinished(end)} unfinished. Add one corner square at each end as shown in the diagram.
+        Check each run at ${unfinished(end)} unfinished. With the quilt top edge up, attach these corner squares.
+        ${layer.placements.filter(p => p.role === 'corner').map(placementText).join(' / ')}.
         Check for ${unfinished(fullEnd)} unfinished. Match corner seams and sew to the quilt.</p>
       <p class="as-check">After border ${number}, check for ${checkpoint(outer)}.</p>
     </div>`;
 }
 
 function planHtml(state, guide, picture = '') {
+  if (!guide && state.layout?.borders.length) guide = production.build(state);
   const plan = guide && 'assembly' in guide ? guide.assembly : assemblyPlan.build(state, guide);
   if (!plan) return '';
   const { seam, grid, sections, centre, note, borders, sizing } = plan;
@@ -317,6 +338,7 @@ function planHtml(state, guide, picture = '') {
         ${plan.asCut ? 'The checkpoints below use the listed cuts.' :
         'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
       ${hasCentre && draftAssembly.html(state, guide, seam)}
+      ${hasCentre && compoundAssembly.html(state, guide, seam)}
       ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">
         <h3>Frame each block · ${count} × ${name}</h3>
         ${mirrored && html`<p>For mirrored copies, mirror the frame fabrics with the inner block.</p>`}

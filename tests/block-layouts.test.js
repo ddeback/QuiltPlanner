@@ -3,7 +3,7 @@
   'use strict';
 
   const square = fx.shape('square', { size: 12 });
-  const quilt = (positions) => fx.v2(fx.state({
+  const quilt = (positions) => fx.design(fx.state({
     quilt: { width: 36, height: 24 }, shapes: [square],
     pieces: positions.map(([x, y]) => fx.at(square, x, y)),
   }));

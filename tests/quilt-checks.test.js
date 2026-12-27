@@ -157,7 +157,7 @@
   // Guard: the checks read pieces, and a link is no more than a field on one.
   test('checks: a repeated Nine Patch raises no check', () => {
     let made = 0;
-    const nine = fx.v2(fx.nine()), uid = (prefix) => prefix + '_k' + ++made;
+    const nine = fx.design(fx.nine()), uid = (prefix) => prefix + '_k' + ++made;
     const st = fx.applied(nine, Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 4 }, uid));
     assert.deepEqual([st.pieces.filter((p) => p.block).length, st.quilt.width, st.quilt.height], [108, 27, 36]);
     assert.deepEqual(QC.run(st, S0), []);
@@ -168,7 +168,7 @@
   // and nothing outside the quilt once the blocks are turned 45° and the setting triangles fill the edges.
   test('checks: an on-point quilt raises no check', () => {
     let made = 0;
-    const nine = fx.v2(fx.nine()), uid = (prefix) => prefix + '_k' + ++made;
+    const nine = fx.design(fx.nine()), uid = (prefix) => prefix + '_k' + ++made;
     const st = fx.applied(nine, Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 3, setting: 'onPoint', triangleFabricId: 'navy' }, uid));
     assert.deepEqual([st.pieces.length, st.pieces.filter((p) => p.block).length, st.quilt.width, st.quilt.height], [129, 117, 38.1838, 38.1838]);
     assert.deepEqual(QC.run(st, S0), []);
@@ -186,7 +186,7 @@
     assert.deepEqual(QC.run(stSwirl, S0, { advisories: true }), advSwirl);
 
     // Standard Nine-Patch (valence-4 interior intersections): 0 advisories.
-    const nine = fx.v2(fx.nine());
+    const nine = fx.design(fx.nine());
     assert.deepEqual(QC.advisories(nine, S0), []);
 
     // 2. Three hexagons meeting at an interior 120°+120°+120° vertex: triggers ySeam.

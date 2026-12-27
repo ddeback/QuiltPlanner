@@ -1,29 +1,28 @@
-/* Layout checks: what refuses a saved tree on opening, and the repairs that make the rest whole (the design's §11).
- * readTree reads a v2 file or stored record as it comes. The fields v1 has (shapes, fabrics, pieces and parts) go
- * through v1's own readers and repairs in store, so they open as v1 opens them. Every other number goes through
- * Number(), and a map key naming an object's prototype is skipped. Each repair is counted into the open's repairs as
- * §11's table says. store, borders and laying are read when a tree is read, as store and borders load after
- * this file. All lengths are in inches. */
+/* Format 3 boundary. Check references and placement before constructing a
+ * live design. Optional unit relationships must agree with their patches.
+ * Invalid mixed cells are refused instead of being replaced on autosave. */
 
 import { blockMath } from './block-math.js';
-import { borderPattern } from './border-pattern.js';
 import { geo } from './geometry.js';
 import { laying } from './laying.js';
+import { blockConstruction } from './block-construction.js';
 import { layout as layoutApi } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
 import { recordChecks } from './record-checks.js';
 
-const { isPrototypeName, isPlainObject, isCoordinate } = geo;
+const { isPlainObject, isCoordinate } = geo;
 
-const VERSION = 2;
+const VERSION = 3;
+const INVALID_GRID = 'This quilt has an invalid block placement. Keep the original file and check its grid cells.';
 const NEWER = 'This quilt was saved by a newer version of Quilt Designer: reload the page to get the newest version';
 const TOO_MANY = 'This quilt has more pieces than Quilt Designer can lay out';
 const DRAWN_TYPE = 'custom';
 const { STRAIGHT, ON_POINT } = blockMath;
 const PIECED = 'pieced';
 const BLOCK_ARRANGEMENTS = [...blockMath.LAYOUTS, ON_POINT];
-const CELL_KINDS = ['copy', 'plain', 'pieces'];
-const GRID_ID_PREFIX = 'grd', PIECE_ID_PREFIX = 'pc';
+const INVALID_BLOCK = 'Opening this quilt would remove a block or its parts. Check the definitions and shapes.';
+const INVALID_BORDER = 'Opening this quilt would remove a border. Check its width.';
+const GRID_ID_PREFIX = 'grd';
 // Laying rounds and settles a copy by far less than this, so a grid whose box, widened by its pieces' reach and this,
 // stays in range lays every piece in range, and is not laid piece by piece.
 const REACH_SLACK = 1;
@@ -31,44 +30,15 @@ const REACH_SLACK = 1;
 const recordOf = (value) => (isPlainObject(value) ? value : {});
 const { isOwnId, listOf, recordsOf } = recordChecks;
 const fabricOr = (id) => (isOwnId(id) ? id : null);
-const flipOf = (value) => (Number(value) < 0 ? -1 : 1);
-const keyOf = (laid) => laid.key;
-// A record's own fields that the format stores on it (recordChecks.knownFieldsOf), for the repaired copy of a record the
-// file holds. The fields each record of the tree holds, but a definition's and a piece's, which store keeps for the
-// v1 upgrade's tree too:
+// Store only known fields. Definitions and pieces use the shared record validators.
 const fieldsOf = (record, known) => recordChecks.knownFieldsOf(record, known);
-const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'members', 'span', 'plainFabric', 'triangles', 'sashing']);
+const GRID_FIELDS = Object.freeze(['id', 'left', 'top', 'block', 'cellWidth', 'cellHeight', 'arrangement', 'across', 'down', 'cells', 'span', 'plainFabric', 'triangles', 'sashing']);
 const CELL_FIELDS = Object.freeze({ copy: Object.freeze(['copy', 'ids']), plain: Object.freeze(['plain']), pieces: Object.freeze(['pieces']) });
 const TURN_FIELDS = Object.freeze(['rotation', 'flipX', 'flipY']);
 const SASHING_FIELDS = Object.freeze(['width', 'fabric', 'cornerstones', 'cornerFabric', 'own']);
 const TRIANGLES_FIELDS = Object.freeze(['fabric', 'own']);
 const BORDER_FIELDS = Object.freeze(['width', 'endWidth', 'pattern', 'fabric', 'mitred', 'diagonalJoin', 'own']);
 const SLOT_FIELDS = Object.freeze(['id', 'fabricId', 'fill']);
-
-const blockNameOf = (definition) => (blockMath.isBlockName(definition.name) ? definition.name : null);
-
-// Each Named list's entries by block name, kept beside the repairs so they stay plain data.
-const entriesByName = new WeakMap();
-
-// A count the open notice words by block name: `count` added under `key`, and `share` (what the notice says of the
-// block, its name null when it has none to show) added into that name's entry under key + 'Named', a list made when
-// the first is counted. One entry a name keeps the notice short however many grids or parts a file loses: names come
-// from the first LIMITS.definitions definitions only, so the list holds at most one more entry than that.
-function countByName(repairs, key, count, share) {
-  repairs[key] += count;
-  const named = repairs[key + 'Named'] || (repairs[key + 'Named'] = []);
-  if (!entriesByName.has(named)) entriesByName.set(named, new Map());
-  const byName = entriesByName.get(named), entry = byName.get(share.name);
-  if (!entry) {
-    const first = { ...share };
-    byName.set(share.name, first);
-    named.push(first);
-    return;
-  }
-  for (const field of Object.keys(share)) {
-    if (field !== 'name') entry[field] += share[field];
-  }
-}
 
 // ---------------------------------------------------------------- refused outright (§11.1)
 // A size this build cannot draw that a newer one might: a number its choices do not list, or more corners than it
@@ -94,18 +64,18 @@ function isNewerShape(shape) {
 // The message §11.1 refuses the file with, or null. The pieces are counted from counts and part totals: nothing is
 // laid and no id is made first.
 function refusalOf(raw, libraryShapes) {
-  if (Number(raw.version) > VERSION || listOf(libraryShapes).some(isNewerShape)) return NEWER;
-  if (layoutApi.unbackedCount(raw, true) > layoutApi.MAX_LAID_PIECES) return TOO_MANY;
+  if (raw.version !== VERSION || listOf(libraryShapes).some(isNewerShape)) return NEWER;
+  const { centre, borders } = recordOf(raw.layout);
+  if (!isPlainObject(centre) || ![centre.grids, centre.pieces, borders, raw.blocks, raw.order].every(Array.isArray))
+    return 'This quilt is missing part of its layout.';
+  if (recordsOf(centre.grids).some(g => Object.hasOwn(g, 'members') ||
+      (Object.hasOwn(g, 'span') && (!isPlainObject(g.span) || !laying.spanFits(g))))) return INVALID_GRID;
+  if (layoutApi.unbackedCount(raw) > layoutApi.MAX_LAID_PIECES) return TOO_MANY;
   return null;
 }
 
 // ---------------------------------------------------------------- rows 1 and 2: shapes and fabrics
-// Row 1's own rules: a shape under the layout prefix is removed, and a typed shape's points are built from its sizes,
-// so points it stores are ignored and reading them is never counted as a rebuild. A typed shape without sizes gets no
-// points, so v1's repair removes it. A shape whose type is not text is read as a drawn shape, uncounted, as v1's
-// upgrade reads a shape of no type it knows, and a drawn shape has no sizes: either keeps its points when they are an
-// outline, so it saves and opens again the same, and v1's repair removes it otherwise. v1's repair also keeps only the
-// fields the format stores on a shape.
+// Rebuild typed shapes from their sizes. Only a custom shape supplies its own outline.
 function shapesToRead(libraryShapes, repairs) {
   if (!Array.isArray(libraryShapes)) return libraryShapes;
   const isLaidShape = (shape) => isPlainObject(shape) && typeof shape.id === 'string' && shape.id.startsWith(layoutApi.LAYOUT_PREFIX);
@@ -124,10 +94,7 @@ function builtFromSizes(shape) {
   return { ...shape, params: geo.shapeParams(type, params), points: geo.buildShape(type, params) };
 }
 
-// A piece the file stores (a loose piece of the centre or of a cell, or a part) repaired as v1 repairs a piece, then
-// as the format stores it (recordChecks.pieceAsStored), uncounted. That drops any `block` field: format 2 links a block
-// through its grid's cells, never on a piece, so one there is stray, and the view would pass it on to every reader as a
-// link. A piece already so is the object the repair made.
+// Only a cell can supply a block link. A loose piece or definition part cannot.
 function storedPiece(piece, repairs) {
   return recordChecks.pieceAsStored(recordChecks.repairPiece(piece, repairs));
 }
@@ -139,8 +106,7 @@ function loosePiecesOf(layout) {
   return [...listOf(centre.pieces), ...cellPieces];
 }
 
-// Rows 1 and 2 through v1's repairs, counted as v1 counts them, or null when v1 cannot read an id of a loose piece
-// (centre or cell), a shape or a fabric, which refuses the file as v1 refuses one.
+// Check all library and loose-piece IDs before repairing individual records.
 function readLibrary(raw, libraryShapes, repairs) {
   const pieces = loosePiecesOf(raw.layout), shapes = shapesToRead(libraryShapes, repairs);
   if (!recordChecks.isReadableLibrary(pieces, shapes, raw.fabrics)) return null;
@@ -149,18 +115,16 @@ function readLibrary(raw, libraryShapes, repairs) {
 }
 
 // ---------------------------------------------------------------- rows 3 and 4: definitions
-// Row 3: a part v1 cannot read as a piece, or whose id names a prototype or repeats, or whose shape the library does
-// not hold, is dropped on its own and counted against its block; the others are repaired as v1 repairs a piece.
+// Fail at the first unusable part. Reassigning its ID or dropping the part
+// would change every placement and could invalidate the sewing sequence.
 function readParts(definition, shapeIds, repairs) {
-  const ids = new Set(), parts = [], given = listOf(definition.parts);
-  for (const part of given) {
-    if (!recordChecks.isReadablePiece(part) || ids.has(part.id) || !shapeIds.has(part.shapeId)) continue;
+  const ids = new Set(), parts = [];
+  for (const part of definition.parts) {
+    if (!recordChecks.isReadablePiece(part) || ids.has(part.id) || !shapeIds.has(part.shapeId)) return null;
     ids.add(part.id);
     parts.push(storedPiece(part, repairs));
   }
-  const removed = given.length - parts.length;
-  if (removed) countByName(repairs, 'blockPiecesRemoved', removed, { name: blockNameOf(definition), pieces: removed });
-  return { ...fieldsOf(definition, recordChecks.recordFields.definition), parts };
+  return parts;
 }
 
 // A definition's side, read through Number(): one that can be cut (recordChecks.isCuttable) and at most LIMITS.side, else
@@ -170,30 +134,30 @@ function sideOf(value) {
   return recordChecks.isStoredCellSide(side) ? side : null;
 }
 
-// Row 4: v1's rules for a definition, its sides read through Number(): its own id, a block name, both sides and 1 to
-// LIMITS.parts parts. The first definition kept takes its id, as in v1. A definition dropped is not counted here: its
-// grids are, at row 7.
-function readDefinitions(definitions) {
-  const kept = new Map();
-  for (const definition of definitions) {
-    if (!isPlainObject(definition) || !isOwnId(definition.id) || kept.has(definition.id) || !blockMath.isBlockName(definition.name)) continue;
-    const width = sideOf(definition.width), height = sideOf(definition.height), count = definition.parts.length;
-    if (width && height && count >= 1 && count <= blockMath.LIMITS.parts) kept.set(definition.id, { ...definition, width, height });
+function readDefinitions(given, byId, repairs) {
+  if (given.length > blockMath.LIMITS.definitions) return null;
+  const definitions = [];
+  for (const d of given) {
+    if (!isPlainObject(d) || !isOwnId(d.id) || !blockMath.isBlockName(d.name)) return null;
+    const width = sideOf(d.width), height = sideOf(d.height);
+    if (!width || !height || !Array.isArray(d.parts) || !d.parts.length || d.parts.length > blockMath.LIMITS.parts) return null;
+    const parts = readParts(d, byId, repairs);
+    if (!parts) return null;
+    definitions.push({ ...fieldsOf(d, recordChecks.recordFields.definition), width, height, parts });
   }
-  return [...kept.values()];
+  return definitions;
 }
 
 // ---------------------------------------------------------------- rows 5 and 6: borders and centre
-// Row 5: a border is kept when its width reads as a number that can be cut (recordChecks.isCuttable), then the first
-// MAX_BORDERS, the outer ones dropped. Its fabric is an id or none.
-function readBorders(given, repairs) {
+function readBorders(given) {
   function isBorder(border) {
     if (!isPlainObject(border) || !recordChecks.isCuttable(Number(border.width))) return false;
     if (!Object.hasOwn(border, 'endWidth')) return true;
     const endWidth = Number(border.endWidth);
     return recordChecks.isCuttable(endWidth) && (border.mitred !== true || endWidth === Number(border.width));
   }
-  const borders = listOf(given).filter(isBorder).slice(0, layoutApi.MAX_BORDERS)
+  if (given.length > layoutApi.MAX_BORDERS || !given.every(isBorder)) return null;
+  return given
     .map((border) => ({
       width: Number(border.width),
       ...(Object.hasOwn(border, 'endWidth') && Number(border.endWidth) !== Number(border.width) ? { endWidth: Number(border.endWidth) } : {}),
@@ -203,38 +167,13 @@ function readBorders(given, repairs) {
       ...(border.diagonalJoin === true ? { diagonalJoin: true } : {}),
       own: recordOf(border.own),
     }));
-  repairs.bordersRemoved += listOf(given).length - borders.length;
-  return borders;
 }
 
-// A damaged repeat must never silently turn into four plain strips. Check
-// dimensions and the cumulative slot budget before generating any patches.
-function checkPatterns({ centre, borders }) {
-  const sizes = laying.borderSizes({ centre, borders });
-  let count = 0;
-  for (const [i, border] of borders.entries()) {
-    if (border.pattern) {
-      const { width, height } = sizes[i];
-      const plan = borderPattern.describe(width, height, border.width, border.pattern);
-      if (!plan.ok || border.mitred || border.diagonalJoin || border.endWidth)
-        return 'A pieced border does not fit this quilt. Check the saved border and centre dimensions.';
-      count += plan.count;
-      if (count > layoutApi.MAX_LAID_PIECES) return TOO_MANY;
-    }
-  }
-  return null;
-}
-
-// Row 6: the centre's sides read as v1 reads a quilt's (one that cannot be cut is the default quilt's, uncounted), and
-// the whole quilt's side kept to MAX_STORED_SIDE. The centre is reduced first, counted as v1 counts a side; outer
-// borders go only when they leave it no room. Its loose pieces are repaired as v1 repairs a piece.
-function readCentre(centre, given, repairs) {
-  let borders = given;
+// A centre may shrink to the canvas limit only if every border still fits.
+function readCentre(centre, borders, repairs) {
+  if (!borders) return null;
   const room = (axis) => geo.round(recordChecks.MAX_STORED_SIDE - 2 * layoutApi.bordersWidth(borders, axis));
-  while (borders.length && (room('x') <= 0 || room('y') <= 0)) {
-    borders = borders.slice(0, -1);
-    repairs.bordersRemoved += 1;
-  }
+  if (room('x') <= 0 || room('y') <= 0) return null;
   const fallback = recordChecks.defaultQuilt();
   const sideIn = (key) => {
     const side = recordChecks.cuttableOr(centre[key], fallback[key]);
@@ -248,36 +187,9 @@ function readCentre(centre, given, repairs) {
 }
 
 // ---------------------------------------------------------------- rows 7 to 9: grids
-// Grids are read against the definitions kept at row 4, and named by the file's own when they are removed.
-function gridContext(blocks, definitions, repairs) {
-  const kept = new Map(definitions.map((definition) => [definition.id, definition]));
-  const names = new Map();
-  for (const definition of recordsOf(listOf(blocks).slice(0, blockMath.LIMITS.definitions))) {
-    if (!names.has(definition.id) && blockMath.isBlockName(definition.name)) names.set(definition.id, definition.name);
-  }
-  return {
-    repairs,
-    definitionOf: (grid) => (Object.hasOwn(grid, 'block') ? kept.get(grid.block) : null),
-    nameOf: (grid) => (Object.hasOwn(grid, 'block') && names.has(grid.block) ? names.get(grid.block) : null),
-  };
-}
-
-const holdsSomething = (cell) => isPlainObject(cell) && CELL_KINDS.some((kind) => Object.hasOwn(cell, kind));
-
-// A grid removed, counted by its block's name with the blocks its cells hold.
-function countGridRemoved(context, grid) {
-  const blocks = isPlainObject(grid) ? listOf(grid.cells).filter(holdsSomething).length : 0;
-  countByName(context.repairs, 'blockGridsRemoved', 1, { name: isPlainObject(grid) ? context.nameOf(grid) : null, grids: 1, blocks });
-}
-
-function coordinateOf(value) {
-  const n = recordChecks.finiteOr(value, 0);
-  return isCoordinate(n) ? n : 0;
-}
-
-function blockCountOf(value) {
-  const n = Number(value);
-  return blockMath.isBlockCount(n) ? n : 1;
+function gridContext(definitions, repairs) {
+  const kept = new Map(definitions.map(definition => [definition.id, definition]));
+  return { repairs, definitionOf: grid => kept.get(grid.block) };
 }
 
 function arrangementOf(grid, definition) {
@@ -303,9 +215,6 @@ function trianglesOf(triangles) {
 // A pieced grid's cell side, read as a definition's side is.
 const cellSidesOf = (grid) => ({ cellWidth: sideOf(grid.cellWidth), cellHeight: sideOf(grid.cellHeight) });
 
-// Row 7: a grid's fields, each that cannot be used taking its default. A block grid's cell is its block's size, so a
-// cell size it holds goes, and a later reader never takes it up. A pieced grid lays no plain block, so it has no plain
-// blocks' fabric.
 function readGridFields(grid, definition, id) {
   const arrangement = arrangementOf(grid, definition), isOnPoint = arrangement === ON_POINT;
   const { cellWidth, cellHeight, span, ...fields } = fieldsOf(grid, GRID_FIELDS);
@@ -313,12 +222,12 @@ function readGridFields(grid, definition, id) {
     ...fields,
     ...(definition ? {} : cellSidesOf(grid)),
     id,
-    left: coordinateOf(grid.left),
-    top: coordinateOf(grid.top),
+    left: Number(grid.left),
+    top: Number(grid.top),
     arrangement,
-    across: blockCountOf(grid.across),
-    down: blockCountOf(grid.down),
-    plainFabric: definition ? fabricOr(grid.plainFabric) : null,
+    across: Number(grid.across),
+    down: Number(grid.down),
+    plainFabric: fabricOr(grid.plainFabric),
     triangles: isOnPoint ? trianglesOf(grid.triangles) : null,
     sashing: isOnPoint ? null : sashingOf(grid.sashing),
   };
@@ -329,7 +238,6 @@ function readGridFields(grid, definition, id) {
   return read;
 }
 
-// A block grid naming a definition kept at row 4, or a pieced grid with both cell sides.
 function isUsableGrid(grid, definition) {
   if (!isPlainObject(grid)) return false;
   if (Object.hasOwn(grid, 'block')) return Boolean(definition);
@@ -337,24 +245,26 @@ function isUsableGrid(grid, definition) {
   return Boolean(cellWidth && cellHeight);
 }
 
-// Row 7: at most MAX_GRIDS usable grids; any other is removed, counted by name. A missing or repeated id, or the
-// view's name for the centre, is replaced, uncounted.
+// A grid ID is local. Physical patch IDs are always preserved.
 function readGrids(given, context) {
+  if (given.length > layoutApi.MAX_GRIDS) return { error: new Error(INVALID_GRID) };
   const taken = new Set(recordsOf(given).map((grid) => grid.id).filter(isOwnId)), used = new Set(), grids = [];
   for (const grid of given) {
     const definition = isPlainObject(grid) ? context.definitionOf(grid) : null;
-    if (!isUsableGrid(grid, definition) || grids.length === layoutApi.MAX_GRIDS) {
-      countGridRemoved(context, grid);
-      continue;
-    }
+    if (!isUsableGrid(grid, definition)) return { error: new Error(INVALID_BLOCK) };
     let id = grid.id;
     if (!isOwnId(id) || id === layoutApi.CENTRE || used.has(id)) {
       do id = recordChecks.uid(GRID_ID_PREFIX); while (taken.has(id) || used.has(id));
     }
     used.add(id);
-    grids.push(readGridFields(grid, definition, id));
+    const read = readGridFields(grid, definition, id);
+    if (!mixedGrids.validGridFrame(read)) return { error: new Error(INVALID_GRID) };
+    if (read.arrangement !== grid.arrangement || Boolean(read.sashing) !== Boolean(grid.sashing) ||
+        Boolean(read.triangles) !== Boolean(grid.triangles))
+      return { error: new Error('Opening this quilt would change its grid layout, sashing or setting triangles.') };
+    grids.push(read);
   }
-  return grids;
+  return { grids };
 }
 
 function cellSizeOf(grid, definition) {
@@ -362,7 +272,7 @@ function cellSizeOf(grid, definition) {
 }
 
 // A slot's own entry, or a plain block: its own fabric an id or null (No fabric yet), else removed so its node's
-// fabric shows; a print placement repaired as v1 repairs a piece's, and one that is not an object removed, as the
+// fabric shows; a print placement repaired like a loose piece's, and one that is not an object removed, as the
 // fabric is, so the slot has none of its own (a print placement is an object).
 function slotEntry(entry) {
   const { fabricId, fill, ...fields } = fieldsOf(entry, SLOT_FIELDS);
@@ -370,44 +280,32 @@ function slotEntry(entry) {
   return { ...fields, ...(isOwnFabric ? { fabricId } : {}), ...(isPlainObject(fill) ? { fill: recordChecks.repairFill(fill) } : {}) };
 }
 
-// Each kind of cell as it fits its grid, else null.
-const CELL_READERS = {
-  copy(cell, grid, definition) {
-    const { copy } = cell, rotation = isPlainObject(copy) ? Number(copy.rotation) : NaN;
-    if (!definition || !Number.isFinite(rotation) || blockMath.coveringTurn(grid.arrangement, definition, rotation) === null) return null;
-    return { ...fieldsOf(cell, CELL_FIELDS.copy), copy: { ...fieldsOf(copy, TURN_FIELDS), rotation, flipX: flipOf(copy.flipX), flipY: flipOf(copy.flipY) }, ids: recordOf(cell.ids) };
-  },
-  plain(cell, grid, definition) {
-    if (!definition || grid.arrangement === ON_POINT || !isPlainObject(cell.plain)) return null;
-    return { ...fieldsOf(cell, CELL_FIELDS.plain), plain: slotEntry(cell.plain) };
-  },
-  pieces(cell, grid, definition, repairs) {
-    if (!Array.isArray(cell.pieces)) return null;
-    return { ...fieldsOf(cell, CELL_FIELDS.pieces), pieces: cell.pieces.map((piece) => storedPiece(piece, repairs)) };
-  },
-};
-
-// An empty cell is {}: a field it holds would be read as a kind's by a later reader (a copy's ids).
-function readCell(cell, grid, definition, repairs) {
-  if (!isPlainObject(cell)) return null;
-  const kinds = CELL_KINDS.filter((kind) => Object.hasOwn(cell, kind));
-  if (!kinds.length) return {};
-  return kinds.length === 1 ? CELL_READERS[kinds[0]](cell, grid, definition, repairs) : null;
+// A saved cell and a live cell carry the same kind and definition ID.
+function readCell(cell, grid, context) {
+  const entry = mixedGrids.cellOf(cell);
+  if (!entry) return null;
+  switch (entry.kind) {
+    case 'empty': return { kind: 'empty' };
+    case 'plain':
+      return grid.arrangement !== ON_POINT && isPlainObject(entry.plain) ? { kind: 'plain', plain: slotEntry(entry.plain) } : null;
+    case 'independent':
+      return { kind: 'independent', pieces: entry.pieces.map((piece) => storedPiece(piece, context.repairs)) };
+    case 'linked': {
+      if (!grid.block || !isOwnId(cell.block) || !isPlainObject(entry.copy)) return null;
+      const { rotation, flipX, flipY } = entry.copy;
+      const copy = { rotation, flipX, flipY };
+      if (!mixedGrids.validPose(grid.arrangement, context.definitionOf(entry), copy)) return null;
+      return { kind: 'linked', block: entry.block, copy, ids: entry.ids };
+    }
+  }
 }
 
-// Row 8: as many cells as the grid's places, in laying order: a missing one empty, an extra one dropped, and one that
-// does not fit its grid emptied. Those that held a copy are counted as blocks removed.
-function readCells(grid, definition, repairs) {
-  const { w, h } = cellSizeOf(grid, definition), count = laying.cellPlaces(grid, w, h).length;
-  const given = listOf(grid.cells), cells = [];
-  const heldCopy = (cell) => isPlainObject(cell) && Object.hasOwn(cell, 'copy');
-  for (let i = 0; i < count; i++) {
-    const read = i < given.length ? readCell(given[i], grid, definition, repairs) : {};
-    if (!read && heldCopy(given[i])) repairs.blocksRemoved += 1;
-    cells.push(read || {});
-  }
-  repairs.blocksRemoved += given.slice(count).filter(heldCopy).length;
-  return cells;
+function readCells(grid, definition, context) {
+  const { w, h } = cellSizeOf(grid, definition);
+  const given = listOf(grid.cells);
+  if (given.length !== laying.cellPlaces(grid, w, h).length) return null;
+  const cells = given.map(cell => readCell(cell, grid, context));
+  return cells.every(Boolean) ? cells : null;
 }
 
 // The box a grid's cells, sashing and triangles lie in, from its counts and sizes.
@@ -417,9 +315,12 @@ function gridBox(grid, { w, h }) {
 
 // How far past its cell's box a piece of the grid may lie: a part's distance from its block's centre, turned any
 // way, or a cell piece's distance from its cell's corner, plus REACH_SLACK.
-function reachOf(grid, definition, { w, h }) {
+function reachOf(grid, definition, { w, h }, context) {
   let reach = 0;
-  for (const part of definition ? definition.parts : []) reach = Math.max(reach, Math.hypot(part.x - w / 2, part.y - h / 2));
+  const designs = new Set([definition]);
+  for (const cell of grid.cells) if (cell.block) designs.add(context.definitionOf(cell));
+  for (const block of designs) for (const part of block?.parts || [])
+    reach = Math.max(reach, Math.hypot(part.x - block.width / 2, part.y - block.height / 2));
   for (const cell of grid.cells) {
     for (const piece of listOf(cell.pieces)) reach = Math.max(reach, Math.abs(piece.x), Math.abs(piece.y));
   }
@@ -432,13 +333,14 @@ function isBoxInRange({ left, top, w, h }, reach) {
 
 // The places of every piece the grid lays: its copies' parts, its cells' pieces, its plain blocks, triangles and
 // sashing.
-function laidPlaces(grid, definition) {
+function laidPlaces(grid, definition, context) {
   const { w, h } = cellSizeOf(grid, definition), places = laying.cellPlaces(grid, w, h);
   const ofCell = (place) => {
     const cell = grid.cells[place.index];
     if (Object.hasOwn(cell, 'copy')) {
-      const placement = laying.copyPose(definition, place, cell);
-      return definition.parts.map((part) => blockMath.lay(definition, part, placement));
+      const block = context.definitionOf(cell);
+      const placement = laying.copyPose(place, cell);
+      return block.parts.map((part) => blockMath.lay(block, part, placement));
     }
     return listOf(cell.pieces).map((piece) => ({ x: place.left + piece.x, y: place.top + piece.y }));
   };
@@ -450,165 +352,69 @@ function laidPlaces(grid, definition) {
   ];
 }
 
-const outOfRange = (grid, definition) => laidPlaces(grid, definition).filter((at) => !isCoordinate(at.x) || !isCoordinate(at.y)).length;
+const outOfRange = (grid, definition, context) => laidPlaces(grid, definition, context).filter((at) => !isCoordinate(at.x) || !isCoordinate(at.y)).length;
 
-// Row 9: a grid laying a piece past geo.MAX_COORDINATE is moved to 0,0, and those pieces are counted as v1 counts a
-// piece put back. One that still lays a piece out of range there is removed, counted as row 7 counts a grid. The
-// pieces are laid one by one only when the grid's box, widened by their reach, leaves the range. Null when removed.
+// Try the origin once for an outlying patch. Refuse a grid that still cannot fit.
 function placeGrid(grid, definition, context) {
   const size = cellSizeOf(grid, definition);
-  if (isBoxInRange(gridBox(grid, size), reachOf(grid, definition, size))) return grid;
-  const outside = outOfRange(grid, definition);
+  if (isBoxInRange(gridBox(grid, size), reachOf(grid, definition, size, context))) return grid;
+  const outside = outOfRange(grid, definition, context);
   if (!outside) return grid;
   const moved = { ...grid, left: 0, top: 0 };
-  if (outOfRange(moved, definition)) {
-    countGridRemoved(context, grid);
-    return null;
-  }
+  if (outOfRange(moved, definition, context)) return null;
   context.repairs.piecesPutBack += outside;
   return moved;
 }
 
-// ---------------------------------------------------------------- rows 10 and 11: ids and own
-// Every id a piece, part, plain block or slot of the tree holds, so a made id is never one of them.
-function idsHeld(centre, borders) {
-  const held = new Set();
-  const hold = (id) => {
-    if (isOwnId(id)) held.add(id);
-  };
-  const valuesOf = (map) => Object.keys(map).filter((key) => !isPrototypeName(key)).map((key) => map[key]);
-  const holdOwn = (own) => valuesOf(own).filter(isPlainObject).forEach((entry) => hold(entry.id));
-  centre.pieces.forEach((piece) => hold(piece.id));
-  for (const grid of centre.grids) {
-    for (const cell of grid.cells) {
-      if (Object.hasOwn(cell, 'copy')) valuesOf(cell.ids).forEach(hold);
-      if (Object.hasOwn(cell, 'plain')) hold(cell.plain.id);
-      listOf(cell.pieces).forEach((piece) => hold(piece.id));
-    }
-    if (grid.triangles) holdOwn(grid.triangles.own);
-    if (grid.sashing) holdOwn(grid.sashing.own);
-  }
-  borders.forEach((border) => holdOwn(border.own));
-  return held;
-}
-
-// Hands out each id once, in the order asked: one already handed out, or none, is replaced by a new id the tree does
-// not hold. `claimed` lists them as handed out.
-function idClaimer(held) {
-  const claimed = [], given = new Set();
-  const claim = (id) => {
-    let kept = id;
-    if (!isOwnId(kept) || given.has(kept)) {
-      do kept = recordChecks.uid(PIECE_ID_PREFIX); while (held.has(kept) || given.has(kept));
-    }
-    given.add(kept);
-    claimed.push(kept);
-    return kept;
-  };
-  return { claim, claimed };
-}
-
-const withId = (entry, id) => (entry.id === id ? entry : { ...entry, id });
-
-// Row 11: own keeps only the keys that name its node's slots, each entry cleaned as slotEntry cleans it; uncounted.
-function ownOfSlots(own, keys) {
-  const kept = {};
-  for (const key of keys) {
-    if (Object.hasOwn(own, key) && isPlainObject(own[key])) kept[key] = slotEntry(own[key]);
-  }
-  return kept;
-}
-
-// Row 10 for a slot node, row 11 first: every slot's entry holds an id, in slot order, so the tree opens again as it
-// was written.
-function ownWithIds(own, keys, claim) {
-  const kept = ownOfSlots(own, keys);
-  return Object.fromEntries(keys.map((key) => [key, withId(kept[key] || {}, claim(kept[key] && kept[key].id))]));
-}
-
-// Row 10 for a cell: a copy's ids rebuilt in its definition's part order, so a key naming no part goes.
-function cellWithIds(cell, definition, claim) {
-  if (Object.hasOwn(cell, 'copy')) {
-    const ids = {};
-    for (const part of definition.parts) ids[part.id] = claim(Object.hasOwn(cell.ids, part.id) ? cell.ids[part.id] : null);
-    return { ...cell, ids };
-  }
-  if (Object.hasOwn(cell, 'plain')) return { ...cell, plain: withId(cell.plain, claim(cell.plain.id)) };
-  if (Object.hasOwn(cell, 'pieces')) return { ...cell, pieces: cell.pieces.map((piece) => withId(piece, claim(piece.id))) };
-  return cell;
-}
-
-function gridWithIds(grid, context, claim) {
-  const definition = context.definitionOf(grid);
-  const { w, h } = cellSizeOf(grid, definition);
-  const cells = grid.cells.map((cell) => cellWithIds(cell, cell.block ? context.definitionOf(cell) : definition, claim));
-  const triangles = grid.triangles && { ...grid.triangles, own: ownWithIds(grid.triangles.own, laying.triangles(grid, w * Math.SQRT2).map(keyOf), claim) };
-  const sashing = grid.sashing && { ...grid.sashing, own: ownWithIds(grid.sashing.own, laying.sashing(grid, w, h).map(keyOf), claim) };
-  return { ...grid, cells, triangles, sashing };
-}
-
-// Row 10: every laid piece's id unique across the quilt, in tree order: the loose pieces, then each grid's cells,
-// setting triangles and sashing, then the borders. The first holder keeps a repeated id; a repeated or missing one is
-// made. Uncounted, as v1 gives a repeated piece id a new one without telling. `ids` lists every id in that order.
-function withUniqueIds(centre, borders, context) {
-  const { claim, claimed } = idClaimer(idsHeld(centre, borders));
-  const pieces = centre.pieces.map((piece) => withId(piece, claim(piece.id)));
-  const grids = centre.grids.map((grid) => gridWithIds(grid, context, claim));
-  const borderKeys = borders.map(() => []);
-  laying.borderStrips({ centre, borders }).forEach((strip) => borderKeys[strip.border].push(strip.key));
-  const bordersWithIds = borders.map((border, i) => ({ ...border, own: ownWithIds(border.own, borderKeys[i], claim) }));
-  return { centre: { ...centre, pieces, grids }, borders: bordersWithIds, ids: claimed };
-}
-
-// ---------------------------------------------------------------- rows 12 and 13: order and unused definitions
-// Row 12: each piece id once, in the file's order; unknown and repeated ones dropped, missing ones appended in tree
-// order. Uncounted.
-function readOrder(given, ids) {
-  const known = new Set(ids), placed = new Set(), order = [];
-  const place = (id) => {
-    if (!known.has(id) || placed.has(id)) return;
-    placed.add(id);
-    order.push(id);
-  };
-  listOf(given).forEach(place);
-  ids.forEach(place);
-  return order;
+// Clean optional print fields without replacing IDs or dropping unknown keys.
+// The same slot and order checks apply to proposed edits and saved projects.
+function cleanSlots(node) {
+  if (!node) return node;
+  const own = Object.fromEntries(Object.entries(node.own).map(([key, entry]) =>
+    [key, isPlainObject(entry) ? slotEntry(entry) : {}]));
+  return { ...node, own };
 }
 
 // ---------------------------------------------------------------- reading a tree
-// The rows in order: { tree, shapes, fabrics }, or null when v1 cannot read an id.
+// The rows in order: { tree, shapes, fabrics }, or null for an unreadable ID.
 function readRows(raw, libraryShapes, repairs) {
   const library = readLibrary(raw, libraryShapes, repairs);
   if (!library) return null;
   const { shapes, fabrics } = library;
-  const shapeIds = new Set(shapes.map((shape) => shape.id));
-  const read = listOf(raw.blocks).slice(0, blockMath.LIMITS.definitions).map((d) => (isPlainObject(d) ? readParts(d, shapeIds, repairs) : d));
-  const definitions = readDefinitions(read);
+  const byId = new Map(shapes.map(s => [s.id, s]));
+  const definitions = readDefinitions(raw.blocks, byId, repairs);
+  if (!definitions) return { error: new Error(INVALID_BLOCK) };
+  if (new Set(definitions.map(block => block.id)).size !== definitions.length)
+    return { error: new Error('Two blocks have the same definition ID.') };
+  if (definitions.some(block => Object.hasOwn(block, 'construction') && !blockConstruction.valid(block, byId)))
+    return { error: new Error('This quilt has a sewing unit that does not match its block parts.') };
   const layout = recordOf(raw.layout);
-  const fitted = readCentre(recordOf(layout.centre), readBorders(layout.borders, repairs), repairs);
-  const invalid = checkPatterns(fitted);
-  if (invalid) return { error: new Error(invalid) };
-  const context = gridContext(raw.blocks, definitions, repairs);
-  const grids = readGrids(fitted.centre.grids, context)
-    .map((grid) => ({ ...grid, cells: readCells(grid, context.definitionOf(grid), repairs) }))
-    .map((grid) => placeGrid(grid, context.definitionOf(grid), context))
-    .filter(Boolean);
-  // Restore spans before repairing missing slot ids. There are no strips
-  // inside a confirmed span, so the reader must not invent ids for them.
-  // Row 13: drop definitions no grid names before restoring member cells.
+  const fitted = readCentre(recordOf(layout.centre), readBorders(layout.borders), repairs);
+  if (!fitted) return { error: new Error(INVALID_BORDER) };
+  if (!layoutApi.validBorders(fitted))
+    return { error: new Error('A plain or pieced border does not fit this quilt. Check its dimensions and patch slots.') };
+  const context = gridContext(definitions, repairs);
+  const read = readGrids(fitted.centre.grids, context);
+  if (read.error) return read;
+  const grids = [];
+  for (const grid of read.grids) {
+    const base = context.definitionOf(grid);
+    const cells = readCells(grid, base, context);
+    if (!cells) return { error: new Error(INVALID_GRID) };
+    const placed = placeGrid({ ...grid, cells }, base, context);
+    if (!placed) return { error: new Error(INVALID_GRID) };
+    grids.push({ ...placed, triangles: cleanSlots(placed.triangles), sashing: cleanSlots(placed.sashing) });
+  }
   const blocks = mixedGrids.definitionsInUse(definitions, grids);
-  const joined = mixedGrids.restore({ blocks, layout: { centre: { ...fitted.centre, grids }, borders: fitted.borders } });
-  if (grids.some((g) => g.span) && layoutApi.unbackedCount(joined) > layoutApi.MAX_LAID_PIECES)
-    return { error: new Error(TOO_MANY) };
-  const { centre, borders, ids } = withUniqueIds(joined.layout.centre, fitted.borders, context);
-  const tree = { blocks, layout: { centre, borders }, order: readOrder(raw.order, ids) };
+  const centre = { ...fitted.centre, grids };
+  const tree = { blocks, layout: { centre, borders: fitted.borders.map(cleanSlots) }, order: raw.order };
+  if (!mixedGrids.validMembers(grids, blocks) || grids.some(grid => !mixedGrids.validSpan(grid, blocks)) ||
+      !layoutApi.validSlots(tree)) return { error: new Error(INVALID_GRID) };
+  if (!layoutApi.validOrder(tree)) return { error: new Error('The drawing order must identify each patch exactly once.') };
   return { tree, shapes, fabrics };
 }
 
-// A v2 file or stored record read for opening: { ok: true, tree, shapes, fabrics }, or { ok: false, error } when §11.1
-// refuses it or v1 cannot read an id. `raw` holds version, blocks, layout and order, and fabrics: a stored record's
-// are the fabric store's. libraryShapes is the library as stored. Each repair is counted into `repairs`, a copy of
-// recordChecks.NO_REPAIRS; a refused file's counts mean nothing.
+// Shared strict pass for file, library and autosave reads.
 function readTree(raw, libraryShapes, repairs) {
   const file = recordOf(raw);
   const refusal = refusalOf(file, libraryShapes);
@@ -619,7 +425,7 @@ function readTree(raw, libraryShapes, repairs) {
 }
 
 export const layoutChecks = {
-  readTree,
+  version: VERSION, readTree,
   // The fields the open keeps on each record of the tree these checks read: the ones the format names for it.
   recordFields: Object.freeze({
     grid: GRID_FIELDS,

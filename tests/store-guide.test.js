@@ -114,7 +114,7 @@
     await fresh();
     for (const badQuilt of ['hello', [9, 8, 7], 42, true, null]) {
       store().importProjectFile(JSON.stringify({
-        app: 'quilt-designer', version: 2, name: 'Malformed Quilt', quilt: badQuilt,
+        app: 'quilt-designer', version: 3, name: 'Malformed Quilt', quilt: badQuilt,
         shapes: [], fabrics: [], blocks: [],
         layout: { centre: { width: 20, height: 20, pieces: [], grids: [] }, borders: [] }, order: [],
       }));
@@ -157,7 +157,7 @@
   const guideStateOf = (quilt) => GUIDE_STATE_FIELDS.filter((key) => Object.prototype.hasOwnProperty.call(quilt, key));
 
   const quiltKeys = (quilt) => Object.keys(quilt).sort();
-  // The keys a quilt file's quilt holds for this quilt: from format 2 the size is the centre's.
+  // The keys a quilt file's quilt holds for this quilt: from format 3 the size is the centre's.
   const fileQuiltKeys = (quilt) => quiltKeys(quilt).filter((key) => key !== 'width' && key !== 'height');
 
   storeTest('guide: only progress changes skip the fabric refresh, including clearing the last tick', async () => {

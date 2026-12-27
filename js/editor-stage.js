@@ -174,6 +174,7 @@ function fillSpecFor(piece, shape, fabricsById) {
   if (!fabric) return { fill: shownColour(EMPTY_FILL), pattern: null };
   if (fabric.kind === 'color') return { fill: shownColour(fabric.color), pattern: null };
   const asset = store.fabricAsset(fabric);
+  if (!asset) return { fill: shownColour('#bdbdbd'), pattern: null };
   const { w, h } = geo.fabricTile(piece, fabric);
   const pid = 'pf-' + piece.id;
   return {
@@ -183,7 +184,7 @@ function fillSpecFor(piece, shape, fabricsById) {
       w: String(fmt4(w) || w),
       h: String(fmt4(h) || h),
       transform: M.toSvg(geo.fabricMatrix(piece, shape)),
-      href: fabric.dataUrl && asset ? asset.url : '',
+      href: asset.url,
       grey: valueView,
     },
   };
@@ -339,7 +340,7 @@ function lookNow() {
   const q = S().quilt;
   return [
     valueView, S().shapes, q.width, q.height, q.background, q.seams, q.seamColor, q.showGrid, q.gridSize,
-    ...S().fabrics.flatMap((f) => [f.id, f.kind, f.color, f.widthIn, f.imgW, f.imgH, f.dataUrl]),
+    ...S().fabrics.flatMap((f) => [f.id, f.kind, f.color, f.widthIn, f.imgW, f.imgH, f.dataUrl, store.pictureUnavailable(f.id)]),
   ];
 }
 

@@ -19,6 +19,148 @@
   const drawings = (text) => [...text.matchAll(/<svg class="as-diagram" viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/g)]
     .map(([, box, content]) => ({ box, content, patches: (content.match(/Z/g) || []).length }));
 
+  const compound = slug => Q.blockLibrary.stateOf(fx.sampleBlocks().find(s => s.slug === slug));
+  const charts = page => [...page.matchAll(/<section class="as-compound">([\s\S]*?)<\/section>/g)]
+    .map(([, content]) => content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '));
+
+  test.each('assembly: compound joins consume each unit once, independently of painting order', [
+    { label: 'Star', slug: 'sawtooth-star', rows: [['p2', 'p6', 'p3'], ['p9', 'p1', 'p7'], ['p5', 'p8', 'p4']] },
+    { label: 'Card Trick', slug: 'card-trick', rows: [['p1', 'p9', 'p3'], ['p18', 'p21', 'p12'], ['p7', 'p15', 'p5']] },
+  ], ({ slug, rows }) => {
+    const state = compound(slug), file = JSON.parse(Q.store.exportProjectFile(state));
+    const [block] = file.blocks;
+    assert.deepEqual(block.construction.rows, rows);
+    block.construction.units.reverse();
+    block.parts.reverse();
+    const reopened = fx.viewFile(file);
+    assert.deepEqual(charts(html(reopened)), charts(html(state)));
+    for (const damage of [
+      r => r.reverse(), r => r[1].reverse(), r => r[2].pop(), r => { r[0][0] = r[1][1]; },
+      r => { r[0][0] = 'unknown'; }, r => { r[0][0] = [r[0][0]]; },
+      r => { r[0] = [r[0]]; }, r => { r[0][0] = { id: r[0][0] }; },
+    ]) {
+      const bad = structuredClone(file);
+      damage(bad.blocks[0].construction.rows);
+      assert.ok(!Q.layoutChecks.readTree(bad, bad.shapes, { ...Q.store.NO_REPAIRS }).ok);
+    }
+    delete block.construction.rows;
+    for (const freeform of [false, true]) {
+      if (freeform) delete block.construction;
+      const text = html(fx.viewFile(file));
+      assert.ok(text.includes('no recorded row joins') && !charts(text).length);
+    }
+  });
+
+  test('assembly: a Star lists each flanking square and inward goose with its real cut references, without a picture', () => {
+    const state = compound('sawtooth-star');
+    state.blocks[0].name = 'Compass';
+    state.quilt.seamAllowance = 0.375;
+    state.fabrics.unshift(fx.fabric('Unused'));
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      state.quilt.sewing = { triangles };
+      const guide = Q.cuttingPage.build(state);
+      for (const print of [false, true]) {
+        const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+        const [chart] = charts(page);
+        assert.ok(chart.includes('Piece Compass') && chart.includes('12¾″ × 9¾″ unfinished'));
+        assert.equal(chart.includes('sew the long edge of one wing'), triangles === 'cut');
+        assert.equal(chart.includes('Flying goose from Sew first'), triangles !== 'cut');
+        assert.deepEqual([...chart.matchAll(/\b([A-Z]\d+)(?: square| pointing (\w+))/g)]
+          .map(([, ref, direction]) => ref + ' ' + (direction || 'square')), [
+          'A2 square', 'A1 down', 'A2 square', 'A1 right', 'B1 square', 'A1 left', 'A2 square', 'A1 up', 'A2 square',
+        ]);
+        assert.equal(chart.match(/B2 at (upper|lower) (left|right)/g).length, 8);
+        assert.ok(chart.includes('Sew row 2 below row 1') && chart.includes('Sew row 3 below the joined rows'));
+        assert.ok(chart.includes('12¾″ × 12¾″ unfinished'));
+      }
+    }
+  });
+
+  test('assembly: Card Trick split squares and the central hourglass follow each physical cut in print', () => {
+    const state = compound('card-trick');
+    for (const triangles of ['cut', 'sewAndTrim']) {
+      state.quilt.sewing = { triangles };
+      const guide = Q.cuttingPage.build(state);
+      const [chart] = charts(Q.cuttingPage.guideHtml(guide, state, () => '', { print: true }));
+      const refs = new Map();
+      for (const f of guide.fabrics) f.rows.forEach((row, i) => {
+        for (const id of row.pieceIds) refs.set(id, f.letter + (i + 1));
+      });
+      const ref = part => refs.get(state.layout.centre.grids[0].cells[0].ids[part]);
+      assert.deepEqual(chart.match(/\b[A-Z]\d+\b/g).sort(), [...refs.values()].sort());
+      assert.ok(chart.includes('quarters ' + ref('p10') + ' at top and ' + ref('p11') + ' at left, half ' + ref('p9') + ' at lower right'));
+      assert.ok(chart.includes(ref('p21') + ' at top, ' + ref('p22') + ' at right, ' +
+        ref('p23') + ' at bottom, ' + ref('p24') + ' at left'));
+      assert.equal(chart.match(/Split square/g).length, 4);
+      assert.equal(chart.includes('Hourglass from Sew first'), triangles !== 'cut');
+      assert.ok(chart.includes('join that pair to the half along the diagonal') && chart.includes('12½″ × 8½″ unfinished'));
+    }
+  });
+
+  test('assembly: a vertical stack must match both neighbours before it can enter a row', () => {
+    const state = compound('churn-dash'), [block] = state.blocks;
+    const shapes = new Map(state.shapes.map(s => [s.id, s]));
+    const stack = block.construction.rows[0][1];
+    assert.deepEqual(stack, ['p10', 'p14']);
+    assert.ok(charts(html(state))[0].includes('Check the stack at 4½″ × 4½″'));
+    stack.reverse();
+    assert.ok(!Q.blockConstruction.valid(block, shapes));
+    stack.reverse();
+    const member = block.parts.find(p => p.id === stack[0]);
+    member.scale *= 0.99998;
+    assert.ok(!Q.blockConstruction.valid(block, shapes), 'Even a small true length discrepancy fails the seam');
+  });
+
+  test('assembly: a different valid order of compound joins survives reopening and changes the chart', () => {
+    const state = compound('card-trick'), file = JSON.parse(Q.store.exportProjectFile(state));
+    const plan = file.blocks[0].construction, old = plan.rows;
+    plan.rows = [old[0].map((_, i) => old.map(row => row[i]))];
+    const changed = fx.viewFile(file);
+    assert.deepEqual(changed.blocks[0].construction.rows, plan.rows);
+    const [chart] = charts(html(changed));
+    assert.ok(!chart.includes('Row 2') && chart.includes('Row 1 · 12½″ × 12½″'));
+    assert.equal(chart.match(/Check the stack at 4½″ × 12½″/g).length, 3);
+  });
+
+  test('assembly: directional compound cuts distinguish a turned, mirrored copy in the printed quilt', () => {
+    const state = compound('sawtooth-star');
+    const repeated = fx.applyBlockEdit(state, Q.blocks.changeBlocks(state, state.layout.centre.grids[0].id,
+      { across: 2, down: 1 }, Q.store.uid));
+    const file = JSON.parse(Q.store.exportProjectFile(repeated));
+    file.fabrics[0].directional = true;
+    file.layout.centre.grids[0].cells[1].copy = { flipX: -1, flipY: 1, rotation: 90 };
+    const reopened = fx.viewFile(file), guide = Q.cuttingPage.build(reopened);
+    const copies = charts(Q.cuttingPage.guideHtml(guide, reopened, () => '', { print: true }));
+    assert.equal(copies.length, 2);
+    assert.ok(copies[0].includes('upright') && copies[0].includes('A1 (print 180°) pointing down'));
+    assert.ok(copies[1].includes('mirror left to right, then turn 90° clockwise'));
+    assert.ok(copies[1].includes('A1 (print 270°) pointing down'));
+  });
+
+  test('assembly: compound cut sizes agree with the measured block after a ruler adjustment', () => {
+    const state = compound('card-trick');
+    const resized = Q.editCore.preview(state, Q.resizeDesign.resize(state, 10.123));
+    const guide = Q.cuttingPage.build(resized), [chart] = charts(html(resized, guide));
+    assert.near(guide.assembly.grid.block.unfinishedWidth, 10.625);
+    assert.ok(chart.includes('10⅝″ × 3⅞″ unfinished') && chart.includes('10⅝″ × 10⅝″ unfinished'));
+    assert.ok(!chart.includes('10.623″'));
+  });
+
+  test('assembly: a framed compound block retains its row joins and uses its own larger cuts', () => {
+    const state = fx.framedSampler(true);
+    const entry = fx.sampleBlocks().find(s => s.slug === 'sawtooth-star');
+    const feature = fx.applyBlockEdit(state, Q.featureBlock.change(state, {
+      index: 0, across: 2, down: 2, inset: 1, entry, frameFabricId: state.fabrics[0].id,
+    }, Q.store.uid));
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(feature)));
+    const guide = Q.cuttingPage.build(reopened);
+    const cell = reopened.layout.centre.grids[0].cells[0];
+    const cuts = Q.cutAllocation.cutsForPieces(guide.fabrics, new Set(Object.values(cell.ids)));
+    const chart = charts(html(reopened, guide)).find(text => text.includes('1 inner block'));
+    assert.ok(chart.includes(cuts.get(cell.ids.p6).ref + ' pointing down'));
+    assert.ok(chart.includes('Row 2 · 24½″ × 12½″') && chart.includes('24½″ × 24½″ unfinished'));
+  });
+
   test('assembly: the separate grids of Mixed-sampler.quilt read in sewing order without changing the quilt', () => {
     const state = sampler(), before = JSON.stringify(state);
     const { grid } = build(state);
@@ -187,7 +329,10 @@
     }
 
     // A real gap around the centre square is still too large for a 9″ block.
-    const gap = linked((file) => { file.blocks[0].parts[4].scale = 0.99975; });
+    const gap = linked((file) => {
+      delete file.blocks[0].construction;
+      file.blocks[0].parts[4].scale = 0.99975;
+    });
     assert.equal(build(gap).grid, null);
   });
 
@@ -203,6 +348,10 @@
   test('assembly: the rounded positions of 144 squares do not add up to a missing patch', () => {
     const state = add(fx.patchwork(3), Q.resizeDesign.resize, 64.5);
     const [block] = state.blocks;
+    assert.near(Q.quiltChecks.coverage({ pieces: block.parts, shapes: state.shapes }, block.width, block.height).minimumGap, 0);
+    // Older files stored centres to four decimal places. Simulate that
+    // loss of precision separately from the current resize operation.
+    block.parts = block.parts.map(p => ({ ...p, x: Q.geo.round(p.x), y: Q.geo.round(p.y) }));
     assert.ok(Q.quiltChecks.coverage({ pieces: block.parts, shapes: state.shapes }, block.width, block.height).minimumGap > 0.01);
     assert.equal(build(state).grid.rows.length, 3);
   });
@@ -212,10 +361,11 @@
       const grid = file.layout.centre.grids[0];
       grid.plainFabric = 'fab_cream';
       grid.cells[0].copy = { flipX: -1, flipY: 1, rotation: 90 };
-      grid.cells[1] = { plain: { id: 'plain1', fabricId: 'fab_navy' } };
+      grid.cells[1] = { kind: 'plain', plain: { id: 'plain1', fabricId: 'fab_navy' } };
       grid.cells[2].copy = { flipX: 1, flipY: -1, rotation: 270 };
       grid.cells[3].copy = { flipX: -1, flipY: -1, rotation: 90 };
-      grid.cells[4] = { plain: { id: 'plain2' } };
+      grid.cells[4] = { kind: 'plain', plain: { id: 'plain2' } };
+      file.order = Q.layout.gridIds(grid);
     });
     const { grid } = build(state), text = html(state);
     assert.deepEqual(grid.counts.map((c) => [c.count, c.mirrored]), [[10, 2], [1, 0], [1, 0]]);
@@ -252,7 +402,7 @@
     const cloth = { id: 'birds', name: 'Birds', kind: 'image', directional: true, imgW: 1, imgH: 1,
       widthIn: 8, dataUrl: QTestStore.PNG };
     const centre = fx.shape('rectangle', { w: width, h: height });
-    const base = fx.v2(fx.state({ quilt: { width, height }, fabrics: [fx.fabric('Ink', 'ink'), cloth],
+    const base = fx.design(fx.state({ quilt: { width, height }, fabrics: [fx.fabric('Ink', 'ink'), cloth],
       shapes: [centre], pieces: [fx.at(centre, 0, 0, { fabricId: 'ink' })] }));
     const framed = add(base, Q.borders.addBorder, { width: borderWidth, fabricId: cloth.id, mitred });
     const file = JSON.parse(Q.store.exportProjectFile(framed));
@@ -321,11 +471,30 @@
     assert.ok(html(state, { ...guide, assembly: build(state, guide) }).includes('Turn the template over.'));
   });
 
+  test('assembly: plain and mitred strips keep distinct print directions when they share a cut', () => {
+    for (const mitred of [false, true]) {
+      const state = directionalBorder(mitred, { top: 180, bottom: 180, left: 90 });
+      const guide = Q.cuttingPage.build(state), [border] = guide.assembly.borders;
+      assert.equal(border.cuts[2].ref, border.cuts[3].ref);
+      const pieces = new Map(state.pieces.map(p => [p.id, p]));
+      for (const print of [false, true]) {
+        const text = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+        for (const [i, side] of ['Left', 'Right', 'Top', 'Bottom'].entries()) {
+          const slot = border.placements[i], piece = pieces.get(slot.id);
+          const turn = (piece.rotation + (piece.fill.rotation || 0)) % 360;
+          assert.equal(slot.print, turn);
+          assert.equal(slot.ref, border.cuts[i].ref);
+          assert.ok(text.includes(side + ' · ' + slot.ref + ' · print ' + turn + '° clockwise from upright'));
+        }
+      }
+    }
+  });
+
   test('assembly: mitred strips keep the tails while trimming only the width in print order', () => {
     const centre = fx.shape('square', { size: 27.8125 });
     const fabric = { id: 'B', name: 'Birds', kind: 'image', directional: true, imgW: 1, imgH: 1,
       widthIn: 8, dataUrl: QTestStore.PNG };
-    const file = fx.v2File(fx.state({ quilt: { width: 27.8125, height: 27.8125 },
+    const file = fx.projectFile(fx.state({ quilt: { width: 27.8125, height: 27.8125 },
       fabrics: [fx.fabric('Ink', 'A'), fabric], shapes: [centre], pieces: [fx.at(centre, 0, 0, { fabricId: 'A' })] }));
     const own = {};
     for (const side of ['left', 'right', 'top', 'bottom']) {
@@ -400,8 +569,9 @@
       file.fabrics.push(fx.fabric('Navy', 'more_navy'));
       const grid = file.layout.centre.grids[0];
       grid.plainFabric = 'fab_navy';
-      grid.cells[0] = { plain: { id: 'plain1' } };
-      grid.cells[1] = { plain: { id: 'plain2', fabricId: 'more_navy' } };
+      grid.cells[0] = { kind: 'plain', plain: { id: 'plain1' } };
+      grid.cells[1] = { kind: 'plain', plain: { id: 'plain2', fabricId: 'more_navy' } };
+      file.order = Q.layout.gridIds(grid);
     });
     const guide = Q.cuttingPage.build(state);
     assert.ok(html(state, guide).includes('Plain block in A Navy → Plain block in C Navy'));
@@ -409,7 +579,7 @@
   });
 
   test('assembly: skip loose-only tops and withhold unsafe rows for incomplete, overlaid, off-grid or on-point layouts', () => {
-    const loose = fx.v2(fx.ninePatch(12));
+    const loose = fx.design(fx.ninePatch(12));
     assert.equal(build(loose), null);
     assert.equal(html(loose), '');
     const pointed = fx.applied(loose, Q.blocks.repeat(loose, loose.order, {
@@ -417,13 +587,23 @@
     }, Q.store.uid));
     const full = linked();
     const freed = fx.applied(full, Q.blocks.unlink(full, full.pieces.filter((p) => !p.origin.cell).map((p) => p.id)));
+    const missing = Q.editCore.preview(full, Q.quiltEdits.removePieces(full, [full.order[8]]));
+    assert.equal(missing.blocks[0].parts.length, 8);
     const irregular = sampler();
     irregular.layout.centre.grids[0].left += 1;
     for (const state of [freed, pointed, irregular,
       linked((file) => { file.layout.centre.width += 1; }),
-      linked((file) => { file.layout.centre.grids[0].cells[0] = {}; }),
-      linked((file) => { file.blocks[0].parts.pop(); }),
-      linked((file) => { file.blocks[0].parts[1].x = file.blocks[0].parts[0].x; })]) {
+      linked((file) => {
+        const { cells } = file.layout.centre.grids[0];
+        const removed = new Set(Object.values(cells[0].ids));
+        cells[0] = { kind: 'empty' };
+        file.order = file.order.filter(id => !removed.has(id));
+      }),
+      fx.viewFile(JSON.parse(Q.store.exportProjectFile(missing))),
+      linked((file) => {
+        delete file.blocks[0].construction;
+        file.blocks[0].parts[1].x = file.blocks[0].parts[0].x;
+      })]) {
       assert.equal(build(state).grid, null);
       assert.ok(build(state).note && !html(state).includes('as-rows'));
     }

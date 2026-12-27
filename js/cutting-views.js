@@ -39,11 +39,14 @@ function triangleMethod(guide) {
 function headerHtml(guide, state, print) {
   const s = guide.settings, q = state.quilt, fq = yardage.units.fatQuarter;
   const method = print && triangleMethod(guide);
-  const sewn = guide.asCut;
+  const { status, measured, note } = guide.sewnSize;
+  const sewn = status === 'mismatched' && measured;
   const design = targetSizes([q.width, q.height]);
-  const dimensions = sewn ? targetSizes([sewn.width, sewn.height]) + ' from listed cuts' : design;
+  const dimensions = sewn ? targetSizes([sewn.w, sewn.h]) + ' from listed cuts' :
+    status === 'verified' ? design : 'Design size ' + design;
   return `<header class="cg-head">
         <h1>${esc(state.name)} <small>${dimensions}${method ? ' · ' + esc(method) : ''}</small></h1>
+        ${note && state.layout?.centre.grids.length ? `<p>${esc(note)}</p>` : ''}
         ${sewn ? `<p>Design size ${design}. ${guide.finishing ? 'Finishing supplies allow for the sewn size.' : ''}</p>` : ''}
         <p>Cut sizes include a ${F(s.seam)} seam allowance. Amounts assume ${F(s.width)} of usable fabric width.</p>${isCountedIn(guide, 'fatQuarter') ? `
         <p>Fat quarters are counted at ${F(fq.length)} × ${F(fq.width)} usable (they are sold as ${FAT_QUARTER_AS_SOLD}): measure yours before you cut.</p>` : ''}

@@ -135,6 +135,27 @@
     const p = fx.piece(sq); delete p.scale;
     const { rows } = CP.rows(fx.state({ shapes: [sq], pieces: [p, fx.piece(sq)] }), { ...S0, copies: 3 });
     assert.equal(rows.length, 1); assert.equal(rows[0].count, 6); assert.equal(rows[0].pieceIds.length, 2); });
+  test('cut-plan: 4″ and 5″ squares scaled to the same finished size share a trim row', () => {
+    const small = fx.shape('square', { size: 4 }), large = fx.shape('square', { size: 5 });
+    const factor = 10 / 12;
+    const state = fx.state({ shapes: [small, large], pieces: [
+      fx.piece(small, { scale: factor }), fx.piece(large, { scale: 0.8 * factor }),
+    ] });
+    const { rows } = CP.rows(state, S0);
+    assert.deepEqual(rows.map(r => r.count), [2]);
+    assert.deepEqual(rows[0].recipe.trimTo, [4 * factor + 2 * S0.seam]);
+  });
+  test.each('cut-plan: grouping does not round away a different cut or trim instruction', [
+    { label: 'rectangle stock', type: 'square', boundary: 3.25 + 0.125e-6, sizes: [3.5, 3.625] },
+    { label: 'rectangle trim', type: 'square', boundary: 3.25 - 1e-6, sizes: [3.5, 3.5] },
+    { label: 'triangle trim', type: 'hst', boundary: 3.25 + 0.125e-6, sizes: [3.75, 3.75] },
+  ], ({ type, boundary, sizes }) => {
+    const shape = fx.shape(type, { size: 1 });
+    const pieces = [boundary - 1e-10, boundary + 1e-10].map(scale => fx.piece(shape, { scale, exactCut: true }));
+    const { rows } = CP.rows(fx.state({ shapes: [shape], pieces }), { ...S0, seam: 0.125 });
+    assert.deepEqual(rows.map(r => r.recipe.cutW).sort(), sizes);
+    assert.deepEqual(rows.map(r => Boolean(r.recipe.trim || r.recipe.trimTo)).sort(), [false, true]);
+  });
   test.timed('cut-plan: one row counts all 57,600 pieces of the same shape', () => {
     const q = fx.shape('qst', { size: 1 });
     const st = fx.state({ shapes: [q], pieces: fx.many(57600, () => fx.piece(q)) });
@@ -632,11 +653,59 @@
     const { measured, cut } = analyze(pieces);
     assert.deepEqual(measured, { w: 6, h: 3 });
     assert.ok(cut.rows.every(row => !row.sewn));
-    assert.ok(!analyze(pieces.slice(0, 2)).mismatch);
+    const incomplete = analyze(pieces.slice(0, 2));
+    assert.ok(!incomplete.mismatch && !incomplete.measured);
+    assert.equal(incomplete.sewnSize.status, 'unmeasured');
     for (const p of pieces) {
       const duplicate = { ...p, id: 'duplicate' };
-      assert.ok(!analyze([...pieces, duplicate]).mismatch);
+      const ambiguous = analyze([...pieces, duplicate]);
+      assert.ok(!ambiguous.mismatch && !ambiguous.measured);
+      assert.equal(ambiguous.sewnSize.status, 'unmeasured');
     }
+  });
+  test('triangle units: two overlapping copies keep their own partners in loose cuts and sewing batches', () => {
+    const state = fx.hstPairs(2);
+    const [a, b, c, d] = state.pieces;
+    // Both diagonals coincide. Put the other block's partner first.
+    const pieces = [a, { ...d, x: a.x }, { ...c, x: a.x }, b];
+    const cell = (first, second) => ({ kind: 'linked', block: 'pair', copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { first: first.id, second: second.id } });
+    const cells = [cell(a, b), cell(c, d)];
+    const layout = { centre: { grids: [{ block: 'pair', cells }] } };
+    const blocks = [{ id: 'pair', construction: { units: [{ type: 'hst', partIds: ['first', 'second'] }] } }];
+    const quilt = { ...state, pieces, layout, blocks };
+    const pairs = [[a.id, b.id], [c.id, d.id]];
+    const ids = sets => sets.map(s => s.pieceIds);
+    const rows = CP.rows(quilt, S0).rows, byId = list => new Map(list.map(p => [p.id, p]));
+    const loose = membership => [...CP.looseUnits(rows, byId(pieces), byId(quilt.shapes), membership)];
+    assert.deepEqual(loose(), [], 'geometry alone cannot resolve the overlap');
+    const measured = loose(Q.unitMembership(quilt));
+    assert.deepEqual(ids(measured), pairs);
+    assert.ok(measured.every(u => u.type === 'hst'));
+    assert.deepEqual(ids(sewn(quilt).triangleSquares), pairs);
+    assert.deepEqual(ids(sewn({ ...quilt, blocks: [] }).triangleSquares), [[a.id, d.id], [c.id, b.id]]);
+  });
+  test('triangle units: a measured perimeter cannot certify a hole in the middle', () => {
+    const state = fx.hstPairs(9, 3);
+    const pieces = state.pieces.filter(p => p.x !== 1.5 || p.y !== 1.5);
+    assert.equal(pieces.length, 16);
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const fit = Q.productionCuts.analyze({ ...state, pieces }, S0, { triangles });
+      assert.ok(Object.values(fit.sewnSize.edges).every(edge => edge.status === 'verified'));
+      assert.equal(fit.sewnSize.status, 'unmeasured');
+      assert.ok(!fit.measured);
+    }
+  });
+  test('triangle units: a print template cannot be trimmed up to its larger partner', () => {
+    const state = fx.state({ ...fx.triangleRow([['cream', 'navy']], fx.shape('hst', { size: 2.496 })),
+      fabrics: fx.sewingFabrics(), quilt: { width: 2.496, height: 2.496 } });
+    const [cream, navy] = state.fabrics;
+    const fit = printBoth => Q.productionCuts.analyze({ ...state, fabrics: [
+      { ...cream, directional: true }, { ...navy, directional: printBoth },
+    ] });
+    assert.equal(fit(false).sewnSize.status, 'unmeasured');
+    const templates = fit(true);
+    assert.equal(templates.sewnSize.status, 'verified');
+    assert.near(templates.sewnSize.edges.top.unfinished, 2.996);
   });
   test('sewn sets: near a selection, the selection\'s set is the one the whole quilt finds, from fewer pieces', () => {
     const st = fx.hstPairs(40), chosen = st.pieces[41].id, setOf = (found) => found.triangleSquares.find((s) => s.pieceIds.includes(chosen));
@@ -1371,7 +1440,7 @@
 
   test('cut-plan (R18c): mitred border layout trapezoid gets strip recipe with 3″ mitre allowance while library trapezoid stays template', () => {
     const sq12 = fx.shape('square', { size: 12 }, 'sq12');
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       shapes: [sq12],
       fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
       quilt: { width: 12, height: 24 },

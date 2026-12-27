@@ -60,7 +60,7 @@ function blocks() {
   const entry = repeat(), grid = { across: 3, down: 3 };
   const side = entry.width * grid.across;
   const example = {
-    grid, sewing: { triangles: 'sew', triangleSquares: 'twoAtATime' },
+    grid, sewing: { triangles: 'sew' },
     title: entry.name + ' ' + side + 'in',
     label: 'Download ' + side + '″ quilt',
     note: 'Use plain squares and half-square triangles. Choose Sew first → Two at a time for the method in the ' +

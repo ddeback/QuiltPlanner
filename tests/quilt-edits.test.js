@@ -5,11 +5,11 @@
 
   // ---------------------------------------------------------------- module test fixtures
   // A 36″ quilt holding two 3″ squares side by side, a (x 1.5, y 1.5) and b (x 4.5, y 1.5), as the store holds it
-  // (fx.v2); `fields` replace its shapes, pieces, quilt or fabrics first.
+  // (fx.design); `fields` replace its shapes, pieces, quilt or fabrics first.
   const sq = fx.shape('square', { size: 3 });
   const a = fx.at(sq, 0, 0), b = fx.at(sq, 3, 0);
   const TWO_QUILT = { width: 36, height: 36, snapStep: 0.25, gridSize: 1 };
-  const two = (fields = {}) => fx.v2(fx.state({ shapes: [sq], pieces: [a, b], quilt: TWO_QUILT, ...fields }));
+  const two = (fields = {}) => fx.design(fx.state({ shapes: [sq], pieces: [a, b], quilt: TWO_QUILT, ...fields }));
   // The loose pieces of a tree's centre: a change's tree, or the tree a state holds.
   const centrePieces = (tree) => tree.layout.centre.pieces;
   const storedPiece = (tree, id) => centrePieces(tree).find((p) => p.id === id);
@@ -29,7 +29,7 @@
 
   // A quilt of the given size holding one 3″ square.
   const square = fx.shape('square', { size: 3 });
-  const quiltOf = (width, height) => fx.v2(fx.state({ shapes: [square], pieces: [fx.at(square, 0, 0)], quilt: { width, height } }));
+  const quiltOf = (width, height) => fx.design(fx.state({ shapes: [square], pieces: [fx.at(square, 0, 0)], quilt: { width, height } }));
   // A quilt's width and height are not stored: they follow from the tree's layout.
   const sizeAfter = (state, size) => {
     const c = Q.quiltEdits.canvasSize(state, size);
@@ -37,7 +37,7 @@
   };
 
   test('edits: canvasSize works out a new size and leaves the quilt it was given alone', () => {
-    const sq = fx.shape('square', { size: 3 }), state = fx.v2(fx.state({ shapes: [sq], pieces: [fx.at(sq, 0, 0)], quilt: { width: 36, height: 48 } }));
+    const sq = fx.shape('square', { size: 3 }), state = fx.design(fx.state({ shapes: [sq], pieces: [fx.at(sq, 0, 0)], quilt: { width: 36, height: 48 } }));
     const before = JSON.stringify(state), c = Q.quiltEdits.canvasSize(state, { width: 40.12345 });
     assert.equal(JSON.stringify(state), before);
     assert.deepEqual([c.ok, Q.layout.quiltSize(c.tree.layout), c.quilt, c.shapes, c.added], [true, { width: 40.1235, height: 48 }, {}, [], []]);
@@ -275,7 +275,7 @@
   // away, which agree only for widths of at most four places. Widths typed in 32nds and 64ths have five.
   test('edits: inside borders typed in 32nds a loose piece moved 1″ is drawn 1″ further, and inside 64ths a typed size comes out exactly', () => {
     const sq2 = fx.shape('square', { size: 2 }, 'sq2');
-    const framed = (widths, x) => widths.reduce(withBorder, fx.v2(fx.state({ shapes: [sq2], pieces: [fx.piece(sq2, { id: 'p', x, y: 5 })], quilt: { width: 40, height: 40 } })));
+    const framed = (widths, x) => widths.reduce(withBorder, fx.design(fx.state({ shapes: [sq2], pieces: [fx.piece(sq2, { id: 'p', x, y: 5 })], quilt: { width: 40, height: 40 } })));
     const shownX = (state) => state.pieces.find((p) => p.id === 'p').x;
     const offBy = [];
     for (let k = 0; k < 100; k++) {
@@ -350,7 +350,7 @@
   // 57,600 1″ squares, 240 by 240, as a picture import makes them, and every piece's id.
   function bigQuilt() {
     const one = fx.shape('square', { size: 1 });
-    const state = fx.v2(fx.state({ shapes: [one], pieces: fx.many(57600, (i) => fx.at(one, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
+    const state = fx.design(fx.state({ shapes: [one], pieces: fx.many(57600, (i) => fx.at(one, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
     return { state, ids: state.pieces.map((p) => p.id) };
   }
 
@@ -569,7 +569,7 @@
   const withLaid = (state, laid) => ({ ...state, pieces: [...state.pieces, laid] });
   // A count as the refusals write it: 20,001.
   const countText = (count) => count.toLocaleString('en-GB');
-  // fn run with the store's state holding `quilt` (made by fx.v2) in place of its own fields, which are put back after,
+  // fn run with the store's state holding `quilt` (made by fx.design) in place of its own fields, which are put back after,
   // once the store's writes are done.
   async function inStore(quilt, fn) {
     const state = Q.store.state, own = { ...state };
@@ -694,7 +694,7 @@
   // A quilt already past the cap still opens; only an edit that adds pieces is refused.
   test('edits: applyChange refuses past MAX_LAID_PIECES', async () => {
     const max = Q.layout.MAX_LAID_PIECES, one = fx.shape('square', { size: 1 });
-    const quiltOfCount = (count) => fx.v2(fx.state({ shapes: [one], pieces: fx.many(count, (i) => fx.at(one, i % 200, Math.floor(i / 200))), quilt: { width: 200, height: 200 } }));
+    const quiltOfCount = (count) => fx.design(fx.state({ shapes: [one], pieces: fx.many(count, (i) => fx.at(one, i % 200, Math.floor(i / 200))), quilt: { width: 200, height: 200 } }));
     await inStore(quiltOfCount(max), () => {
       const layout = S().layout, clipboard = [S().pieces[0]];
       assert.deepEqual(apply(Q.quiltEdits.paste(S(), clipboard, middleOfView, Q.store.uid)),
@@ -795,7 +795,7 @@
 
   // Opens NINE in the store as a quilt file, with nothing to undo.
   function openNine() {
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.nine())));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(fx.nine())));
   }
   // Repeats every piece the store's quilt holds, laid straight.
   const repeatAll = (across, down) =>
@@ -963,7 +963,7 @@
   // in place.
   storeTest('blocks: sew first follows a fabric chosen for one part', () => {
     const pinwheel = fx.state({ ...fx.pinwheelBlock(), quilt: { sewing: { triangles: 'sew' } } });
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(pinwheel)));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(pinwheel)));
     assert.deepEqual(repeatAll(3, 3), { applied: true }, 'the pinwheel repeated 3 across and 3 down');
     assert.deepEqual([S().pieces.length, S().quilt.width, S().quilt.height], [72, 18, 18]);
     const sewnSets = (state) => Q.cutPlan.sewnSets(state, Q.cutPlan.settings(state.quilt));
@@ -994,7 +994,7 @@
     return placed.size === count && [...placed.values()].every((b) => Q.blocks.isIntact(b.definition, b.pieces));
   }
 
-  // Rewritten for format 2 (design §9.1): a whole block duplicated or pasted becomes a 1 × 1 grid of its definition,
+  // a whole block duplicated or pasted becomes a 1 × 1 grid of its definition,
   // still linked, so its placed id is that grid's first cell.
   const gridsOf = () => S().layout.centre.grids;
   const placedIdsOf = (pieces) => pieces.map((p) => p.block.placed);
@@ -1054,14 +1054,14 @@
   });
 
   storeTest('paste: the linked block brings its print and square past colliding ids in one undo step', () => {
-    const source = fx.v2File(fx.nine());
+    const source = fx.projectFile(fx.nine());
     const print = { id: 'navy', name: 'Navy', kind: 'image', imgW: 1, imgH: 1, widthIn: 6, directional: true,
       boughtAs: 'fatQuarter', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' };
     source.fabrics[0] = print;
     Q.store.importProjectFile(JSON.stringify(source));
     repeatAll(3, 4);
     const copy = clipboardOf(idsIn('b1'));
-    const destination = fx.v2File(fx.nine());
+    const destination = fx.projectFile(fx.nine());
     destination.shapes[0].params.size = 2;
     Q.store.importProjectFile(JSON.stringify(destination));
     const before = Q.store.exportProjectFile();
@@ -1087,7 +1087,7 @@
   });
 
   storeTest('paste: two identical swatches remain separate stocks, reserving an exact id match first', () => {
-    const file = fx.v2File(fx.nine());
+    const file = fx.projectFile(fx.nine());
     file.fabrics[0] = { ...file.fabrics[1], id: 'navy' };
     Q.store.importProjectFile(JSON.stringify(file));
     const copy = clipboardOf(['n1', 'n2']);
@@ -1142,7 +1142,7 @@
   storeTest('blocks: removing a shape removes its parts', () => {
     const nine = fx.nine(), hst3 = fx.shape('hst', { size: 3 }, 'hst3');
     const withTriangle = { ...nine, shapes: [...nine.shapes, hst3], pieces: nine.pieces.map((p) => (p.id === 'n5' ? { ...p, shapeId: 'hst3' } : p)) };
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(withTriangle)));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(withTriangle)));
     assert.deepEqual(repeatAll(2, 1), { applied: true }, 'eight squares and a triangle at p5, repeated 2 across and 1 down');
     assert.equal(S().pieces.length, 18);
     assert.deepEqual(apply(Q.quiltEdits.removeShape(S(), 'hst3')), { applied: true });
@@ -1159,14 +1159,11 @@
   const fabricsOfPart = (part) => piecesOfPart(part).map((p) => p.fabricId);
   const fillsOfPart = (part) => piecesOfPart(part).map((p) => p.fill);
 
-  // guard (Call D3-3), rewritten for format 2 (design §12.3 step 1): an older version may give one piece of a part its
-  // own fabric or print placement. A copy holds its part's fabric, so that block opens as ordinary pieces, which keep
-  // theirs, and the open counts it; the next fabric or print chosen for the part reaches every copy. setFill sets only
-  // the keys it is given.
+  // Detached pieces keep their own print and fabric when linked copies change.
   storeTest('blocks: an unlinked cell keeps its own fabric and print placement while fabric and fill edits reach every linked copy', () => {
     Q.store.importProjectFile(fx.linkedFile((data) => {
       const grid = data.layout.centre.grids[0];
-      grid.cells[2] = {};
+      grid.cells[2] = { kind: 'empty' };
       for (const part of data.blocks[0].parts) {
         data.layout.centre.pieces.push({
           ...part,
@@ -1186,7 +1183,7 @@
     assert.deepEqual([fillsOfPart('p1'), freed().fill], [fx.many(11, () => ({ zoom: 2 })), { rotation: 30 }], 'the loose piece keeps its print placement');
   });
 
-  // guard: the paste path never gives a grid an id the quilt holds. Rewritten for format 2: a pasted block's placed id
+  // guard: the paste path never gives a grid an id the quilt holds. a pasted block's placed id
   // is its new grid's, so the id that must not repeat is the grid's. The ids made here first name the grid the quilt
   // holds, then the one the first paste took.
   storeTest('blocks: two whole pastes into a quilt are two new linked blocks, each with a grid id of its own', () => {
@@ -1244,7 +1241,7 @@
   // The store holding fx.pinwheelBlock() repeated 2 across and 2 down: b1 is w1…w8, its triangles at 0°, 90°, 180° and
   // 270°, so some of each block's pieces already sit at any quarter turn typed.
   function openPinwheel2x2() {
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.state(fx.pinwheelBlock()))));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(fx.state(fx.pinwheelBlock()))));
     assert.deepEqual(repeatAll(2, 2), { applied: true }, 'the pinwheel repeated 2 across and 2 down');
     assert.equal(S().pieces.length, 32);
   }
@@ -1278,7 +1275,7 @@
   const SQ3 = fx.shape('square', { size: 3 }, 'sq3');
   const partAt = (id, fabricId, x = 1.5, y = 1.5) => ({ id, shapeId: 'sq3', x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId });
   const BLOCK_3 = { id: 'blk_3', name: 'Square', width: 3, height: 3, parts: [partAt('p1', 'navy')] };
-  const copyCell = (id, rotation = 0) => ({ copy: { rotation, flipX: 1, flipY: 1 }, ids: { p1: id } });
+  const copyCell = (id, rotation = 0) => ({ kind: 'linked', block: 'blk_3', copy: { rotation, flipX: 1, flipY: 1 }, ids: { p1: id } });
   const treeOf = (blocks, pieces, grids, order) => ({ blocks, layout: { centre: { width: 36, height: 36, pieces, grids }, borders: [] }, order });
   function sashedTwo({ left = 0, top = 0, pieces = [] } = {}) {
     const grid = { id: 'grd_s', left, top, block: 'blk_3', arrangement: 'straight', across: 2, down: 1, cells: [copyCell('c1'), copyCell('c2')],
@@ -1287,7 +1284,7 @@
   }
   // A 6″ Nine Patch repeated across × down by Repeat, straight or (setting 'onPoint') on point with Teal setting triangles.
   function repeatedNine(across, down, setting = 'straight') {
-    const nine = fx.v2(fx.ninePatch(6));
+    const nine = fx.design(fx.ninePatch(6));
     return fx.applied(nine, Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across, down, setting, triangleFabricId: 'teal' }, uid));
   }
   const idsOf = (pieces) => pieces.map((p) => p.id);
@@ -1401,7 +1398,7 @@
     assert.deepEqual(changeable(sashed, ['s1']), { kind: 'sashing', node: 'grd_s' }, 'a strip');
     assert.deepEqual(changeable(sashed, ['c1']), { kind: 'blocks', node: 'grd_s' }, 'a part');
     assert.deepEqual(changeable(sashed, ['c1', 'c2']), { kind: 'blocks', node: 'grd_s' }, 'two blocks of one grid');
-    const nine = fx.v2(fx.ninePatch(6)), laid = fx.applied(nine, Q.blocks.repeat(nine, idsOf(nine.pieces), { name: '', across: 3, down: 3 }, uid));
+    const nine = fx.design(fx.ninePatch(6)), laid = fx.applied(nine, Q.blocks.repeat(nine, idsOf(nine.pieces), { name: '', across: 3, down: 3 }, uid));
     const cornered = fx.applied(laid, Q.borders.addSashing(laid, { cols: 3, rows: 3, width: 1, cornerstones: true, fabricId: null, cornerFabricId: null }, uid));
     const gridId = gridsIn(cornered)[0].id, cornerstone = cornered.pieces.find((p) => p.origin.kind === 'cornerstone');
     assert.deepEqual(changeable(cornered, [cornerstone.id]), { kind: 'sashing', node: gridId }, 'a cornerstone');
@@ -1418,7 +1415,7 @@
     const changeable = (state, ids) => untouched(state, () => Q.quiltEdits.changeableNode(state, ids));
     const withLoose = sashedTwo({ pieces: [fx.at(SQ3, 20, 20, { id: 'loose', fill: {} })] });
     assert.equal(changeable(withLoose, ['loose']), null, 'a loose piece');
-    const nine = fx.v2(fx.nine()), pieced = fx.applied(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid));
+    const nine = fx.design(fx.nine()), pieced = fx.applied(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid));
     assert.equal(gridsIn(pieced)[0].arrangement, 'pieced');
     const cellPiece = pieced.pieces.find((p) => p.origin.kind === 'cell'), strip = pieced.pieces.find((p) => p.origin.kind === 'strip');
     assert.equal(changeable(pieced, [cellPiece.id]), null, 'a cell piece of a pieced grid');
@@ -1454,7 +1451,7 @@
   // border; a plain block, a strip, a setting triangle and a border strip each hold Teal of their own.
   const withOwnTeal = (own) => { const [first] = Object.keys(own); return { ...own, [first]: { ...own[first], fabricId: 'teal' } }; };
   function tealAlternate() {
-    const nine = fx.v2(fx.ninePatch(6));
+    const nine = fx.design(fx.ninePatch(6));
     const laid = fx.applied(nine, Q.blocks.repeat(nine, idsOf(nine.pieces), { name: '', across: 3, down: 1, layout: 'alternate', plainFabricId: 'teal' }, uid));
     const [grid] = gridsIn(laid), plainAt = grid.cells.findIndex((cell) => cell.plain);
     const cells = grid.cells.map((cell, i) => (i === plainAt ? { plain: { ...cell.plain, fabricId: 'teal' } } : cell));
@@ -1533,7 +1530,7 @@
   // Which container (design §9.1). NINE repeated 2 × 1, two 9″ blocks side by side, then the second block (cell 1)
   // unlinked: its cell holds loose pieces, the first cell a linked copy.
   function nineAndFreed() {
-    const nine = fx.v2(fx.nine()), laid = fx.applied(nine, Q.blocks.repeat(nine, idsOf(nine.pieces), { name: '', across: 2, down: 1 }, uid));
+    const nine = fx.design(fx.nine()), laid = fx.applied(nine, Q.blocks.repeat(nine, idsOf(nine.pieces), { name: '', across: 2, down: 1 }, uid));
     return fx.applied(laid, Q.blocks.unlink(laid, cellIds(laid, 1)));
   }
   const originOf = (c, state, id) => { const { node, kind, cell } = shown(c, state).find((p) => p.id === id).origin; return [node, kind, cell]; };

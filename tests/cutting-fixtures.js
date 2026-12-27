@@ -1,8 +1,8 @@
 (function () {
   'use strict';
   let n = 0;
-  // The samples whose files were cut to 36″ in format 2 (task 2.4); the cutting tests read them as v0.7.1 saved them.
-  const BLOCK_SAMPLES_AS_V1 = ['churn-dash', 'sawtooth-star', 'ohio-star'];
+  // The samples whose files were cut to 36″ in format 3 (task 2.4); the cutting tests read them as v0.7.1 saved them.
+  const FULL_QUILT_FIXTURES = ['churn-dash', 'sawtooth-star', 'ohio-star'];
   const next = (prefix) => prefix + ++n;
   const fx = {
     shape: (type, params = {}, id = next('shape')) => ({ id, name: Q.geo.SHAPE_TYPES[type].label, type, params, points: Q.geo.buildShape(type, params) }),
@@ -38,8 +38,8 @@
       K: [['square', { size: 12 }, 3], ['square', { size: 2 }, 5]],
     },
 
-    // A flat fx.state object converted into a Format 2 .quilt JSON object (for Q.store.importProjectFile).
-    v2File(state) {
+    // A flat fx.state object converted into a Format 3 .quilt JSON object (for Q.store.importProjectFile).
+    projectFile(state) {
       const q = state.quilt || {};
       const { width = 36, height = 36, blocks: _ignoredBlocks, ...quilt } = q;
       const shapes = (state.shapes || []).map((s) => (
@@ -49,13 +49,13 @@
       ));
       const loose = (state.pieces || []).map(({ block, origin, ...p }) => structuredClone(p));
       return {
-        app: 'quilt-designer', version: 2, name: state.name || 'Test quilt', quilt: structuredClone(quilt),
+        app: 'quilt-designer', version: 3, name: state.name || 'Test quilt', quilt: structuredClone(quilt),
         locked: Boolean(state.locked), shapes, fabrics: structuredClone(state.fabrics || []),
         blocks: [], layout: { centre: { width, height, pieces: loose, grids: [] }, borders: [] },
         order: loose.map((p) => p.id),
       };
     },
-    // View any Format 2 .quilt file object into the in-memory store state shape.
+    // View any Format 3 .quilt file object into the in-memory store state shape.
     viewFile(rawFile) {
       const file = structuredClone(rawFile);
       const read = Q.layoutChecks.readTree(file, file.shapes, { ...Q.store.NO_REPAIRS });
@@ -64,8 +64,8 @@
       const { width: _w, height: _h, blocks: _b, ...quiltRest } = file.quilt || {};
       return { name: file.name, quilt: { ...quiltRest, width: seen.width, height: seen.height }, shapes: seen.shapes, fabrics: read.fabrics, pieces: seen.pieces, locked: Boolean(file.locked), ...read.tree };
     },
-    // A state fx.state makes, as the store holds a quilt in format 2: its tree (blocks, layout, order) and the view of it.
-    v2(state) {
+    // A state fx.state makes, as the store holds a quilt in format 3: its tree (blocks, layout, order) and the view of it.
+    design(state) {
       const q = state.quilt || {};
       const { width = 36, height = 36, blocks: _b, ...quilt } = q;
       const shapes = (state.shapes || []).slice();
@@ -75,10 +75,10 @@
       return { ...state, fabrics: (state.fabrics || []).slice(), quilt: { ...quilt, width: seen.width, height: seen.height }, shapes: seen.shapes, pieces: seen.pieces, ...tree };
     },
     // A sample quilt's file as the store opens it: its tree with the view of it. Churn Dash, Sawtooth Star and Ohio Star
-    // are served from the 44″ Format 2 gate fixtures (tests/gate/fixtures/), so tests counting their sashing, border and
+    // are served from the 44″ Format 3 gate fixtures (tests/gate/fixtures/), so tests counting their sashing, border and
     // 165 or 201 pieces keep their exact geometry.
     sampleFile(slug) {
-      if (BLOCK_SAMPLES_AS_V1.includes(slug)) {
+      if (FULL_QUILT_FIXTURES.includes(slug)) {
         const gf = (window.GATE_FIXTURES || {})[slug];
         if (!gf) throw new Error(`fx.sampleFile('${slug}') needs the gate sample file in window.GATE_FIXTURES: run the page with tests/run-page.py`);
         return fx.viewFile(gf.saved);
@@ -170,23 +170,23 @@
     // changes the file's data in place or gives back new data, an object, which is written instead. Anything else it
     // gives back is not data (an arrow such as (data) => data.pieces.push(…) gives the list's new length).
     linkedFile(edit) {
-      const data = probeFormat2Linked('A quilt.blocks');
+      const data = probeLinked('A quilt.blocks');
       const given = edit ? edit(data) : undefined;
       return JSON.stringify(Q.geo.isPlainObject(given) ? given : data, null, 1);
     },
-    // File P of the probe as a flat state and as a Format 2 .quilt JSON string: 108 loose pieces, no blocks.
+    // File P of the probe as a flat state and as a Format 3 .quilt JSON string: 108 loose pieces, no blocks.
     plainState: () => probePlainState('P plain'),
-    plainFile: () => JSON.stringify(fx.v2File(probePlainState('P plain')), null, 1),
+    plainFile: () => JSON.stringify(fx.projectFile(probePlainState('P plain')), null, 1),
     // A 240″ × 240″ state of 57,600 linked 1″ squares (shape sq1): a 3 × 3 definition blk_9p, parts p1…p9 at
     // (0.5 + c, 0.5 + r) row by row, placed as b1…b6400, 80 across and 80 down from the top left. Piece pc_<k>_p<n> is
     // part n of placed block k, Navy (navy) on odd parts and Cream (cream) on even ones.
-    // A state the store would hold for this format 2 tree: the tree, and the view of it on the library `shapes`, with
+    // A state the store would hold for this format 3 tree: the tree, and the view of it on the library `shapes`, with
     // fx.state's other fields (Navy and Cream when no fabrics are given).
     fromTree(tree, { shapes = [], fabrics = navyAndCream(), quilt = {} } = {}) {
       const seen = Q.layout.view(tree, shapes);
       return { ...fx.state({ shapes: seen.shapes, fabrics, pieces: seen.pieces, quilt: { ...quilt, width: seen.width, height: seen.height } }), ...tree };
     },
-    // The format 2 state with the change applied as Q.quiltEdits.applyChange applies it: its quilt fields, its library
+    // The format 3 state with the change applied as Q.quiltEdits.applyChange applies it: its quilt fields, its library
     // (removed shapes out, replaced ones in their place, added ones last) and its tree, with the view of them.
     applied(state, change) {
       const removed = new Set(change.removedShapeIds || []), replaced = new Map((change.replacedShapes || []).map((s) => [s.id, s]));
@@ -195,13 +195,13 @@
       const seen = Q.layout.view(tree, library);
       return { ...state, quilt: { ...state.quilt, ...change.quilt, width: seen.width, height: seen.height }, shapes: seen.shapes, pieces: seen.pieces, ...tree };
     },
-    // linked57600 in format 2: the definition blk_9p and one straight grid grd_1 of 80 × 80 copies, the copy in cell k
+    // linked57600 in format 3: the definition blk_9p and one straight grid grd_1 of 80 × 80 copies, the copy in cell k
     // holding pieces pc_<k + 1>_p1…pc_<k + 1>_p9. Navy on odd parts, Cream on even ones, as the definition's parts hold.
     linkedGrid57600() {
       const sq1 = fx.shape('square', { size: 1 }, 'sq1');
       const parts = fx.many(9, (i) => ({ id: 'p' + (i + 1), shapeId: 'sq1', x: 0.5 + (i % 3), y: 0.5 + Math.floor(i / 3), rotation: 0, flipX: 1,
         flipY: 1, scale: 1, fabricId: i % 2 ? 'cream' : 'navy' }));
-      const cells = fx.many(6400, (k) => ({ copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: Object.fromEntries(parts.map((part) => [part.id, 'pc_' + (k + 1) + '_' + part.id])) }));
+      const cells = fx.many(6400, (k) => ({ kind: 'linked', block: 'blk_9p', copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: Object.fromEntries(parts.map((part) => [part.id, 'pc_' + (k + 1) + '_' + part.id])) }));
       const grid = { id: 'grd_1', left: 0, top: 0, block: 'blk_9p', arrangement: 'straight', across: 80, down: 80, cells, plainFabric: null, triangles: null, sashing: null };
       const order = cells.flatMap((cell) => Object.values(cell.ids));
       const tree = { blocks: [{ id: 'blk_9p', name: 'Nine Patch', width: 3, height: 3, parts }], layout: { centre: { width: 240, height: 240, pieces: [], grids: [grid] }, borders: [] }, order };
@@ -239,7 +239,7 @@
     return [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')];
   }
 
-  // The D3 format probe's Nine Patch in Format 2: parts p1…p9 row by row, corners and centre Navy, sides Cream.
+  // The D3 format probe's Nine Patch in Format 3: parts p1…p9 row by row, corners and centre Navy, sides Cream.
   const probePartFabric = (id) => (['p1', 'p3', 'p5', 'p7', 'p9'].includes(id) ? 'fab_navy' : 'fab_cream');
   const probeParts = () => Array.from({ length: 9 }, (_, i) => {
     const id = 'p' + (i + 1);
@@ -250,18 +250,20 @@
     { id: 'fab_cream', name: 'Cream', kind: 'color', color: '#f3ead8' },
   ];
 
-  function probeFormat2Linked(name) {
+  function probeLinked(name) {
     const parts = probeParts();
     const cells = fx.many(12, (k) => ({
+      kind: 'linked', block: 'blk_9p',
       copy: { rotation: 0, flipX: 1, flipY: 1 },
       ids: Object.fromEntries(parts.map((part) => [part.id, `pc_${k + 1}_${part.id}`])),
     }));
     const order = cells.flatMap((cell) => parts.map((part) => cell.ids[part.id]));
     return {
-      app: 'quilt-designer', version: 2, name, quilt: {}, locked: false,
+      app: 'quilt-designer', version: 3, name, quilt: {}, locked: false,
       shapes: [{ id: 'shp_sq3', name: 'Square 3', type: 'square', params: { size: 3 } }],
       fabrics: probeFabrics(),
-      blocks: [{ id: 'blk_9p', name: 'Nine Patch', width: 9, height: 9, parts }],
+      blocks: [{ id: 'blk_9p', name: 'Nine Patch', width: 9, height: 9, parts,
+        construction: { across: 3, units: parts.map(p => ({ type: 'square', partIds: [p.id] })) } }],
       layout: {
         centre: {
           width: 27, height: 36, pieces: [],

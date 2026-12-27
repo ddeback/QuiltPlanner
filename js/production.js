@@ -154,7 +154,8 @@ function withPartnerNames(row, names) {
 }
 
 function build(state) {
-  const { settings, choice, cut, checks: fits, asCut, measured, planned } = productionCuts.stock(state);
+  const { settings, choice, cut, checks: fits, sewnSize, planned } = productionCuts.stock(state);
+  const { asCut, measured } = sewnSize;
   // Sewing first, the cut-first plan is built beside it, with its binding and shared strips, for the Triangles list
   // and the amounts sentence; cutting first, the plan is the cut-first plan.
   const cutFirst = cut.sewn ? productionCuts.stock(state, settings, CUT_FIRST).planned : planned;
@@ -199,7 +200,7 @@ function build(state) {
     };
   });
   const guide = {
-    settings, asCut, fabrics, ...guideMaterials.finishing(state, settings, fabrics, measured),
+    settings, sewnSize, asCut, fabrics, ...guideMaterials.finishing(state, settings, fabrics, measured),
     checks, advisories, ticks: tickTotals(fabrics, state.quilt.cutDone),
     sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
     ...(printGrains.size && { printGrains }),
@@ -291,6 +292,9 @@ function rowKey(row, settings) {
     : row.bindingGrain === 'bias' ? ['binding', 'bias', keySize(row.squareSide), keySize(row.bindingStrip)]
     : ['binding', keySize(row.stripHeight), keySize(row.width)];
   if (row.recipe?.trimTo && !row.asCut) cut.push('trim', row.recipe.trimTo.map(keySize).join('x'));
+  // A directional rectangle fixes which side runs across the fabric. A
+  // previously marked free-turn cut may have used the other strip axis.
+  if (row.recipe?.kind === 'rect' && row.directional && row.recipe.cutW !== row.recipe.cutH) cut.push('directional');
   return [fabric, ...cut, keySize(settings.seam)].join(KEY_SEPARATOR);
 }
 

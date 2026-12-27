@@ -57,7 +57,7 @@ MATRICES_OF = """(id) => { const p = Q.store.state.pieces.find((q) => q.id === i
     quilt: Q.geo.pieceMatrix(p, Q.store.shapeById(p.shapeId)) }; }"""
 SCALE_IS_NOT = "(scale) => Q.editor.view.scale !== scale"
 # The quilt reopened with no pieces, so the sample button is enabled; the sample's piece count.
-EMPTY_QUILT = """() => Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Empty', quilt: {
+EMPTY_QUILT = """() => Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Empty', quilt: {
   gridSize: 1, snapGrid: false, snapPieces: false }, shapes: [], fabrics: [], blocks: [],
   layout: { centre: { width: 12, height: 12, pieces: [], grids: [] }, borders: [] }, order: [] }))"""
 SAMPLE_PIECES = 377
@@ -232,7 +232,7 @@ KEYED_SVG_PATCHING_CHECK = """() => {
   const f3 = { id: 'f_print', name: 'Print', kind: 'image', widthIn: 4, dataUrl: PNG, imgW: 1, imgH: 1 };
   const piece = (id, x, fabricId) => ({ id, shapeId: 'sq3', x, y: 4, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} });
   Q.store.importProjectFile(JSON.stringify({
-    app: 'quilt-designer', version: 2, name: 'Keyed SVG Test', quilt: {},
+    app: 'quilt-designer', version: 3, name: 'Keyed SVG Test', quilt: {},
     shapes: [sq], fabrics: [f1, f2, f3], blocks: [],
     layout: { centre: { width: 24, height: 12, pieces: [piece('p1', 4, 'f_print'), piece('p2', 10, 'f_solid1'), piece('p3', 16, 'f_solid2')], grids: [] }, borders: [] },
     order: ['p1', 'p2', 'p3'],

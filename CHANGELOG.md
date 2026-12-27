@@ -7,6 +7,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking change.** Project files, saved blocks and browser records now use [Format 3](QUILT_FORMAT.md). This build has no importer or converter for older projects. Keep those projects with the version that created them.
+- Blocks retain their patch relationships, sewing units and frame layers when resized or reused. The guide lists the joins for recognized compound units and shows how to place directional border cuts.
+- Finished sizes, binding and backing use the measured top through every border layer. Where the sewing plan cannot establish a size, the guide flags the uncertainty.
+
+### Fixed
+
+- Linking a Snowball beside a triangle unit preserves its corner cuts and fabric purchases. Removing one block design keeps unrelated grid placements intact.
+- Opening a quilt retires the previous project's controls. A failed photo preview preserves the source image, and the guide waits for the current pictures before printing.
+
 ## [0.8.0] - 2026-12-26
 
 **Before updating**, download unsaved work in older tabs and close them. The browser upgrades the project database in place. Older tabs can still download a quilt file but can no longer autosave after the upgrade. The .quilt file format stays at version 2.

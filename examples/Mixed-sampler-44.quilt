@@ -1,6 +1,6 @@
 {
  "app": "quilt-designer",
- "version": 2,
+ "version": 3,
  "name": "Mixed block sampler 44in",
  "quilt": {
   "background": "#fbfaf7",
@@ -369,7 +369,118 @@
      "fabricId": "fab_sampler_5",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "units": [
+     {
+      "type": "patch",
+      "partIds": [
+       "p1"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p2",
+       "p6"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p3",
+       "p7"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p4",
+       "p8"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p5",
+       "p9"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p10"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p11"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p12"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p13"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p14"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p15"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p16"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p17"
+      ]
+     }
+    ],
+    "rows": [
+     [
+      "p2",
+      [
+       "p10",
+       "p14"
+      ],
+      "p3"
+     ],
+     [
+      "p13",
+      "p17",
+      "p1",
+      "p15",
+      "p11"
+     ],
+     [
+      "p5",
+      [
+       "p16",
+       "p12"
+      ],
+      "p4"
+     ]
+    ]
+   }
   },
   {
    "id": "blk_sampler_29",
@@ -581,7 +692,90 @@
      "fabricId": "fab_sampler_5",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "units": [
+     {
+      "type": "patch",
+      "partIds": [
+       "p1"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p2"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p3"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p4"
+      ]
+     },
+     {
+      "type": "patch",
+      "partIds": [
+       "p5"
+      ]
+     },
+     {
+      "type": "geese",
+      "partIds": [
+       "p6",
+       "p14",
+       "p10"
+      ]
+     },
+     {
+      "type": "geese",
+      "partIds": [
+       "p7",
+       "p15",
+       "p11"
+      ]
+     },
+     {
+      "type": "geese",
+      "partIds": [
+       "p8",
+       "p16",
+       "p12"
+      ]
+     },
+     {
+      "type": "geese",
+      "partIds": [
+       "p9",
+       "p17",
+       "p13"
+      ]
+     }
+    ],
+    "rows": [
+     [
+      "p2",
+      "p6",
+      "p3"
+     ],
+     [
+      "p9",
+      "p1",
+      "p7"
+     ],
+     [
+      "p5",
+      "p8",
+      "p4"
+     ]
+    ]
+   }
   },
   {
    "id": "blk_sampler_49",
@@ -841,7 +1035,78 @@
      "fabricId": "fab_sampler_5",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "across": 3,
+    "units": [
+     {
+      "type": "square",
+      "partIds": [
+       "p2"
+      ]
+     },
+     {
+      "type": "qst",
+      "partIds": [
+       "p6",
+       "p18",
+       "p10",
+       "p14"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p3"
+      ]
+     },
+     {
+      "type": "qst",
+      "partIds": [
+       "p9",
+       "p21",
+       "p13",
+       "p17"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p1"
+      ]
+     },
+     {
+      "type": "qst",
+      "partIds": [
+       "p7",
+       "p19",
+       "p11",
+       "p15"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p5"
+      ]
+     },
+     {
+      "type": "qst",
+      "partIds": [
+       "p8",
+       "p20",
+       "p12",
+       "p16"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p4"
+      ]
+     }
+    ]
+   }
   },
   {
    "id": "blk_sampler_78",
@@ -1253,7 +1518,97 @@
      "fabricId": "fab_sampler_5",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "units": [
+     {
+      "type": "hst",
+      "partIds": [
+       "p1",
+       "p2"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p3",
+       "p4"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p5",
+       "p6"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p7",
+       "p8"
+      ]
+     },
+     {
+      "type": "split",
+      "partIds": [
+       "p9",
+       "p10",
+       "p11"
+      ]
+     },
+     {
+      "type": "split",
+      "partIds": [
+       "p12",
+       "p13",
+       "p14"
+      ]
+     },
+     {
+      "type": "split",
+      "partIds": [
+       "p15",
+       "p16",
+       "p17"
+      ]
+     },
+     {
+      "type": "split",
+      "partIds": [
+       "p18",
+       "p19",
+       "p20"
+      ]
+     },
+     {
+      "type": "qst",
+      "partIds": [
+       "p21",
+       "p22",
+       "p23",
+       "p24"
+      ]
+     }
+    ],
+    "rows": [
+     [
+      "p1",
+      "p9",
+      "p3"
+     ],
+     [
+      "p18",
+      "p21",
+      "p12"
+     ],
+     [
+      "p7",
+      "p15",
+      "p5"
+     ]
+    ]
+   }
   },
   {
    "id": "blk_sampler_116",
@@ -1549,7 +1904,116 @@
      "fabricId": "fab_sampler_5",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "across": 4,
+    "units": [
+     {
+      "type": "square",
+      "partIds": [
+       "p1"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p2",
+       "p3"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p4",
+       "p5"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p6"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p7",
+       "p8"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p9"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p10"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p11",
+       "p12"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p13",
+       "p14"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p15"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p16"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p17",
+       "p18"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p19"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p20",
+       "p21"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p22",
+       "p23"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p24"
+      ]
+     }
+    ]
+   }
   },
   {
    "id": "blk_sampler_164",
@@ -1665,7 +2129,66 @@
      "fabricId": "fab_sampler_5",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "across": 3,
+    "units": [
+     {
+      "type": "square",
+      "partIds": [
+       "p1"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p2"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p3"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p4"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p5"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p6"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p7"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p8"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p9"
+      ]
+     }
+    ]
+   }
   }
  ],
  "layout": {
@@ -1682,8 +2205,13 @@
      "across": 3,
      "down": 3,
      "arrangement": "straight",
+     "plainFabric": null,
+     "triangles": null,
+     "sashing": null,
      "cells": [
       {
+       "kind": "linked",
+       "block": "blk_sampler_6",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1709,63 +2237,9 @@
         "p17": "pc_sampler_23"
        }
       },
-      {},
-      {},
-      {},
-      {},
-      {},
-      {},
-      {},
       {
-       "copy": {
-        "rotation": 0,
-        "flipX": 1,
-        "flipY": 1
-       },
-       "ids": {
-        "p1": "pc_sampler_175",
-        "p2": "pc_sampler_176",
-        "p3": "pc_sampler_177",
-        "p4": "pc_sampler_178",
-        "p5": "pc_sampler_179",
-        "p6": "pc_sampler_180",
-        "p7": "pc_sampler_181",
-        "p8": "pc_sampler_182",
-        "p9": "pc_sampler_183",
-        "p10": "pc_sampler_184",
-        "p11": "pc_sampler_185",
-        "p12": "pc_sampler_186",
-        "p13": "pc_sampler_187",
-        "p14": "pc_sampler_188",
-        "p15": "pc_sampler_189",
-        "p16": "pc_sampler_190",
-        "p17": "pc_sampler_191"
-       }
-      }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null,
-     "members": {
-      "1": "grd_member_1_grd_sampler_24",
-      "2": "grd_member_2_grd_sampler_24",
-      "3": "grd_member_3_grd_sampler_24",
-      "4": "grd_member_4_grd_sampler_24",
-      "5": "grd_member_5_grd_sampler_24",
-      "6": "grd_member_6_grd_sampler_24",
-      "7": "grd_member_7_grd_sampler_24"
-     }
-    },
-    {
-     "id": "grd_member_1_grd_sampler_24",
-     "left": 12,
-     "top": 0,
-     "block": "blk_sampler_29",
-     "arrangement": "straight",
-     "across": 1,
-     "down": 1,
-     "cells": [
-      {
+       "kind": "linked",
+       "block": "blk_sampler_29",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1790,22 +2264,10 @@
         "p16": "pc_sampler_45",
         "p17": "pc_sampler_46"
        }
-      }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null
-    },
-    {
-     "id": "grd_member_2_grd_sampler_24",
-     "left": 24,
-     "top": 0,
-     "block": "blk_sampler_49",
-     "arrangement": "straight",
-     "across": 1,
-     "down": 1,
-     "cells": [
+      },
       {
+       "kind": "linked",
+       "block": "blk_sampler_49",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1834,22 +2296,10 @@
         "p20": "pc_sampler_69",
         "p21": "pc_sampler_70"
        }
-      }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null
-    },
-    {
-     "id": "grd_member_3_grd_sampler_24",
-     "left": 0,
-     "top": 12,
-     "block": "blk_sampler_78",
-     "arrangement": "straight",
-     "across": 1,
-     "down": 1,
-     "cells": [
+      },
       {
+       "kind": "linked",
+       "block": "blk_sampler_78",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1866,22 +2316,10 @@
         "p8": "pc_sampler_86",
         "p9": "pc_sampler_87"
        }
-      }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null
-    },
-    {
-     "id": "grd_member_4_grd_sampler_24",
-     "left": 12,
-     "top": 12,
-     "block": "blk_sampler_90",
-     "arrangement": "straight",
-     "across": 1,
-     "down": 1,
-     "cells": [
+      },
       {
+       "kind": "linked",
+       "block": "blk_sampler_90",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1913,22 +2351,10 @@
         "p23": "pc_sampler_113",
         "p24": "pc_sampler_114"
        }
-      }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null
-    },
-    {
-     "id": "grd_member_5_grd_sampler_24",
-     "left": 24,
-     "top": 12,
-     "block": "blk_sampler_116",
-     "arrangement": "straight",
-     "across": 1,
-     "down": 1,
-     "cells": [
+      },
       {
+       "kind": "linked",
+       "block": "blk_sampler_116",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1960,22 +2386,10 @@
         "p23": "pc_sampler_139",
         "p24": "pc_sampler_140"
        }
-      }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null
-    },
-    {
-     "id": "grd_member_6_grd_sampler_24",
-     "left": 0,
-     "top": 24,
-     "block": "blk_sampler_49",
-     "arrangement": "straight",
-     "across": 1,
-     "down": 1,
-     "cells": [
+      },
       {
+       "kind": "linked",
+       "block": "blk_sampler_49",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -2004,22 +2418,10 @@
         "p20": "pc_sampler_161",
         "p21": "pc_sampler_162"
        }
-      }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null
-    },
-    {
-     "id": "grd_member_7_grd_sampler_24",
-     "left": 12,
-     "top": 24,
-     "block": "blk_sampler_164",
-     "arrangement": "straight",
-     "across": 1,
-     "down": 1,
-     "cells": [
+      },
       {
+       "kind": "linked",
+       "block": "blk_sampler_164",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -2036,11 +2438,36 @@
         "p8": "pc_sampler_172",
         "p9": "pc_sampler_173"
        }
+      },
+      {
+       "kind": "linked",
+       "block": "blk_sampler_6",
+       "copy": {
+        "rotation": 0,
+        "flipX": 1,
+        "flipY": 1
+       },
+       "ids": {
+        "p1": "pc_sampler_175",
+        "p2": "pc_sampler_176",
+        "p3": "pc_sampler_177",
+        "p4": "pc_sampler_178",
+        "p5": "pc_sampler_179",
+        "p6": "pc_sampler_180",
+        "p7": "pc_sampler_181",
+        "p8": "pc_sampler_182",
+        "p9": "pc_sampler_183",
+        "p10": "pc_sampler_184",
+        "p11": "pc_sampler_185",
+        "p12": "pc_sampler_186",
+        "p13": "pc_sampler_187",
+        "p14": "pc_sampler_188",
+        "p15": "pc_sampler_189",
+        "p16": "pc_sampler_190",
+        "p17": "pc_sampler_191"
+       }
       }
-     ],
-     "plainFabric": null,
-     "triangles": null,
-     "sashing": null
+     ]
     }
    ]
   },

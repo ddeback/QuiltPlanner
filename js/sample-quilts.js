@@ -1,5 +1,5 @@
 /* Sample quilts: a sample's file as a change to an empty quilt, its card facts and picture. Pure: reads sampleQuiltFiles.
- * A sample file is a format 2 file whose pieces are all loose in the layout's centre (checked by scripts/sync-samples.mjs). */
+ * A sample file is a Format 3 file whose pieces are all loose in the layout's centre (checked by scripts/sync-samples.mjs). */
 
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
@@ -24,7 +24,7 @@ function cards(data = sampleQuiltFiles) {
   });
 }
 
-// A format 2 file holds a typed shape by its type and sizes and a custom shape by its points.
+// A Format 3 file holds a typed shape by its type and sizes and a custom shape by its points.
 const isTyped = (s) => s.type !== 'custom';
 
 // The library's own shape for each file shape the pieces use, by file id; new ones are listed in `made`.

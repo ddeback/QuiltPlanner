@@ -33,7 +33,7 @@ function stateOf(entry) {
   tree.layout.centre.grids = [{
     id: 'grd_library', block: block.id, left: 0, top: 0, across: 1, down: 1,
     arrangement: blockMath.coveringGrid(block, copy.rotation).arrangement,
-    cells: [{ copy, ids }], plainFabric: null, triangles: null, sashing: null,
+    cells: [{ kind: 'linked', block: block.id, copy, ids }], plainFabric: null, triangles: null, sashing: null,
   }];
   const view = layout.view(tree, clipboard.shapes);
   return {
@@ -44,16 +44,26 @@ function stateOf(entry) {
 
 function entryOf(state, definition, pieces, pose, value) {
   const name = blockName(value), copy = { ...pose };
-  const clipboard = patchLibrary.capture(state, pieces, [{ definition, pieces }]);
+  // A newly grouped selection has not been installed in the source quilt.
+  // Capture its finished definition, including the order of the new units.
+  const library = { blocks: [definition], shapes: state.shapes, fabrics: state.fabrics };
+  const clipboard = patchLibrary.capture(library, pieces, [{ definition, pieces }]);
   const missing = patchLibrary.missing(clipboard);
   if (missing) throw new Error('Cannot use ' + name + '. The block is missing a ' + missing + '.');
-  clipboard.blocks[0].name = name;
+  clipboard.blocks[0] = { ...clipboard.blocks[0], name };
   const { arrangement } = blockMath.coveringGrid(definition, copy.rotation);
   const side = arrangement === ON_POINT ? geo.round(definition.width * Math.SQRT2) : null;
   const entry = { name, width: side ?? definition.width, height: side ?? definition.height, clipboard, copy };
   // The source block can be anywhere in a bordered or sashed quilt.
   clipboard.pieces = stateOf(entry).pieces;
   return entry;
+}
+
+// An unplaced definition already has local coordinates and a known extent.
+// Use those directly, without making a bounding box from a rounded view.
+function fromDefinition({ definition, shapes, fabrics }) {
+  return entryOf({ shapes, fabrics }, definition, definition.parts,
+    { rotation: 0, flipX: 1, flipY: 1 }, definition.name);
 }
 
 function linked(state, pieces, name) {
@@ -65,9 +75,8 @@ function linked(state, pieces, name) {
   return entryOf(state, definition, pieces, grid.cells[first.origin.cell].copy, name ?? definition.name);
 }
 
-// Repeat only the selected patches on a blank canvas. Use their displayed
-// positions so a patch freed into a cell by Unlink can travel with its
-// neighbours, without changing that grid or carrying its borders or sashing.
+// Repeat the selected patches in centre coordinates on a blank canvas.
+// A freed cell can travel with its neighbours without carrying its grid.
 function loose(state, pieces, name, key = 'library') {
   if (!pieces.length || !pieces.every((p) => isLoose(p) || p.origin.kind === CELL_KIND)) throw new Error(invalidSelection);
   const ids = pieces.map((p) => p.id);
@@ -80,14 +89,15 @@ function loose(state, pieces, name, key = 'library') {
   const [definition] = change.tree.blocks;
   if (definition.parts.length !== pieces.length) throw new Error('Every selected piece needs a readable shape.');
   const view = layout.view(change.tree, state.shapes);
-  return entryOf({ ...state, ...change.tree }, definition, view.pieces, change.tree.layout.centre.grids[0].cells[0].copy, definition.name);
+  return entryOf(state, definition, view.pieces, change.tree.layout.centre.grids[0].cells[0].copy, definition.name);
 }
 
 function fromSelection(state, ids, name) {
   const wanted = new Set(ids);
   const selected = state.pieces.filter((p) => wanted.has(p.id));
   if (selected.length !== wanted.size || !selected.length) throw new Error(invalidSelection);
-  return selected[0].block ? linked(state, selected, name) : loose(state, selected, name);
+  if (selected[0].block) return linked(state, selected, name);
+  return loose(state, layout.piecesInCentre(state, selected), name);
 }
 
 function read(data, { opened, repairs } = projectFiles.readProjectFile(data)) {
@@ -95,6 +105,8 @@ function read(data, { opened, repairs } = projectFiles.readProjectFile(data)) {
   // a definition, a patch or an image and offer the result as a whole block.
   if (recordChecks.wasRepaired(repairs) || (data.blocks?.length ?? 0) !== opened.tree.blocks.length)
     throw new Error('This quilt needs repairs. Open it separately and check its blocks before importing.');
+  if (opened.unavailable?.length)
+    throw new Error('A fabric photo is unavailable. Open the quilt separately and retry the photo before importing.');
   const { pieces, shapes, width, height } = layout.view(opened.tree, opened.shapes);
   return { ...opened.tree, name: opened.name, quilt: { ...opened.quilt, width, height }, pieces, shapes, fabrics: opened.fabrics };
 }
@@ -109,7 +121,7 @@ async function fromBrowserFile(text, readBrowserFile) {
 function entries(state) {
   if (!state.blocks.length) {
     if (!state.pieces.length) throw new Error('This quilt has no pieces.');
-    return [{ ...loose(state, state.pieces, state.name), fromLoose: true }];
+    return [{ ...fromSelection(state, state.order, state.name), fromLoose: true }];
   }
   // One entry per definition, preserving the first placement of each in
   // drawing order, including the orientation of a saved one-block file.
@@ -126,7 +138,7 @@ function entries(state) {
     if (pieces) return linked(state, pieces);
     // Unlink can free every cell while the grid still names its original
     // definition. Use that definition, not the independently edited cells.
-    return entryOf(state, definition, definition.parts, { rotation: 0, flipX: 1, flipY: 1 }, definition.name);
+    return fromDefinition({ definition, shapes: state.shapes, fabrics: state.fabrics });
   });
 }
 
@@ -165,4 +177,4 @@ function repeatExample(entry) {
 }
 
 const toFile = (entry) => projectFiles.exportProjectFile(stateOf(entry));
-export const blockLibrary = { samples, fromFile, fromBrowserFile, fromSelection, stateOf, toFile, repeatExample };
+export const blockLibrary = { samples, fromFile, fromBrowserFile, fromDefinition, fromSelection, stateOf, toFile, repeatExample };

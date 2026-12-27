@@ -14,16 +14,16 @@
   // Block 1: two 2″ squares in a 4 × 4 block, on its diagonal.
   const definition = (over = {}) => ({ id: 'blk_1', name: 'Block 1', width: 4, height: 4, parts: [piece('p1', 1, 1), piece('p2', 3, 3)], ...over });
   const turn = (rotation = 0, flipX = 1) => ({ rotation, flipX, flipY: 1 });
-  const copy = (ids, rotation = 0) => ({ copy: turn(rotation), ids });
+  const copy = (ids, rotation = 0) => ({ kind: 'linked', block: 'blk_1', copy: turn(rotation), ids });
   const copyOf = (n, rotation) => copy({ p1: `c${n}a`, p2: `c${n}b` }, rotation);
   const copies = (count) => Array.from({ length: count }, (_, i) => copyOf(i + 1));
   const grid = (over = {}) => ({ id: 'grd_1', left: 0, top: 0, block: 'blk_1', arrangement: 'straight', across: 2, down: 1,
     cells: copies(2), plainFabric: null, triangles: null, sashing: null, ...over });
   const border = (width, over = {}) => ({ width, fabric: null, own: {}, ...over });
 
-  // A v2 file: a 12 × 4 centre holding loose piece a and a 2 × 1 grid of Block 1, drawn in that order.
+  // A project: a 12 × 4 centre holding loose piece a and a 2 × 1 grid of Block 1, drawn in that order.
   const file = ({ centre = {}, borders = [], ...over } = {}) => ({
-    version: 2,
+    version: 3,
     fabrics: [],
     blocks: [definition()],
     layout: { centre: { width: 12, height: 4, pieces: [piece('a', 10, 2)], grids: [grid()], ...centre }, borders },
@@ -34,7 +34,15 @@
   // readTree's answer and the repairs it counted, from no repairs.
   function read(raw, shapes = library()) {
     const repairs = { ...NO_REPAIRS() };
-    return { result: Q.layoutChecks.readTree(raw, shapes, repairs), repairs };
+    // Fixtures describe the expected in-memory cells. Encode their intent
+    // without hiding contradictory fields in damaged records.
+    const centre = raw.layout.centre;
+    const grids = centre.grids.map(grid => !grid?.cells ? grid : ({ ...grid, cells: grid.cells.map(cell => {
+      if (cell.copy) return { kind: 'linked', block: grid.block, ...cell };
+      return { kind: cell.plain ? 'plain' : cell.pieces ? 'independent' : 'empty', ...cell };
+    }) }));
+    const layout = { ...raw.layout, centre: { ...centre, grids } };
+    return { result: Q.layoutChecks.readTree({ ...raw, layout }, shapes, repairs), repairs };
   }
 
   function opened(raw, shapes) {
@@ -51,7 +59,7 @@
 
   // A repaired tree opens again byte for byte, with nothing counted (§11: "opens again unchanged").
   function reopens({ tree, shapes, fabrics }) {
-    const again = opened({ version: 2, fabrics, ...tree }, shapes);
+    const again = opened({ version: 3, fabrics, ...tree }, shapes);
     assert.equal(JSON.stringify(again.tree), JSON.stringify(tree), 'opens again unchanged');
     assert.deepEqual(again.repairs, NO_REPAIRS(), 'nothing counted when it opens again');
   }
@@ -79,9 +87,9 @@
   });
 
   // ---------------------------------------------------------------- refused outright (§11.1)
-  test('layout-checks: a version above 2 is refused as newer', () => {
-    for (const version of [3, '3', 2.5]) assert.equal(refusalOf(file({ version })), NEWER, `version ${version}`);
-    opened(file({ version: 2 }));
+  test('layout-checks: only the current version opens', () => {
+    for (const version of [4, '4', 2.5, 3.5]) assert.equal(refusalOf(file({ version })), NEWER, `version ${version}`);
+    opened(file({ version: 3 }));
   });
 
   test('layout-checks: an unknown shape type is refused as newer', () => {
@@ -134,7 +142,7 @@
     const listed = Array.from({ length: 100 * rows }, () => ({ copy: turn() }));
     const edge = file({ centre: { width: 400, height: 400, pieces: [], grids: [grid({ across: 100, down: rows, cells: listed })] }, order: [] });
     assert.equal(Q.layout.unbackedCount(edge), Q.layout.MAX_LAID_PIECES);
-    opened(edge);
+    assert.ok(refusalOf(edge).includes('invalid block placement'), 'even at the cap every linked copy needs its IDs');
   });
 
   test('layout-checks: a definition id held twice is counted at its larger part total, before any piece is laid', () => {
@@ -171,7 +179,7 @@
     // An upgraded linked quilt's case: 100 × 100 copies of a 3-part block, every id stored, lay 30,000 pieces.
     const threeParts = definition({ parts: [piece('p1', 1, 1), piece('p2', 3, 3), piece('p3', 3, 1)] });
     const cells = Array.from({ length: 100 * 100 }, (_, i) => copy({ p1: `s${i}a`, p2: `s${i}b`, p3: `s${i}c` }));
-    const linked = opened(file({ blocks: [threeParts], centre: { width: 400, height: 400, pieces: [], grids: [grid({ across: 100, down: 100, cells })] }, order: [] }));
+    const linked = opened(file({ blocks: [threeParts], centre: { width: 400, height: 400, pieces: [], grids: [grid({ across: 100, down: 100, cells })] }, order: cells.flatMap(c => Object.values(c.ids)) }));
     assert.equal(Q.layout.view(linked.tree, linked.shapes).pieces.length, 30000);
     assert.deepEqual(linked.repairs, NO_REPAIRS());
   });
@@ -204,140 +212,65 @@
     assert.deepEqual(opening.repairs, counted({ fabricsRemoved: 1, picturesLost: 1 }));
   });
 
-  test('layout-checks: row 3: a bad part is dropped on its own and counted against its block', () => {
-    const parts = [piece('p1', 1, 1), piece('p2', 3, 3, { shapeId: 'gone' }), piece('p1', 3, 1), piece('not an id', 1, 3), null, piece('p5', 2, 2, { fabricId: 7 })];
-    const opening = opened(file({ blocks: [definition({ parts })] })), { tree, repairs } = opening;
-    assert.deepEqual(tree.blocks[0].parts, [piece('p1', 1, 1)], 'the definition keeps its good part');
-    assert.deepEqual(gridsOf(tree)[0].cells.map((cell) => cell.ids), [{ p1: 'c1a' }, { p1: 'c2a' }]);
-    assert.deepEqual(repairs, counted({ blockPiecesRemoved: 5, blockPiecesRemovedNamed: [{ name: 'Block 1', pieces: 5 }] }));
-    reopens(opening);
+  test('layout-checks: a broken or missing part refuses the whole definition', () => {
+    for (const part of [piece('p2', 3, 3, { shapeId: 'gone' }), piece('p1', 3, 1),
+      piece('not an id', 1, 3), null, piece('p5', 2, 2, { fabricId: 7 })]) {
+      const parts = [piece('p1', 1, 1), part];
+      assert.ok(refusalOf(file({ blocks: [definition({ parts })] })).includes('remove a block'));
+    }
   });
 
-  test('layout-checks: row 4: a definition outside v1’s limits is dropped, itself uncounted', () => {
-    const many = Array.from({ length: 5001 }, (_, i) => piece('p' + i, 1, 1));
-    const blocks = [
-      definition({ id: 'wide', width: 1001 }), definition({ id: 'flat', height: 0 }), definition({ id: 'many', parts: many }),
-      definition({ id: 'blank', name: ' ' }), definition({ name: 'First' }), definition({ name: 'Second' }),
-    ];
-    const grids = ['wide', 'flat', 'many', 'blank', 'blk_1'].map((id, i) => grid({ id: 'grd_' + i, block: id, top: 4 * i, across: 1, cells: [copy({})] }));
-    const { tree, repairs } = opened(file({ blocks, centre: { grids, height: 20 } }));
-    assert.deepEqual(tree.blocks.map((d) => [d.id, d.name]), [['blk_1', 'First']], 'the first of an id is kept');
-    assert.deepEqual(gridsOf(tree).map((g) => g.block), ['blk_1']);
-    const named = [{ name: 'Block 1', grids: 3, blocks: 3 }, { name: null, grids: 1, blocks: 1 }];
-    assert.deepEqual(repairs, counted({ blockGridsRemoved: 4, blockGridsRemovedNamed: named }),
-      'nothing counted at row 4: their grids go at row 7, the last without a name to show');
-    // Only the first 500 definitions are read.
+  test('layout-checks: validate block sides, names and counts before constructing grids', () => {
+    const parts = Array.from({ length: 5001 }, (_, i) => piece('p' + i, 1, 1));
+    for (const fields of [{ width: 1001 }, { width: 0.00004 }, { height: 0 }, { name: ' ' }, { parts }, { parts: [] }])
+      assert.ok(refusalOf(file({ blocks: [definition(fields)] })).includes('remove a block'));
     const fillers = Array.from({ length: 500 }, (_, i) => definition({ id: 'fill_' + i }));
-    const late = opened(file({ blocks: [...fillers, definition()] }));
-    assert.deepEqual([late.tree.blocks, gridsOf(late.tree)], [[], []]);
-  });
-
-  // The milestone 4 review, M24: a side that rounds to 0 at the 0.0001″ the app keeps lengths to (under 0.00005″) cannot
-  // be cut. A definition with one cannot be read, so its grid goes at row 7, counted by its name, and no plain block is
-  // laid on a shape of no size; a pieced grid with such a cell is removed as one without a cell size.
-  test('layout-checks: row 4: a definition whose side rounds to 0 is dropped, and its grid removed at row 7, counted by name', () => {
-    const tiny = definition({ name: 'Tiny', width: 0.00001, height: 0.00001 });
-    const plainBeside = grid({ arrangement: 'alternate', cells: [copyOf(1), { plain: { id: 'pl' } }] });
-    const { tree, repairs } = opened(file({ blocks: [tiny], centre: { grids: [plainBeside] } }));
-    assert.deepEqual([tree.blocks, gridsOf(tree), tree.order], [[], [], ['a']]);
-    assert.deepEqual(repairs, counted({ blockGridsRemoved: 1, blockGridsRemovedNamed: [{ name: 'Tiny', grids: 1, blocks: 2 }] }));
-    // At 0.00005″ a side rounds to 0.0001″, which can be cut.
+    assert.ok(refusalOf(file({ blocks: [...fillers, definition()] })).includes('remove a block'));
     const thin = opened(file({ blocks: [definition({ width: 0.00005 })] }));
-    assert.deepEqual([thin.tree.blocks.length, gridsOf(thin.tree).length, thin.repairs], [1, 1, NO_REPAIRS()]);
-    const pieced = (cellWidth) => ({ id: 'grd_p', left: 0, top: 0, arrangement: 'pieced', cellWidth, cellHeight: 4, across: 1, down: 1,
-      cells: [{ pieces: [] }], plainFabric: null, triangles: null, sashing: null });
-    const cells = [0.00004, 0.00005].map((side) => opened(file({ centre: { grids: [pieced(side)] }, order: ['a'] })));
-    assert.deepEqual(cells.map(({ tree: t }) => gridsOf(t).map((g) => g.cellWidth)), [[], [0.00005]], "a pieced grid's cell side");
-    assert.deepEqual(cells[0].repairs, counted({ blockGridsRemoved: 1, blockGridsRemovedNamed: [{ name: null, grids: 1, blocks: 1 }] }));
+    assert.equal(thin.tree.blocks[0].width, 0.00005);
   });
 
-  test('layout-checks: row 5: borders past 20 are dropped outermost first, and so is a border without a width, counted', () => {
-    const borders = [border(0), border(1e-300), ...Array.from({ length: 22 }, (_, i) => border(1, { fabric: 'f' + i }))];
-    const opening = opened(file({ borders })), { tree, repairs } = opening;
-    assert.deepEqual(tree.layout.borders.map((b) => b.fabric), Array.from({ length: 20 }, (_, i) => 'f' + i));
-    assert.deepEqual(repairs, counted({ bordersRemoved: 4 }), 'one too thin to cut, as Q.geo.round reads it');
-    reopens(opening);
+  const layer = (width, prefix) => border(width, { own: Object.fromEntries(
+    ['left', 'right', 'top', 'bottom'].map(key => [key, { id: prefix + key }])) });
+  function framed(borders, centre = {}) {
+    const raw = file({ borders, centre });
+    raw.order = pieceIdsOf(raw);
+    return raw;
+  }
+
+  test('layout-checks: excess, uncuttable and oversized borders cannot disappear on open', () => {
+    const many = Array.from({ length: 20 }, (_, i) => layer(1, 'b' + i));
+    reopens(opened(framed(many)));
+    for (const layers of [[...many, layer(1, 'extra')], [layer(0.00004, 'b')], [layer(300, 'a'), layer(300, 'b')]])
+      assert.ok(refusalOf(framed(layers)).includes('remove a border'));
   });
 
-  test('layout-checks: row 6: the centre is reduced first, then outer borders are dropped, so no side passes 1,000″', () => {
-    // 990″ across inside two 5″ borders is 1,010″: the centre loses 20″ across.
-    const reduced = opened(file({ centre: { width: 990, height: 500 }, borders: [border(5), border(5)] }));
-    assert.deepEqual([reduced.tree.layout.centre.width, reduced.tree.layout.centre.height, reduced.tree.layout.borders.length], [980, 500, 2]);
+  test('layout-checks: a centre can shrink if all borders fit', () => {
+    const reduced = opened(framed([layer(5, 'b'), layer(5, 'c')], { width: 990, height: 500 }));
+    assert.equal(reduced.tree.layout.centre.width, 980);
     assert.deepEqual(reduced.repairs, counted({ sidesReduced: 1 }));
-    // Two 300″ borders leave no room for any centre: the outer one goes.
-    const dropped = opened(file({ centre: { width: 100, height: 100 }, borders: [border(300), border(300)] }));
-    assert.deepEqual([dropped.tree.layout.centre.width, dropped.tree.layout.borders.length], [100, 1]);
-    assert.deepEqual(dropped.repairs, counted({ bordersRemoved: 1 }));
-    // A side that is not above 0 is the default quilt's, uncounted, as v1 reads a quilt's side.
-    const unsized = opened(file({ centre: { width: 'none', height: 0 } }));
-    assert.deepEqual([unsized.tree.layout.centre.width, unsized.tree.layout.centre.height], [36, 36]);
-    assert.deepEqual(unsized.repairs, NO_REPAIRS());
-    // The milestone 4 review, I2: so is one that cannot be cut, rounding to 0 at the 0.0001″ the app keeps lengths to.
-    const uncut = opened(file({ centre: { width: 0.00004, height: 0.00005 } }));
-    assert.deepEqual([uncut.tree.layout.centre.width, uncut.tree.layout.centre.height, uncut.repairs], [36, 0.00005, NO_REPAIRS()]);
+    for (const width of [0.00004, 'none', 0])
+      assert.equal(opened(file({ centre: { width, height: 0.00005 } })).tree.layout.centre.width, 36);
   });
 
-  test('layout-checks: row 7: a bad grid field takes its default', () => {
-    const sashing = { width: -2, fabric: null, cornerstones: false, cornerFabric: null, own: {} };
-    const grids = [
-      grid({ arrangement: 'diagonal', left: 'far', top: 1e9, sashing, plainFabric: 7 }),
-      grid({ left: 20, cells: [copy({ p1: 'd1', p2: 'd2' }), copy({ p1: 'd3', p2: 'd4' })], sashing: { ...sashing, width: 1e-300 } }),
-      grid({ id: 'grd_3', top: 8, arrangement: 'pieced', across: 101, cells: [copy({ p1: 'e1', p2: 'e2' }), copy({ p1: 'e3', p2: 'e4' })] }),
-      grid({ id: 'grd_4', top: 12, block: 'blk_2', arrangement: 'onPoint', cells: [], cellWidth: 3 }),
-      { id: 'grd_5', left: 0, top: 16, arrangement: 'straight', cellWidth: 4, cellHeight: 4, across: 1, down: 1, cells: [{ pieces: [piece('q', 1, 1)] }],
-        plainFabric: null, triangles: null, sashing: { width: 1, fabric: 'f1', cornerstones: 'yes', cornerFabric: 'not a fabric', own: [] } },
-      grid({ id: 'centre', top: 24, across: 1, cells: [copyOf(9)] }),
-    ];
-    const blocks = [definition(), definition({ id: 'blk_2', width: 4, height: 2, parts: [piece('p1', 1, 1)] })];
-    const opening = opened(file({ blocks, centre: { grids, height: 28 } })), { tree, repairs } = opening;
-    const [first, second, third, fourth, fifth, sixth] = gridsOf(tree);
-    assert.deepEqual([first.arrangement, first.left, first.top, first.sashing, first.plainFabric], ['straight', 0, 0, null, null]);
-    assert.ok(Q.geo.isIdentifier(second.id) && second.id !== 'grd_1', `a repeated id gets a new one: ${second.id}`);
-    assert.equal(second.sashing, null, 'a sashing too thin to cut');
-    assert.deepEqual([third.arrangement, third.across], ['straight', 1], "a block grid is never 'pieced'; across past MAX_BLOCKS is 1");
-    assert.equal(fourth.arrangement, 'straight', 'on point needs a square block');
-    assert.ok(!('cellWidth' in fourth), "a block grid's cell is its block's size, so a stored cell size goes");
-    assert.deepEqual([fifth.arrangement, fifth.sashing], ['pieced', { width: 1, fabric: 'f1', cornerstones: false, cornerFabric: null, own: {} }],
-      'a grid without a block is a pieced grid');
-    assert.equal(Q.layout.CENTRE, 'centre');
-    assert.ok(Q.geo.isIdentifier(sixth.id) && sixth.id !== Q.layout.CENTRE, `the centre's own name gets a new id: ${sixth.id}`);
-    assert.deepEqual(repairs, counted({ blocksRemoved: 1 }), 'only the copy dropped with the extra cell, at row 8');
-    reopens(opening);
+  test('layout-checks: refuse missing designs, lost sashing, changed settings and excess grids', () => {
+    const message = fields => refusalOf(file({ centre: { grids: [grid(fields)] } }));
+    for (const invalid of [{ block: 'gone' }, { block: undefined, cellWidth: 0, cellHeight: 1 }])
+      assert.ok(message(invalid).includes('remove a block'));
+    for (const invalid of [{ arrangement: 'unknown' }, { sashing: { width: 0 } }, { triangles: { own: {} } }])
+      assert.ok(message(invalid).includes('sashing or setting triangles'));
+    const grids = [grid(), ...new Array(200000).fill(0)];
+    assert.ok(refusalOf(file({ centre: { grids } })).includes('invalid block placement'));
   });
 
-  test('layout-checks: row 7: a grid naming no definition is removed, by name', () => {
-    const grids = [
-      grid({ id: 'grd_9', block: 'blk_gone', across: 3, down: 3, cells: copies(9) }),
-      grid(),
-      { id: 'grd_p', left: 0, top: 8, arrangement: 'pieced', cellWidth: 0, cellHeight: 4, across: 1, down: 1, cells: [{ pieces: [piece('q', 1, 1)] }],
-        plainFabric: null, triangles: null, sashing: null },
-    ];
-    const { tree, repairs } = opened(file({ centre: { grids, height: 20 } }));
-    assert.deepEqual(gridsOf(tree).map((g) => g.id), ['grd_1']);
-    assert.deepEqual(repairs, counted({ blockGridsRemoved: 2, blockGridsRemovedNamed: [{ name: null, grids: 2, blocks: 10 }] }),
-      'no definition and no block to name them by');
-    // The 501st grid is past the cap.
-    const many = Array.from({ length: 501 }, (_, i) => grid({ id: 'grd_' + i, top: 4 * i, across: 1, cells: [copy({})] }));
-    const capped = opened(file({ centre: { grids: many } }));
-    assert.equal(gridsOf(capped.tree).length, 500);
-    assert.deepEqual(capped.repairs, counted({ blockGridsRemoved: 1, blockGridsRemovedNamed: [{ name: 'Block 1', grids: 1, blocks: 1 }] }));
+  test('layout-checks: row 8: reject conflicting, truncated and surplus cells before any copy can be lost', () => {
+    for (const cells of [
+      [copyOf(1), copyOf(2, 30)], [copyOf(1), { ...copyOf(2), plain: { id: 'x' } }],
+      [copyOf(1), { ids: { p1: 'zz' } }], [copyOf(1)], copies(3)
+    ]) assert.ok(refusalOf(file({ centre: { grids: [grid({ cells })] } })).includes('invalid block placement'));
   });
 
-  test('layout-checks: row 8: a misfitting cell is emptied and counted as blocks removed', () => {
-    const cells = [copyOf(1), copyOf(2, 90), copyOf(3, 30), { copy: turn(), plain: { id: 'x' } }, { pieces: [piece('q', 1, 1)] }, { ids: { p1: 'zz' }, foo: 1 }];
-    const grids = [grid({ across: 3, down: 2, cells }), grid({ id: 'grd_2', top: 8, across: 1, cells: [copyOf(7), copyOf(8)] })];
-    const opening = opened(file({ centre: { grids, height: 20 } })), { tree, repairs } = opening;
-    const [kept, trimmed] = gridsOf(tree);
-    assert.deepEqual(kept.cells, [copyOf(1), copyOf(2, 90), {}, {}, { pieces: [piece('q', 1, 1)] }, {}],
-      'a 30° turn and two kinds at once misfit; an empty cell holds nothing else');
-    assert.deepEqual(trimmed.cells, [copyOf(7)], 'the extra cell is dropped');
-    assert.deepEqual(repairs, counted({ blocksRemoved: 3 }));
-    reopens(opening);
-    const missing = opened(file({ centre: { grids: [grid({ across: 3, cells: [copyOf(1)] })] } }));
-    assert.deepEqual(gridsOf(missing.tree)[0].cells, [copyOf(1), {}, {}], 'the missing cells are empty');
-  });
-
-  test('layout-checks: row 8: a copy fits its cell by its block’s shape, and a plain block or copy only a block grid', () => {
+  test('layout-checks: row 8: reject invalid poses and copies on pieced grids', () => {
     const oblong = definition({ id: 'blk_2', width: 4, height: 2, parts: [piece('p1', 1, 1)] });
     const one = (rotation, flipX) => ({ copy: turn(rotation, flipX), ids: { p1: `o${rotation}_${flipX}` } });
     const onPointCopy = (rotation) => ({ copy: turn(rotation), ids: { p1: `q${rotation}a`, p2: `q${rotation}b` } });
@@ -347,76 +280,51 @@
       { id: 'grd_3', left: 0, top: 20, arrangement: 'pieced', cellWidth: 4, cellHeight: 4, across: 3, down: 1,
         cells: [copyOf(5), { plain: { id: 'pl2' } }, { pieces: [] }], plainFabric: null, triangles: null, sashing: null },
     ];
-    const opening = opened(file({ blocks: [definition(), oblong], centre: { grids, width: 40, height: 40 } })), { tree, repairs } = opening;
-    const [rectangles, onPoint, pieced] = gridsOf(tree);
-    reopens(opening);
-    assert.deepEqual(rectangles.cells, [one(180, 1), one(0, -1), {}, {}], 'a rectangle turns by halves; a mirror always fits');
-    assert.deepEqual(onPoint.cells, [onPointCopy(45), onPointCopy(135), {}, {}, {}], 'on point: 45° plus quarters; no plain block');
-    assert.deepEqual(pieced.cells, [{}, {}, { pieces: [] }]);
-    assert.deepEqual(repairs, counted({ blocksRemoved: 4 }), 'the copies emptied; a plain block is no copy');
+    for (const grid of grids) {
+      const raw = file({ blocks: [definition(), oblong], centre: { grids: [grid], width: 40, height: 40 } });
+      assert.ok(refusalOf(raw).includes('invalid block placement'));
+    }
   });
 
   test('layout-checks: row 9: a grid laying a piece past ±100,000″ is moved to 0,0, its pieces counted as put back', () => {
     // The second copy's centre is at 100,000, so its part p2 lies at 100,001.
     const far = grid({ left: 99994 });
-    const opening = opened(file({ centre: { grids: [far, grid({ id: 'grd_2', left: 99990, top: 8, across: 1, cells: [copyOf(3)] })], height: 20 } }));
+    const opening = opened(file({ centre: { grids: [far, grid({ id: 'grd_2', left: 99990, top: 8, across: 1, cells: [copyOf(3)] })], height: 20 }, order: [...file().order, 'c3a', 'c3b'] }));
     const { tree, repairs } = opening;
     assert.deepEqual(gridsOf(tree).map((g) => [g.left, g.top]), [[0, 0], [99990, 8]], 'a grid within reach stays');
     assert.deepEqual(repairs, counted({ piecesPutBack: 1 }));
     reopens(opening);
     // A part 99,999″ along its block lies past the range in the second copy wherever the grid goes: the grid is removed.
     const reaching = definition({ parts: [piece('p1', 99999, 1)] });
-    const gone = opened(file({ blocks: [reaching], centre: { grids: [grid({ cells: [copy({ p1: 'r1' }), copy({ p1: 'r2' })] })] } }));
-    assert.deepEqual(gridsOf(gone.tree), []);
-    assert.deepEqual(gone.repairs, counted({ blockGridsRemoved: 1, blockGridsRemovedNamed: [{ name: 'Block 1', grids: 1, blocks: 2 }] }));
+    assert.ok(refusalOf(file({ blocks: [reaching], centre: { grids: [grid({ cells: [
+      copy({ p1: 'r1' }), copy({ p1: 'r2' })] })] } })).includes('invalid block placement'));
   });
 
-  test('layout-checks: row 10: a repeated id gets a new one and a missing one is made, uncounted', () => {
-    const sashing = { width: 1, fabric: null, cornerstones: false, cornerFabric: null, own: {} };
-    const grids = [
-      grid({ cells: [copy({ p1: 'a', p2: 7 }), copy({})], sashing }),
-      grid({ id: 'grd_2', top: 8, arrangement: 'alternate', cells: [copyOf(3), { plain: {} }] }),
-    ];
-    const borders = [border(1, { own: { left: { id: 'c3a' } } })];
-    const raw = file({ centre: { pieces: [piece('a', 10, 2), piece('a', 10, 3)], grids, height: 20 }, borders });
-    const opening = opened(raw), { tree, repairs } = opening;
-    const ids = pieceIdsOf(tree);
-    assert.equal(ids.length, 2 + 4 + 1 + 3 + 4, 'loose, copies, the upright strip, the second grid, the border strips');
-    assert.equal(new Set(ids).size, ids.length, 'every id unique');
-    assert.ok(ids.every(Q.geo.isIdentifier), 'every id readable');
-    assert.deepEqual([ids[0], gridsOf(tree)[1].cells[0].ids.p1], ['a', 'c3a'], 'the first holder keeps its id');
-    assert.deepEqual(Object.keys(gridsOf(tree)[0].sashing.own), ['u:r0:c0'], 'the sashing strip has an entry');
-    assert.deepEqual(Object.keys(tree.layout.borders[0].own).sort(), ['bottom', 'left', 'right', 'top']);
-    assert.deepEqual(repairs, NO_REPAIRS());
+  test('layout-checks: reject duplicate, absent and prototype slot IDs without generating replacements', () => {
+    for (const id of ['a', 'constructor', '__proto__', undefined, 'bright']) {
+      const raw = framed([layer(1, 'b')]);
+      raw.layout.borders[0].own.left.id = id;
+      assert.ok(refusalOf(raw));
+    }
+    for (const key of ['nonSlot', 'constructor', 'toString']) {
+      const raw = framed([layer(1, 'b')]), { own } = raw.layout.borders[0];
+      own[key] = own.left;
+      delete own.left;
+      assert.ok(refusalOf(raw).includes('border'));
+    }
+  });
+
+  test('layout-checks: safe print defaults preserve every slot and plain patch ID', () => {
+    const b = layer(2, 'b');
+    Object.assign(b.own.left, { fabricId: 'constructor', fill: 0 });
+    const plain = { kind: 'plain', plain: { id: 'q', fill: 'bad' } };
+    const raw = framed([b], { grids: [grid({ cells: [copyOf(1), plain] })] });
+    const opening = opened(raw);
+    assert.deepEqual(opening.tree.layout.borders[0].own.left, { id: 'bleft' });
+    assert.deepEqual(gridsOf(opening.tree)[0].cells[1], { kind: 'plain', plain: { id: 'q' } });
     reopens(opening);
   });
 
-  test('layout-checks: row 11: own keys that name no slot are dropped, uncounted', () => {
-    const own = JSON.parse('{"left":{"id":"b1","fabricId":"f1"},"middle":{"id":"b9"},"__proto__":{"id":"b8"},"top":{"id":"b2","fabricId":5}}');
-    const sashing = { width: 1, fabric: null, cornerstones: false, cornerFabric: null, own: { 'u:r0:c0': { id: 's1' }, 'u:r5:c0': { id: 's9' } } };
-    const opening = opened(file({ centre: { grids: [grid({ sashing })] }, borders: [border(1, { own })] })), { tree, repairs } = opening;
-    const kept = tree.layout.borders[0].own;
-    assert.deepEqual(Object.keys(kept), ['left', 'right', 'top', 'bottom'], 'in slot order, made entries among them');
-    assert.deepEqual([kept.left, kept.top], [{ id: 'b1', fabricId: 'f1' }, { id: 'b2' }], 'an own fabric that is no id is removed');
-    assert.deepEqual(Object.keys(gridsOf(tree)[0].sashing.own), ['u:r0:c0']);
-    assert.deepEqual(repairs, NO_REPAIRS());
-    reopens(opening);
-  });
-  // Task 4.1's report: a print placement is an object (the schema's PrintPlacement). One that is not is removed, as an
-  // own fabric that is no id is, so the slot shows its node's and the file the app saves again meets the schema.
-  test('layout-checks: row 11: an own entry\'s or a plain block\'s fill that is not an object is removed, uncounted', () => {
-    const own = { left: { id: 'b1', fill: 'zoom' }, right: { id: 'b2', fill: [2] }, top: { id: 'b3', fill: { zoom: '2' } }, bottom: { id: 'b4', fill: 5 } };
-    const cells = [copyOf(1), { plain: { id: 'pl', fabricId: null, fill: 'big' } }];
-    const opening = opened(file({ centre: { grids: [grid({ cells })] }, borders: [border(1, { own })], order: ['a', 'c1a', 'c1b', 'pl'] }));
-    const { tree, repairs } = opening;
-    assert.deepEqual(tree.layout.borders[0].own, { left: { id: 'b1' }, right: { id: 'b2' }, top: { id: 'b3', fill: { zoom: 2 } }, bottom: { id: 'b4' } });
-    assert.deepEqual(gridsOf(tree)[0].cells[1], { plain: { id: 'pl', fabricId: null } });
-    assert.deepEqual(repairs, NO_REPAIRS());
-    reopens(opening);
-  });
-  // Task 4.1's report: format 2 links a block through its grid's cells, and a piece it stores has no block field
-  // (QUILT_FORMAT.md). One a file gives a loose piece, a cell's piece or a part is dropped: the view would pass it on
-  // as a link, and the file the app saves would not meet the schema.
   test('layout-checks: a block field on a loose piece, a cell\'s piece or a part is dropped, uncounted', () => {
     const link = { id: 'blk_1', placed: 'b1', part: 'p1' };
     const pieced = { id: 'grd_2', left: 0, top: 0, arrangement: 'pieced', cellWidth: 4, cellHeight: 4, across: 1, down: 1,
@@ -454,13 +362,11 @@
 
   test('layout-checks (R18c): border mitred flag keeps true and omits false or non-boolean values without counting a repair', () => {
     const slots = () => ({ left: { id: 'bl' }, right: { id: 'br' }, top: { id: 'bt' }, bottom: { id: 'bb' } });
-    const opening = opened(file({
-      borders: [
+    const opening = opened(framed([
         { width: 2, fabric: 'navy', mitred: true, own: slots() },
         { width: 2, fabric: 'cream', mitred: false, own: { left: { id: 'cl' }, right: { id: 'cr' }, top: { id: 'ct' }, bottom: { id: 'cb' } } },
         { width: 2, fabric: null, mitred: 'yes', own: { left: { id: 'dl' }, right: { id: 'dr' }, top: { id: 'dt' }, bottom: { id: 'db' } } },
-      ],
-    }));
+      ]));
     const [b0, b1, b2] = opening.tree.layout.borders;
     assert.equal(b0.mitred, true);
     assert.deepEqual(Object.keys(b0), ['width', 'fabric', 'mitred', 'own'], 'mitred border key order matches Q.borders');
@@ -471,38 +377,11 @@
     reopens(opening);
   });
 
-  test('layout-checks: prototype names in fabric references, slot entries, and laid piece ids are rejected or replaced', () => {
-    const sashing = { width: 1, fabric: '__proto__', cornerstones: true, cornerFabric: 'constructor', own: { 'u:r0:c0': { id: 'prototype', fabricId: '__proto__' } } };
-    const onPoint = grid({
-      id: 'grd_2', top: 8, arrangement: 'onPoint', across: 1, down: 1,
-      cells: [{ copy: turn(45), ids: { p1: '__proto__', p2: 'constructor' } }],
-      triangles: { fabric: 'prototype', own: { 'corner:topLeft': { id: 'prototype', fabricId: 'constructor' } } },
-    });
-    const plain = grid({ id: 'grd_1', arrangement: 'alternate', across: 2, down: 1, plainFabric: '__proto__',
-      cells: [copyOf(1), { plain: { id: 'constructor', fabricId: 'prototype' } }], sashing });
-    const borders = [border(2, { fabric: 'constructor', own: { left: { id: '__proto__', fabricId: 'prototype' } } })];
-    const opening = opened(file({ centre: { grids: [plain, onPoint], height: 20 }, borders }));
-    const [g1, g2] = gridsOf(opening.tree), b0 = opening.tree.layout.borders[0];
-    assert.equal(g1.plainFabric, null, 'plainFabric rejects prototype name');
-    assert.equal(g1.sashing.fabric, null, 'sashing.fabric rejects prototype name');
-    assert.equal(g1.sashing.cornerFabric, null, 'sashing.cornerFabric rejects prototype name');
-    assert.equal('fabricId' in g1.sashing.own['u:r0:c0'], false, 'sashing slot fabricId drops prototype name');
-    assert.equal('fabricId' in g1.cells[1].plain, false, 'plain cell fabricId drops prototype name');
-    assert.equal(g2.triangles.fabric, null, 'triangles.fabric rejects prototype name');
-    assert.equal('fabricId' in g2.triangles.own['corner:topLeft'], false, 'triangle slot fabricId drops prototype name');
-    assert.equal(b0.fabric, null, 'border.fabric rejects prototype name');
-    assert.equal('fabricId' in b0.own.left, false, 'border slot fabricId drops prototype name');
-    const allIds = pieceIdsOf(opening.tree);
-    assert.equal(allIds.some(Q.geo.isPrototypeName), false, 'no laid piece id keeps a prototype name');
-    assert.ok(allIds.every(Q.geo.isIdentifier), 'every replacement id is a valid identifier');
-    assert.deepEqual(opening.repairs, NO_REPAIRS());
-    reopens(opening);
-  });
-
-  test('layout-checks: row 12: order gains missing ids at the end, uncounted', () => {
-    const { tree, repairs } = opened(file({ order: ['c2b', 'zz', 'a', 'c2b', 42] }));
-    assert.deepEqual(tree.order, ['c2b', 'a', 'c1a', 'c1b', 'c2a']);
-    assert.deepEqual(repairs, NO_REPAIRS());
+  test('layout-checks: a complete drawing order is required', () => {
+    for (const order of [[], ['c2b', 'zz', 'a', 'c2b', 42], [...file().order, 'ghost']])
+      assert.ok(refusalOf(file({ order })).includes('drawing order'));
+    const order = file().order.reverse();
+    assert.deepEqual(opened(file({ order })).tree.order, order);
   });
 
   test('layout-checks: row 13: a definition no grid names is dropped, uncounted', () => {
@@ -512,55 +391,15 @@
   });
 
   // ---------------------------------------------------------------- reading
-  test('layout-checks: quoted numbers and prototype keys are read as v1 reads them', () => {
-    const text = JSON.stringify(file({ borders: [border(2)] }))
-      .replace('"width":12', '"width":"12"')
-      .replace('"across":2', '"across":"2"')
-      .replace('"x":1,', '"x":"1",')
-      .replace('"width":2,', '"width":"2",')
-      .replace('"rotation":0,"flipX":1,"flipY":1},"ids":{"p1":"c1a"', '"rotation":"0","flipX":"-1","flipY":1},"ids":{"__proto__":"pc_x","p1":"c1a"')
-      .replace('"own":{}}]', '"own":{"__proto__":{"id":"pc_y"}}}]')
-      .replace('{"copy":{"rotation":"0"', '{"__proto__":{"x":1},"copy":{"__proto__":{"y":1},"rotation":"0"');
-    const raw = JSON.parse(text);
-    const opening = opened(raw), { tree, repairs } = opening;
-    const { centre, borders } = tree.layout, [first] = centre.grids[0].cells;
-    assert.deepEqual([centre.width, centre.grids[0].across, tree.blocks[0].parts[0].x, borders[0].width], [12, 2, 1, 2], 'quoted numbers');
-    assert.deepEqual(first.copy, turn(0, -1), 'a quoted turn, and a flip read as v1 reads one; a prototype key goes');
-    assert.deepEqual(Object.keys(first), ['copy', 'ids'], 'a cell key naming a prototype goes');
-    assert.deepEqual(Object.keys(first.ids), ['p1', 'p2'], 'an ids key naming a prototype is skipped');
-    assert.equal(Object.getPrototypeOf(first.ids), Object.prototype);
-    assert.deepEqual(Object.keys(borders[0].own).sort(), ['bottom', 'left', 'right', 'top'], 'an own key naming a prototype is skipped');
-    assert.equal(Object.getPrototypeOf(borders[0].own), Object.prototype);
-    assert.equal(({}).id, undefined, 'nothing reached a prototype');
-    assert.deepEqual(repairs, NO_REPAIRS());
-    reopens(opening);
-  });
-
-  test('layout-checks: rows run in order: a definition dropped at row 4 removes its grid at row 7', () => {
-    const star = definition({ name: 'Star', width: 0 });
-    const { tree, repairs } = opened(file({ blocks: [star], centre: { grids: [grid({ across: 3, down: 3, cells: copies(9) })], height: 12 } }));
-    assert.deepEqual([tree.blocks, gridsOf(tree), tree.order], [[], [], ['a']]);
-    assert.deepEqual(repairs, counted({ blockGridsRemoved: 1, blockGridsRemovedNamed: [{ name: 'Star', grids: 1, blocks: 9 }] }));
-    // A definition losing every part at row 3 goes at row 4, and its grid at row 7.
-    const emptied = opened(file({ blocks: [definition({ parts: [piece('p1', 1, 1, { shapeId: 'gone' })] })] }));
-    assert.deepEqual([emptied.tree.blocks, gridsOf(emptied.tree)], [[], []]);
-    assert.deepEqual(emptied.repairs, counted({
-      blockPiecesRemoved: 1, blockPiecesRemovedNamed: [{ name: 'Block 1', pieces: 1 }],
-      blockGridsRemoved: 1, blockGridsRemovedNamed: [{ name: 'Block 1', grids: 1, blocks: 2 }],
-    }));
-  });
-
-  test('layout-checks: removals are told once per block name, however many there are', () => {
-    const losingOne = (id) => definition({ id, name: 'Star', parts: [piece('p1', 1, 1), piece('p2', 3, 3, { shapeId: 'gone' })] });
-    const blocks = [definition({ id: 'blk_s', name: 'Star', width: 0 }), losingOne('blk_t'), losingOne('blk_u')];
-    const nine = (id, top) => grid({ id, block: 'blk_s', top, across: 3, down: 3, cells: copies(9) });
-    const one = (id, block, top) => grid({ id, block, top, across: 1, cells: [copy({})] });
-    const grids = [nine('grd_a', 0), nine('grd_b', 12), one('grd_t', 'blk_t', 24), one('grd_u', 'blk_u', 28), ...new Array(200000).fill(0)];
-    const { repairs } = opened(file({ blocks, centre: { grids, height: 40 } }));
-    assert.deepEqual(repairs, counted({
-      blockPiecesRemoved: 2, blockPiecesRemovedNamed: [{ name: 'Star', pieces: 2 }],
-      blockGridsRemoved: 200002, blockGridsRemovedNamed: [{ name: 'Star', grids: 2, blocks: 18 }, { name: null, grids: 200000, blocks: 0 }],
-    }));
+  test('layout-checks: quoted dimensions are parsed and unknown cell fields excluded', () => {
+    const raw = framed([layer('2', 'b')], { width: '12' });
+    const g = raw.layout.centre.grids[0];
+    g.across = '2';
+    Object.assign(g.cells[0], JSON.parse('{"__proto__":{"bad":true}}'));
+    const { tree } = opened(raw);
+    assert.deepEqual([tree.layout.centre.width, gridsOf(tree)[0].across, tree.layout.borders[0].width], [12, 2, 2]);
+    assert.deepEqual(gridsOf(tree)[0].cells[0], copyOf(1));
+    assert.equal(Object.getPrototypeOf(gridsOf(tree)[0].cells[0]), Object.prototype);
   });
 
   test('layout-checks: a loose piece whose id cannot be read refuses the file, as v1 refuses one', () => {

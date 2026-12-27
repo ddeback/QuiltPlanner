@@ -1,0 +1,222 @@
+/* Triangle relationships in placed geometry. A batch may supply a looser
+ * matching policy and a stock key. A block definition needs neither. */
+import { geo } from './geometry.js';
+import { measurements } from './measurements.js';
+
+const { dist, cross } = geo;
+const { EIGHTH_INCH, SAME_LENGTH } = measurements;
+
+// The same sewing line may be cut from a square or with a print template.
+// Keep its size separate from the stock and from eligibility for batch sewing.
+export function triangleProfile(type, p, scale, fixed) {
+  if (type === 'rightTriangle' && Math.abs(p.w - p.h) * scale > SAME_LENGTH) return null;
+  if (type === 'isoTriangle' && Math.abs(p.w - 2 * p.h) * scale > SAME_LENGTH) return null;
+  const diagonal = type === 'hst' || type === 'rightTriangle' ? 'once' : 'twice';
+  return { diagonal, side: measurements.scaledSide(p.size ?? p.w, scale, fixed) };
+}
+
+export const triangleTypes = ['hst', 'qst', 'rightTriangle', 'isoTriangle'];
+// Two points this close are one point: a quilter's hand placement lands within it, and a triangle ⅛″ off does not.
+const REACH = 1 / 16;
+// Points are filed on a grid of this step, so a point within REACH of another lies in its cell or a neighbour.
+const FILING_STEP = EIGHTH_INCH;
+const ROUND_THE_TURN = 4;
+
+const midpoint = (edge) => [(edge[0][0] + edge[1][0]) / 2, (edge[0][1] + edge[1][1]) / 2];
+const meets = (a, b, reach = REACH) => dist(a, b) <= reach;
+const sameEdge = (e, f, reach) => (meets(e[0], f[0], reach) && meets(e[1], f[1], reach)) ||
+  (meets(e[0], f[1], reach) && meets(e[1], f[0], reach));
+// Positive when p lies left of the line along edge, negative when right, 0 on it.
+const sideOf = (edge, p) => cross([edge[1][0] - edge[0][0], edge[1][1] - edge[0][1]], [p[0] - edge[0][0], p[1] - edge[0][1]]);
+const onOppositeSides = (edge, p, q) => sideOf(edge, p) * sideOf(edge, q) < 0;
+const edgesOf = (pts) => pts.map((p, i) => [p, pts[(i + 1) % pts.length]]);
+
+// Items filed by a point; around(point) gives every item filed within REACH of it (and a few further).
+function pointFile() {
+  const cells = new Map();
+  const cellOf = (point) => [Math.round(point[0] / FILING_STEP), Math.round(point[1] / FILING_STEP)];
+  return {
+    add(point, item) {
+      const [i, j] = cellOf(point), key = i + ',' + j;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(item);
+    },
+    around(point) {
+      const [i, j] = cellOf(point), found = [];
+      for (let di = -1; di <= 1; di++) {
+        for (let dj = -1; dj <= 1; dj++) {
+          const items = cells.get(i + di + ',' + (j + dj));
+          if (items) found.push(...items);
+        }
+      }
+      return found;
+    },
+  };
+}
+
+// A triangle as placed: its long edge, its corner (the point opposite), its short edges and the fabric it is cut from
+// (null when it has none in the library). pts are its three world points.
+export function placedTriangle(piece, recipe, pts, fabricId) {
+  const edges = edgesOf(pts), longest = [0, 1, 2].reduce((best, i) => (dist(...edges[i]) > dist(...edges[best]) ? i : best), 0);
+  return { piece, recipe, fabricId, pts, long: edges[longest], corner: pts[(longest + 2) % 3], short: [edges[(longest + 1) % 3], edges[(longest + 2) % 3]] };
+}
+
+// The triangle's point that is not on edge, one of its own.
+const pointOff = (triangle, edge) => triangle.pts.find((p) => p !== edge[0] && p !== edge[1]);
+
+// Two triangles that share a short edge, each on its own side of it, or null.
+const shareShortEdge = (t, u, reach) => t.short.some((e) => u.short.some((f) =>
+  sameEdge(e, f, reach) && onOppositeSides(e, pointOff(t, e), pointOff(u, f))));
+
+// Four triangles round one point, in order of the angle from it to each one's long-edge midpoint, when each shares a
+// short edge with the next and the fourth with the first; else null. The angle, not a test of quadrants: an upright
+// hourglass has its long-edge midpoints on the axes, where a sign meets ±1e-16 noise.
+function roundThePoint(four, point, reach) {
+  const angle = (t) => { const m = midpoint(t.long); return Math.atan2(m[1] - point[1], m[0] - point[0]); };
+  const turn = four.slice().sort((a, b) => angle(a) - angle(b));
+  return turn.every((t, i) => shareShortEdge(t, turn[(i + 1) % turn.length], reach)) ? turn : null;
+}
+
+// Joining edges depends on geometry. Sew-first batches additionally require
+// assigned fabrics, with groups ordered by their library positions.
+function triangleSearch(triangles, unitByPiece, batching = false) {
+  const taken = new Set();
+  // A hand-placed set may suggest a sewing method. Only coincident
+  // seams support a measurement or validate a construction record.
+  const reach = batching ? REACH : measurements.JOIN_TOLERANCE;
+  // A batch requires the same stock recipe. Measuring a unit compares
+  // its pressed sides, which may come from different shapes and scales.
+  const sameSize = (a, b) => batching ? a.recipe.key === b.recipe.key :
+    measurements.sameSide(a.recipe.finished[0], b.recipe.finished[0]);
+  // Both searches respect a recorded seam. Unassigned patches can still
+  // match each other by geometry. The finished sets share stock as usual.
+  const sameUnit = (a, b) => unitByPiece?.get(a.piece.id) === unitByPiece?.get(b.piece.id);
+  const isFree = (t) => !taken.has(t), available = (t) => isFree(t) && (!batching || t.fabricId !== null);
+  const halves = triangles.filter((t) => t.recipe.diagonal === 'once');
+  const byLongEdge = pointFile();
+  halves.forEach((t) => byLongEdge.add(midpoint(t.long), t));
+  // An available half-square triangle whose long edge is edge, and that fits accepts.
+  function halfOn(source, edge, fits) {
+    const nearby = byLongEdge.around(midpoint(edge));
+    const matches = (o) => available(o) && sameUnit(source, o) && sameEdge(o.long, edge, reach) && fits(o);
+    // A sewing batch takes the first free partner. A measured edge
+    // requires a unique partner so overlapping patches cannot imply a fit.
+    if (batching) return nearby.find(matches);
+    const candidates = nearby.filter(matches);
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+  return {
+    halves, quarters: triangles.filter((t) => t.recipe.diagonal === 'twice'), taken, isFree, available, halfOn,
+    batching, sameUnit, sameSize, reach,
+    take: (list) => list.forEach((t) => taken.add(t)),
+    // halfOn's triangle, on the side of edge away from point.
+    halfAcross: (source, edge, point, fits) => halfOn(source, edge, (o) => fits(o) && onOppositeSides(edge, o.corner, point)),
+  };
+}
+
+const pieceIdsOf = (triangles) => triangles.map((t) => t.piece.id);
+
+function* quarterSquares(search) {
+  const byCorner = pointFile();
+  search.quarters.forEach((t) => byCorner.add(t.corner, t));
+  for (const t of search.quarters) {
+    if (!search.isFree(t)) continue;
+    const four = byCorner.around(t.corner).filter((o) => search.isFree(o) && search.sameUnit(t, o) &&
+      search.sameSize(o, t) && meets(o.corner, t.corner, search.reach));
+    const turn = four.length === ROUND_THE_TURN ? roundThePoint(four, t.corner, search.reach) : null;
+    if (turn) yield turn;
+  }
+}
+
+// Two quarter triangles sharing a short edge can fill the other half
+// of a square. Their right angles meet at the half's diagonal midpoint.
+function* splitSquares(search) {
+  const byCorner = pointFile();
+  for (const t of search.quarters) if (search.isFree(t)) byCorner.add(t.corner, t);
+  for (const half of search.halves) {
+    if (!search.isFree(half)) continue;
+    const centre = midpoint(half.long);
+    const pair = byCorner.around(centre).filter(q => search.sameUnit(q, half) && meets(q.corner, centre, search.reach) &&
+      search.sameSize(q, half) &&
+      onOppositeSides(half.long, midpoint(q.long), half.corner));
+    if (pair.length !== 2 || !shareShortEdge(pair[0], pair[1], search.reach) || !pair.every(search.isFree)) continue;
+    if (search.halfOn(half, half.long, o => search.sameSize(o, half)) !== half) continue;
+    if (!half.long.every(p => pair.some(q => q.long.some(point => meets(point, p, search.reach))))) continue;
+    yield [half, ...pair];
+  }
+}
+
+function* halfSquares(search, accepts) {
+  for (const t of search.halves) {
+    if (!search.available(t)) continue;
+    const partner = search.halfAcross(t, t.long, t.corner, (o) => o !== t && search.sameSize(o, t) && accepts(t, o));
+    if (!partner) continue;
+    // For a measured pair *both* halves need a unique partner.
+    if (!search.batching && search.halfAcross(partner, partner.long, partner.corner, o => search.sameSize(o, partner)) !== t) continue;
+    yield [t, partner];
+  }
+}
+
+// A goose shares its two short edges with the long edges of half-size
+// triangles on the opposite sides. Fabric requirements apply only to batching.
+function* flyingGeese(search) {
+  for (const goose of search.quarters) {
+    if (!search.available(goose)) continue;
+    const w = goose.recipe.finished[0], h = w / 2;
+    const fits = (o) => goose.recipe.templateSide && o.recipe.templateSide
+      ? Math.abs(o.recipe.templateSide - goose.recipe.templateSide / 2) <= measurements.JOIN_TOLERANCE
+      : Math.abs(o.recipe.finished[0] - h) <= SAME_LENGTH;
+    const sides = goose.short.map((edge) => search.halfAcross(goose, edge, pointOff(goose, edge), fits));
+    if (sides[0] && sides[1] && sides[0] !== sides[1]) yield { goose, sides, finished: [w, h] };
+  }
+}
+
+// A larger template can be squared up with a ruler-cut partner. A
+// smaller template cannot acquire the missing seam allowance by trimming.
+function pressedSide(group) {
+  if (group.every(t => t.recipe.templateSide)) return group[0].recipe.templateSide;
+  if (group.some(({ recipe }) => recipe.templateSide && recipe.templateSide < recipe.finished[0] - measurements.JOIN_TOLERANCE)) return null;
+  return group[0].recipe.finished[0];
+}
+
+// Each accepted group consumes its triangles once.
+function* recognizedUnits(triangles, unitByPiece) {
+  if (!triangles.length) return;
+  const search = triangleSearch(triangles, unitByPiece);
+  const squares = { hst: halfSquares(search, () => true), qst: quarterSquares(search), split: splitSquares(search) };
+  for (const [type, groups] of Object.entries(squares)) {
+    for (const group of groups) {
+      search.take(group);
+      const side = pressedSide(group);
+      if (side) yield { type, pieceIds: pieceIdsOf(group), finished: [side, side] };
+    }
+  }
+  // Two overlapping geese can claim the same wing. Skip both instead of
+  // resolving an ambiguous measurement by the order of the cut rows.
+  const geese = [...flyingGeese(search)], uses = new Map();
+  for (const { sides } of geese) for (const side of sides) uses.set(side, (uses.get(side) || 0) + 1);
+  for (const { goose, sides } of geese) {
+    if (!sides.every(side => uses.get(side) === 1)) continue;
+    const group = [goose, ...sides];
+    const w = pressedSide(group);
+    if (w) yield { type: 'geese', pieceIds: pieceIdsOf(group), finished: [w, w / 2] };
+  }
+}
+
+// A definition is measured directly in local coordinates. Keep the
+// unsnapped lengths for constructing and checking sewing relationships.
+export function definitionUnits(parts, shapes, membership) {
+  const triangles = [];
+  for (const piece of parts) {
+    const shape = shapes.get(piece.shapeId);
+    if (!shape?.params || !triangleTypes.includes(shape.type)) continue;
+    const profile = triangleProfile(shape.type, shape.params, geo.pieceScale(piece), true);
+    if (!profile) continue;
+    const size = { diagonal: profile.diagonal, finished: [profile.side], templateSide: profile.side };
+    triangles.push(placedTriangle(piece, size, geo.pieceWorldPoints(piece, shape), piece.fabricId));
+  }
+  return Array.from(recognizedUnits(triangles, membership));
+}
+
+export const unitGeometry = { REACH, meets, sideOf, edgesOf, triangleSearch, pieceIdsOf,
+  quarterSquares, halfSquares, flyingGeese, recognizedUnits };

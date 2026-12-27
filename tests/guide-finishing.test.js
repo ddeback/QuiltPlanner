@@ -24,7 +24,7 @@
 
   test('guide: joined mitred border shows mitre note, omits butted-corner legend caveat, and mitred cutLine names 45° corners', () => {
     const sq38 = fx.shape('square', { size: 38 }, 'sq38');
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       shapes: [sq38],
       fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
       quilt: { width: 38, height: 38, fabricWidth: 40 },
@@ -60,7 +60,7 @@
     const fNavy = fx.fabric('Navy', 'navy');
     const fCream = fx.fabric('Cream', 'cream');
     const fJelly = { ...fx.fabric('Roll', 'roll'), boughtAs: 'jellyRoll' };
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       shapes: [sq40],
       fabrics: [fNavy, fCream, fJelly],
       quilt: { width: 40, height: 40, fabricWidth: 40, bindingFabricId: 'cream', bindingGrain: 'bias' },
@@ -119,7 +119,7 @@
     // Multi-square continuous 45° bias binding by the yard (160″ × 160″ on 40″ WOF -> 2 squares, strips === 2, perStrip === 1, recipe === null).
     const sq160 = fx.shape('square', { size: 160 }, 'sq160');
     const fCream = fx.fabric('Cream', 'cream');
-    const stHuge = fx.v2(fx.state({
+    const stHuge = fx.design(fx.state({
       shapes: [sq160],
       fabrics: [fCream],
       quilt: { width: 160, height: 160, fabricWidth: 40, bindingFabricId: 'cream', bindingGrain: 'bias' },
@@ -136,7 +136,7 @@
     // Fat-quarter bias binding (50″ × 65″ on 40″ WOF made of FQ-sized 5″ squares): cutting row needs 3 squares (<= 17½″), supply table must agree (not WOF 1 square 25½″).
     const sq5 = fx.shape('square', { size: 5 }, 'sq5');
     const fFq = { ...fx.fabric('Cream', 'cream'), boughtAs: 'fatQuarter' };
-    const stFq = fx.v2(fx.state({
+    const stFq = fx.design(fx.state({
       shapes: [sq5],
       fabrics: [fFq],
       quilt: { width: 50, height: 65, fabricWidth: 40, bindingFabricId: 'cream', bindingGrain: 'bias' },

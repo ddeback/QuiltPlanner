@@ -21,7 +21,7 @@ import { ui } from './ui.js';
 
 const { html } = markup;
 const $ = (key) => document.getElementById('draft-' + key);
-const F = cutPlan.formatInches;
+const F = cutPlan.formatTarget;
 const types = { square: 'Square', hst: 'Half-square triangle', qst: 'Hourglass' };
 
 function open() {
@@ -68,14 +68,14 @@ function open() {
     save.textContent = action() ? 'Update linked blocks' : 'Save to My blocks';
     save.disabled = true;
     const side = size(), seam = cutPlan.settings(state.quilt).seam;
-    if (!side || !blockDraft.divisions(side).includes(across)) {
+    if (!side || !blockDraft.divisions(side, source?.draft).includes(across)) {
       $('scale').textContent = 'Choose a size that divides into eighths of an inch.';
       return message('Check the finished side and unit count.', true);
     }
     $('scale').textContent = F(side / across) + ' units · ' + F(measurements.unfinished(side / across, seam)) + ' before joining with ' + F(seam) + ' seams.';
     try {
       const { fabrics } = state;
-      const preview = blockDraft.entry(draft());
+      const preview = blockDraft.entry(draft(), source?.draft);
       const buttons = cells.map((u, i) => {
         const desc = 'Row ' + (Math.floor(i / across) + 1) + ', column ' + (i % across + 1) + ' · ' + types[u.type] + ' · ' +
           fabrics.find((f) => f.id === u.primary)?.name + (u.type === 'square' ? '' : ' and ' +
@@ -94,7 +94,7 @@ function open() {
     } catch (err) { message(err.message, true); }
   }
   function resize(n) {
-    const valid = blockDraft.divisions(size());
+    const valid = blockDraft.divisions(size(), source?.draft);
     count.innerHTML = html`${valid.map((v) => html`<option value="${v}">${v} × ${v}</option>`)}`;
     if (valid.includes(n)) count.value = n;
     else count.value = '';
@@ -162,7 +162,7 @@ function open() {
         editor.clearSelection();
         ui.toast('Linked blocks updated');
       } else {
-        const next = blockDraft.entry(draft());
+        const next = blockDraft.entry(draft(), source?.draft);
         message('Saving block…');
         const id = await savedBlocks.add(next.name, blockLibrary.toFile(next));
         if (!current()) return;

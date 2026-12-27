@@ -3,7 +3,7 @@
   'use strict';
 
   // A quilt held as a tree, as the store holds it: the border and resize lines work out their changes on the tree.
-  const quiltOf = (parts) => fx.v2(fx.state(parts));
+  const quiltOf = (parts) => fx.design(fx.state(parts));
 
   // A 36 × 48 quilt covered by one rectangle.
   function full() {
@@ -262,7 +262,7 @@
   // NINE repeated 3 × 4 by Repeat: the sashing goes on that grid, so its counts are read from it, not from the boxes.
   test('tools: on a grid of linked blocks the sashing line reads the counts from the grid', () => {
     let made = 0;
-    const nine = fx.v2(fx.nine()), state = fx.applied(nine, Q.blocks.repeat(nine, NINE_IDS, { name: '', across: 3, down: 4 }, (prefix) => prefix + '_t' + ++made));
+    const nine = fx.design(fx.nine()), state = fx.applied(nine, Q.blocks.repeat(nine, NINE_IDS, { name: '', across: 3, down: 4 }, (prefix) => prefix + '_t' + ++made));
     const line = '3 blocks across, 4 down, each 9″ × 9″. Cut sashing 2½″ wide. The quilt becomes 31″ × 42″.';
     assert.equal(Q.quiltTools.sashingText(state, { cols: '', rows: '', width: '2' }), line);
     assert.equal(Q.quiltTools.sashingText(state, { cols: '2', rows: '2', width: '2' }), line);
@@ -270,7 +270,7 @@
   // NINE repeated 2 × 2 beside a loose square: the 18″ grid spreads to 20″ inside the 36″ quilt, whose size stays.
   test('tools: the sashing line says nothing of the quilt\'s size when it stays the same', () => {
     let made = 0;
-    const nine = fx.nine(), far = fx.at(nine.shapes[0], 30, 0, { id: 'far' }), start = fx.v2({ ...nine, pieces: [...nine.pieces, far] });
+    const nine = fx.nine(), far = fx.at(nine.shapes[0], 30, 0, { id: 'far' }), start = fx.design({ ...nine, pieces: [...nine.pieces, far] });
     const state = fx.applied(start, Q.blocks.repeat(start, NINE_IDS, { name: '', across: 2, down: 2 }, (prefix) => prefix + '_s' + ++made));
     assert.equal(Q.quiltTools.sashingText(state, { cols: '', rows: '', width: '2' }), '2 blocks across, 2 down, each 9″ × 9″. Cut sashing 2½″ wide.');
   });
@@ -286,8 +286,8 @@
 
   // NINE (fx.nine): a 36″ × 36″ quilt of nine 3″ squares n1…n9 from (0, 0), all of them selected.
   const NINE_IDS = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9'];
-  // Repeat reads the tree (format 2): each state below is built in format 1 and passed through fx.v2.
-  const repeatText = (state, ids, across, down, name = 'Block 1') => Q.quiltTools.repeatText(fx.v2(state), ids, { name, across, down });
+  // Repeat takes a project built by fx.design.
+  const repeatText = (state, ids, across, down, name = 'Block 1') => Q.quiltTools.repeatText(fx.design(state), ids, { name, across, down });
 
   test('repeat line: 12 blocks, each 9″ × 9″. The quilt becomes 27″ × 36″.', () => {
     assert.equal(repeatText(fx.nine(), NINE_IDS, '3', '4'), '12 blocks, each 9″ × 9″. The quilt becomes 27″ × 36″.');
@@ -360,7 +360,7 @@
 
   test('repeat alternate: one plain block or none', () => {
     const alternate = (across, down) => ({ name: 'Block 1', across, down, layout: 'alternate', plainFabricId: '' });
-    const nine = fx.v2(fx.nine());
+    const nine = fx.design(fx.nine());
     assert.equal(Q.quiltTools.repeatText(nine, NINE_IDS, alternate('2', '1')), '1 block and 1 plain block, each 9″ × 9″. The quilt becomes 18″ × 9″.');
     assert.equal(Q.quiltTools.repeatText(nine, NINE_IDS, alternate('1', '1')), '1 block, 9″ × 9″. The quilt becomes 9″ × 9″.');
     const single = Q.blocks.repeat(nine, NINE_IDS, { name: '', across: 1, down: 1, layout: 'alternate', plainFabricId: null }, (prefix) => prefix);
@@ -376,7 +376,7 @@
     const sq2 = fx.shape('square', { size: 2 }, 'sq2');
     return fx.state({ shapes: [sq2], pieces: SIX_IDS.map((id, i) => fx.at(sq2, 2 * (i % 3), 2 * Math.floor(i / 3), { id })) });
   }
-  const onPoint = (across, down) => Q.quiltTools.repeatText(fx.v2(sixInchNine()), SIX_IDS,
+  const onPoint = (across, down) => Q.quiltTools.repeatText(fx.design(sixInchNine()), SIX_IDS,
     { name: 'Block 1', across, down, layout: 'straight', plainFabricId: '', setting: 'onPoint', triangleFabricId: '' });
 
   test('repeat line: 13 blocks set on point, each 6″ × 6″, with 8 side and 4 corner setting triangles. The quilt becomes about 25½″ × 25½″.', () => {
@@ -391,9 +391,9 @@
 
   let changeIds = 0;
   const changeUid = (prefix) => `${prefix}_c${++changeIds}`;
-  // `start` (NINE in format 2 unless given) with NINE_IDS repeated by Repeat's `answers`, then sashed by Add sashing's
+  // `start` (NINE unless given) with NINE_IDS repeated by Repeat's `answers`, then sashed by Add sashing's
   // `sashing` answers when given.
-  function laidNine(answers, sashing = null, start = fx.v2(fx.nine())) {
+  function laidNine(answers, sashing = null, start = fx.design(fx.nine())) {
     const laid = fx.applied(start, Q.blocks.repeat(start, NINE_IDS, { name: '', ...answers }, changeUid));
     if (!sashing) return laid;
     const added = Q.borders.addSashing(laid, { cols: 3, rows: 3, cornerstones: false, fabricId: null, cornerFabricId: null, ...sashing }, changeUid);
@@ -468,7 +468,7 @@
   // third column reaches it.
   test('change blocks line: loose pieces the new blocks reach are counted, and the line carries them for Show', () => {
     const nine = fx.nine(), over = fx.at(nine.shapes[0], 19, 1, { id: 'over' });
-    const state = laidNine({ across: 2, down: 2 }, null, fx.v2({ ...nine, pieces: [...nine.pieces, over] }));
+    const state = laidNine({ across: 2, down: 2 }, null, fx.design({ ...nine, pieces: [...nine.pieces, over] }));
     const line = blocksLineOf(state, { across: '2', down: '2', setting: 'straight', layout: 'straight', plainFabricId: '', triangleFabricId: '' });
     assert.deepEqual(line({ across: '3' }), applicable('1 piece over the blocks stays where it is. 6 blocks, each 9″ × 9″. The quilt stays 36″ × 36″.', ['over']));
     assert.deepEqual(line({ down: '3' }).pieceIds, null, 'a piece beside the blocks is not shown');
@@ -574,7 +574,7 @@
 
   test('where Change is found: a cell piece of a pieced grid, and a selection spanning two nodes or a sashing strip and a block of one grid, show none', () => {
     const change = (state, ids) => Q.quiltTools.selectionChange(state, ids);
-    const nine = fx.v2(fx.nine());
+    const nine = fx.design(fx.nine());
     const pieced = fx.applied(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, changeUid));
     assert.equal(change(pieced, kindIds(pieced, 'cell').slice(0, 1)), null, 'a cell piece of a pieced grid');
     assert.deepEqual(change(pieced, kindIds(pieced, 'strip').slice(0, 1)), sashingChange(firstGridId(pieced)), 'its strips offer Change sashing');
@@ -590,7 +590,7 @@
     const two = pastedOnce(sashed), [, pasted] = two.layout.centre.grids;
     assert.deepEqual(Q.quiltTools.changeList(two),
       [sashingChange(gridId), blocksChange(gridId, 'Nine Patch: 9 linked blocks'), blocksChange(pasted.id, 'Nine Patch: 1 linked block')]);
-    const nine = fx.v2(fx.nine());
+    const nine = fx.design(fx.nine());
     const pieced = fx.applied(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, changeUid));
     assert.deepEqual(Q.quiltTools.changeList(pieced), [sashingChange(firstGridId(pieced))]);
     assert.deepEqual(Q.quiltTools.changeList(nine), [], 'a quilt of loose pieces has none');
@@ -693,7 +693,7 @@
 
   test('quilt-tools (R18c): borderLine and changeBorderLine describe 45° mitred border strips', () => {
     const sq12 = fx.shape('square', { size: 12 }, 'sq12');
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       shapes: [sq12],
       fabrics: [fx.fabric('Cream', 'cream'), fx.fabric('Navy', 'navy')],
       quilt: { width: 12, height: 12 },

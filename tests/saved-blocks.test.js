@@ -44,7 +44,7 @@
   }
 
   test('saved blocks: independent copies with the same name survive reopening and removing one', async () => {
-    const file = JSON.stringify(fx.v2File(fx.nine()));
+    const file = JSON.stringify(fx.projectFile(fx.nine()));
     const printed = JSON.stringify({ ...JSON.parse(file), name: 'Printed' });
     const before = Q.store.exportProjectFile();
     await withScratch(async () => {

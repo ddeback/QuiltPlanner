@@ -634,6 +634,10 @@
     </header>
     <div class="modal-body stack">
       <div class="fabric-preview" id="fabric-preview"></div>
+      <div id="fabric-unavailable" hidden>
+        <p class="hint" role="status"></p>
+        <button type="button" class="btn" id="fabric-retry">Retry photo</button>
+      </div>
       <label class="field"><span>Name</span><input id="fabric-name"></label>
       <div class="field" id="fabric-color-field"><span>Colour</span><div id="fabric-colour-picker"></div></div>
       <label class="field" id="fabric-width-field"><span>Photo shows this much fabric (width)</span>
@@ -949,6 +953,7 @@
       "./js/arrange-blocks.js": "./js/arrange-blocks.js?v=dev",
       "./js/assembly-plan.js": "./js/assembly-plan.js?v=dev",
       "./js/assembly-views.js": "./js/assembly-views.js?v=dev",
+      "./js/block-construction.js": "./js/block-construction.js?v=dev",
       "./js/block-draft.js": "./js/block-draft.js?v=dev",
       "./js/block-layouts.js": "./js/block-layouts.js?v=dev",
       "./js/block-library.js": "./js/block-library.js?v=dev",
@@ -958,10 +963,13 @@
       "./js/blocks.js": "./js/blocks.js?v=dev",
       "./js/border-assembly.js": "./js/border-assembly.js?v=dev",
       "./js/border-dialog.js": "./js/border-dialog.js?v=dev",
+      "./js/border-fit.js": "./js/border-fit.js?v=dev",
       "./js/border-pattern.js": "./js/border-pattern.js?v=dev",
       "./js/borders.js": "./js/borders.js?v=dev",
       "./js/builder.js": "./js/builder.js?v=dev",
       "./js/colour-picker.js": "./js/colour-picker.js?v=dev",
+      "./js/compound-assembly.js": "./js/compound-assembly.js?v=dev",
+      "./js/compound-joins.js": "./js/compound-joins.js?v=dev",
       "./js/cut-allocation.js": "./js/cut-allocation.js?v=dev",
       "./js/cut-instructions.js": "./js/cut-instructions.js?v=dev",
       "./js/cut-measures.js": "./js/cut-measures.js?v=dev",
@@ -986,6 +994,7 @@
       "./js/feature-block.js": "./js/feature-block.js?v=dev",
       "./js/feature-dialog.js": "./js/feature-dialog.js?v=dev",
       "./js/geometry.js": "./js/geometry.js?v=dev",
+      "./js/grid-cells.js": "./js/grid-cells.js?v=dev",
       "./js/grid-edits.js": "./js/grid-edits.js?v=dev",
       "./js/guide-fields.js": "./js/guide-fields.js?v=dev",
       "./js/guide-materials.js": "./js/guide-materials.js?v=dev",
@@ -1029,6 +1038,8 @@
       "./js/target-size.js": "./js/target-size.js?v=dev",
       "./js/template-plan.js": "./js/template-plan.js?v=dev",
       "./js/ui.js": "./js/ui.js?v=dev",
+      "./js/unit-geometry.js": "./js/unit-geometry.js?v=dev",
+      "./js/unit-membership.js": "./js/unit-membership.js?v=dev",
       "./js/yardage.js": "./js/yardage.js?v=dev"
     }
   }

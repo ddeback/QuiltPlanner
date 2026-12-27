@@ -20,7 +20,7 @@ Object.assign(window.fx, {
     const repeat = [fabrics[0], fabrics[0], fabrics[1], fabrics[2]];
     const pieces = fx.many(144, (i) => fx.at(square, i % 12, Math.floor(i / 12),
       { fabricId: repeat[i % repeat.length].id }));
-    const loose = fx.v2(fx.state({ quilt: { width: 12, height: 12 }, shapes: [square], fabrics, pieces }));
+    const loose = fx.design(fx.state({ quilt: { width: 12, height: 12 }, shapes: [square], fabrics, pieces }));
     const block = Q.blockLibrary.fromSelection(loose, loose.order, 'Patchwork');
     const quilt = Q.blockLibrary.stateOf(block);
     return fx.applyBlockEdit(quilt, Q.blocks.changeBlocks(quilt, quilt.layout.centre.grids[0].id,

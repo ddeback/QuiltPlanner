@@ -4,7 +4,7 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 
 | Group | What it checks |
 | --- | --- |
-| `static` | JavaScript syntax, native module linking and dependency checks, the test inventory, saved examples, project conversion, offline cache and release stamp |
+| `static` | JavaScript syntax, native module linking and dependency checks, the test inventory, example downloads, project round trips, offline cache and release stamp |
 | `production` | Every sample and example quilt, seven sampler edits, linked Sawtooth Star and linked Pinwheel at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
 | `modules` | Measurement type checks and functional tests in Chromium over local HTTP. Run `npm ci` and set `CHROME_PATH` if necessary. |
 | `ui` | Full application workflows at desktop and phone widths. Install Python Playwright, its Chromium browser and `pdftotext` (from `poppler-utils`) for checking printed instructions. Set `PYTHON` to the interpreter in your environment. `BROWSER_JOBS` sets workers per viewport and defaults to one. |
@@ -37,19 +37,21 @@ suite stages a second copy with the [Pages helper](../scripts/stamp-release.mjs)
 real module URLs without injecting the test namespace. It tests a rejected update containing
 a stale script, recovery and offline startup. Running that suite requires Node on the path.
 
-Run `npm ci` then `npm run check:types` for the typed JavaScript measurements.
+Run `npm ci` then `npm run check:types` for the typed measurements, grid cells and draft units.
 The draft reader, assembly renderer and detached block library must load without the active store. Run `node scripts/check-module-dag.mjs` to catch missing imports, cycles and accidental
 dependencies on browser state or rendering in the production calculation.
 
 Run `node scripts/sync-modules.mjs --check` to detect missing files or stale generated lists without writing anything. The static suite also checks module linking, offline coverage, test registration and release stamping independently.
 
-## Check the sample picker and legacy files
+## Check the sample picker and project model
 
 Edit the ordered cards and block repeats in `samples/index.json` and the matching `.quilt` files in `samples/`. Set `block` to `null` for a design without a rectangular repeat. The rows in `samples/sampler.json` define the sampler layout. Its fabric roles specify the source quilt and fabrics for sashing, cornerstones and the border.
 
 Run `node scripts/sync-samples.mjs` to regenerate `js/sample-quilt-files.js`. It builds every library block and reopens both framed sampler downloads (44″ and 48″) before writing the bundle. The source quilts stay unchanged. Run `node scripts/sync-samples.mjs --check` for the same read-only comparison Pages uses. Run `node tests/sync-samples.test.mjs` to exercise failures on temporary copies, including missing, reordered and changed samples.
 
-The standalone Format 1 converter has no application dependency. When a shared cutting setting, binding choice, stock unit or progress rule changes, run `node tests/upgrade-v1-quilt.test.mjs`. The suite compares the converter with the current Format 2 reader and runs a copy of the converter outside the checkout.
+The static checks compare the four example quilts with the library downloads and verify that every example and capture fixture, including Repeat starting quilts, opens and saves unchanged.
+
+Run `node tests/domain-model.test.mjs` to check repeated edits of the same quilt, file and browser persistence, a 1,024-instance mixed grid and damaged inputs. The production group runs this before checking all sample quilts. Files, autosaves and My blocks use Format 3 only.
 
 ## Reproduce a cutting list
 

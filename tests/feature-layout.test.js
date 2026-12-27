@@ -1,12 +1,11 @@
-/* The Format 2 reader handles an enlarged member without generating extra
- * strips inside it or restoring stale hints over any other cell. */
+/* Native feature spans and their surrounding sashing. */
 (function () {
   'use strict';
 
   const { coveredBySpan, sashing, cellOfBox } = Q.laying;
   const { validSpan } = Q.mixedGrids;
   const gridOf = (state) => state.layout.centre.grids[0];
-  const file = (state) => JSON.parse(Q.store.exportProjectFile(state));
+  const file = state => JSON.parse(Q.store.exportProjectFile(state));
 
   // The 26″ feature uses two parts with different ids from a regular copy.
   // Write the tree directly to check reading independently of the editor.
@@ -21,10 +20,10 @@
       ] },
     ];
     const copy = { rotation: 0, flipX: 1, flipY: 1 };
-    const cells = fx.many(9, (i) => ({ copy, ids: { s: 'small' + i } }));
+    const cells = fx.many(9, (i) => ({ kind: 'linked', block: 'small', copy, ids: { s: 'small' + i } }));
     for (let row = 0; row < span.down; row++)
-      for (let col = 0; col < span.across; col++) cells[span.index + row * 3 + col] = {};
-    cells[span.index] = { copy: { ...copy, flipX: -1 }, block: 'large', ids: { a: 'upper', b: 'lower' } };
+      for (let col = 0; col < span.across; col++) cells[span.index + row * 3 + col] = { kind: 'empty' };
+    cells[span.index] = { kind: 'linked', copy: { ...copy, flipX: -1 }, block: 'large', ids: { a: 'upper', b: 'lower' } };
     const grid = { id: 'parent', left: 0, top: 0, block: 'small', arrangement: 'straight', across: 3, down: 3, cells, span,
       plainFabric: null, triangles: null, sashing: gap ? { width: gap, cornerstones: true, fabric: null, cornerFabric: null, own: {} } : null };
     for (const [i, { key }] of sashing(grid, 12, 12).entries()) grid.sashing.own[key] = { id: 'sash' + i };
@@ -52,50 +51,37 @@
   test('feature layout: square, rectangular, offset and unsashed spans round-trip with the same part and strip ids', () => {
     for (const [index, across, down, gap] of [[0, 2, 2, 2], [4, 2, 2, 2], [1, 1, 3, 1.25], [3, 3, 1, 0], [0, 3, 3, 2]]) {
       const span = { index, across, down };
-      const state = fixture(span, gap), data = file(state), [parent, child] = data.layout.centre.grids;
+      const state = fixture(span, gap), data = file(state), [parent] = data.layout.centre.grids;
       assert.deepEqual(parent.span, span);
-      assert.equal(Q.layout.unbackedCount(data, true), 0);
+      assert.equal(Q.layout.unbackedCount(data), 0);
       assert.equal(Q.layout.unbackedCount(state), 0);
-      assert.equal(parent.members[index], child.id);
+      assert.equal(parent.cells[index].block, 'large');
+      const child = Q.layout.placesOf(gridOf(state), state.blocks[0])[index];
       assert.deepEqual([child.left, child.top], [index % 3 * (12 + gap), Math.floor(index / 3) * (12 + gap)]);
       const reopened = fx.viewFile(data);
       assert.deepEqual(reopened.layout, state.layout);
       assert.deepEqual(reopened.order, state.order);
       assert.deepEqual(reopened.pieces, state.pieces);
-      assert.equal(Q.mixedGrids.storedCount(reopened.layout.centre.grids), 2);
+      assert.equal(reopened.layout.centre.grids.length, 1);
+      const current = JSON.parse(Q.store.exportProjectFile(reopened));
+      assert.equal(current.layout.centre.grids.length, 1);
+      assert.equal(gridOf(current).cells[index].block, 'large');
+      assert.deepEqual(fx.viewFile(current).pieces, state.pieces);
     }
   });
 
-  test('feature layout: an invalid span cannot bypass the limit on generating missing strips', () => {
-    const data = file(fixture()), g = gridOf(data);
-    g.across = g.down = g.span.across = g.span.down = 60;
-    g.cells = fx.many(3600, () => ({}));
-    g.sashing.own = {};
-    const read = Q.layoutChecks.readTree(data, data.shapes, { ...Q.store.NO_REPAIRS });
-    assert.ok(!read.ok && read.error.message.includes('more pieces'));
-  });
-
-  test('feature layout: stale hints leave the larger member independent and keep unrelated pieces and sashing', () => {
+  test('feature layout: reject stale anchors and occupied span positions instead of losing a patch', () => {
     for (const damage of [
-      (g) => { g.span.index = 2; },
-      (g) => { g.span.index = '0'; },
-      (g) => { g.span.down = 0; },
-      (g) => { g.span = null; },
-      (g) => { delete g.members; },
-      (g) => { g.cells[4] = { plain: { id: 'occupied' } }; },
-      (g) => { g.sashing.own['k:r0:c0'] = { id: 'occupied' }; },
-      (g, child) => { child.top = 1; },
-      (g, child, state) => { state.blocks[1].width -= 0.001; },
+      g => { g.span.index = 2; },
+      g => { g.span.down = 0; },
+      g => { delete g.span; },
+      g => { g.cells[4] = { kind: 'plain', plain: { id: 'occupied' } }; },
+      g => { g.cells[0].block = 'missing'; },
+      (g, data) => { data.blocks[1].width -= 0.001; },
     ]) {
-      const data = file(fixture()), [parent, child] = data.layout.centre.grids;
-      damage(parent, child, data);
-      const reopened = fx.viewFile(data), g = gridOf(reopened);
-      assert.equal(reopened.layout.centre.grids.length, 2);
-      assert.ok(!g.span);
-      assert.deepEqual(g.cells[0], {});
-      assert.equal(Object.keys(g.sashing.own).length, 16);
-      assert.ok(data.order.every((id) => reopened.order.includes(id)));
-      if (parent.cells[4].plain || parent.sashing.own['k:r0:c0']) assert.ok(reopened.order.includes('occupied'));
+      const data = file(fixture());
+      damage(gridOf(data), data);
+      assert.ok(!Q.layoutChecks.readTree(data, data.shapes, { ...Q.store.NO_REPAIRS }).ok);
     }
   });
 
@@ -106,6 +92,146 @@
     assert.ok(!validSpan({ ...grid, sashing: { ...grid.sashing, cornerstones: false } }, state.blocks));
     assert.ok(!validSpan({ ...grid, sashing: { ...grid.sashing, width: 1 } }, state.blocks));
     assert.ok(!validSpan({ ...grid, cells: grid.cells.map((c, i) => i === 4 ? grid.cells[2] : c) }, state.blocks));
-    assert.ok(!validSpan({ ...grid, cells: grid.cells.map((c, i) => i === 0 ? {} : c) }, state.blocks));
+    assert.ok(!validSpan({ ...grid, cells: grid.cells.map((c, i) => i === 0 ? { kind: 'empty' } : c) }, state.blocks));
+  });
+
+  const sample = slug => fx.sampleBlocks().find(b => b.slug === slug);
+  const anchor = state => gridOf(state).cells[0];
+  const definition = state => state.blocks.find(b => b.id === anchor(state).block);
+  const resize = (state, width) => fx.viewFile(file(Q.editCore.preview(state, Q.resizeDesign.resize(state, width))));
+
+  function fitted(state, entry, options = {}) {
+    const change = Q.featureBlock.change(state, {
+      index: 0, across: 2, down: 2, entry, inset: 1, frameFabricId: state.fabrics[0].id, ...options,
+    }, Q.store.uid);
+    assert.ok(change.ok, change.message);
+    return Q.editCore.preview(state, change);
+  }
+
+  function savedFeature(state) {
+    const entry = Q.blockLibrary.fromSelection(state, Object.values(anchor(state).ids), 'Framed block');
+    return Q.blockLibrary.fromFile(Q.blockLibrary.toFile(entry))[0];
+  }
+
+  test('feature precision: a fitted Nine Patch retains thirds and its chart when doubled and returned', () => {
+    let state = fitted(fx.framedSampler(true), sample('nine-patch'), { inset: 0 });
+    for (const width of [48, 96, 48]) {
+      if (width !== state.quilt.width) state = resize(state, width);
+      const block = definition(state);
+      assert.near(block.parts[0].x, block.width / 6);
+      assert.equal(Q.draftUnits.read(block, state.shapes).cells.length, 9);
+      assert.equal(Q.production.build(state).sewnSize.status, 'verified');
+    }
+  });
+
+  test.each('feature construction: a saved, mirrored core keeps its original units inside a second frame',
+    ['pinwheel', 'nine-patch', 'sawtooth-star', 'card-trick'].map(label => ({ label })), ({ label }) => {
+      const entry = sample(label), plan = entry.clipboard.blocks[0].construction;
+      const sampler = fx.framedSampler(true);
+      const once = fx.viewFile(file(fitted(sampler, entry)));
+      const original = savedFeature(once), before = Q.blockLibrary.toFile(original);
+      const copy = { rotation: 90, flipX: -1, flipY: 1 };
+      const nested = fitted(sampler, { ...original, copy }, { across: 3, frameFabricId: sampler.fabrics[1].id });
+      assert.equal(Q.blockLibrary.toFile(original), before);
+      const standalone = Q.blockLibrary.stateOf(savedFeature(nested));
+      const larger = resize(standalone, 80), restored = resize(resize(larger, 57.125), 40);
+      for (const state of [once, nested, standalone, larger, restored]) {
+        const block = definition(state), { core, layers } = Q.blockMath.frameOf(block, state.shapes);
+        assert.deepEqual(core.construction, plan);
+        assert.equal(layers.length, state === once ? 1 : 2);
+        const membership = Q.unitMembership(state), { ids } = anchor(state);
+        for (const unit of plan.units) {
+          const group = membership.get(ids[unit.partIds[0]]);
+          assert.ok(group);
+          for (const partId of unit.partIds) assert.equal(membership.get(ids[partId]), group);
+          if (unit.type !== 'patch') assert.deepEqual(group.unit, unit);
+        }
+        const guide = Q.production.build(state);
+        assert.equal(guide.sewnSize.status, 'verified');
+        const page = Q.assemblyViews.html(state, guide);
+        assert.ok(page.includes('Piece the inner block'));
+        if (plan.across) {
+          assert.equal(Q.draftUnits.read(core, state.shapes).cells.length, plan.units.length);
+          assert.ok(page.includes('· 1 inner block'));
+          if (state !== once) assert.ok(page.includes('Mirror this chart from left to right') &&
+            page.includes('Turn the inner block 90° clockwise'));
+        }
+        if (state !== once) {
+          assert.deepEqual(layers.map(l => l.endsFirst), [true, false]);
+          const { rotation, flipX, flipY } = block.construction.core;
+          assert.deepEqual({ rotation, flipX, flipY }, copy);
+          assert.deepEqual(layers.map(l => l.parts.left.fabricId), sampler.fabrics.slice(0, 2).map(f => f.id));
+        }
+      }
+      const purchases = state => Q.production.build(state).fabrics.map(f => [
+        f.name, f.amount, f.rows.map(r => [r.count, r.recipe.key]).sort(),
+      ]);
+      assert.deepEqual(purchases(restored), purchases(standalone));
+    });
+
+  test('feature construction: strip roles survive arbitrary names and a freeform core stays freeform', () => {
+    const entry = sample('nine-patch');
+    delete entry.clipboard.blocks[0].construction;
+    const data = file(fitted(fx.framedSampler(true), entry));
+    const { parts, construction: { layers } } = definition(data);
+    const [layer] = layers, { ids } = anchor(data);
+    const strip = parts.find(p => p.id === layer.left);
+    ids.binding = ids[strip.id];
+    delete ids[strip.id];
+    strip.id = 'binding';
+    layer.left = strip.id;
+    const standalone = Q.blockLibrary.stateOf(savedFeature(fx.viewFile(data)));
+    const frame = Q.blockMath.frameOf(definition(standalone), standalone.shapes);
+    assert.equal(frame.layers[0].parts.left.id, 'binding');
+    assert.equal(frame.core.construction, undefined);
+    assert.equal(Q.unitMembership(standalone).size, 0);
+    assert.ok(Q.assemblyViews.html(standalone).includes('Piece the inner block'));
+  });
+
+  test('feature construction: reject a stale core, missing strips, changed order and ambiguous membership', () => {
+    const state = fitted(fx.framedSampler(true), sample('pinwheel'));
+    for (const corrupt of [
+      ({ core }) => { core.partIds.pop(); },
+      ({ core }) => { core.partIds[0] = core.partIds[1]; },
+      ({ core }) => { core.rotation = 45; },
+      ({ core }) => { core.flipX = 0; },
+      ({ core }) => { core.construction.units.reverse(); },
+      ({ core, layers }) => { core.construction.units[0].partIds[0] = layers[0].left; },
+      ({ layers }) => { layers[0].left = layers[0].right; },
+      ({ layers }) => { delete layers[0].bottom; },
+      ({ layers }) => { layers[0].endsFirst = true; },
+      ({ layers }) => { layers.push(layers[0]); },
+    ]) {
+      const data = file(state);
+      corrupt(definition(data).construction);
+      assert.ok(!Q.layoutChecks.readTree(data, data.shapes, { ...Q.store.NO_REPAIRS }).ok);
+    }
+  });
+
+  test('feature construction: a local core is independent, including through undo and redo', async () => {
+    const { state } = Q.store;
+    Q.store.importProjectFile(Q.store.exportProjectFile(fx.framedSampler(true)));
+    try {
+      const source = state.blocks.find(b => b.name === 'Nine Patch');
+      const original = structuredClone(source);
+      const change = Q.featureBlock.change(state, {
+        entry: source.id, index: 0, across: 2, down: 2, inset: 1, frameFabricId: state.fabrics[0].id,
+      }, Q.store.uid);
+      assert.deepEqual(Q.quiltEdits.applyChange(change), { applied: true });
+      const saved = file(state), part = definition(state).parts[0];
+      const other = state.fabrics.find(f => f.id !== part.fabricId);
+      assert.deepEqual(Q.quiltEdits.applyChange(Q.quiltEdits.assignFabric(state, [anchor(state).ids[part.id]], other.id)),
+        { applied: true });
+      assert.equal(definition(state).parts[0].fabricId, other.id);
+      assert.deepEqual(state.blocks.find(b => b.id === source.id), original);
+      assert.deepEqual(Q.store.undo(), { applied: true });
+      assert.deepEqual(file(state), saved);
+      assert.deepEqual(Q.store.undo(), { applied: true });
+      assert.deepEqual(Q.store.redo(), { applied: true });
+      assert.deepEqual(file(state), saved);
+      assert.deepEqual(definition(state).construction.core.construction, original.construction);
+    } finally {
+      await Q.store.saveNow();
+    }
   });
 })();

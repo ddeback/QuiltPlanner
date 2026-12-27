@@ -22,7 +22,6 @@ __pycache__/
 /scripts/*
 !/scripts/run-browser-tests.mjs
 !/scripts/check-module-dag.mjs
-!/scripts/upgrade-v1-quilt.mjs
 !/scripts/module-manifest.mjs
 !/scripts/sync-modules.mjs
 !/scripts/stamp-release.mjs

@@ -1,4 +1,4 @@
-/* The file format's schema (quilt.v2.schema.json) and the shape types (Q.geo.SHAPE_TYPES) agree. tests/run-page.py gives
+/* The file format's schema (quilt.v3.schema.json) and the shape types (Q.geo.SHAPE_TYPES) agree. tests/run-page.py gives
  * the page the parsed schema as window.QUILT_SCHEMA; the page cannot read the file itself. */
 (function () {
   'use strict';
@@ -107,7 +107,6 @@
   const IDENTIFIER = { $ref: '#/$defs/Identifier' };
   const OWN_IDENTIFIER = { ...IDENTIFIER, not: { enum: PROTOTYPE_NAMES } };
 
-  // Format 2 moves the definitions out of the quilt to the file's top level, where a quilt without any holds an empty list.
   test('schema: the file\'s blocks are a list of $defs.Block, up to 500', () => {
     assert.ok(window.QUILT_SCHEMA, 'schema not given: run tests/run.sh');
     const field = window.QUILT_SCHEMA.properties.blocks;
@@ -123,7 +122,8 @@
     assert.ok(Block && BlockPart, '$defs holds Block and BlockPart');
     const BLOCK_FIELDS = ['height', 'id', 'name', 'parts', 'width'];
     assert.deepEqual([Block.type, Block.additionalProperties, [...Block.required].sort(), Object.keys(Block.properties).sort()],
-      ['object', false, BLOCK_FIELDS, BLOCK_FIELDS]);
+      ['object', false, BLOCK_FIELDS, ['construction', ...BLOCK_FIELDS]]);
+    assert.deepEqual(ruleOf(Block.properties.construction), { $ref: '#/$defs/Construction' });
     const { LIMITS } = Q.blocks;
     assert.deepEqual(ruleOf(Block.properties.id), OWN_IDENTIFIER);
     assert.deepEqual(ruleOf(Block.properties.name), { type: 'string', minLength: 1, maxLength: LIMITS.nameLength, pattern: '\\S' });
@@ -131,7 +131,7 @@
     for (const side of ['width', 'height']) assert.deepEqual(ruleOf(Block.properties[side]), { $ref: '#/$defs/CuttableLength', maximum: LIMITS.side }, side);
     assert.deepEqual(ruleOf(Block.properties.parts), { type: 'array', minItems: 1, maxItems: LIMITS.parts, items: { $ref: '#/$defs/BlockPart' } });
 
-    // Format 2: a part carries its fabric, as a piece does, and may carry a print placement.
+    // A part carries its fabric and optional print placement.
     const PART_FIELDS = ['fabricId', 'flipX', 'flipY', 'id', 'rotation', 'scale', 'shapeId', 'x', 'y'];
     assert.deepEqual([BlockPart.type, BlockPart.additionalProperties, [...BlockPart.required].sort(), Object.keys(BlockPart.properties).sort()],
       ['object', false, PART_FIELDS, [...PART_FIELDS, 'fill', 'exactCut'].sort()]);
@@ -146,11 +146,10 @@
     assert.deepEqual([piece.x.maximum, piece.scale.maximum], [Q.geo.MAX_COORDINATE, Q.geo.MAX_PIECE_SCALE], 'the limits a piece has, which the repair keeps a part to');
   });
 
-  // Format 2 (task 1.5): an older version refuses a file without a list of pieces, and the quilt's size is the centre's.
-  test('schema: a v2 file holds a tree in place of pieces, and its quilt no size', () => {
+  test('schema: a Format 3 file holds the design tree and derives the quilt size from its layout', () => {
     assert.ok(window.QUILT_SCHEMA, 'schema not given: run tests/run.sh');
     const { properties, required, additionalProperties, $defs } = window.QUILT_SCHEMA;
-    assert.deepEqual([properties.version.const, properties.pieces, additionalProperties], [2, undefined, false], 'version 2, and no pieces');
+    assert.deepEqual([properties.version.const, properties.pieces, additionalProperties], [3, undefined, false], 'Format 3 with no flattened pieces');
     assert.deepEqual([...required].sort(), ['app', 'blocks', 'fabrics', 'layout', 'name', 'order', 'quilt', 'shapes', 'version']);
     assert.deepEqual([$defs.QuiltSettings.properties.width, $defs.QuiltSettings.properties.height], [undefined, undefined], 'no size on the quilt');
     assert.deepEqual([...$defs.Centre.required].sort(), ['grids', 'height', 'pieces', 'width']);
@@ -315,6 +314,16 @@
   }
 
   const errorsOf = (file) => schemaErrors(window.QUILT_SCHEMA, file);
+
+  test('schema: exported linked instances and construction units match Format 3', () => {
+    const file = JSON.parse(Q.store.exportProjectFile(fx.framedSampler(true)));
+    assert.equal(file.version, 3);
+    assert.ok(file.blocks.some((b) => b.construction?.across));
+    assert.deepEqual(errorsOf(file), []);
+    const { cells } = file.layout.centre.grids[0];
+    delete cells[0].block;
+    assert.ok(errorsOf(file).length);
+  });
   const STRIPS = ['left', 'right', 'top', 'bottom'];
 
   test('schema: schemaErrors reads every keyword the schema uses', () => {
@@ -369,6 +378,14 @@
     return JSON.parse(Q.store.exportProjectFile());
   }
 
+  function assertImportRefused(file, message) {
+    const before = Q.store.exportProjectFile();
+    let error;
+    try { Q.store.importProjectFile(JSON.stringify(file)); } catch (e) { error = e; }
+    assert.ok(error instanceof Error && error.message.includes(message), error?.message || 'Expected a refusal');
+    assert.equal(Q.store.exportProjectFile(), before);
+  }
+
   storeTest('schema: every gate fixture, opened and saved again, meets the schema', () => {
     assert.ok(window.QUILT_SCHEMA, 'schema not given: run tests/run.sh');
     const fixtures = Object.entries(window.GATE_FIXTURES || {});
@@ -403,28 +420,30 @@
   // A small file holding one node of each kind, as the app writes them: a block grid laying a copy and a plain block,
   // with sashing; an on-point grid laying a copy and its corner triangles; a pieced grid; and a border.
   function schemaBase() {
-    const copy = (rotation, id) => ({ copy: { rotation, flipX: 1, flipY: 1 }, ids: { p1: id } });
+    const copy = (rotation, id) => ({ kind: 'linked', block: 'blk', copy: { rotation, flipX: 1, flipY: 1 }, ids: { p1: id } });
     const noFill = { fabric: null, own: {} };
     return {
-      app: 'quilt-designer', version: 2, name: 'Schema check', quilt: {}, locked: false,
+      app: 'quilt-designer', version: 3, name: 'Schema check', quilt: {}, locked: false,
       shapes: [{ id: 'sq3', name: 'Square 3', type: 'square', params: { size: 3 } }],
       fabrics: [{ id: 'navy', name: 'Navy', kind: 'color', color: '#22344f' }],
       blocks: [{ id: 'blk', name: 'Block', width: 3, height: 3,
+        construction: { across: 1, units: [{ type: 'square', partIds: ['p1'] }] },
         parts: [{ id: 'p1', shapeId: 'sq3', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'navy' }] }],
       layout: {
         centre: { width: 20, height: 20, pieces: [], grids: [
           { id: 'g1', left: 0, top: 0, block: 'blk', arrangement: 'alternate', across: 2, down: 1,
-            cells: [copy(0, 'c1'), { plain: { id: 'pl1' } }], plainFabric: null, triangles: null,
+            cells: [copy(0, 'c1'), { kind: 'plain', plain: { id: 'pl1' } }], plainFabric: null, triangles: null,
             sashing: { width: 1, fabric: null, cornerstones: true, cornerFabric: null, own: { 'u:r0:c0': { id: 's1' } } } },
           { id: 'g2', left: 0, top: 6, block: 'blk', arrangement: 'onPoint', across: 1, down: 1,
             cells: [copy(45, 'c2')], plainFabric: null, sashing: null,
             triangles: { ...noFill, own: { 'corner:topLeft': { id: 't1' }, 'corner:topRight': { id: 't2' }, 'corner:bottomRight': { id: 't3' }, 'corner:bottomLeft': { id: 't4' } } } },
           { id: 'g3', left: 10, top: 0, cellWidth: 3, cellHeight: 3, arrangement: 'pieced', across: 1, down: 1,
-            cells: [{ pieces: [] }], plainFabric: null, triangles: null, sashing: null },
+            cells: [{ kind: 'independent', pieces: [{ id: 'free', shapeId: 'sq3', x: 1.5, y: 1.5,
+              rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'navy' }] }], plainFabric: null, triangles: null, sashing: null },
         ] },
         borders: [{ width: 2, fabric: 'navy', own: { left: { id: 'b1' }, right: { id: 'b2' }, top: { id: 'b3' }, bottom: { id: 'b4', fabricId: null } } }],
       },
-      order: ['c1', 'pl1', 's1', 'c2', 't1', 't2', 't3', 't4', 'b1', 'b2', 'b3', 'b4'],
+      order: ['free', 'c1', 'pl1', 's1', 'c2', 't1', 't2', 't3', 't4', 'b1', 'b2', 'b3', 'b4'],
     };
   }
 
@@ -444,6 +463,73 @@
   const gridOf = (file, i) => file.layout.centre.grids[i];
   const sashingOf = (file) => gridOf(file, 0).sashing;
   const NO_SASHING_FIELDS = { width: 1, fabric: null, cornerstones: false, cornerFabric: null, own: {} };
+
+  test('schema: a draft unit names the right number of distinct parts and a freeform block can omit construction', () => {
+    const unit = (type, partIds) => (file) => { file.blocks[0].construction.units = [{ type, partIds }]; };
+    assertSchemaVerdicts([
+      ['square', unit('square', ['p1']), 'meets'],
+      ['paired halves', unit('hst', ['p1', 'p2']), 'meets'],
+      ['unpaired half', unit('hst', ['p1']), 'fails'],
+      ['repeated ID', unit('hst', ['p1', 'p1']), 'fails'],
+      ['hourglass', unit('qst', ['p1', 'p2', 'p3', 'p4']), 'meets'],
+      ['incomplete hourglass', unit('qst', ['p1', 'p2', 'p3']), 'fails'],
+      ['invalid ID', unit('square', ['two words']), 'fails'],
+      ['unknown unit type', unit('other', ['p1']), 'fails'],
+      ['empty construction', (f) => { f.blocks[0].construction.units = []; }, 'fails'],
+      ['over the draft limit', (f) => { f.blocks[0].construction.across = Q.draftUnits.MAX_ACROSS + 1; }, 'fails'],
+      ['freeform', (f) => { delete f.blocks[0].construction; }, 'meets'],
+    ]);
+  });
+
+  test('schema: a compound block can sequence flying geese, split units and individual patches', () => {
+    const compound = (type, partIds) => (file) => {
+      file.blocks[0].construction = { units: [{ type, partIds }, { type: 'patch', partIds: ['p4'] }] };
+    };
+    assertSchemaVerdicts([
+      ['flying geese', compound('geese', ['p1', 'p2', 'p3']), 'meets'],
+      ['split unit', compound('split', ['p1', 'p2', 'p3']), 'meets'],
+      ['missing side', compound('geese', ['p1', 'p2']), 'fails'],
+      ['repeated side', compound('split', ['p1', 'p2', 'p2']), 'fails'],
+      ['draft square in a compound sequence', compound('square', ['p1']), 'fails'],
+      ['patch in a square grid', (f) => { f.blocks[0].construction.units[0].type = 'patch'; }, 'fails'],
+    ]);
+  });
+
+  storeTest('schema: a missing unit part is refused and freeform blocks stay freeform on reopen', () => {
+    const file = schemaBase(), source = file.blocks[0];
+    source.construction.units[0].partIds[0] = 'absent';
+    assertImportRefused(file, 'sewing unit');
+    delete source.construction;
+    const saved = savedAfterOpening(file);
+    assert.ok(!Object.hasOwn(saved.blocks[0], 'construction'));
+    assert.deepEqual(saved.blocks[0].parts, source.parts);
+    assert.deepEqual(savedAfterOpening(saved), saved);
+    assert.deepEqual(errorsOf(saved), []);
+  });
+
+  storeTest('schema: every linked copy needs a complete map of unique piece IDs', () => {
+    for (const ids of [{}, { p1: 'c1' }, { p1: 'c2', extra: 'c3' }]) {
+      const file = schemaBase();
+      gridOf(file, 1).cells[0].ids = ids;
+      assertImportRefused(file, 'invalid block placement');
+    }
+  });
+
+  test('schema: an empty position is explicit and a conflicting cell is refused before import', () => {
+    assertSchemaVerdicts([
+      ['empty', (f) => { gridOf(f, 0).cells[0] = { kind: 'empty' }; }, 'meets'],
+      ['no kind', (f) => { delete gridOf(f, 0).cells[0].kind; }, 'fails'],
+      ['wrong kind', (f) => { gridOf(f, 0).cells[0].kind = 'plain'; }, 'fails'],
+      ['empty with a patch', (f) => { gridOf(f, 0).cells[1].kind = 'empty'; }, 'fails'],
+    ]);
+    for (const [gridIndex, cellIndex] of [[0, 1], [2, 0]]) {
+      const file = schemaBase();
+      gridOf(file, gridIndex).cells[cellIndex].ids = {};
+      let error;
+      try { Q.store.readProjectFile(file); } catch (e) { error = e; }
+      assert.ok(error instanceof Error, 'A plain or independent cell cannot carry linked IDs');
+    }
+  });
 
   test("schema: a border's own holds its four strips, left, right, top and bottom, and a border is under 500″ wide", () => {
     const border = (file) => file.layout.borders[0];
@@ -489,16 +575,17 @@
     ]);
   });
 
-  test('schema: a pieced grid lays loose pieces only, an on-point grid neither sashing nor a plain block, and only an on-point grid lays triangles', () => {
+  test('schema: pieced grids allow independent and plain patches while on-point grids reserve setting triangles', () => {
     assertSchemaVerdicts([
       ['as written', asWritten, 'meets'],
+      ['an independent cell without any pieces', (f) => { gridOf(f, 2).cells[0].pieces = []; }, 'fails'],
       ['a pieced grid with sashing', (f) => { gridOf(f, 2).sashing = { ...NO_SASHING_FIELDS }; }, 'meets'],
       ['a block grid set pieced', (f) => { gridOf(f, 0).arrangement = 'pieced'; }, 'fails'],
       ['a pieced grid set straight', (f) => { gridOf(f, 2).arrangement = 'straight'; }, 'fails'],
-      ['a pieced grid holding a copy', (f) => { gridOf(f, 2).cells = [{ copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: 'x1' } }]; }, 'fails'],
-      ['a pieced grid holding a plain block', (f) => { gridOf(f, 2).cells = [{ plain: { id: 'x1' } }]; }, 'fails'],
+      ['a pieced grid holding a copy', (f) => { gridOf(f, 2).cells = [{ kind: 'linked', block: 'blk', copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: 'x1' } }]; }, 'fails'],
+      ['a pieced grid holding a plain block', (f) => { gridOf(f, 2).cells = [{ kind: 'plain', plain: { id: 'x1' } }]; }, 'meets'],
       ['an on-point grid with sashing', (f) => { gridOf(f, 1).sashing = { ...NO_SASHING_FIELDS }; }, 'fails'],
-      ['an on-point grid holding a plain block', (f) => { gridOf(f, 1).cells = [{ plain: { id: 'x1' } }]; }, 'fails'],
+      ['an on-point grid holding a plain block', (f) => { gridOf(f, 1).cells = [{ kind: 'plain', plain: { id: 'x1' } }]; }, 'fails'],
       ['an alternate grid with triangles', (f) => { gridOf(f, 0).triangles = { fabric: null, own: {} }; }, 'fails'],
       ['a pieced grid with triangles', (f) => { gridOf(f, 2).triangles = { fabric: null, own: {} }; }, 'fails'],
     ]);
@@ -563,8 +650,10 @@
   };
   const loosePiece = (over) => ({ id: 'lp', shapeId: 'sq3', x: 12, y: 12, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'navy', ...over });
   const withLoosePiece = (over) => (file) => {
-    file.layout.centre.pieces.push(loosePiece(over));
-    file.order.push('lp');
+    const piece = loosePiece(over);
+    if (file.order.includes(piece.id)) piece.id += '_' + file.order.length;
+    file.layout.centre.pieces.push(piece);
+    file.order.push(piece.id);
   };
   // Each case is [what, file]. One assertion shows the errors of every case's file as the app saves it after opening it.
   function assertSavedFilesMeetSchema(cases) {
@@ -604,10 +693,6 @@
       ['a sashing slot', changed((f) => withNote(sashingOf(f).own['u:r0:c0']))],
       ['a triangle slot', changed((f) => withNote(gridOf(f, 1).triangles.own['corner:topLeft']))],
       ['a border slot', changed((f) => withNote(f.layout.borders[0].own.left))],
-      // M11: a plain block or loose pieces with a copy's ids, and a pieced grid with a plain blocks' fabric.
-      ['a cell holding a plain block and ids', changed((f) => { gridOf(f, 0).cells[1].ids = {}; })],
-      ['a cell holding loose pieces and ids', changed((f) => { gridOf(f, 2).cells[0].ids = {}; })],
-      ['a pieced grid with a plain fabric', changed((f) => { gridOf(f, 2).plainFabric = 'navy'; })],
     ]);
   });
 
@@ -711,7 +796,7 @@
   });
 
   // M11 and M12: each rule here fails a case when it is taken out of the schema.
-  test('schema: a cell holds one kind and its own fields, a block grid no cell size, a pieced grid no plain fabric, a slot only its fields, and a quilt at most 20 borders', () => {
+  test('schema: cell kinds are exclusive, block grids derive their dimensions and the border limit is enforced', () => {
     const borders = (count) => (f) => { f.layout.borders = Array.from({ length: count }, () => JSON.parse(JSON.stringify(f.layout.borders[0]))); };
     assertSchemaVerdicts([
       ['as written', asWritten, 'meets'],
@@ -720,7 +805,7 @@
       ['a cell holding a plain block and loose pieces', (f) => { gridOf(f, 0).cells[1].pieces = []; }, 'fails'],
       ['a cell holding a copy and a plain block', (f) => { gridOf(f, 0).cells[0].plain = { id: 'x1' }; }, 'fails'],
       ['a block grid with a plain fabric', (f) => { gridOf(f, 0).plainFabric = 'navy'; }, 'meets'],
-      ['a pieced grid with a plain fabric', (f) => { gridOf(f, 2).plainFabric = 'navy'; }, 'fails'],
+      ['a pieced grid with a plain fabric', (f) => { gridOf(f, 2).plainFabric = 'navy'; }, 'meets'],
       ['a block grid with a cell width', (f) => { gridOf(f, 0).cellWidth = 3; }, 'fails'],
       ['a block grid with a cell height', (f) => { gridOf(f, 0).cellHeight = 3; }, 'fails'],
       ['a border slot with a field the format lacks', (f) => { f.layout.borders[0].own.left.note = 'mine'; }, 'fails'],
@@ -730,18 +815,16 @@
     ]);
   });
 
-  // M12: the base file the cases above change is one the app writes: opened and saved again, it is the same file, with
-  // nothing repaired.
-  storeTest('schema: the base file opens and saves again as it was, with nothing repaired', () => {
+  storeTest('schema: the base file opens and saves twice with nothing repaired', () => {
     const file = schemaBase(), saved = savedAfterOpening(file);
     const treeOf = ({ shapes, fabrics, blocks, layout, order }) => ({ shapes, fabrics, blocks, layout, order });
+    assert.equal(saved.version, 3);
     assert.deepEqual(treeOf(saved), treeOf(file));
+    assert.deepEqual(savedAfterOpening(saved), saved);
     assert.deepEqual(Q.store.lastRepairs(), Q.store.NO_REPAIRS);
   });
 
-  // Task 4.5, A9 (Format 2): a definition or part with a field the format lacks drops it, and a definition too thin to cut
-  // drops the definition and its grid while keeping loose pieces meeting the schema.
-  storeTest('schema: a Format 2 quilt whose block definition or part holds a field the format lacks, or whose definition is too thin to cut, is saved meeting the schema', () => {
+  storeTest('schema: a saved quilt drops unknown block fields and refuses a definition too thin to cut', () => {
     assert.ok(window.GATE_FIXTURES, 'fixtures not given: run tests/run.sh');
     const straight = (change) => {
       const file = structuredClone(window.GATE_FIXTURES.straight.saved);
@@ -752,8 +835,8 @@
     assertSavedFilesMeetSchema([
       ['a definition with a field the format lacks', straight((definition) => { definition.note = 'mine'; })],
       ['a part with a field the format lacks', straight((definition) => { definition.parts[0].note = 'mine'; })],
-      ['a definition 0.00001″ on a side', tiny],
     ]);
+    assertImportRefused(tiny, 'remove a block or its parts');
   });
 
   // Task 4.5, A10: what the app keeps, it saves meeting the schema.
@@ -793,8 +876,6 @@
     assert.deepEqual(errorsOf(saved), []);
   });
 
-  // The task 4.5 review, I-b: the quilt keeps a field this version does not know (the fix plan's call 1), but not v1's
-  // size or blocks, which format 2 holds in the layout and the tree: the app drops them, so the schema refuses them.
   test("schema: a quilt's settings hold no width, height or blocks, and keep a field this version does not know", () => {
     assertSchemaVerdicts([
       ['as written', asWritten, 'meets'],
@@ -862,7 +943,8 @@
     const propertiesOf = (...schemas) => namesOf(new Set(schemas.flatMap((schema) => Object.keys(schema.properties || {}))));
     const objectBranch = (schema) => schema.oneOf.find((branch) => branch.type === 'object');
     const kept = Q.store.recordFields, laid = Q.layoutChecks.recordFields;
-    const cell = $defs.Cell, [copyCell, plainCell, piecesCell] = cell.oneOf;
+    const cell = $defs.Cell, [copyCell, plainCell, piecesCell, emptyCell] = cell.oneOf;
+    assert.deepEqual(cell.oneOf.map((branch) => branch.properties.kind.const), cell.properties.kind.enum);
     const pairs = [
       ['piece', kept.piece, propertiesOf($defs.Piece)],
       ['part', kept.piece, propertiesOf($defs.BlockPart)],
@@ -872,12 +954,12 @@
       ['colour fabric', kept.colorFabric, propertiesOf($defs.ColorFabric)],
       ['image fabric', kept.imageFabric, propertiesOf($defs.ImageFabric)],
       ['grid', laid.grid, propertiesOf($defs.Grid)],
-      // A Cell's properties are the union of its oneOf branches, and each kind of cell holds the fields its branch
-      // requires, and only those (its maxProperties).
-      ['any cell', [...laid.copyCell, ...laid.plainCell, ...laid.piecesCell], propertiesOf(cell)],
-      ['cell holding a copy', laid.copyCell, namesOf(copyCell.required)],
-      ['cell holding a plain block', laid.plainCell, namesOf(plainCell.required)],
-      ['cell holding loose pieces', laid.piecesCell, namesOf(piecesCell.required)],
+      // Stored cells spell out the occupant and resolved block ID.
+      ['any cell', ['kind', 'block', ...laid.copyCell, ...laid.plainCell, ...laid.piecesCell], propertiesOf(cell)],
+      ['cell holding a copy', ['kind', 'block', ...laid.copyCell], namesOf(copyCell.required)],
+      ['cell holding a plain block', ['kind', ...laid.plainCell], namesOf(plainCell.required)],
+      ['cell holding loose pieces', ['kind', ...laid.piecesCell], namesOf(piecesCell.required)],
+      ['empty cell', ['kind'], namesOf(emptyCell.required)],
       ['copy', laid.copy, propertiesOf(cell.properties.copy)],
       ['sashing', laid.sashing, propertiesOf(objectBranch($defs.Grid.properties.sashing))],
       ['setting triangles', laid.triangles, propertiesOf(objectBranch($defs.Grid.properties.triangles))],

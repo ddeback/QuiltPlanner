@@ -71,6 +71,49 @@
     assert.equal(plan.parentElement.querySelectorAll('.as-rows li').length, 3);
   });
 
+  test('draft assembly: resizing preserves authored rows and uses measured units for checkpoints', () => {
+    const resize = (state, side) => {
+      const next = Q.editCore.preview(state, Q.resizeDesign.resize(state, side));
+      return fx.viewFile(JSON.parse(Q.store.exportProjectFile(next)));
+    };
+    const state = corners('hst', 2);
+    const chart = (plan) => strips(plan).map((s) => s.getAttribute('aria-label'));
+    const before = chart(instructions(state));
+    const scaled = resize(state, 10.123), plan = instructions(scaled);
+    assert.deepEqual(chart(plan), before);
+    assert.ok(text(plan).includes('Trim each unit to 5.5615″ square'));
+    assert.ok(text(plan).includes('10.623″ × 5.5615″ unfinished'));
+    const snapped = instructions(resize(scaled, 10.001));
+    assert.deepEqual(chart(snapped), before);
+    assert.ok(text(snapped).includes('test block') && !text(snapped).includes('5.5005″'));
+    const squares = instructions(resize(corners('square', 2), 10.123));
+    assert.ok(text(squares).includes('10¾″ × 5⅝″ unfinished'));
+    assert.ok(text(squares).includes('10¾″ square unfinished'));
+  });
+
+  test('draft assembly: a 7.5625″ hourglass variation keeps both rows when enlarged to 100″', () => {
+    const resize = (state, width) => Q.editCore.preview(state, Q.resizeDesign.resize(state, width));
+    const small = resize(corners('qst', 2), 7.5625);
+    const current = Q.blockDraft.read(small.blocks[0], small.shapes);
+    const variation = Q.blockDraft.entry({ ...current, name: 'Variation', fabrics: small.fabrics }, current);
+    const [saved] = Q.blockLibrary.fromFile(Q.blockLibrary.toFile(variation));
+    const large = resize(Q.blockLibrary.stateOf(saved), 100);
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(large)));
+    for (const state of [large, reopened]) {
+      assert.deepEqual(Q.blockDraft.read(state.blocks[0], state.shapes), { ...current, size: 100 });
+      const plan = instructions(state);
+      assert.ok(plan, 'The enlarged variation needs an assembly chart');
+      assert.equal(strips(plan).length, 2);
+      assert.ok(text(plan).includes('100½″ × 50½″ unfinished'));
+    }
+  });
+
+  test('draft assembly: inconsistent saved unit references never supply instructions', () => {
+    const state = corners('qst', 2);
+    state.blocks[0].construction.units[0].partIds.reverse();
+    assert.equal(instructions(state), null);
+  });
+
   test('draft assembly: skip a single square, a freeform block and an incomplete quilt', () => {
     assert.equal(instructions(corners('square', 1)), null);
     const cabin = fx.sampleBlocks().find((b) => b.slug === 'log-cabin');

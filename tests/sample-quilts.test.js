@@ -25,7 +25,7 @@
   let n = 0;
   const uid = (p) => p + '-new' + (++n);
   const fileOf = (slug) => Q.sampleQuiltFiles.files[slug];
-  // A sample file is format 2: its pieces are loose in the layout's centre, and its typed shapes hold no outline.
+  // A sample file is format 3: its pieces are loose in the layout's centre, and its typed shapes hold no outline.
   const filePieces = (file) => file.layout.centre.pieces;
   const fileOutline = (shape) => shape.points ?? Q.geo.buildShape(shape.type, shape.params);
   const changeFrom = (state, file) => Q.sampleQuilts.changeFrom(state, file, uid);
@@ -33,7 +33,7 @@
   const copyOf = (file) => JSON.parse(JSON.stringify(file));
   const byId = (list) => new Map(list.map((item) => [item.id, item]));
   // A quilt held as a tree, as the store holds it.
-  const quiltOf = (parts) => fx.v2(fx.state(parts));
+  const quiltOf = (parts) => fx.design(fx.state(parts));
   // The state with the change applied by hand, as Q.quiltEdits.applyChange applies it, the quilt's name included: its
   // fields, fabrics and library shapes, the tree, and the view of it every reader draws from.
   function next(state, c) {
@@ -260,11 +260,11 @@
     });
   });
 
-  // A format 2 file holds the sizes of a typed shape and not its outline, so the cards and the pictures build it.
-  test('sample quilts: the sample picker\'s cards and pictures draw from v2 files', () => {
+  // A format 3 file holds the sizes of a typed shape and not its outline, so the cards and the pictures build it.
+  test('sample quilts: the sample picker\'s cards and pictures draw from Format 3 files', () => {
     for (const sample of SAMPLES) {
       const file = fileOf(sample.file);
-      assert.equal(file.version, 2, `${sample.file} is a version 2 file`);
+      assert.equal(file.version, 3, `${sample.file} is a version 3 file`);
       assert.ok(!('pieces' in file) && !('width' in file.quilt), `${sample.file} holds no flat piece list and no size of the quilt's own`);
       assert.ok(file.shapes.every((s) => s.type === 'custom' || !('points' in s)), `${sample.file}'s typed shapes hold no outline`);
       assert.equal(Q.sampleQuilts.cards().find((card) => card.file === sample.file).facts, sample.facts, `${sample.file}'s card`);

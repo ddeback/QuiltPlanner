@@ -19,7 +19,7 @@ ACTION = "#notice button.btn"
 # A 24″ quilt holding two 6″ squares, opened through the store as the Open button does.
 SQUARE = [[0, 0], [6, 0], [6, 6], [0, 6]]
 QUILT = json.dumps({
-    "app": "quilt-designer", "version": 2, "name": "Notice", "quilt": {}, "locked": False,
+    "app": "quilt-designer", "version": 3, "name": "Notice", "quilt": {}, "locked": False,
     "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 6}}],
     "fabrics": [{"id": "c1", "name": "Plain", "kind": "color", "color": "#123456"}],
     "blocks": [],

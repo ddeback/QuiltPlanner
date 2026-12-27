@@ -6,6 +6,8 @@ import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
 import { geo } from './geometry.js';
 import { layout as layoutApi } from './layout.js';
+import { measurements } from './measurements.js';
+import { mixedGrids } from './mixed-grids.js';
 import { productionCuts } from './production-cuts.js';
 
 // A typed width that matches the current one to this ratio is no resize at all.
@@ -18,87 +20,50 @@ function sideRange() {
 const refusal = (message) => ({ ok: false, message });
 
 // Position and size scale together; rotation, flips, fabric, shape and print placement stay as they are.
-function resizedPiece(piece, factor) {
-  return {
-    ...piece,
-    x: geo.round(piece.x * factor),
-    y: geo.round(piece.y * factor),
-    scale: geo.pieceScale(piece) * factor,
-  };
+function resizedPiece(piece, scale) {
+  return { ...piece, x: scale.apply(piece.x), y: scale.apply(piece.y), scale: geo.pieceScale(piece) * scale.factor };
 }
 
 const sizeText = (width, height) => cutPlan.formatInches(width) + ' × ' + cutPlan.formatInches(height);
 
-// The tolerance for a square is in inches. Enlarging a nearly square block can make the reader
-// straighten an on-point grid or discard quarter turns, including turns made by hand in a straight grid.
-function invalidTurns(blocks, grids) {
-  const byId = new Map(blocks.map((block) => [block.id, block]));
-  return grids.some((grid) => {
-    const block = byId.get(grid.block);
-    if (!block) return false;
-    if ((grid.arrangement === blockMath.ON_POINT || grid.arrangement === 'turned') && !blockMath.isSquareBlock(block)) return true;
-    // A feature can span several rectangular cells and be square itself.
-    return grid.cells.some((cell) => {
-      if (!cell.copy) return false;
-      const definition = byId.get(cell.block || grid.block);
-      return !definition || blockMath.coveringTurn(grid.arrangement, definition, cell.copy.rotation) === null;
-    });
-  });
-}
-
-// A grid scaled about the quilt's top left corner: its place, a pieced grid's cell size, its sashing's width and its
-// cells' own pieces, each in its cell's frame. Its copies follow their scaled definition; its plain blocks and setting
-// triangles take the size of the cells they fill. Only the place is rounded, as a piece's is: a length rounded here
-// would cut a strip, cornerstone or plain block a hair off a piece of the same size, on a row of its own.
-function resizedGrid(grid, factor) {
-  const placed = (length) => geo.round(length * factor);
-  const cells = grid.cells.map((cell) => (cell.pieces ? { ...cell, pieces: cell.pieces.map((piece) => resizedPiece(piece, factor)) } : cell));
-  const resized = { ...grid, left: placed(grid.left), top: placed(grid.top), cells };
-  if (grid.cellWidth !== undefined) Object.assign(resized, { cellWidth: grid.cellWidth * factor, cellHeight: grid.cellHeight * factor });
-  if (grid.sashing) resized.sashing = { ...grid.sashing, width: grid.sashing.width * factor };
+function resizedGrid(grid, scale) {
+  const cells = grid.cells.map((cell) => cell.pieces
+    ? { ...cell, pieces: cell.pieces.map((piece) => resizedPiece(piece, scale)) } : cell);
+  const resized = { ...grid, left: scale.apply(grid.left), top: scale.apply(grid.top), cells };
+  if (grid.cellWidth !== undefined) {
+    resized.cellWidth = scale.apply(grid.cellWidth);
+    resized.cellHeight = scale.apply(grid.cellHeight);
+  }
+  if (grid.sashing) resized.sashing = { ...grid.sashing, width: scale.apply(grid.sashing.width) };
   return resized;
 }
 
-// The centre at the new size, its loose pieces and its grids scaled with it.
-const resizedCentre = (centre, factor, width, height) => ({
-  ...centre, width, height,
-  pieces: centre.pieces.map((piece) => resizedPiece(piece, factor)),
-  grids: centre.grids.map((grid) => resizedGrid(grid, factor)),
-});
-
-// The narrowest width a border keeps: geo.round's step. A file may hold one this narrow, which the open keeps, and
-// scaled down it would round to no width, which the next open would drop.
-const NARROWEST_BORDER = 0.0001;
-
-// A complete run of repeats and its unit must scale by exactly the same factor.
-// Start with the measured width, so a second resize never scales up the
-// rounding of the previous quilt's outside dimensions.
-function targetSize({ layout: { centre, borders }, quilt }, newWidth) {
-  const pieced = borders.some((b) => b.pattern), width = geo.round(newWidth);
+// The outside dimensions shown in the editor are rounded. Scale from the
+// actual lengths so that returning to a previous width recovers the design.
+function targetSize({ layout: { centre, borders } }, newWidth) {
   const measured = (side, axis) => centre[side] + 2 * layoutApi.bordersWidth(borders, axis);
-  const factor = pieced ? width / measured('width', 'x') : newWidth / quilt.width;
-  const height = geo.round((pieced ? measured('height', 'y') : quilt.height) * factor);
-  return { factor, width, height, pieced };
+  const factor = newWidth / measured('width', 'x');
+  return { factor, width: newWidth, height: geo.round(measured('height', 'y') * factor) };
 }
 
-// Remove only floating-point noise when a resize lands back on the original size.
-function preciseLength(value) {
-  const rounded = geo.round(value);
-  return Math.abs(value - rounded) <= 16 * Number.EPSILON * value ? rounded : value;
-}
-
-// Plain borders scale with each width rounded, and the centre the size those leave of the quilt's (design §9.2): scaling
-// each border and the centre on its own would round the whole a hair off the size typed (v0.7.1 made 399.9997″ of 400″).
-function resizedLayout({ centre, borders }, { factor, width, height, pieced }) {
-  const scaled = (value) => pieced ? preciseLength(value * factor) : Math.max(NARROWEST_BORDER, geo.round(value * factor));
+function resizedLayout({ centre, borders }, { factor, width: requestedWidth }) {
+  const scale = new measurements.DesignScale(factor);
   const resizedBorders = borders.map(({ width: side, endWidth: end = side, ...other }) => {
-    const width = scaled(side), endWidth = scaled(end);
+    const width = scale.apply(side), endWidth = scale.apply(end);
     return { width, ...(endWidth !== width ? { endWidth } : {}), ...other };
   });
-  const inside = (side, axis) => geo.round(side - 2 * layoutApi.bordersWidth(resizedBorders, axis));
-  const w = pieced ? scaled(centre.width) : inside(width, 'x');
-  const h = pieced ? scaled(centre.height) : inside(height, 'y');
-  return { centre: resizedCentre(centre, factor, w, h), borders: resizedBorders };
+  return {
+    centre: {
+      ...centre,
+      // A supplied width is already authoritative. Scaling it back from a
+      // ratio can change which way the drawing rounds a half-step.
+      width: borders.length ? scale.apply(centre.width) : requestedWidth,
+      height: scale.apply(centre.height),
+      pieces: centre.pieces.map(piece => resizedPiece(piece, scale)),
+      grids: centre.grids.map(grid => resizedGrid(grid, scale)),
+    },
+    borders: resizedBorders,
+  };
 }
 
 // The refusal of a resize that leaves the centre a side under editCore.MIN_CENTRE_SIDE inside the borders, as a
@@ -126,10 +91,10 @@ function propose(state, newWidth) {
   const tooSmall = centreRefusal(state, layout);
   if (tooSmall) return tooSmall;
   const blocks = state.blocks.length ? blockMath.scaledDefinitions(state.blocks, factor) : state.blocks;
-  if (invalidTurns(blocks, layout.centre.grids)) {
+  if (!mixedGrids.validTurns(layout.centre.grids, blocks)) {
     return refusal('Turned and on-point blocks must stay square. Choose a smaller width or unlink the grid first.');
   }
-  return editCore.changeWith(state, { tree: { blocks, layout, order: state.order } });
+  return editCore.changeWith(state, { preserveConstruction: true, tree: { blocks, layout, order: state.order } });
 }
 
 function resize(state, newWidth) {

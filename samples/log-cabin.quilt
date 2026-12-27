@@ -1,6 +1,6 @@
 {
  "app": "quilt-designer",
- "version": 2,
+ "version": 3,
  "name": "Log Cabin",
  "quilt": {
   "background": "#fbfaf7",

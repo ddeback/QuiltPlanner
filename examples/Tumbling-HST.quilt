@@ -1,6 +1,6 @@
 {
  "app": "quilt-designer",
- "version": 2,
+ "version": 3,
  "name": "Tumbling Cubes · HST",
  "quilt": {
   "background": "#fbfaf7",
@@ -18,8 +18,7 @@
   "bindingStripWidth": 2.5,
   "copies": 1,
   "sewing": {
-   "triangles": "sew",
-   "triangleSquares": "twoAtATime"
+   "triangles": "sew"
   }
  },
  "locked": false,
@@ -788,7 +787,252 @@
      "fabricId": "fabric-denim",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "across": 6,
+    "units": [
+     {
+      "type": "hst",
+      "partIds": [
+       "p1",
+       "p2"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p3",
+       "p4"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p5",
+       "p6"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p7",
+       "p8"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p9",
+       "p10"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p11",
+       "p12"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p13",
+       "p14"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p15",
+       "p16"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p17",
+       "p18"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p19",
+       "p20"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p21",
+       "p22"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p23",
+       "p24"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p25"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p26"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p27"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p28"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p29"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p30"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p31",
+       "p32"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p33",
+       "p34"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p35",
+       "p36"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p37",
+       "p38"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p39",
+       "p40"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p41",
+       "p42"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p43",
+       "p44"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p45",
+       "p46"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p47",
+       "p48"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p49",
+       "p50"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p51",
+       "p52"
+      ]
+     },
+     {
+      "type": "hst",
+      "partIds": [
+       "p53",
+       "p54"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p55"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p56"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p57"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p58"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p59"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p60"
+      ]
+     }
+    ]
+   }
   }
  ],
  "layout": {
@@ -807,6 +1051,8 @@
      "arrangement": "straight",
      "cells": [
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -876,6 +1122,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -945,6 +1193,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1014,6 +1264,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1083,6 +1335,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1152,6 +1406,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1221,6 +1477,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1290,6 +1548,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -1359,6 +1619,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_library",
        "copy": {
         "rotation": 0,
         "flipX": 1,

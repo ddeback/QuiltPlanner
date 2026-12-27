@@ -1,5 +1,4 @@
-"""Section change_layout: the Change sashing, Change blocks and Change border dialogs (design §9.3, tasks 2.2b and 3.2 of
-the format 2 plan).
+"""Section change_layout: the Change sashing, Change blocks and Change border dialogs (design §9.3).
 
 Each check lays the Nine Patch of the blocks section (nine 3″ squares), repeats it with Repeat and, when it says so, adds
 sashing or borders, then opens a Change dialog as a quilter does (task 2.3): from the Quilt panel's list with nothing

@@ -33,7 +33,7 @@ function lockedLayout(entry) {
     if (!value || typeof value !== 'object') return value;
     const record = Object.create(null);
     for (const [key, field] of Object.entries(value)) {
-      if (FABRIC_FIELDS.has(key)) continue;
+      if (FABRIC_FIELDS.has(key) || key === 'construction') continue;
       if (key === 'shapeId') used.add(field);
       record[key] = geometry(field);
     }

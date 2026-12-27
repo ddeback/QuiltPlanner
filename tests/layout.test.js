@@ -35,7 +35,7 @@
     assert.equal(Q.layout.bordersWidth([]), 0);
   });
 
-  // Odd widths, whose per-border rounding a single sum would not repeat, and several borders.
+  // Odd widths with a fractional total, and several borders.
   const oddBorders = [[borderOf(0.375)], [borderOf(1.125)], [borderOf(0.375), borderOf(1.125), borderOf(2)]];
   const storedPlaces = [0, 3.3333, 7.125, 12.0625, 0.0001];
 
@@ -158,7 +158,7 @@
 
   // ---------------------------------------------------------------- laid counts (§11.1)
   const twoParts = { id: 'blk_1', name: 'Block 1', width: 4, height: 4, parts: [piece('p1', 1, 1), piece('p2', 3, 3)] };
-  const copyCell = (ids) => ({ copy: { rotation: 0, flipX: 1, flipY: 1 }, ids });
+  const copyCell = (ids) => ({ kind: 'linked', block: 'blk_1', copy: { rotation: 0, flipX: 1, flipY: 1 }, ids });
   const sashingOf = (cornerstones, own) => ({ width: 1, fabric: null, cornerstones, cornerFabric: null, own });
 
   // Alternate 2 × 2, sashed with cornerstones: 2 copies, 2 plain blocks, 2 upright and 2 across strips, 1 cornerstone.
@@ -213,7 +213,7 @@
   const part = (id, x, y, fabricId) => ({ id, shapeId: 'sq3', x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId });
   // A 6″ block of two 3″ squares, p1 Navy at the top left and p2 Cream at the bottom right.
   const twoSquares = () => ({ id: 'blk_1', name: 'Block 1', width: 6, height: 6, parts: [part('p1', 1.5, 1.5, 'navy'), part('p2', 4.5, 4.5, 'cream')] });
-  const copy = (rotation, ids) => ({ copy: { rotation, flipX: 1, flipY: 1 }, ids });
+  const copy = (rotation, ids) => ({ kind: 'linked', block: 'blk_1', copy: { rotation, flipX: 1, flipY: 1 }, ids });
   // Alternate 2 × 2 of twoSquares from (6, 0): copies in cells 0 and 3 (the second turned 90°), plain blocks in 1 and 2.
   const alternateGrid = () => ({ id: 'grd_a', left: 6, top: 0, block: 'blk_1', arrangement: 'alternate', across: 2, down: 2,
     cells: [copy(0, { p1: 'c1', p2: 'c2' }), { plain: { id: 'pl1' } }, { plain: { id: 'pl2', fabricId: 'navy' } }, copy(90, { p1: 'c3', p2: 'c4' })],
@@ -363,15 +363,12 @@
     assert.equal(Q.layout.view(before, lib).pieces.find((p) => p.id === 'a').x, 3, 'the narrower border lays it back');
   });
 
-  // What v0.7.1 (3d425a1) laid when its Add border ran twice on a 169.5517″ × 120.25″ quilt, 1.9089″ then 3.5″, read from
-  // its addBorder in a scratch run: the quilt's size, and the inner left strip at 4.4545″, which one rounding of both
-  // widths puts at 4.4544″.
-  test("view: the quilt's size and the strips inside two borders are rounded once per border, as v0.7.1 added them", () => {
+  test('layout: round the view once after adding both border widths', () => {
     const tree = { ...Q.layout.emptyTree(169.5517, 120.25), order: ['l0'] };
     tree.layout = { ...tree.layout, borders: [{ width: 1.9089, fabric: null, own: { left: { id: 'l0' } } }, borderOf(3.5)] };
     assert.deepEqual(Q.layout.quiltSize(tree.layout), { width: 180.3695, height: 131.0678 });
     const [left] = Q.layout.view(tree, lib).pieces;
-    assert.deepEqual([left.id, left.x, left.y], ['l0', 4.4545, 65.5339]);
+    assert.deepEqual([left.id, left.x, left.y], ['l0', 4.4544, 65.5339]);
   });
 
   test('freshId skips every id the tree holds', () => {

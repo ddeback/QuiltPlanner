@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const { combine, mixed, storedCount } = Q.mixedGrids;
+  const { combine, mixed } = Q.mixedGrids;
   const { assignFabric, clipboardOf, paste, unlinkPieces } = Q.quiltEdits;
   const { uid } = Q.store;
   const { sampler, cloth, applyBlockEdit: applied } = fx;
@@ -76,7 +76,9 @@
     const reopen = (state, gap) => {
       const data = file(state), opened = fx.viewFile(data);
       assert.deepEqual([opened.quilt.width, opened.quilt.height], [24 + gap, 12]);
-      assert.near(grids(data)[1].left, 12 + gap);
+      assert.equal(grids(data).length, 1);
+      const base = opened.blocks.find((b) => b.id === grid(opened).block);
+      assert.near(Q.layout.placesOf(grid(opened), base)[1].left, 12 + gap);
       assert.deepEqual(opened.layout, state.layout);
       assert.deepEqual(opened.pieces, state.pieces);
       return opened;
@@ -120,93 +122,34 @@
     assert.equal(Q.assemblyPlan.build(overlaid).grid, null);
   });
 
-  test('mixed grids: v2 stores ordinary child grids and restores the same 48″ linked layout and cutting totals', () => {
-    const state = framed(true), data = file(state);
-    assert.deepEqual([data.version, storedCount(grids(state)), grids(data).length], [2, 8, 8]);
-    assert.ok(grids(data).every((g) => !mixed(g)));
-    assert.equal(Object.keys(grid(data).members).length, 7);
+  test('mixed grids: format 3 stores a single grid and binds every linked copy to its design', () => {
+    const state = framed(true), data = file(state), g = grid(data);
+    assert.deepEqual([data.version, grids(data).length, g.cells.length], [3, 1, 9]);
+    assert.ok(!Object.hasOwn(g, 'members'));
+    assert.ok(g.cells.every((cell) => cell.kind === 'linked' && cell.block));
     const reopened = fx.viewFile(data);
     assert.deepEqual(reopened.layout, state.layout);
     assert.deepEqual(reopened.pieces, state.pieces);
+    for (const damage of [
+      (c) => { c.block = 'absent'; },
+      (c) => { delete c.block; },
+      (c) => { c.kind = 'plain'; },
+      (c) => { c.pieces = []; },
+    ]) {
+      const copy = structuredClone(data);
+      damage(grid(copy).cells[1]);
+      assert.ok(!Q.layoutChecks.readTree(copy, copy.shapes, { ...Q.store.NO_REPAIRS }).ok);
+    }
+  });
+
+  test('mixed grids: reopening the 48″ quilt preserves cutting and purchase totals', () => {
+    const reopened = fx.viewFile(file(framed(true)));
     const guide = Q.cuttingPage.build(reopened);
     const allocation = Q.cutAllocation.build(reopened, guide);
     assert.deepEqual(allocation.fabrics.map((f) => [f.name, f.count, f.amount.usedInches, f.buy.toBuy]), [
       ['Cream', 90, 39.125, 1.25], ['Navy', 76, 57.25, 1.75], ['Terracotta', 5, 5.25, 0.25], ['Mustard', 8, 5.25, 0.25],
     ]);
     assert.deepEqual(guide.checks.filter((c) => c.level === 'warn' || c.kind === 'edgeFit'), []);
-  });
-
-  test('mixed grids: stale explicit hints never move a member back or swallow any of its patches', () => {
-    const state = framed(true), data = file(state);
-    const child = grids(data).find((g) => g.id === grid(data).members[1]);
-    grid(data).members[1] = grid(data).members[2];
-    const stale = fx.viewFile(data);
-    assert.equal(grids(stale).length, 2);
-    assert.equal(grids(stale)[1].id, child.id);
-    assert.deepEqual(drawing(stale), drawing(state));
-
-    grid(data).members[1] = child.id;
-    child.left += 1;
-    const moved = fx.viewFile(data);
-    assert.equal(grids(moved).length, 2);
-    assert.deepEqual(grid(moved).cells[1], {});
-    assert.equal(grids(moved)[1].id, child.id);
-    delete grid(data).members;
-    assert.deepEqual(drawing(moved), drawing(fx.viewFile(data)));
-    assert.deepEqual(drawing(fx.viewFile(file(moved))), drawing(moved));
-    assert.equal(moved.pieces.length, 179);
-
-    grid(data).members = [];
-    assert.equal(grids(fx.viewFile(data)).length, 8, 'a malformed explicit map disables recovery');
-  });
-
-  test('mixed grids: recover a legacy save missing the map only from matching, unambiguous child ids', () => {
-    const state = framed(true), data = file(state);
-    delete grid(data).members;
-    assert.deepEqual(fx.viewFile(data).layout, state.layout);
-    for (const [label, change, count, patches] of [
-      ['moved', (f, g) => { g.top += 0.001; }, 2, 179],
-      ['small move', (f, g) => { g.left += 0.000001; }, 2, 179],
-      ['old serial id', (f, g) => { g.id = 'grd_member_99'; }, 2, 179],
-      ['different size', (f, g) => { f.blocks.find((b) => b.id === g.block).height = 13; }, 2, 179],
-      ['small resize', (f, g) => { f.blocks.find((b) => b.id === g.block).width += 0.000001; }, 2, 179],
-      ['occupied', (f) => { grid(f).cells[1] = { plain: { id: 'extra' } }; }, 2, 180],
-      ['two members in one place', (f, g) => { grids(f)[2].left = g.left; }, 3, 179],
-    ]) {
-      const copy = structuredClone(data), child = grids(copy)[1];
-      change(copy, child);
-      const reopened = fx.viewFile(copy);
-      assert.equal(grids(reopened).length, count, label);
-      assert.equal(grids(reopened)[1].id, child.id, label);
-      assert.equal(reopened.pieces.length, patches, label);
-    }
-  });
-
-  test('mixed grids: a reserved member id already used by a separate grid stays with that grid', () => {
-    const state = combine(sampler()), patch = clipboardOf(state, ids(state, 0));
-    const wider = applied(state, paste(state, patch, { corner: [36, 0] }, uid));
-    const reserved = 'grd_member_1_' + grid(wider).id;
-    grids(wider)[1].id = reserved;
-    const data = file(wider);
-    assert.ok(grid(data).members[1] !== reserved);
-    const explicit = fx.viewFile(data);
-    assert.deepEqual(grids(explicit).map((g) => g.id), [grid(wider).id, reserved]);
-    delete grid(data).members;
-    const legacy = fx.viewFile(data);
-    assert.equal(grids(legacy).length, 3);
-    assert.deepEqual(drawing(legacy), drawing(explicit));
-  });
-
-  test('mixed grids: a long parent id uses the explicit map and the fallback grids can be read without hints', () => {
-    const input = file(sampler());
-    grid(input).id = 'g'.repeat(64);
-    const state = combine(fx.viewFile(input)), data = file(state);
-    assert.ok(grids(data).every((g) => Q.geo.isIdentifier(g.id)));
-    assert.deepEqual(fx.viewFile(data).layout, state.layout);
-    delete grid(data).members;
-    const separate = fx.viewFile(data);
-    assert.equal(grids(separate).length, 8);
-    assert.deepEqual(drawing(separate), drawing(state));
   });
 
   test('mixed grids: change the cornerstone rows to continuous strips, resize, then remove sashing inside the border', () => {
@@ -254,7 +197,7 @@
     const removed = applied(state, Q.quiltEdits.removeShape(state, nine.shapes[0].id));
     assert.deepEqual(removed.blocks.map((b) => b.name), ['Card Trick']);
     assert.equal(grid(removed).block, removed.blocks[0].id);
-    assert.deepEqual(grid(removed).cells[0], {});
+    assert.deepEqual(grid(removed).cells[0], { kind: 'empty' });
     assert.deepEqual(fx.viewFile(file(removed)).pieces, saved);
   });
 
@@ -272,5 +215,58 @@
       const refusal = change(turned, options);
       assert.ok(!refusal.ok && refusal.message.includes('mixed'));
     }
+  });
+
+  test.each('mixed grids: removing the final default design keeps detached patches in drawing and cutting order', [
+    { label: 'after clearing its last linked copy', clear: true },
+    { label: 'beside a plain block and sashing', clear: false },
+  ], ({ clear }) => {
+    const samples = fx.sampleBlocks();
+    const nine = Q.blockLibrary.stateOf(samples.find((e) => e.slug === 'nine-patch'));
+    const card = samples.find((e) => e.slug === 'card-trick'), index = clear ? 1 : 2;
+    const { id } = grid(nine), fabricId = nine.fabrics[0].id, preview = Q.editCore.preview;
+    const row = preview(nine, Q.blocks.changeBlocks(nine, id, {
+      across: index + 1, down: 1, layout: clear ? 'straight' : 'alternate', plainFabricId: fabricId,
+    }, uid));
+    const mixed = preview(row, Q.gridEdits.place(row, id, index, card, uid));
+    const start = clear ? mixed : preview(mixed, Q.borders.addSashing(mixed, { width: 1, fabricId }, uid));
+    const detached = preview(start, unlinkPieces(start, ids(start, index), uid));
+    const ordered = preview(detached, Q.quiltEdits.reorder(detached, [ids(detached, index)[0]], 'front'));
+    const before = fx.viewFile(file(clear ? preview(ordered, Q.quiltEdits.removePieces(ordered, ids(ordered, 0))) : ordered));
+    const keep = before.pieces.filter((p) => !p.block);
+    const change = Q.quiltEdits.removeShape(before, nine.shapes[0].id);
+    const after = preview(before, change), reopened = fx.viewFile(file(after));
+    assert.equal(change.removedCount, clear ? 0 : 9);
+    assert.deepEqual(after.blocks, []);
+    assert.deepEqual([grid(after).cellWidth, grid(after).cellHeight], [12, 12]);
+    assert.deepEqual(grid(after).cells[index], grid(before).cells[index]);
+    assert.deepEqual(grid(after).sashing, grid(before).sashing);
+    assert.deepEqual(reopened.order, keep.map((p) => p.id));
+    assert.deepEqual(reopened.pieces, keep);
+    assert.deepEqual(reopened.layout, after.layout);
+    const cuts = (s) => Q.productionCuts.analyze(s).cut.rows.map((r) => [r.fabricId, r.recipe.key, r.pieceIds]);
+    assert.deepEqual(cuts(reopened), cuts({ ...before, pieces: keep }));
+    if (!clear) {
+      const closed = preview(reopened, Q.borders.removeSashing(reopened, id));
+      const retained = keep.filter((p) => p.origin.kind !== 'strip').map((p) => p.id);
+      assert.deepEqual(fx.viewFile(file(closed)).pieces.map((p) => p.id), retained);
+    }
+  });
+
+  test('mixed grids: losing the last on-point design leaves independent pieces and setting triangles at their positions', () => {
+    const nine = Q.blockLibrary.stateOf(fx.sampleBlocks().find((e) => e.slug === 'nine-patch'));
+    const preview = Q.editCore.preview, shapeId = nine.shapes[0].id;
+    const row = preview(nine, Q.blocks.changeBlocks(nine, grid(nine).id, { across: 2, down: 1, setting: 'onPoint' }, uid));
+    const freed = preview(row, unlinkPieces(row, ids(row, 0), uid));
+    const alternate = fx.shape('square', { size: 3 });
+    const withShape = preview(freed, Q.quiltEdits.addShape(freed, alternate, uid));
+    const patch = withShape.pieces.find((piece) => piece.origin.kind === 'cell');
+    const before = preview(withShape, Q.quiltEdits.piecesChange(withShape, [{ ...patch, shapeId: alternate.id }], []));
+    const after = preview(before, Q.quiltEdits.removeShape(before, shapeId, uid));
+    const saved = fx.viewFile(file(after));
+    const positions = (pieces) => pieces.map(({ id, x, y, rotation, fabricId }) => [id, x, y, rotation, fabricId]);
+    assert.deepEqual(positions(saved.pieces), positions(before.pieces.filter((p) => p.shapeId !== shapeId)));
+    assert.equal(saved.pieces.length, 7);
+    assert.ok(saved.pieces.every((p) => p.origin.kind === 'loose'));
   });
 })();

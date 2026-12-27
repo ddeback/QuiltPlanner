@@ -181,12 +181,13 @@
     return { ...record, quilt: { ...record.quilt, width, height }, shapes, pieces: order.map((id) => byId.get(id)) };
   }
 
-  const NEWER = 'This quilt was saved by a newer version of Quilt Designer: reload the page to get the newest version';
+  const NEWER = 'The saved quilt has a version Quilt Designer cannot read.';
 
-  storeTest('format 1 removal: importProjectFile refuses Format 1 .quilt files with Q.store.FORMAT_1_FILE, and load() holds writes on legacy v1 IDB records', async () => {
+  storeTest('format 1 removal: importProjectFile refuses Format 1 .quilt files with Q.store.UNSUPPORTED_FILE, and load() holds writes on legacy v1 IDB records', async () => {
     await fresh();
-    S().name = 'Open v2 quilt';
+    S().name = 'Open quilt';
     for (const v1Obj of [
+      { app: 'quilt-designer', version: 2, quilt: {}, layout: {}, blocks: [] },
       { app: 'quilt-designer', version: 1, name: 'Old v1', quilt: { width: 36, height: 36 }, shapes: [], fabrics: [], pieces: [] },
       { app: 'quilt-designer', name: 'Versionless v1', quilt: { width: 36, height: 36 }, shapes: [], fabrics: [], pieces: [] },
     ]) {
@@ -196,11 +197,11 @@
       } catch (err) {
         errMsg = err.message;
       }
-      assert.equal(errMsg, store().FORMAT_1_FILE, 'refuses Format 1 file with standalone converter message');
-      assert.equal(S().name, 'Open v2 quilt', 'open quilt untouched');
+      assert.equal(errMsg, store().UNSUPPORTED_FILE, 'rejects unsupported files');
+      assert.equal(S().name, 'Open quilt', 'open quilt untouched');
     }
 
-    // Legacy non-v2 IndexedDB record is held unread and never overwritten
+    // Unsupported IndexedDB record is held unread and never overwritten
     const saved = await saveDamagedRecord((record) => v1RecordOf(record));
     try {
       await store().load();
@@ -215,8 +216,8 @@
     }
   });
 
-  storeTest('format 2: a record with version 3 is held unread, with writes held', async () => {
-    const saved = await saveDamagedRecord((record) => ({ ...record, version: 3 }));
+  storeTest('format 3: a record with version 4 is held unread, with writes held', async () => {
+    const saved = await saveDamagedRecord((record) => ({ ...record, version: 4 }));
     try {
       await store().load();
       assert.deepEqual([S().name, S().pieces.length], ['Untitled quilt', 0], 'a blank quilt in memory');
@@ -395,7 +396,7 @@
     try {
       await store().load();
       assert.equal(store().lastShapesAdded(), 5, 'the saved quilt open before the file gained five');
-      store().importProjectFile(JSON.stringify(fx.v2File({ name: 'Old file', quilt: {}, shapes: OLD_LIBRARY, fabrics: [], pieces: [] })));
+      store().importProjectFile(JSON.stringify(fx.projectFile({ name: 'Old file', quilt: {}, shapes: OLD_LIBRARY, fabrics: [], pieces: [] })));
       assert.deepEqual([S().shapes.length, store().lastShapesAdded()], [12, 0], 'the file\'s own twelve');
       await store().saveNow();
       assert.equal((await stored()).project.starterLevel, 1, 'saved at the current level');
@@ -437,19 +438,19 @@
     assert.ok(first.every((shape, i) => shape.params !== second[i].params), 'two libraries share no sizes object');
   });
 
-  storeTest('format 2: the starting-shape top-up runs on a v2 library without starterLevel and compares outlines built from sizes', async () => {
+  storeTest('format 3: the starting-shape top-up runs on a library without starterLevel and compares outlines built from sizes', async () => {
     const { project } = await saveQuilt();
     const record = { ...project, shapes: asStored(OLD_LIBRARY) };
     delete record.starterLevel;
     await putRecord(record);
     try {
       await store().load();
-      assert.deepEqual([S().shapes.length, store().lastShapesAdded()], [17, 5], 'a pre-starterLevel v2 record gains the five');
+      assert.deepEqual([S().shapes.length, store().lastShapesAdded()], [17, 5], 'a pre-starterLevel record gains the five');
       const { project: written } = await stored();
       const halfHexagon = { id: 'mine', name: 'My half hex', type: 'halfHexagon', params: { side: 2 } };
       await putRecord({ ...written, shapes: [...asStored(OLD_LIBRARY), halfHexagon], starterLevel: 0 });
       await store().load();
-      assert.deepEqual([store().lastShapesAdded(), shapeNames(S().shapes).includes('Half hexagon')], [4, false], 'a v2 record gains the four it lacks');
+      assert.deepEqual([store().lastShapesAdded(), shapeNames(S().shapes).includes('Half hexagon')], [4, false], 'a record gains the four it lacks');
     } finally {
       await fresh();
     }

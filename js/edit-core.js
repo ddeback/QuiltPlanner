@@ -3,6 +3,7 @@
 
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
+import { blockConstruction } from './block-construction.js';
 import { geo } from './geometry.js';
 import { layout as layoutApi } from './layout.js';
 import { measurements } from './measurements.js';
@@ -132,25 +133,27 @@ function libraryShapes(state, pieces, uid) {
 const laysNothing = (grid) =>
   !grid.triangles && !grid.sashing && grid.cells.every((cell) => !cell.copy && !cell.plain && !cell.pieces);
 
-function withoutEmptyNodes(blocks, grids) {
+function withoutEmptyNodes(blocks, grids, before = blocks) {
   const definitions = new Map(blocks.map((definition) => [definition.id, definition]));
-  const hasBlock = (grid) => grid.arrangement === 'pieced' || Boolean(definitions.get(grid.block) && definitions.get(grid.block).parts.length);
-  // Removing a shape can empty one design without emptying the others.
-  // Keep their ids and positions, choosing a new default if necessary.
+  const survives = (id) => definitions.get(id)?.parts.length;
+  // A span cannot become the default because it has a different size.
+  // With no regular copies left, retain the old spacing for independent
+  // pieces, plain cells and sashing in a grid with its own dimensions.
   function survivingGrid(grid) {
-    if (!grid.cells.some((cell) => cell.block)) return grid;
-    const survives = (id) => definitions.get(id)?.parts.length;
-    const block = survives(grid.block) ? grid.block : grid.cells.find((c) => survives(c.block))?.block;
-    if (!block || (block === grid.block && grid.cells.every((c) => !c.block || survives(c.block)))) return grid;
+    if (!grid.block || (survives(grid.block) && grid.cells.every((c) => !c.block || survives(c.block)))) return grid;
+    const block = mixedGrids.survivingBase(grid, survives);
     const cells = grid.cells.map((cell) => {
       if (!cell.copy) return cell;
-      const id = cell.block || grid.block;
-      if (!survives(id)) return {};
-      return id === block ? { copy: cell.copy, ids: cell.ids } : cell;
+      const id = cell.block;
+      return survives(id) ? cell : { kind: 'empty' };
     });
-    return { ...grid, block, cells };
+    if (block) return { ...grid, block, cells };
+    const { block: removed, ...rest } = grid;
+    const size = blockMath.definitionById(before, removed);
+    if (!size || grid.span || grid.arrangement === blockMath.ON_POINT) return { ...grid, cells };
+    return { ...rest, arrangement: 'pieced', cellWidth: size.width, cellHeight: size.height, cells };
   }
-  const kept = grids.map(survivingGrid).filter((grid) => hasBlock(grid) && !laysNothing(grid));
+  const kept = grids.map(survivingGrid).filter((grid) => !laysNothing(grid));
   const keptIds = new Set(kept.map((grid) => grid.id));
   const gone = grids.filter((grid) => !keptIds.has(grid.id)).flatMap(layoutApi.gridIds);
   return {
@@ -276,6 +279,17 @@ function reachRefusal(change, tree, seen, state) {
   const { shapes = [], replacedShapes = [] } = change;
   const piecesMessage = isStateTree(tree, state) ? null : pieceRefusal(seen.pieces);
   if (piecesMessage) return piecesMessage;
+  // A valid canvas position can still have an unrepresentable local
+  // coordinate when the origin of a cell or a bordered centre is offset.
+  if (tree.layout.centre !== state.layout.centre) {
+    const local = pieceRefusal(tree.layout.centre.pieces);
+    if (local) return local;
+    for (const grid of tree.layout.centre.grids) for (const cell of grid.cells) {
+      if (cell.kind !== 'independent') continue;
+      const message = pieceRefusal(cell.pieces);
+      if (message) return message;
+    }
+  }
   // A grid can keep its default definition even after the last copy is
   // removed. The file reader still checks each part in its local frame.
   if (tree.blocks !== state.blocks) {
@@ -357,15 +371,39 @@ function treeRefusal(tree) {
   if (tree.layout.borders.some(({ width, endWidth = width }) =>
     !recordChecks.isCuttable(width) || !recordChecks.isCuttable(endWidth)))
     return refused('That would make a border too narrow to save. Choose a larger width.');
-  if (tree.layout.borders.some((b) => b.pattern) && !layoutApi.validBorders(tree.layout))
-    return refused('The pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
+  if (!layoutApi.validBorders(tree.layout))
+    return refused('The plain or pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
   if (tree.layout.centre.grids.some((g) => g.span && !mixedGrids.validSpan(g, tree.blocks)))
     return refused('That change would break a feature block. Unlink the grid first.');
+  if (tree.layout.centre.grids.some(grid => !geo.isCoordinate(grid.left) || !geo.isCoordinate(grid.top)))
+    return refused('That would put a piece too far from the canvas.');
   if (!mixedGrids.validMembers(tree.layout.centre.grids, tree.blocks))
     return refused('That change would separate blocks in a mixed grid. Keep the blocks the same finished size.');
-  if (mixedGrids.storedCount(tree.layout.centre.grids) > layoutApi.MAX_GRIDS)
+  if (!layoutApi.validSlots(tree))
+    return refused('This edit would lose a sashing or setting triangle slot. Check the grid and drawing order.');
+  if (tree.layout.centre.grids.length > layoutApi.MAX_GRIDS)
     return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
   return null;
+}
+
+// Changes to a part or its library shape can invalidate a previously authored
+// unit. Preserve identities on unrelated edits and drop stale relationships.
+function checkedConstruction(blocks, library, previous, oldLibrary, preserve) {
+  if (blocks === previous && library === oldLibrary) return blocks;
+  const kept = new Set(library === oldLibrary ? previous : []);
+  let result = blocks, byId;
+  for (const [i, block] of blocks.entries()) {
+    if (kept.has(block) || !Object.hasOwn(block, 'construction')) continue;
+    byId ??= new Map(library.map((s) => [s.id, s]));
+    const checked = blockConstruction.checked(block, byId);
+    if (checked === block) continue;
+    // Only an edit to existing parts or shapes can invalidate a plan.
+    // An invalid new plan, or any loss on resize, fails the whole edit.
+    if (preserve || !previous.some(prior => prior.id === block.id && prior.construction === block.construction)) return null;
+    if (result === blocks) result = blocks.slice();
+    result[i] = checked;
+  }
+  return result;
 }
 
 // Prepare a complete candidate from the supplied project. Lock checks,
@@ -380,7 +418,11 @@ function prepare(state, change) {
   const shapeError = shapeChangeRefusal(stateLibrary, change);
   if (shapeError) return refused(shapeError);
   const library = libraryAfter(stateLibrary, change);
+  if (change.tree && !layoutApi.validOrder(tree))
+    return refused('This edit would lose a patch or duplicate its place in the drawing order.');
   const seen = layoutApi.view(tree, library);
+  if (seen.pieces.length !== tree.order.length || seen.pieces.some((piece, i) => piece.id !== tree.order[i]))
+    return refused('The visible patches must match the drawing order.');
   const message = reachRefusal(change, tree, seen, state) || countRefusal(seen, state);
   if (message) return refused(message);
 
@@ -400,7 +442,9 @@ function prepare(state, change) {
   setQuiltFields(quilt, change.quilt);
   quilt.width = seen.width;
   quilt.height = seen.height;
-  const project = { ...state, ...tree, name: renames(change, state) ? change.name : state.name,
+  const blocks = checkedConstruction(tree.blocks, library, state.blocks, stateLibrary, change.preserveConstruction);
+  if (!blocks) return refused('That change would break a recorded sewing unit. Check the block and its size.');
+  const project = { ...state, ...tree, blocks, name: renames(change, state) ? change.name : state.name,
     pieces: seen.pieces, shapes: seen.shapes, fabrics, quilt };
   return { ok: true, project, changesLibrary, unchanged: changesNothing(change, tree, !changesLibrary, state) };
 }

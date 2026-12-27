@@ -46,6 +46,7 @@ function num(id, value, attrs = {}) {
 let inspectorStale = false;
 let fabricsStale = false;
 let typedFieldChanging = false; // a side-panel number box's or the quilt name's change is being dispatched
+let panelProject, fields;
 let pressing = false; // from pointerdown or mousedown to pointerup, pointercancel or mouseup
 function catchUp() {
   if (typedFieldChanging || pressing) return;
@@ -80,11 +81,18 @@ function initCatchUp() {
 
 function renderInspector() {
   const box = $('#inspector');
-  if (typedFieldChanging || (box.contains(document.activeElement) && document.activeElement.matches('input[type=number]'))) {
+  const project = store.projectGeneration();
+  if (panelProject === project && (typedFieldChanging ||
+      (box.contains(document.activeElement) && document.activeElement.matches('input[type=number]')))) {
     // Don't rebuild under the user's cursor while they're typing, nor under the press or Tab that applied it.
     inspectorStale = true;
     return;
   }
+  // Retire the outgoing controls before replacing them, including a
+  // focused number or a print slider whose change has not yet arrived.
+  fields?.abort();
+  fields = new AbortController();
+  panelProject = project;
   inspectorStale = false;
   // Repeated keyboard edits should stay on the same control after a redraw.
   // Limit this to repeatable actions. Contextual buttons have their own
@@ -196,11 +204,15 @@ function changeRowHtml(change, id) {
 
 // Each Change button opens its node's dialog, while the layout is locked too.
 function bindChangeButtons(box) {
-  for (const b of $$('[data-change]', box)) b.addEventListener('click', () => quiltTools.open(b.dataset.change, { node: b.dataset.node }));
+  for (const b of $$('[data-change]', box)) b.addEventListener('click', () => {
+    const { change, node } = b.dataset;
+    if (change === 'changePiecedBorder') borderDialog.open(layout.borderIndexOf(node));
+    else quiltTools.open(change, { node });
+  });
 }
 
 function bindQuilt() {
-  $('#q-pieced')?.addEventListener('click', borderDialog.open);
+  $('#q-pieced')?.addEventListener('click', () => borderDialog.open());
   $('#q-feature')?.addEventListener('click', featureDialog.open);
   $('#q-target')?.addEventListener('click', targetDialog.open);
   $('#q-arrange')?.addEventListener('click', () => arrangeBlocks.open());
@@ -221,7 +233,7 @@ function bindQuilt() {
       const v = +e.target.value;
       if (v >= min) set({ [key]: v });
       else e.target.value = q()[key];
-    });
+    }, { signal: fields.signal });
   // The canvas size is layout: it goes through the apply step, which refuses it while the layout is locked.
   // A size typed or picked is the whole quilt's, borders and all (canvasSize gives the centre what the borders leave).
   // canvasSize refuses a side outside the quilt's range, or one the borders leave no centre in, with the message the
@@ -236,7 +248,7 @@ function bindQuilt() {
   const onSize = (id, key) =>
     $('#' + id).addEventListener('change', (e) => {
       if (!setCanvasSize({ [key]: +e.target.value })) e.target.value = q()[key];
-    });
+    }, { signal: fields.signal });
   onSize('q-w', 'width');
   onSize('q-h', 'height');
   onNum('q-grid', 'gridSize', 0.25);
@@ -585,7 +597,7 @@ function bindSelection(sel) {
   for (const b of $$('[data-flip]')) b.addEventListener('click', () => editor.flipSelected(b.dataset.flip));
   const on = (id, ev, fn) => {
     const n = $('#' + id);
-    if (n) n.addEventListener(ev, fn);
+    if (n) n.addEventListener(ev, fn, { signal: fields.signal });
   };
   // An emptied box has no number to apply, and 0 would move or turn the piece: it makes no edit. After any other
   // number the box keeps the typed text only when it reads as the selection's value. A number the quilt refused, one
@@ -636,18 +648,25 @@ function bindSelection(sel) {
     editor.setSelection(ids.concat(S().pieces.filter((piece) => grids.has(piece.origin.node) && !editor.selection.has(piece.id)).map((piece) => piece.id)));
   });
 
-  // Sliders preview live and apply (one undo step) on release.
+  // The panel owns the temporary picture. Discard it if the selection
+  // changes or a different project opens before the slider is released.
+  let previewing = false;
+  fields.signal.addEventListener('abort', () => {
+    if (previewing) editor.drawPieces(S().pieces);
+  }, { once: true });
   const slider = (id, key, label) => {
-    const input = $('#' + id);
-    if (!input) return;
-    const out = input.previousElementSibling;
-    input.addEventListener('input', () => {
-      const v = +input.value;
-      out.textContent = label(v);
+    on(id, 'input', ({ target }) => {
+      const v = +target.value;
+      target.previousElementSibling.textContent = label(v);
       const change = quiltEdits.setFill(S(), ids, { [key]: v });
-      if (change.ok) editor.drawPieces(layout.view(change.tree, layout.libraryOf(S().shapes)).pieces);
+      if (!change.ok) return;
+      previewing = true;
+      editor.drawPieces(layout.view(change.tree, layout.libraryOf(S().shapes)).pieces);
     });
-    input.addEventListener('change', () => editor.setFill({ [key]: +input.value }, ids));
+    on(id, 'change', ({ target }) => {
+      previewing = false;
+      if (!editor.setFill({ [key]: +target.value }, ids)) editor.drawPieces(S().pieces);
+    });
   };
   slider('s-zoom', 'zoom', (v) => Math.round(v * 100) + '%');
   slider('s-frot', 'rotation', (v) => v + '°');

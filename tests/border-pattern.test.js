@@ -10,7 +10,7 @@
   function framed(width, height, unit, pattern) {
     const shape = fx.shape('rectangle', { w: width, h: height });
     const fabrics = ['primary', 'secondary', 'corner', 'inside'].map((id) => fx.fabric(id, id));
-    const base = fx.v2(fx.state({ shapes: [shape], fabrics, pieces: [fx.at(shape, 0, 0, { fabricId: 'inside' })],
+    const base = fx.design(fx.state({ shapes: [shape], fabrics, pieces: [fx.at(shape, 0, 0, { fabricId: 'inside' })],
       quilt: { width, height } }));
     const border = { width: unit, fabric: 'primary', pattern, own: {} }, order = base.order.slice();
     entries(width, height, unit, pattern).forEach(([key, { role }], i) => {

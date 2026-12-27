@@ -1,5 +1,5 @@
 // @ts-check
-/* All lengths in inches. Positions use drawing precision. Ruler rounding is
+/* All lengths in inches. Source positions retain their precision. Ruler rounding is
  * for cuts only. A sewn unit has exactly two exposed allowances per axis. */
 
 /** @typedef {{width:number, height:number, unfinishedWidth:number, unfinishedHeight:number}} UnitSize */
@@ -21,6 +21,7 @@ function borderTemplate(cut, raw, target, rotation, inner) {
 }
 
 const CANVAS_SIDE = Object.freeze({ min: 1, max: 400 });
+const SAME_LENGTH = 0.001;
 const EPS = 1e-6;
 const EIGHTH_INCH = 0.125;
 const SNAP_REACH = 0.005;
@@ -28,6 +29,42 @@ const SNAP_REACH = 0.005;
 // rounded placements. Neither allowance is for shrinking a stock purchase.
 const POSITION_TOLERANCE = 0.00005 + EPS;
 const JOIN_TOLERANCE = 0.0005;
+
+/** @param {number} a @param {number} b */
+const sameJoin = (a, b) => Math.abs(a - b) <= JOIN_TOLERANCE;
+
+/** The area error scales with perimeter when vertices are drawn on the canvas.
+ * @param {Extent} box @param {number} area */
+const fillsRectangle = ({ w, h }, area) => w > JOIN_TOLERANCE && h > JOIN_TOLERANCE &&
+  Math.abs(w * h - area) <= JOIN_TOLERANCE * (w + h);
+
+// Equality for calculated lengths. A design tolerance (e.g. a square
+// block's allowed deviation) is a separate decision in inches.
+/** @param {number} a @param {number} b */
+const sameSide = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+
+/** Remove only arithmetic noise on returning to a half-step of the drawing grid.
+ * For subtraction, the inputs can be much larger than the result.
+ * @param {number} value @param {number} [magnitude] */
+function calculated(value, magnitude = Math.abs(value)) {
+  const mark = Math.round(value * 100000) / 100000 + 0;
+  return Math.abs(value - mark) <= 16 * Number.EPSILON * magnitude ? mark : value;
+}
+
+/** Scale source dimensions and local coordinates before rounding the view. */
+class DesignScale {
+  /** @param {number} factor */
+  constructor(factor) {
+    if (!(factor > 0 && Number.isFinite(factor))) throw new RangeError('Scale must be positive and finite.');
+    this.factor = factor;
+    Object.freeze(this);
+  }
+
+  /** @param {number} inches */
+  apply(inches) {
+    return calculated(inches * this.factor);
+  }
+}
 
 /** @param {number} length @param {number} seam */
 const unfinished = (length, seam) => length + 2 * seam;
@@ -104,4 +141,4 @@ function sewnUnit(pieceIds, pressed, base) {
   return { pieceIds, width: target[0], height: target[1] };
 }
 
-export const measurements = { sewnUnit, mitredStrip, borderTemplate, CANVAS_SIDE, EPS, POSITION_TOLERANCE, JOIN_TOLERANCE, stockSize, EIGHTH_INCH, roundUp, isMultiple, snapEighth, scaledSide, cutSize, unfinished, finished, size, rectangle };
+export const measurements = { DesignScale, calculated, SAME_LENGTH, sameSide, sewnUnit, mitredStrip, borderTemplate, CANVAS_SIDE, EPS, POSITION_TOLERANCE, JOIN_TOLERANCE, sameJoin, fillsRectangle, stockSize, EIGHTH_INCH, roundUp, isMultiple, snapEighth, scaledSide, cutSize, unfinished, finished, size, rectangle };

@@ -232,9 +232,7 @@ def panel_space_after_slider(run):
 
 
 def panel_escape_mid_slide(run):
-    """Guard. Escape while the print scale slider is held clears the selection, and the rebuilt panel takes the slider
-    away mid-slide. Chrome then fires the slider's change, which applies the slide, so the canvas never keeps a print
-    the quilt does not store. The check reads the canvas, not how it got there."""
+    """Removing a held slider cancels its preview and any late change event. It cannot add an Undo step."""
     start_panel(run)
     stored = run.js(PRINT_WIDTH, "f0")
     run.page.locator(ZOOM_SLIDER).scroll_into_view_if_needed()
@@ -249,7 +247,7 @@ def panel_escape_mid_slide(run):
     selection, f0, drawn = run.js(SELECTION), run.js(PIECE, "f0"), run.js(PRINT_WIDTH, "f0")
     fresh = run.js(FRESH_PRINT_WIDTH, "f0")
     run.check("panel: Escape with a print slider held leaves the canvas showing the stored print",
-              previewed != stored and selection == [] and drawn == fresh,
+              previewed != stored and selection == [] and drawn == fresh == stored and run.js(NOTHING_TO_UNDO),
               width_stored_at_start=stored, width_mid_slide=previewed, width_after_release=drawn,
               width_fresh_render=fresh, selection=selection, zoom_stored_after=zoom_of(f0),
               canUndo=not run.js(NOTHING_TO_UNDO))

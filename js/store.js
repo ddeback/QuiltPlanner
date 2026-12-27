@@ -55,9 +55,10 @@ const state = {
 };
 
 const storeOptions = globalThis.QUILT_STORE_OPTIONS || {};
-const { readProjectFile, storedState, FORMAT_1_FILE } = projectFiles;
+const { readProjectFile, storedState, UNSUPPORTED_FILE } = projectFiles;
 const exportProjectFile = (project = state) => projectFiles.exportProjectFile(project);
-const { fabricAsset, releaseFabricAsset, clear: clearAssets } = fabricAssets.create();
+const pictures = fabricAssets.create(() => emit('fabrics'));
+const { fabricAsset, releaseFabricAsset } = pictures;
 const history = projectHistory.create(state);
 const persistence = projectPersistence.create(storeOptions,
   () => ({ project: projectFiles.storageRecord(state), fabrics: state.fabrics }),
@@ -109,8 +110,11 @@ function emit(reason) {
 const shapeById = (id) => state.shapes.find((s) => s.id === id);
 const fabricById = (id) => state.fabrics.find((f) => f.id === id);
 
-// A project replacement invalidates proposals even for identical files.
+// The active object is reused across projects. A pending field or upload
+// lives through edits and undo, but never through a project replacement.
+let projectGeneration = 0;
 function resetHistory() {
+  projectGeneration++;
   state[DESIGN_REVISION]++;
   history.reset();
 }
@@ -152,7 +156,7 @@ function putFabrics(fabrics) {
   }
 }
 
-// ---------------- Format 2 open & project I/O ----------------
+// ---------------- Format 3 open & project I/O ----------------
 let repairsAtOpen = NO_REPAIRS;
 function lastRepairs() {
   return JSON.parse(JSON.stringify(repairsAtOpen));
@@ -164,8 +168,8 @@ function lastShapesAdded() {
   return shapesAddedAtOpen;
 }
 
-function putOpened({ name, quilt, shapes, fabrics, tree, locked }) {
-  if (fabrics !== state.fabrics) clearAssets();
+function putOpened({ name, quilt, shapes, fabrics, tree, locked, unavailable }) {
+  if (fabrics !== state.fabrics) pictures.clear(unavailable);
   state.name = name;
   state.quilt = quilt;
   state.fabrics = fabrics;
@@ -228,13 +232,17 @@ function newProject(keepLibrary) {
 const readBrowserFile = (data) => fabricAssets.checkPictures(readProjectFile(data));
 const importProjectFile = (text) => openFile(readProjectFile(JSON.parse(text)));
 
-async function openBrowserFile(file, isCurrent, approveReplacement) {
+async function openBrowserFile(file, isCurrent, approveReplacement, finishEditing) {
   // Include the file read as well as image decoding. Undo and cutting
   // progress advance this generation, and saving never resets it.
   const started = persistence.editGeneration();
   const text = await file.text();
   if (!isCurrent()) return false;
   const record = await readBrowserFile(JSON.parse(text));
+  if (!isCurrent()) return false;
+  // Let the outgoing project's focused input commit before measuring
+  // the changes that a replacement confirmation will cover.
+  finishEditing?.();
   if (!isCurrent()) return false;
   const ready = persistence.editGeneration();
   if (!await approveReplacement(ready !== started) || !isCurrent()) return false;
@@ -356,6 +364,7 @@ export const store = {
   onDesignChange,
   emit,
   revisionOf,
+  projectGeneration: () => projectGeneration,
   applyDesign,
   rename,
   setViewSettings,
@@ -379,7 +388,7 @@ export const store = {
   lastShapesAdded,
   NO_REPAIRS,
   recordFields,
-  FORMAT_1_FILE,
+  UNSUPPORTED_FILE,
   closeDatabase: persistence.closeDatabase,
   exportProjectFile,
   readProjectFile,
@@ -389,6 +398,8 @@ export const store = {
   shapeById,
   fabricById,
   fabricAsset,
+  pictureUnavailable: pictures.unavailable,
+  retryPicture: (id) => pictures.retry(fabricById(id)),
   addFabric,
   updateFabric,
   removeFabric,

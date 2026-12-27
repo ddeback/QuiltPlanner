@@ -1,4 +1,4 @@
-/* Q.sampleQuiltFiles (js/sample-quilt-files.js): the rules every sample quilt file keeps. A sample file is a format 2
+/* Q.sampleQuiltFiles (js/sample-quilt-files.js): the rules every sample quilt file keeps. A sample file is a format 3
  * file whose pieces are all loose in the layout's centre.
  *
  * Each rule is a function over one file's object that returns the problems it finds, so the last tests can
@@ -33,7 +33,7 @@
   const data = () => Q.sampleQuiltFiles;
   const piecesOf = (file) => file.layout.centre.pieces;
   const sizeOf = (file) => Q.layout.quiltSize(file.layout);
-  // A typed shape holds no outline in a format 2 file: its type and sizes build it.
+  // A typed shape holds no outline in a format 3 file: its type and sizes build it.
   const outlineOf = (shape) => shape.points ?? Q.geo.buildShape(shape.type, shape.params);
   const round4 = (n) => Math.round(n * DECIMALS) / DECIMALS;
   const byId = (list) => new Map(list.map((item) => [item.id, item]));
@@ -54,10 +54,10 @@
     return Object.entries(Q.store.lastRepairs()).filter(([, count]) => count !== 0).map(([what, count]) => `opening repaired ${what}: ${count}`);
   }
 
-  // Format 2, with no flat piece list and no size of the quilt's own: the tree and its drawing order.
+  // Format 3, with no flat piece list and no size of the quilt's own: the tree and its drawing order.
   function versionProblems(file) {
     return [
-      ...(file.version === 2 ? [] : [`version is ${JSON.stringify(file.version)}, not 2`]),
+      ...(file.version === 3 ? [] : [`version is ${JSON.stringify(file.version)}, not 3`]),
       ...('pieces' in file ? ['the file holds a top-level pieces list'] : []),
       ...('width' in file.quilt || 'height' in file.quilt ? ['the quilt holds a width or a height'] : []),
       ...(JSON.stringify(file.order) === JSON.stringify(piecesOf(file).map((p) => p.id)) ? [] : ['order is not the centre\'s pieces in order']),
@@ -157,7 +157,7 @@
   }
 
   // Tumbling Blocks is last, so the quilt left open is the one that most needs the repair check; then a fresh quilt for later tests.
-  test('sample quilt files: every sample file is version 2 and opens with no repair', () => {
+  test('sample quilt files: every sample file is version 3 and opens with no repair', () => {
     try {
       for (const sample of SAMPLES) {
         assert.deepEqual(versionProblems(data().files[sample.file]), [], sample.file);
@@ -207,12 +207,10 @@
     }
   });
 
-  // The three 44″ sashed & bordered gate sample files in tests/gate/fixtures/ are stored in Format 2 (their Format 1
-  // originals live in tests/gate/fixtures/v1-samples/ and are verified by tests/upgrade-v1-quilt.test.mjs).
-  test('sample quilt files: the three 44″ gate sample files open cleanly in format 2 with 0 repairs', () => {
+  test('sample quilt files: the three 44″ gate sample files open cleanly in format 3 with 0 repairs', () => {
     for (const slug of BLOCK_SAMPLES) {
       const saved = structuredClone(window.GATE_FIXTURES[slug].saved);
-      assert.equal(saved.version, 2, `${slug} gate fixture is format 2`);
+      assert.equal(saved.version, 3, `${slug} gate fixture is format 3`);
       const repairs = { ...Q.store.NO_REPAIRS };
       const read = Q.layoutChecks.readTree(saved, saved.shapes, repairs);
       assert.equal(read.ok, true, slug);

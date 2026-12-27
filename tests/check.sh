@@ -30,12 +30,12 @@ for group in static production modules ui; do
       node scripts/check-module-dag.mjs --self-test
       node scripts/check-module-dag.mjs
       node tests/headless-invariants.test.mjs
-      node tests/upgrade-v1-quilt.test.mjs
       bash tests/check-offline-cache.test.sh
       bash tests/check-offline-cache.sh
       bash tests/release-stamp.test.sh
       ;;
-    production) node tests/sample-production.test.mjs ;;
+    production) node tests/domain-model.test.mjs
+      node tests/sample-production.test.mjs ;;
     modules)
       npm run check:types
       node scripts/run-browser-tests.mjs tests/index.html

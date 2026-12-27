@@ -86,7 +86,98 @@
     assert.deepEqual(guide.checks.filter((c) => c.level === 'warn'), []);
   });
 
-  test('draft: recover existing blocks by geometry, including interleaved patches and multiple fabric pairs', () => {
+  test('draft: authored units survive reversed layers, library reuse and editing by part ID', () => {
+    const cells = [half, square, quarter, { ...half, rotation: 270 }];
+    const block = entry(draft({ across: 2, cells })), [source] = block.clipboard.blocks;
+    const ids = source.parts.map((p) => p.id);
+    assert.deepEqual(source.construction, { across: 2, units: [
+      { type: 'hst', partIds: ids.slice(0, 2) }, { type: 'square', partIds: ids.slice(2, 3) },
+      { type: 'qst', partIds: ids.slice(3, 7) }, { type: 'hst', partIds: ids.slice(7) },
+    ] });
+    source.parts.reverse();
+    block.clipboard.pieces.reverse();
+    const [saved] = fromFile(toFile(block));
+    assert.deepEqual(decoded(saved).cells, cells);
+    const state = stateOf(saved), [definition] = state.blocks;
+    const revised = paint(cells, 2, 2, { ...quarter, rotation: 90 });
+    const update = Q.blockDraft.updateLinked(state, definition.id, draft({ across: 2, cells: revised }), Q.store.uid);
+    const next = Q.editCore.preview(state, update);
+    assert.deepEqual(next.blocks[0].construction, source.construction);
+    assert.deepEqual(next.blocks[0].parts.map((p) => p.id), ids.reverse());
+    assert.deepEqual(next.order, state.order);
+    assert.deepEqual(read(next.blocks[0], next.shapes).cells, revised);
+    assert.deepEqual(decoded(saved).cells, cells);
+  });
+
+  test('draft: repeated resize and reopen keeps exact quarter centres, order and editable units', () => {
+    const cells = [0, 90, 180, 270].map((rotation) => ({ ...quarter, rotation }));
+    const original = stateOf(entry(draft({ size: 8.25, across: 2, cells })));
+    const [source] = original.blocks;
+    assert.equal(source.parts[0].y, 1.03125);
+    let state = original;
+    for (const size of [10.123, 7.5625, 10.001, 9.5, 10.9925, 8.25]) {
+      const resized = Q.editCore.preview(state, Q.resizeDesign.resize(state, size));
+      state = fx.viewFile(JSON.parse(Q.store.exportProjectFile(resized)));
+      const [definition] = state.blocks, current = read(definition, state.shapes);
+      assert.deepEqual(current, { size, across: 2, cells });
+      assert.deepEqual(definition.construction, source.construction);
+      assert.deepEqual(state.order, original.order);
+      const spec = { ...current, name: source.name, fabrics };
+      assert.ok(Q.blockDraft.updateLinked(state, definition.id, spec, Q.store.uid).unchanged);
+      assert.deepEqual(decoded(entry(spec, current)), current);
+      if (size === 10.123) {
+        const changed = { ...spec, cells: paint(cells, 2, 0, { ...quarter, rotation: 270 }) };
+        const turned = Q.editCore.preview(state, Q.blockDraft.updateLinked(state, definition.id, changed, Q.store.uid));
+        assert.equal(turned.blocks[0].parts[0].x, size / 8);
+        assert.deepEqual(turned.order, state.order);
+        assert.deepEqual(read(turned.blocks[0], turned.shapes).cells, changed.cells);
+      }
+    }
+    assert.deepEqual(state.blocks, original.blocks);
+    assert.deepEqual(state.pieces, original.pieces);
+  });
+
+  test('draft: stale, repeated and conflicting unit IDs are discarded without touching the parts', () => {
+    const block = entry(draft()), { clipboard } = block, [source] = clipboard.blocks;
+    const { construction, ...freeform } = source;
+    assert.equal(read(freeform, clipboard.shapes), null);
+    assert.deepEqual(Q.draftUnits.withConstruction(freeform, clipboard.shapes), source);
+    for (const corrupt of [
+      (c) => c.units.pop(),
+      (c) => c.units.reverse(),
+      (c) => { c.units[0].partIds[1] = c.units[0].partIds[0]; },
+      (c) => { c.units[1].partIds[0] = 'gone'; },
+      (c) => { c.units[0].type = 'qst'; },
+      (c) => { c.across = 13; },
+      (c) => { c.units[1] = null; },
+    ]) {
+      const damaged = { ...source, construction: structuredClone(construction) };
+      corrupt(damaged.construction);
+      assert.equal(read(damaged, clipboard.shapes), null);
+      const repaired = Q.draftUnits.withConstruction(damaged, clipboard.shapes);
+      assert.deepEqual(repaired, freeform);
+      assert.equal(repaired.parts, source.parts);
+    }
+    const state = stateOf(block);
+    const moved = Q.editCore.preview(state, Q.quiltEdits.moveBy(state, [state.order[6]], 0.125, 0));
+    assert.ok(!Object.hasOwn(moved.blocks[0], 'construction'));
+    assert.equal(read(moved.blocks[0], moved.shapes), null);
+    assert.ok(Q.draftUnits.validConstruction(source, clipboard.shapes));
+  });
+
+  test('draft: changing a fabric preserves seams until the two-colour diagram is available again', () => {
+    const state = stateOf(entry(draft())), [id] = state.order;
+    for (const next of [null, 'cream']) {
+      const edited = Q.editCore.preview(state, Q.quiltEdits.assignFabric(state, [id], next));
+      const saved = fx.viewFile(JSON.parse(Q.store.exportProjectFile(edited)));
+      assert.deepEqual(saved.blocks[0].construction, state.blocks[0].construction);
+      assert.equal(read(saved.blocks[0], saved.shapes), null);
+      const restored = Q.editCore.preview(saved, Q.quiltEdits.assignFabric(saved, [id], 'navy'));
+      assert.deepEqual(read(restored.blocks[0], restored.shapes).cells, corners());
+    }
+  });
+
+  test('draft: creating blocks from samples records interleaved patches and multiple fabric pairs', () => {
     const samples = new Map(fx.sampleBlocks().map((block) => [block.slug, block]));
     const pinwheel = decoded(samples.get('pinwheel'));
     assert.deepEqual(pinwheel.cells.map((u) => u.rotation), [90, 180, 0, 270]);
@@ -202,6 +293,8 @@
     const next = Q.editCore.preview(state, change);
     assert.deepEqual(next.blocks.map((b) => b.id), blocks.map((b) => b.id));
     assert.equal(next.blocks[1].parts.length, 4);
+    assert.equal(next.blocks[1].construction.across, 2);
+    assert.ok(Q.draftUnits.validConstruction(next.blocks[1], next.shapes));
     assert.equal(next.pieces.length, count + 3);
     assert.deepEqual(fx.viewFile(JSON.parse(Q.store.exportProjectFile(next))).pieces, next.pieces);
   });

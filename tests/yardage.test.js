@@ -254,7 +254,7 @@
     assert.deepEqual(Y.quiltBox(fx.state({ shapes: [sq3], pieces: [fx.at(sq3, 57, -4)] })), { w: 60, h: 40 }); });
   test('yardage: rounding split border placements leaves a 32″ top on one 40″ backing panel', () => {
     const width = 27.875, height = 29.875, centre = fx.shape('rectangle', { w: width, h: height });
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       quilt: { width, height }, shapes: [centre], fabrics: [fx.fabric('Cream', 'A'), fx.fabric('Navy', 'B')],
       pieces: [fx.at(centre, 0, 0, { fabricId: 'A' })],
     }));
@@ -838,7 +838,7 @@
 
   test('yardage: an impossible fat-quarter mitre switches to feasible yardage on screen and paper', () => {
     const square = fx.shape('square', { size: 24 });
-    const state = fx.v2(fx.state({ quilt: { width: 24, height: 24 }, shapes: [square],
+    const state = fx.design(fx.state({ quilt: { width: 24, height: 24 }, shapes: [square],
       fabrics: [fx.fabric('Ink', 'A'), { ...fx.fabric('Gold', 'B'), boughtAs: 'fatQuarter' }],
       pieces: [fx.at(square, 0, 0, { fabricId: 'A' })] }));
     const edit = Q.borders.addBorder(state, { width: 10, fabricId: 'B', mitred: true, diagonalJoin: true }, Q.store.uid);

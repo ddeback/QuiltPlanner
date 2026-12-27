@@ -61,7 +61,7 @@ def rounded_block(run):
     pieces = [{"id": f"p{i}", "shapeId": "square", "fabricId": "blue", "rotation": 0,
                "x": (i % 2 + 0.5) * side, "y": (i // 2 + 0.5) * side,
                "scale": 1, "flipX": 1, "flipY": 1, "fill": {}} for i in range(4)]
-    project = {"app": "quilt-designer", "version": 2, "name": "Tiles", "quilt": {}, "locked": False,
+    project = {"app": "quilt-designer", "version": 3, "name": "Tiles", "quilt": {}, "locked": False,
                "shapes": [{"id": "square", "name": "Square", "type": "square", "params": {"size": side}}],
                "fabrics": [{"id": "blue", "name": "Blue", "kind": "color", "color": "#0000ff"}], "blocks": [],
                "layout": {"centre": {"width": 2 * side, "height": 2 * side, "pieces": pieces, "grids": []}, "borders": []},
@@ -118,9 +118,10 @@ def run(run):
     with page.expect_download() as download:
         run.click("#bl-download")
     sampler = download.value.path().read_bytes()
-    settings = json.loads(sampler)["quilt"]
+    project = json.loads(sampler)
+    settings = project["quilt"]
     run.check("block library: the downloaded sampler retains the stated default settings",
-              settings["seamAllowance"] == 0.25 and settings["fabricWidth"] == 40
+              project["version"] == 3 and settings["seamAllowance"] == 0.25 and settings["fabricWidth"] == 40
               and "Sampler downloads start with ¼″ seams and 40″ fabric width" in page.inner_text("#bl-info"))
     run.click("#bl-place")
     page.keyboard.press("Escape")
@@ -139,7 +140,7 @@ def run(run):
         run.click("#bl-example")
     project = json.loads(download.value.path().read_bytes())
     run.check("block library: HST cuts use the open quilt's seam and the full example uses the stated defaults",
-              "3⅜″" in page.inner_text(".bl-cuts") and len(project["order"]) == 540
+              project["version"] == 3 and "3⅜″" in page.inner_text(".bl-cuts") and len(project["order"]) == 540
               and "Downloads start with ¼″ seams and 40″ fabric width" in page.inner_text("#bl-info")
               and project["quilt"]["seamAllowance"] == 0.25 and project["quilt"]["fabricWidth"] == 40
               and project["layout"]["centre"]["width"] == project["layout"]["centre"]["height"] == 36 and run.js(FILE) == blank)

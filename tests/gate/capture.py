@@ -93,8 +93,8 @@ def interactive_page(app, scripts):
                 page.settle()
 
 
-def gate_quilts(app, fixtures, version, reads_v1):
-    """The app's samples and fixtures. The v1-samples archive is for releases that read Format 1."""
+def gate_quilts(app, fixtures, version):
+    """Use the selected release's own samples and matching fixtures."""
     quilts = [(f"samples/{p.stem}", p) for p in sorted((app / "samples").glob("*.quilt"))]
     if fixtures:
         if not fixtures.is_dir():
@@ -103,11 +103,8 @@ def gate_quilts(app, fixtures, version, reads_v1):
             rel = path.relative_to(fixtures)
             if START_DIR in rel.parts:
                 continue
-            if not reads_v1 and rel.parts[0] == V1_DIR:
-                print(f"skipping {rel} (this app cannot read Format 1)")
-                continue
             file_version = json.loads(path.read_text(encoding="utf-8"))["version"]
-            if (file_version == 1 and not reads_v1) or file_version > version:
+            if file_version != version:
                 sys.exit(f"capture.py: {path} uses Format {file_version}, unsupported by this app. See tests/gate/README.md")
             quilts.append((f"fixtures/{rel.with_suffix('').as_posix()}", path))
     if not quilts:
@@ -225,16 +222,15 @@ def main():
         sys.exit(f"capture.py: no historical timing quilts in {TIMING_DIR}. See tests/gate/README.md")
     scripts = [HERE / "capture.js"]
     if args.make_fixtures:
-        # The current cutting-fixtures.js builds Format 2 projects. The historical generator needs its own copy.
+        # The current cutting-fixtures.js builds Format 3 projects. The historical generator needs its own copy.
         scripts = [app / "tests" / "cutting-fixtures.js", HERE / "v070_fixtures.js"]
         if not scripts[0].is_file():
             sys.exit("capture.py: --make-fixtures requires tests/cutting-fixtures.js from 1563efb in --app. See tests/gate/README.md")
     with interactive_page(app, scripts) as page:
         version = page.call("JSON.parse(Q.store.exportProjectFile()).version")
-        reads_v1 = page.call("!Q.store.FORMAT_1_FILE")
         if args.make_fixtures and (version != 1 or page.call("JSON.parse(fx.plainFile()).version") != 1):
             sys.exit("capture.py: --make-fixtures requires v0.7.1 and Format 1 fixtures. See tests/gate/README.md")
-        if args.timing and not reads_v1:
+        if args.timing and version != 1:
             sys.exit("capture.py: historical timing quilts require a Format 1 reader. See tests/README.md#timing-history")
         refuse_overwrite(args)
         if args.make_fixtures:
@@ -242,7 +238,7 @@ def main():
         elif args.timing:
             time_quilts(page, app, tree_of(app, args.label), args.out.resolve())
         else:
-            quilts = gate_quilts(app, args.fixtures, version, reads_v1)
+            quilts = gate_quilts(app, args.fixtures, version)
             capture(page, quilts, args.out.resolve())
 
 

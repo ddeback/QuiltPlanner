@@ -249,7 +249,7 @@
   let linkedMade = 0;
   const linkUid = (prefix) => prefix + '_g' + ++linkedMade;
   const repeated = (st, across, down, layout = 'straight') => {
-    const start = fx.v2(st);
+    const start = fx.design(st);
     return fx.applied(start, Q.blocks.repeat(start, start.pieces.map((p) => p.id), { name: '', across, down, layout }, linkUid)); };
 
   fx.guide = {

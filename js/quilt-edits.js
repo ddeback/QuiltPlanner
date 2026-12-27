@@ -12,6 +12,7 @@ import { editCore } from './edit-core.js';
 import { geo } from './geometry.js';
 import { laying } from './laying.js';
 import { layout as layoutApi } from './layout.js';
+import { measurements } from './measurements.js';
 import { mixedGrids } from './mixed-grids.js';
 import { patchLibrary } from './patch-library.js';
 import { store } from './store.js';
@@ -60,9 +61,9 @@ const addShape = (state, data, uid) => changeWith(state, { shapes: [{ id: uid('s
 const replaceShape = (state, shapeId, data) => changeWith(state, { replacedShapes: [{ id: shapeId, ...data }] });
 
 // Pure: takes the shape out of the library, every loose piece and cell's piece cut from it off the quilt, and every
-// part cut from it out of its definition, so out of every copy (design §9.2). A definition left with no part goes,
-// and its grid with all it lays (withoutEmptyNodes). removedCount is how many pieces go, for the confirmation.
-function removeShape(state, shapeId) {
+// part cut from it out of its definition, so out of every copy. Other
+// occupants keep their ids and drawing order when a definition disappears.
+function removeShape(state, shapeId, uid = store.uid) {
   const isCut = (piece) => piece.shapeId === shapeId, gone = new Set();
   const partsCut = new Map(state.blocks.map((d) => [d.id, new Set(d.parts.filter(isCut).map((part) => part.id))]));
   const withoutCut = (pieces) => {
@@ -72,7 +73,7 @@ function removeShape(state, shapeId) {
   const cellWithout = (cell, cut) => {
     if (cell.pieces) {
       const pieces = withoutCut(cell.pieces);
-      return pieces.length === cell.pieces.length ? cell : pieces.length ? { ...cell, pieces } : {};
+      return pieces.length === cell.pieces.length ? cell : pieces.length ? { kind: 'independent', pieces } : { kind: 'empty' };
     }
     if (!cell.copy || !cut || !cut.size) return cell;
     const ids = { ...cell.ids };
@@ -84,17 +85,33 @@ function removeShape(state, shapeId) {
   };
   const { centre } = state.layout, isSameList = (list, was) => list.every((item, i) => item === was[i]);
   const cutGrids = centre.grids.map((grid) => {
-    const cells = grid.cells.map((cell) => cellWithout(cell, partsCut.get(cell.block || grid.block)));
+    const cells = grid.cells.map((cell) => cellWithout(cell, partsCut.get(cell.block)));
     return isSameList(cells, grid.cells) ? grid : { ...grid, cells };
   });
-  const tidy = withoutEmptyNodes(blocksApi.withoutShapeParts(state.blocks, shapeId), isSameList(cutGrids, centre.grids) ? centre.grids : cutGrids);
+  const blocks = blocksApi.withoutShapeParts(state.blocks, shapeId);
+  const surviving = new Set(blocks.map(block => block.id));
+  const detached = new Set(cutGrids.filter(grid => grid.arrangement === ON_POINT &&
+    !mixedGrids.survivingBase(grid, id => surviving.has(id))).map(grid => grid.id));
+  let grids = isSameList(cutGrids, centre.grids) ? centre.grids : cutGrids;
   const pieces = withoutCut(centre.pieces);
+  let shapes = [];
+  // A pieced grid has no diagonal lattice. Preserve its former setting
+  // triangles and independent patches as loose pieces at their actual positions.
+  if (detached.size) {
+    const laid = state.pieces.filter((p) => detached.has(p.origin.node) && !isCut(p));
+    const remaining = { ...state, shapes: state.shapes.filter((shape) => shape.id !== shapeId) };
+    const freed = blocksApi.detachedPieces(remaining, laid, uid);
+    shapes = freed.shapes;
+    pieces.push(...freed.pieces);
+    grids = grids.filter((grid) => !detached.has(grid.id));
+  }
+  const tidy = withoutEmptyNodes(blocks, grids, state.blocks);
   for (const id of tidy.gone) gone.add(id);
   if (!gone.size && tidy.blocks === state.blocks && tidy.grids === centre.grids) return changeWith(state, { removedShapeIds: [shapeId], removedCount: 0 });
   const order = state.order.filter((id) => !gone.has(id));
   const tree = { blocks: tidy.blocks, layout: { ...state.layout, centre: { ...centre, pieces, grids: tidy.grids } }, order };
   const removedCount = state.pieces.filter((piece) => gone.has(piece.id)).length;
-  return changeWith(state, { tree, removedShapeIds: [shapeId], removedCount });
+  return changeWith(state, { tree, shapes, removedShapeIds: [shapeId], removedCount });
 }
 
 // A test for "this piece is one of `ids`". The ids become a Set once: searching the array for every piece makes
@@ -161,15 +178,15 @@ const RIGHT_EDGE_NOISE = 1e-6;
 function groupCorner(state, box, { corner, at, afterIds = [], centre }) {
   // The transfer dialog already measures the upper-left corner inside the borders.
   if (corner) return corner;
-  const q = state.quilt, { borders } = state.layout, inCentre = (length, axis) => layoutApi.toCentre(borders, length, undefined, axis);
+  const q = state.quilt, { borders } = state.layout, inCentre = (length, axis) => length - layoutApi.bordersWidth(borders, axis);
   if (at) {
     const step = q.snapStep || 0.25;
     return [inCentre(snapTo(at[0] - box.w / 2, step)), inCentre(snapTo(at[1] - box.h / 2, step), 'y')];
   }
-  const selected = state.pieces.filter(isOneOf(afterIds));
+  const selected = layoutApi.piecesInCentre(state, state.pieces.filter(isOneOf(afterIds)));
   const after = boxOf(state.shapes, selected, blockFrames(state, selected));
-  const rightEdge = layoutApi.toQuilt(borders, state.layout.centre.width);
-  if (after) return after.maxX + box.w > rightEdge + RIGHT_EDGE_NOISE ? [0, inCentre(after.maxY, 'y')] : [inCentre(after.maxX), inCentre(after.minY, 'y')];
+  const rightEdge = state.layout.centre.width;
+  if (after) return after.maxX + box.w > rightEdge + RIGHT_EDGE_NOISE ? [0, after.maxY] : [after.maxX, after.minY];
   if (state.pieces.every((piece) => piece.origin.kind === BORDER)) return [0, 0];
   const grid = q.gridSize || 1;
   return [inCentre(snapTo(centre[0] - box.w / 2, grid)), inCentre(snapTo(centre[1] - box.h / 2, grid), 'y')];
@@ -190,7 +207,7 @@ function addGroup(state, pieces, place, uid, keepLinks = false) {
   const [left, top] = groupCorner(state, box, place);
   const dx = left - box.minX, dy = top - box.minY;
   const tree = treeOf(state), idOf = new Map(copies.map((piece) => [piece, layoutApi.freshId(tree, uid)]));
-  const { centre } = state.layout, grids = [], linked = new Set(), room = layoutApi.MAX_GRIDS - mixedGrids.storedCount(centre.grids);
+  const { centre } = state.layout, grids = [], linked = new Set(), room = layoutApi.MAX_GRIDS - centre.grids.length;
   let pastLimit = 0;
   for (const frame of frames) {
     if (grids.length >= room) {
@@ -207,11 +224,11 @@ function addGroup(state, pieces, place, uid, keepLinks = false) {
   }
   const loose = copies.filter((piece) => !linked.has(piece)).map((piece) => {
     const { origin, block, outline, ...stored } = piece;
-    return { ...stored, id: idOf.get(piece), x: geo.round(piece.x + dx), y: geo.round(piece.y + dy) };
+    return { ...stored, id: idOf.get(piece), x: measurements.calculated(piece.x + dx), y: measurements.calculated(piece.y + dy) };
   });
   const roomForGroup = place.corner ? {
-    width: Math.max(centre.width, geo.round(left + box.w)),
-    height: Math.max(centre.height, geo.round(top + box.h)),
+    width: Math.max(centre.width, measurements.calculated(left + box.w)),
+    height: Math.max(centre.height, measurements.calculated(top + box.h)),
   } : {};
   const placed = withLoosePlaced({ ...centre, ...roomForGroup, grids: centre.grids.concat(grids) }, loose, shapes, state.blocks);
   const grown = grownCentre(placed, grids, state.blocks);
@@ -267,8 +284,8 @@ function blockFrames(state, pieces = state.pieces) {
 // Translate the frame once and keep its pose, with new ids for every part.
 function singleGrid({ block, pieces, box, arrangement, copy }, dx, dy, idOf, id) {
   return {
-    id, left: geo.roundWithoutMinusZero(box.minX + dx), top: geo.roundWithoutMinusZero(box.minY + dy), block, arrangement,
-    across: 1, down: 1, cells: [{ copy, ids: Object.fromEntries(pieces.map((piece) => [piece.block.part, idOf.get(piece)])) }],
+    id, left: measurements.calculated(box.minX + dx), top: measurements.calculated(box.minY + dy), block, arrangement,
+    across: 1, down: 1, cells: [{ kind: 'linked', block, copy, ids: Object.fromEntries(pieces.map((piece) => [piece.block.part, idOf.get(piece)])) }],
     plainFabric: null, triangles: null, sashing: null,
   };
 }
@@ -293,7 +310,7 @@ function withLoosePlaced(centre, pieces, shapes, blocks) {
     if (!joining.has(grid)) joining.set(grid, new Map());
     const cellPieces = joining.get(grid);
     if (!cellPieces.has(place.index)) cellPieces.set(place.index, []);
-    cellPieces.get(place.index).push({ ...piece, x: geo.round(piece.x - place.left), y: geo.round(piece.y - place.top) });
+    cellPieces.get(place.index).push({ ...piece, x: piece.x - place.left, y: piece.y - place.top });
   }
   const grids = joining.size
     ? centre.grids.map((grid) => (joining.has(grid) ? { ...grid, cells: grid.cells.map((cell, i) => cellJoined(cell, joining.get(grid).get(i))) } : grid))
@@ -303,8 +320,8 @@ function withLoosePlaced(centre, pieces, shapes, blocks) {
 
 // True when the grid's cell holds loose pieces, or is an empty cell of a pieced grid.
 function takesPieces(grid, index) {
-  const cell = grid.cells[index];
-  return Boolean(cell) && (Boolean(cell.pieces) || (grid.arrangement === PIECED && !cell.copy && !cell.plain));
+  const kind = mixedGrids.cellOf(grid.cells[index])?.kind;
+  return kind === 'independent' || (kind === 'empty' && grid.arrangement === PIECED);
 }
 
 // The first grid's cell of loose pieces the box lies inside, to within laying.EDGE_SLACK, as { grid, place }; or null.
@@ -317,7 +334,7 @@ function cellHolding(takers, box) {
   return null;
 }
 
-const cellJoined = (cell, pieces) => (pieces ? { ...cell, pieces: (cell.pieces || []).concat(pieces) } : cell);
+const cellJoined = (cell, pieces) => (pieces ? { kind: 'independent', pieces: (cell.pieces || []).concat(pieces) } : cell);
 
 // The right and bottom edges of all a grid lays: its cells and the sashing between them, or the square an on-point
 // grid's setting triangles close. Null for a grid that lays nothing.
@@ -343,8 +360,8 @@ function grownCentre(centre, grids, blocks) {
   for (const grid of grids) {
     const edges = gridEdges(grid, definitions.get(grid.block));
     if (!edges) continue;
-    width = Math.max(width, geo.round(edges.right));
-    height = Math.max(height, geo.round(edges.bottom));
+    width = Math.max(width, measurements.calculated(edges.right));
+    height = Math.max(height, measurements.calculated(edges.bottom));
   }
   return width === centre.width && height === centre.height ? centre : { ...centre, width, height };
 }
@@ -358,11 +375,11 @@ function addPiece(state, shapeId, place, uid) {
 
 // Pure: a copy of each given piece, as addGroup copies them, the copies placed after the originals.
 // place needs no centre: copies that have a box are of originals that have one, so afterIds always places them.
-const duplicate = (state, ids, uid) => addGroup(state, state.pieces.filter(isOneOf(ids)), { afterIds: ids }, uid);
+const duplicate = (state, ids, uid) => addGroup(state, layoutApi.piecesInCentre(state, state.pieces.filter(isOneOf(ids))), { afterIds: ids }, uid);
 
 // Save the source records now. Loading another project replaces the entire library.
 function clipboardOf(state, ids) {
-  const pieces = state.pieces.filter(isOneOf(ids));
+  const pieces = layoutApi.piecesInCentre(state, state.pieces.filter(isOneOf(ids)));
   return patchLibrary.capture(state, pieces, wholeBlocks(state, pieces));
 }
 
@@ -603,7 +620,7 @@ function writtenSlots(grid, restyled, removed, beforeOf) {
       (pieceOf.has(i) ? { ...cell, plain: restyledEntry(cell.plain, pieceOf.get(i), beforeOf.get(pieceOf.get(i).id)) } : cell));
     written = layoutApi.promoted({ ...written, cells }, 'plainFabric');
   }
-  if (ofKind(removed, PLAIN).length) written = { ...written, cells: written.cells.map((cell) => (cell.plain ? {} : cell)) };
+  if (ofKind(removed, PLAIN).length) written = { ...written, cells: written.cells.map((cell) => (cell.plain ? { kind: 'empty' } : cell)) };
   const triangles = ofKind(restyled, TRIANGLE);
   if (triangles.length) written = { ...written, triangles: restyledNode(written.triangles, triangles, beforeOf, 'fabric') };
   if (ofKind(removed, TRIANGLE).length) written = { ...written, triangles: null };
@@ -618,15 +635,16 @@ function writtenSlots(grid, restyled, removed, beforeOf) {
 // the view lays it), a removed one taken out, and a cell left with none emptied.
 function writtenCells(layout, grid, definition, edited, removed) {
   const places = layoutApi.placesInQuilt(layout, grid, definition), gone = new Set(removed.map((piece) => piece.id));
-  const writtenOf = new Map(edited.map((piece) => {
-    const { left, top } = places[piece.origin.cell];
-    return [piece.id, { ...withoutOrigin(piece), x: geo.round(piece.x - left), y: geo.round(piece.y - top) }];
-  }));
+  const edits = new Map(edited.map(piece => [piece.id, piece]));
   const touchedCells = new Set(edited.concat(removed).map((piece) => piece.origin.cell));
   const cells = grid.cells.map((cell, i) => {
     if (!touchedCells.has(i)) return cell;
-    const pieces = cell.pieces.filter((piece) => !gone.has(piece.id)).map((piece) => writtenOf.get(piece.id) || piece);
-    return pieces.length ? { ...cell, pieces } : {};
+    const { left, top } = places[i];
+    const pieces = cell.pieces.filter(piece => !gone.has(piece.id)).map(piece => {
+      const next = edits.get(piece.id);
+      return next ? writtenPosition(piece, next, left, top) : piece;
+    });
+    return pieces.length ? { kind: 'independent', pieces } : { kind: 'empty' };
   });
   return { ...grid, cells };
 }
@@ -732,9 +750,15 @@ function piecesChange(state, edited, removedIds, givenIds) {
 // A loose view piece written over the piece the centre stores: the view lays the centre inside the borders, so a place
 // the edit changed is measured in the centre again, and one it left keeps its stored value, unrounded (layout.toCentre).
 function writtenLoose(layout, stored, edited) {
-  const piece = withoutOrigin(edited), { borders } = layout;
-  if (!borders.length) return piece;
-  return { ...piece, x: layoutApi.toCentre(borders, edited.x, stored.x), y: layoutApi.toCentre(borders, edited.y, stored.y, 'y') };
+  const { borders } = layout;
+  return writtenPosition(stored, edited, layoutApi.bordersWidth(borders), layoutApi.bordersWidth(borders, 'y'));
+}
+
+// A displayed position cannot reconstruct its exact source. Convert only
+// the axes actually moved, including when painting an independent cell.
+function writtenPosition(stored, edited, left, top) {
+  return { ...withoutOrigin(edited),
+    x: laying.localPosition(edited.x, left, stored.x), y: laying.localPosition(edited.y, top, stored.y) };
 }
 
 // The borders as the edit leaves their strips: each restyled strip takes its fabric and print placement in its slot's
@@ -855,7 +879,7 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
     if (next === null) continue;
     // A no-op never needs a copy of the centre.
     out ??= stored.slice();
-    out[i] = next;
+    out[i] = writtenPosition(stored[i], next, 0, 0);
   }
   if (!out) return changeWith(state, extra || {});
   const { centre } = state.layout;

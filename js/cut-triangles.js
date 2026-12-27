@@ -1,9 +1,10 @@
 /* Squares cut on the diagonal and starting sizes for sewing triangles in sets. */
 
+import { triangleTypes as types, triangleProfile as profile } from './unit-geometry.js';
 import { cutMeasures } from './cut-measures.js';
 import { measurements } from './measurements.js';
 
-const { EIGHTH_INCH, SAME_LENGTH, isMultiple, snapEighth, roundUp } = cutMeasures;
+const { EIGHTH_INCH, isMultiple, roundUp } = cutMeasures;
 
 // ---------------------------------------------------------------- triangles cut from squares
 
@@ -31,20 +32,21 @@ function squareCutRecipe(shape, a, diagonal, seam) {
   const cut = trim ? roundUp(exact + LEAST_TRIM, TRIM_STEP) : roundUp(exact, EIGHTH_INCH);
   // Never odd: on the ruler it is cut to the next ⅛″ (3⅞″ for a 3″ triangle), off the ruler it is cut large on purpose and trimmed.
   return {
-    kind: 'square-cut', key: 'sq|' + diagonal + '|' + cut + '|' + a, shapeType: shape.type, name: 'triangle',
+    kind: 'square-cut', key: 'sq|' + diagonal + '|' + cut + '|' + cutMeasures.keySide(a), shapeType: shape.type, name: 'triangle',
     finished: [a], measures: [], cutW: cut, cutH: cut, exactW: exact, exactH: exact,
     piecesPerCut: SQUARE_CUTS[diagonal].piecesPerCut, odd: false, trim, diagonal, chiral: false,
   };
 }
 
-const typedRecipes = {
-  hst: (shape, p, scale, seam, fixed) => squareCutRecipe(shape, measurements.scaledSide(p.size, scale, fixed), 'once', seam),
-  qst: (shape, p, scale, seam, fixed) => squareCutRecipe(shape, measurements.scaledSide(p.size, scale, fixed), 'twice', seam),
-  rightTriangle: (shape, p, scale, seam) =>
-    (Math.abs(p.w * scale - p.h * scale) <= SAME_LENGTH ? squareCutRecipe(shape, snapEighth(p.w * scale), 'once', seam) : null),
-  isoTriangle: (shape, p, scale, seam) =>
-    (Math.abs(p.w * scale - 2 * p.h * scale) <= SAME_LENGTH ? squareCutRecipe(shape, snapEighth(p.w * scale), 'twice', seam) : null),
-};
+function triangleRecipe(shape, params, scale, seam, fixed) {
+  const triangle = profile(shape.type, params, scale, fixed);
+  return triangle && squareCutRecipe(shape, triangle.side, triangle.diagonal, seam);
+}
+const typedRecipes = Object.fromEntries(types.map(type => [type, triangleRecipe]));
+
+function templateProfile(shape, scale) {
+  return types.includes(shape.type) && shape.params && profile(shape.type, shape.params, scale, true);
+}
 
 // ---------------------------------------------------------------- sizes for sewing first
 // Each way of sewing a kind of set: made, what one sewing gives; cutAfter, whether the sewn squares are cut on the
@@ -197,4 +199,4 @@ function sewnCut(args) {
   return { made: way.made, parts, trimTo: way.trimTo ? way.trimTo(args) : null, trimmed, centre: way.centre ? way.centre(args) : null };
 }
 
-export const cutTriangles = { typedRecipes, SEWN_WAYS, sewnCut };
+export const cutTriangles = { typedRecipes, templateProfile, SEWN_WAYS, sewnCut };

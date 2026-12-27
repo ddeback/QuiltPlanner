@@ -33,13 +33,13 @@ function pose(copy, turn) {
   return { mirror: x ? 'left to right' : y ? 'top to bottom' : '', turn };
 }
 
-// Only a verified uniform repeat can change the checkpoints. Count its
-// whole patches in the drawing before adding the two exposed allowances.
+// Uniform cuts are counted in whole repeats. For a mix of pressed units
+// the fit check must establish the same scale on every unit first.
 // A frame is pieced in the definition's axes before turning the block.
-function centreMeasure(centre, sewn, seam) {
-  if (!sewn) return (w, h) => size(w, h, seam);
-  const width = (w) => Math.round(w * sewn.across / centre.width) * (sewn.width / sewn.across);
-  const height = (h) => Math.round(h * sewn.down / centre.height) * (sewn.height / sewn.down);
+function centreMeasure(centre, { asCut, measured, status, layers }, seam) {
+  if (layers || status !== 'mismatched' || !measured) return (w, h) => size(w, h, seam);
+  const width = (w) => asCut ? Math.round(w * asCut.across / centre.width) * (asCut.width / asCut.across) : w * measured.w / centre.width;
+  const height = (h) => asCut ? Math.round(h * asCut.down / centre.height) * (asCut.height / asCut.down) : h * measured.h / centre.height;
   return (w, h, turned) => turned ? size(height(w), width(h), seam) : size(width(w), height(h), seam);
 }
 
@@ -213,38 +213,39 @@ function build(state, guide) {
   // numbers so duplicate names still agree with the cutting list.
   const names = blockMath.blockNames(state.blocks);
   const result = guide || productionCuts.stock(state, settings);
-  const measure = centreMeasure(layout.centre, result.asCut, seam);
+  const { sewnSize } = result;
+  const measure = centreMeasure(layout.centre, sewnSize, seam);
   const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, measure, names);
   if (continuous?.size) {
     const fabrics = guide ? guide.fabrics : [{ rows: result.planned }];
     grid.sashing.joins = sashingJoins(continuous, fabrics);
   }
-  const sizing = edgeFit.sizing(result.checks);
+  const sizing = sewnSize.mismatch || edgeFit.sizing(result.checks);
   const centre = measure(layout.centre.width, layout.centre.height);
   const cuts = cutAllocation.borderCuts(layout, guide || { settings, fabrics: [{ rows: result.planned }] });
-  const strips = layout.borders.map(() => new Map());
-  for (const slot of layoutApi.borderSlots(layout)) {
-    if (!layout.borders[slot.border].pattern) strips[slot.border].set(slot.side, slot);
-  }
+  const placements = borderAssembly.placements(state, cuts);
   const sizes = laying.borderSizes({ centre, borders: layout.borders });
   let inner = centre;
   const borders = layout.borders.map((border, i) => {
-    const { width, height } = sizes[i + 1];
+    const pressed = sewnSize.layers?.[i];
+    const { width, height } = pressed?.outer || sizes[i + 1];
     const outer = size(width, height, seam);
     if (border.pattern) {
-      const layer = borderAssembly.build(state, i, inner, outer, { size, seam, cuts, fabric });
+      const layer = borderAssembly.build(state, i, inner, outer, { size, seam, cuts, fabric, placements: placements[i] });
       inner = outer;
       return layer;
     }
-    const sides = edges.map((side) => strips[i].get(side));
+    const sides = edges.map(side => placements[i].find(p => p.side === side));
     const fabricIds = sides.map((slot) => slot.fabricId);
-    const layer = { number: i + 1, width: border.width, ...(border.endWidth ? { endWidth: border.endWidth } : {}), mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
-      inner, outer, fabricIds, sides: fabricIds.map(fabric), cuts: sides.map((slot) => cuts.get(slot.id)) };
+    const layer = { number: i + 1, width: pressed?.width ?? border.width,
+      ...(border.endWidth ? { endWidth: pressed?.endWidth ?? border.endWidth } : {}), mitred: !!border.mitred, diagonalJoin: !!border.diagonalJoin,
+      inner, outer, placements: sides, fabricIds, sides: fabricIds.map(fabric), cuts: sides.map((slot) => cuts.get(slot.id)) };
     inner = outer;
     return layer;
   });
-  return { seam, centre, grid, borders, note, ...(result.asCut && { asCut: true }), ...(sections && { sections }),
+  const changedSize = sewnSize.status === 'mismatched' && sewnSize.measured;
+  return { seam, sewnSize, centre, grid, borders, note, ...(changedSize && { asCut: true }), ...(sections && { sections }),
     ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
 }
 
-export const assemblyPlan = { build, edges };
+export const assemblyPlan = { build, edges, pose, centreMeasure };

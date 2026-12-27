@@ -56,7 +56,7 @@
     assert.deepEqual([more.added, more.removed], [3, 0]);
     const grown = apply(s, more);
     assert.deepEqual(grid(grown).cells.slice(0, 9), grid(s).cells);
-    assert.ok(grid(grown).cells.slice(9).every((c) => c.copy && !c.block));
+    assert.ok(grid(grown).cells.slice(9).every((c) => c.kind === 'linked' && c.block === grid(grown).block));
     assert.equal(new Set(grown.order).size, grown.pieces.length);
   });
 
@@ -176,6 +176,69 @@
     }
   });
 
+  test.each('target size: measure the triangles left outside sewing batches', [
+    { label: 'half and two quarters', slug: 'card-trick', count: 9, finish: 54, units: 27 },
+    { label: 'template and half', slug: 'pinwheel', count: 13, finish: 65, units: 26, print: 0 },
+    { label: 'template and wings', slug: 'sawtooth-star', count: 13, finish: 78, units: 39, print: 0 },
+    { label: 'template wings', slug: 'sawtooth-star', count: 13, finish: 78, units: 39, print: 1 },
+  ], ({ slug, count, finish, units, print }) => {
+    const single = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === slug));
+    const many = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: count, down: count }, uid));
+    const fabrics = many.fabrics.map((f, i) => i === print ? { ...f, directional: true } : f);
+    const sized = width => ({ ...preview(many, Q.resizeDesign.resize(many, width)), fabrics });
+    const short = sized(finish + 0.125), exact = sized(finish);
+    const spec = side => ({ across: count, down: count, gap: 0, width: 2, targetWidth: side, targetHeight: side });
+    const target = { width: finish + 4.125, height: finish + 4.125 };
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const method = s => ({ ...s, quilt: { ...s.quilt, sewing: { triangles }, seamAllowance: 0.25 } });
+      const state = method(short);
+      const { choices, message } = Q.targetSize.find(state, target);
+      assert.deepEqual(choices, [], triangles);
+      assert.ok(message.includes(units + ' pieces to measure ' + finish + '½″ unfinished (target ' + finish + '⅝″)'), message);
+      const edit = change(state, spec(target.width), {}, uid);
+      assert.ok(!edit.ok && edit.message === message, edit.message);
+      const guide = Q.cuttingPage.build(state);
+      assert.equal(guide.sewnSize.status, 'mismatched');
+      assert.equal(guide.sewnSize.edges.left.unfinished, finish + 0.5);
+      assert.equal(guide.assembly.sewnSize, guide.sewnSize);
+      assert.near(guide.assembly.grid.block.width, finish / count);
+      assert.near(guide.assembly.grid.row.unfinishedWidth, finish + 0.5);
+      assert.deepEqual(guide.finishing.box, { w: finish, h: finish });
+      assert.ok(message.endsWith(guide.assembly.sizing.text));
+      const bordered = preview(state, Q.borders.addBorder(state, { width: 2, fabricId: fabrics[0].id }, uid));
+      const packet = Q.cuttingPage.build(bordered);
+      assert.equal(packet.sewnSize.status, 'mismatched');
+      assert.ok(packet.assembly.sizing.text.includes('⅛″ difference'));
+      assert.ok(Q.assemblyViews.html(bordered, packet).includes(packet.assembly.sizing.text));
+
+      const ok = method(exact), fit = spec(finish + 4);
+      const next = apply(ok, fit, { borderFabricId: fabrics[0].id });
+      const control = Q.cuttingPage.build(next);
+      assert.equal(control.sewnSize.status, 'verified');
+      assert.equal(control.assembly.grid.row.unfinishedWidth, finish + 0.5);
+      assert.equal(control.assembly.borders[0].cuts[0].width, finish + 0.5);
+      assert.deepEqual(control.finishing.box, { w: finish + 4, h: finish + 4 });
+    }
+    assert.ok(options(exact, { width: finish + 4, height: finish + 4 }).some(o => !o.gap && o.width === 2));
+  });
+
+  test('target size: unmeasured edges cannot certify an exact result', () => {
+    const triangle = fx.shape('hst', { size: 4 });
+    const loose = fx.design(fx.state({ quilt: { width: 4, height: 4 }, shapes: [triangle],
+      fabrics: [fx.fabric('Ink', 'ink')], pieces: [fx.at(triangle, 0, 0, { fabricId: 'ink' })] }));
+    const block = Q.blockLibrary.stateOf(Q.blockLibrary.fromSelection(loose, loose.order, 'Single triangle'));
+    const fit = Q.productionCuts.analyze(block);
+    assert.equal(fit.sewnSize.status, 'unmeasured');
+    assert.ok(!fit.mismatch && !fit.measured);
+    const { choices, message } = Q.targetSize.find(block, { width: 8, height: 8 });
+    assert.deepEqual(choices, []);
+    assert.equal(message, 'No exact fit. ' + fit.sewnSize.note);
+    const guide = Q.cuttingPage.build(block);
+    assert.ok(Q.cuttingPage.guideHtml(guide, block, () => '', { print: true }).includes(fit.sewnSize.note));
+    const edit = change(block, { across: 1, down: 1, gap: 0, width: 2 }, {}, uid);
+    assert.ok(!edit.ok && edit.message === message);
+  });
+
   test('target size: reject short cube rows before and after adding unequal borders', () => {
     const single = Q.blockLibrary.stateOf(Q.squareCubes.blocks()[0]);
     const five = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 5, down: 5 }, uid));
@@ -201,7 +264,7 @@
 
   test('target size: test a newly framed candidate even when the current block has no complete run', () => {
     const square = fx.shape('square', { size: 2.004 });
-    const loose = fx.v2(fx.state({ quilt: { width: 2.004, height: 2.004 }, shapes: [square],
+    const loose = fx.design(fx.state({ quilt: { width: 2.004, height: 2.004 }, shapes: [square],
       fabrics: [fx.fabric('Ink', 'ink')], pieces: [fx.at(square, 0, 0, { fabricId: 'ink' })] }));
     const block = Q.blockLibrary.stateOf(Q.blockLibrary.fromSelection(loose, loose.order, 'Small repeat'));
     const target = { width: 10.016, height: 10.016, keepBlocks: false };
@@ -215,7 +278,7 @@
   test('target size: equal stock lengths can hide a mismatch after trimming', () => {
     const shapes = [1.004, 1.06, 2.064].map(w => fx.shape('rectangle', { w, h: 1.5 }));
     const pieces = [[0, 0], [1.004, 0], [0, 1.5]].map(([x, y], i) => fx.at(shapes[i], x, y, { fabricId: 'A' }));
-    const state = fx.v2(fx.state({ quilt: { width: 2.064, height: 3 }, shapes, pieces, fabrics: [fx.fabric('Ink', 'A')] }));
+    const state = fx.design(fx.state({ quilt: { width: 2.064, height: 3 }, shapes, pieces, fabrics: [fx.fabric('Ink', 'A')] }));
     // Both rows initially measure 2⅝″ unfinished. The first patch
     // snapped down to 1″ and cannot be trimmed up to match.
     const result = Q.productionCuts.analyze(state);

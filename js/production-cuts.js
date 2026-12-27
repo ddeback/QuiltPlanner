@@ -7,14 +7,12 @@ import { yardage } from './yardage.js';
 
 function analyze(state, settings = cutPlan.settings(state.quilt), choice = cutPlan.sewingOf(state.quilt)) {
   const cut = cutPlan.rows(state, settings, choice);
-  const { checks, asCut, mismatch, compound } = edgeFit.analyze(state, settings, cut);
-  const measured = asCut ? { w: asCut.width, h: asCut.height } : compound;
-  return { settings, choice, cut, checks, asCut, measured, mismatch };
+  return { settings, choice, cut, ...edgeFit.analyze(state, settings, cut) };
 }
 
 function stock(state, settings, choice) {
   const result = analyze(state, settings, choice);
-  const planned = planFabrics(state, result.settings, result.cut.rows, result.measured);
+  const planned = planFabrics(state, result.settings, result.cut.rows, result.sewnSize.measured);
   return { ...result, planned };
 }
 

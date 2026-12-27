@@ -1,4 +1,4 @@
-/* Cell edits must survive the normal Format 2 save/open path, including when
+/* Cell edits must survive the normal save/open path, including when
  * a new design replaces the last copy of a grid's original default. */
 (function () {
   'use strict';
@@ -26,7 +26,7 @@
   // Different one-block files can use the same ids for unrelated records.
   function solid(name, size = 12) {
     const shape = fx.shape('square', { size }, 'sq'), fabric = fx.fabric(name, 'cloth');
-    const block = fx.v2(fx.state({ shapes: [shape], fabrics: [fabric], pieces: [fx.at(shape, 0, 0, { fabricId: fabric.id })] }));
+    const block = fx.design(fx.state({ shapes: [shape], fabrics: [fabric], pieces: [fx.at(shape, 0, 0, { fabricId: fabric.id })] }));
     return fromSelection(block, block.order, name);
   }
 
@@ -39,7 +39,7 @@
     const shapes = [12, 6].map((size) => fx.shape('square', { size }));
     const fabrics = [fx.fabric('Blue', 'blue'), { ...fx.fabric('Red', 'red'), color: '#ff0000' }];
     const pieces = shapes.map((shape, i) => fx.piece(shape, { x: 6, y: 6, fabricId: fabrics[i].id }));
-    const state = fx.v2(fx.state({ shapes, fabrics, pieces }));
+    const state = fx.design(fx.state({ shapes, fabrics, pieces }));
     return fromFile(toFile(fromSelection(state, state.order, 'Layered squares')))[0];
   }
 
@@ -145,7 +145,7 @@
     assert.equal(change.count, 1);
     assert.equal(moved.order, partial.order);
     assert.equal(grid(moved).cells[1], g.cells[0]);
-    assert.deepEqual(grid(moved).cells[0], {});
+    assert.deepEqual(grid(moved).cells[0], { kind: 'empty' });
     assert.equal(grid(moved).cells[2], g.cells[2]);
     assert.deepEqual(grid(moved).cells[1].copy, turn);
     assert.deepEqual(moved.pieces[0].fill, { zoom: 2, rotation: 45 });
@@ -263,12 +263,51 @@
     assert.equal(exportProjectFile(start), before);
   });
 
-  test('grid edits: cap both saved mixed-grid members and large batches of new pieces', () => {
+  test('grid edits: a large checkerboard is one grid, while batches of new patches are still limited', () => {
     const large = repeat(solid('Blue'), 32, 32), g = grid(large);
-    refused(checkerboard(large, g.id, g.block, solid('Red'), uid), 'save');
+    const board = Q.editCore.preview(large, checkerboard(large, g.id, g.block, solid('Red'), uid));
+    const stored = JSON.parse(exportProjectFile(board)).layout.centre.grids;
+    assert.deepEqual([stored.length, stored[0].cells.length, Object.hasOwn(stored[0], 'members')], [1, 1024, false]);
+    checkFile(board);
     const entry = Q.squareCubes.blocks()[0];
     let issued = 0;
     refused(replaceLinked(large, g.block, entry, (kind) => kind + '_' + (++issued)), 'fewer blocks');
     assert.ok(issued < 10, 'checked before allocating ids for over 60,000 patches');
+  });
+
+  test('grid edits: never turn a member that falls just outside the square tolerance', () => {
+    const rectangle = (name, w) => {
+      const shape = fx.shape('rectangle', { w, h: 12 });
+      const definition = { id: 'sample', name, width: w, height: 12, parts: [fx.at(shape, 0, 0)] };
+      return Q.blockLibrary.fromDefinition({ definition, shapes: [shape], fabrics: [] });
+    };
+    const a = rectangle('A', 12.01), b = rectangle('B', 12.010000002);
+    const row = repeat(a, 2, 1), { id } = grid(row);
+    const mixed = Q.editCore.preview(row, place(row, id, 1, b, uid));
+    const before = exportProjectFile(mixed), [base, member] = mixed.blocks;
+    assert.ok(Q.mixedGrids.sameSize(base, member));
+    assert.equal(Q.blockMath.coveringTurn('turned', base, 90), 90);
+    assert.equal(Q.blockMath.coveringTurn('turned', member, 90), null);
+    const turned = { across: 2, down: 1, layout: 'turned' };
+    refused(Q.blocks.changeBlocks(mixed, id, turned, uid), 'square');
+    const turnedRow = Q.editCore.preview(row, Q.blocks.changeBlocks(row, id, turned, uid));
+    refused(replaceLinked(turnedRow, base.id, b, uid), 'turn');
+    assert.equal(exportProjectFile(mixed), before);
+    checkFile(mixed);
+  });
+
+  test('grid edits: all four cell kinds are explicit and conflicting occupants cannot be applied', () => {
+    const row = repeat(solid('Blue'), 5, 1, { layout: 'alternate' });
+    const free = Q.editCore.preview(row, Q.quiltEdits.unlinkPieces(row, ids(row, 2), uid));
+    const holes = Q.editCore.preview(free, Q.quiltEdits.removePieces(free, ids(free, 4)));
+    const stored = grid(JSON.parse(exportProjectFile(holes)));
+    assert.deepEqual(stored.cells.map((c) => c.kind), ['linked', 'plain', 'independent', 'plain', 'empty']);
+    assert.equal(stored.cells[0].block, grid(holes).block);
+    checkFile(holes);
+    const tree = structuredClone(Q.editCore.treeOf(holes)), [first, plain] = grid(tree).cells;
+    Object.assign(first, plain);
+    assert.equal(Q.mixedGrids.cellOf(first), null);
+    assert.ok(!Q.editCore.prepare(holes, { ok: true, tree }).ok);
+    assert.deepEqual(grid(holes).cells[0], grid(row).cells[0]);
   });
 })();

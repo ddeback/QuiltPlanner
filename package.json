@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check:types": "tsc --allowJs --checkJs --noEmit --strict --target ES2022 js/measurements.js"
+    "check:types": "tsc --allowJs --noEmit --strict --target ES2022 js/measurements.js js/grid-cells.js js/draft-units.js"
   },
   "devDependencies": {
     "playwright-core": "1.66.1",

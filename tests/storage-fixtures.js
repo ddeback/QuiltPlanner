@@ -247,7 +247,7 @@
     const loose = Array.isArray(pieces) ? pieces : [];
     const order = loose.filter((p) => p && typeof p.id === 'string').map((p) => p.id);
     return JSON.stringify({
-      app: 'quilt-designer', version: 2, name: 'File', quilt: rest, locked: false,
+      app: 'quilt-designer', version: 3, name: 'File', quilt: rest, locked: false,
       shapes: [], fabrics: [], blocks: [],
       layout: { centre: { width: hasW ? width : 36, height: hasH ? height : 36, pieces: loose, grids: [] }, borders: [] },
       order,
@@ -257,7 +257,7 @@
   // A quilt with exactly these shapes and pieces and no history.
   async function openQuilt(quilt, shapes, pieces, fabrics = []) {
     await fresh();
-    store().importProjectFile(JSON.stringify(fx.v2File({ name: 'T', quilt, shapes, fabrics, pieces })));
+    store().importProjectFile(JSON.stringify(fx.projectFile({ name: 'T', quilt, shapes, fabrics, pieces })));
   }
 
   const storedTree = () => ({ blocks: S().blocks, layout: S().layout, order: S().order });

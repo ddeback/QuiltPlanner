@@ -1,6 +1,6 @@
 {
  "app": "quilt-designer",
- "version": 2,
+ "version": 3,
  "name": "A quilt.blocks",
  "quilt": {
   "background": "#fbfaf7",
@@ -158,7 +158,66 @@
      "fabricId": "fab_navy",
      "fill": {}
     }
-   ]
+   ],
+   "construction": {
+    "across": 3,
+    "units": [
+     {
+      "type": "square",
+      "partIds": [
+       "p1"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p2"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p3"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p4"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p5"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p6"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p7"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p8"
+      ]
+     },
+     {
+      "type": "square",
+      "partIds": [
+       "p9"
+      ]
+     }
+    ]
+   }
   }
  ],
  "layout": {
@@ -177,6 +236,8 @@
      "down": 4,
      "cells": [
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -195,6 +256,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -213,6 +276,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -231,6 +296,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -249,6 +316,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -267,6 +336,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -285,6 +356,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -303,6 +376,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -321,6 +396,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -339,6 +416,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -357,6 +436,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -375,6 +456,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_9p",
        "copy": {
         "rotation": 0,
         "flipX": 1,

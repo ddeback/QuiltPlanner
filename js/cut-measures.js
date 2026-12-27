@@ -4,8 +4,11 @@ import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
 
 const { EPS, EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize } = measurements;
+// Equivalent source shapes can reach the same length by different scale
+// factors. Discard arithmetic noise only in keys, after sizing the stock.
+const keySide = length => Number(length.toFixed(9));
 // Two lengths this close are the same length.
-const SAME_LENGTH = 0.001;
+const { SAME_LENGTH } = measurements;
 // Two measured sides of an outline this close are the same side.
 const SAME_SIDE = 0.002;
 // Degrees an outline's angle may sit off a right angle or a ruler angle, bounded by MAX_ANGLE_DRIFT physical skew.
@@ -60,7 +63,7 @@ const fillRotationFor = (piece, fabric) =>
   (fabric && fabric.kind === 'image' && piece.fill && Number.isFinite(piece.fill.rotation) ? geo.normAngle(piece.fill.rotation) : 0);
 
 export const cutMeasures = {
-  EPS, EIGHTH_INCH, SAME_LENGTH, SAME_SIDE, ANGLE_SLACK, MAX_ANGLE_DRIFT, ODD_MARGIN,
+  EPS, EIGHTH_INCH, SAME_LENGTH, SAME_SIDE, ANGLE_SLACK, MAX_ANGLE_DRIFT, ODD_MARGIN, keySide,
   roundUp, isMultiple, snapEighth, cutSize, overCut, cleanOutline, turnDegrees, withinAngleAndDrift,
   flipSign, isFlipped, fillRotationFor,
 };

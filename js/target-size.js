@@ -108,8 +108,9 @@ function ranked(current, { width: targetWidth, height: targetHeight, keepBlocks 
 // border can change whether trim targets apply. Ask the same calculation
 // as the guide before promising an exact fit or changing a sewn block.
 function sizeProblem(project) {
-  const { asCut, mismatch } = productionCuts.analyze(project);
-  if (!asCut) return mismatch ? 'No exact fit. ' + mismatch.text : '';
+  const { status, asCut, mismatch, note } = productionCuts.analyze(project).sewnSize;
+  if (status === 'verified') return '';
+  if (!asCut) return 'No exact fit. ' + (note || mismatch.text);
   const F = cutPlan.formatTarget;
   return 'No exact fit. The listed cuts finish at ' + F(asCut.width) + ' × ' + F(asCut.height) +
     '. Check the sewn block size in the cutting guide before choosing a new layout.';

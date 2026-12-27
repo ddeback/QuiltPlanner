@@ -35,6 +35,12 @@ function noticeAfterOpen(text) {
   fitBelowNotes();
 }
 
+function openingNotes() {
+  const count = S().fabrics.filter(f => store.pictureUnavailable(f.id)).length;
+  const photos = count && `Opened with ${count} ${count === 1 ? 'photo' : 'photos'} shown in grey. Original data kept. Edit the fabric to retry.`;
+  return [ui.repairNotice(store.lastRepairs()), ui.shapesAddedNotice(store.lastShapesAdded()), photos].filter(Boolean).join('. ');
+}
+
 const shapeLibraryFocusKeeper = () => ui.libraryFocusKeeper($('#shape-library'), $('#btn-new-shape'));
 
 // ---------------------------------------------------------------- shape library
@@ -165,16 +171,14 @@ function renderFabricLibrary() {
     item.draggable = true;
     item.tabIndex = 0;
     item.title = f.name;
-    item.innerHTML = html`<div class="swatch" style="${ui.swatchStyle(f)}"></div><span>${f.name}</span>${f.directional && html`<small class="fabric-dir">directional</small>`}<button class="icon-btn xs edit" data-tip="Edit fabric" aria-label="Edit fabric">${icon('pencil')}</button>`;
+    item.innerHTML = html`<div class="swatch" style="${ui.swatchStyle(f)}"></div><span>${f.name}</span>
+      ${store.pictureUnavailable(f.id) && html`<small class="fabric-dir">Photo unavailable</small>`}
+      ${f.directional && html`<small class="fabric-dir">directional</small>`}
+      <button class="icon-btn xs edit" data-tip="Edit fabric" aria-label="Edit fabric">${icon('pencil')}</button>`;
     lib.append(item);
   }
   ui.refocusLibrary(lib, focus, $('#btn-add-solid'));
 }
-
-// The store reuses its state object, and two quilts can share piece IDs.
-// Cancel a photo only when the quilt changes. A rejected Open request
-// supersedes previous Open requests but leaves the current quilt in place.
-let projectGeneration = 0;
 
 async function loadImageFile(file) {
   const url = URL.createObjectURL(file);
@@ -201,13 +205,13 @@ async function loadImageFile(file) {
 async function addFabricFiles(files) {
   const images = [...files].filter((f) => f.type.startsWith('image/'));
   if (!images.length) return;
-  const request = projectGeneration;
+  const request = store.projectGeneration();
   const selected = images.length === 1 ? [...editor.selection] : [];
   let added = 0;
   for (const file of images) {
     try {
       const data = await loadImageFile(file);
-      if (request !== projectGeneration) return;
+      if (request !== store.projectGeneration()) return;
       const name = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Fabric';
       const f = store.addFabric({ name, kind: 'image', widthIn: 8, ...data });
       added++;
@@ -215,7 +219,7 @@ async function addFabricFiles(files) {
         editor.applyFabric(f.id, selected);
       }
     } catch (err) {
-      if (request !== projectGeneration) return;
+      if (request !== store.projectGeneration()) return;
       ui.toast(err.message);
     }
   }
@@ -244,6 +248,8 @@ function openFabricDialog(f) {
   $('#fabric-directional').checked = Boolean(f && f.directional);
   updatePackHint();
   $('#fabric-delete').hidden = !f;
+  $('#fabric-retry').disabled = false;
+  $('#fabric-unavailable p').textContent = 'The photo is unavailable. The quilt still contains the original.';
   updateFabricPreview();
   d.showModal();
 }
@@ -257,6 +263,7 @@ function updatePackHint() {
 function updateFabricPreview() {
   const f = fabricEditing;
   const box = $('#fabric-preview');
+  $('#fabric-unavailable').hidden = !f || !store.pictureUnavailable(f.id);
   if (!f || f.kind === 'color') {
     box.style.cssText = `background:${fabricPicker.get()}`;
   } else {
@@ -276,6 +283,18 @@ function initFabricDialog() {
   d.addEventListener('close', () => giveFabricFocusBack());
   fabricPicker = colourPicker.mount($('#fabric-colour-picker'), '#7a9e9f', updateFabricPreview);
   $('#fabric-width').addEventListener('input', updateFabricPreview);
+  const retry = $('#fabric-retry');
+  retry.addEventListener('click', async () => {
+    const fabric = fabricEditing;
+    retry.disabled = true;
+    await store.retryPicture(fabric.id);
+    if (!d.open || fabricEditing !== fabric) return;
+    retry.disabled = false;
+    updateFabricPreview();
+    if (store.pictureUnavailable(fabric.id))
+      $('#fabric-unavailable p').textContent = 'Still unable to show the photo. The original remains in the quilt.';
+    else $('#fabric-name').focus();
+  });
   $('#fabric-bought-as').addEventListener('change', updatePackHint);
   $('#fabric-save').addEventListener('click', () => {
     const name = $('#fabric-name').value.trim() || 'Fabric';
@@ -491,7 +510,6 @@ function initToolbar() {
   const opens = ui.latestRequest();
   store.subscribe((reason) => {
     if (reason === 'load') {
-      projectGeneration++;
       opens.cancel();
       // A file can finish opening underneath a tool or its confirmation.
       // Dismiss the old project's dialogs before accepting another action.
@@ -529,21 +547,21 @@ function initToolbar() {
       if (!ok || !current()) return;
     }
     try {
+      const finishEditing = () => {
+        const input = document.activeElement;
+        if (input === name || input.matches('#inspector input')) input.blur();
+        else cuttingGuide.finishEditing();
+      };
       const approveReplacement = (changed) => {
-        // Typing a name commits on blur. Keep it even if Open finishes mid-word.
-        if (document.activeElement === name && name.value !== S().name) {
-          ui.toast('Open cancelled while you were editing the quilt name.');
-          return false;
-        }
         const drafting = $('#draft-dialog').open;
         if (!changed && !drafting) return true;
         const warning = changed ? 'The quilt changed while the file was opening. ' : '';
         const discard = drafting ? ' and discard the block draft' : '';
         return ui.confirm(warning + `Replace this quilt${discard} with “${file.name}”? This cannot be undone.`, 'Open file', true);
       };
-      if (!await store.openBrowserFile(file, current, approveReplacement)) return;
-      const repaired = ui.repairNotice(store.lastRepairs());
-      if (repaired) noticeAfterOpen(repaired);
+      if (!await store.openBrowserFile(file, current, approveReplacement, finishEditing)) return;
+      const notes = openingNotes();
+      if (notes) noticeAfterOpen(notes);
       else ui.toast(`Opened “${S().name}”`);
     } catch (err) {
       if (!current()) return;
@@ -571,8 +589,10 @@ function initToolbar() {
   editor.onValueViewChange = followValueView;
 
   const name = $('#project-name');
+  let nameProject = store.projectGeneration();
+  name.addEventListener('focus', () => { nameProject = store.projectGeneration(); });
   name.addEventListener('change', () => {
-    store.rename(name.value);
+    if (nameProject === store.projectGeneration()) store.rename(name.value);
   });
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
 
@@ -735,13 +755,16 @@ function refresh(reason) {
   if (reason === 'save-status' || reason === 'cut-progress') return;
   if (reason === 'load' || reason === 'history' || reason === 'shapes') renderShapeLibrary();
   if (reason !== 'selection') {
-    $('#project-name').value = S().name;
+    const name = $('#project-name');
+    if (reason === 'load' && name === document.activeElement) name.blur();
+    if (name !== document.activeElement || reason === 'name') name.value = S().name;
     const q = S().quilt;
     showToggle($('#btn-grid'), q.showGrid);
     showToggle($('#btn-snap'), q.snapGrid || q.snapPieces);
   }
   renderLock();
   renderFabricLibrary();
+  if (reason === 'fabrics' && $('#fabric-dialog').open) updateFabricPreview();
   inspector.render();
   $('#btn-undo').disabled = !store.canUndo();
   $('#btn-redo').disabled = !store.canRedo();
@@ -835,7 +858,7 @@ export async function boot() {
   initKeyboard();
   document.body.inert = false;
   storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-notes') });
-  const started = [ui.repairNotice(store.lastRepairs()), ui.shapesAddedNotice(store.lastShapesAdded())].filter(Boolean).join('. ');
+  const started = openingNotes();
   if (started) noticeAfterOpen(started);
   refresh('load');
 }

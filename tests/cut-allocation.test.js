@@ -31,7 +31,7 @@
   });
 
   test('cut allocation: a single cut can supply all four edges without implying four extra strips', () => {
-    const base = fx.v2(fx.state({ quilt: { width: 20, height: 28 } }));
+    const base = fx.design(fx.state({ quilt: { width: 20, height: 28 } }));
     const state = fx.applied(base, Q.borders.addBorder(base, { width: 4 }, Q.store.uid));
     const guide = Q.cuttingPage.build(state), [fabric] = build(state, guide).fabrics;
     assert.equal(fabric.rows.length, 1);
@@ -41,7 +41,7 @@
 
   test('cut allocation: a shared row sets aside only the border pieces for each copy', () => {
     const square = fx.shape('square', { size: 4 });
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       quilt: { width: 4, height: 4, copies: 3 }, fabrics: [fx.fabric('Navy', 'navy')],
       shapes: [square], pieces: [fx.at(square, 0, 0, { fabricId: 'navy' })],
     }));
@@ -83,7 +83,7 @@
 
   test('cut allocation: blocks and cornerstones share squares, binding adds yardage but no patches', () => {
     let id = 0;
-    const uid = (prefix) => prefix + ++id, start = fx.v2(fx.nine());
+    const uid = (prefix) => prefix + ++id, start = fx.design(fx.nine());
     const linked = fx.applied(start, Q.blocks.repeat(start, start.pieces.map((p) => p.id), { name: 'Nine <&>', across: 2, down: 2 }, uid));
     const sashed = fx.applied(linked, Q.borders.addSashing(linked, { width: 3, cornerstones: true, fabricId: 'navy', cornerFabricId: 'navy' }, uid));
     const bordered = fx.applied(sashed, Q.borders.addBorder(sashed, { width: 3, fabricId: 'navy' }, uid));

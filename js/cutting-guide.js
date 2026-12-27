@@ -50,6 +50,7 @@ function drawPicture(state, isCurrent) {
 
 // ---------------------------------------------------------------- dialog
 let ui = null;
+const sameProject = () => ui.project === store.projectGeneration();
 
 // Store notices that change nothing on the page.
 const shouldRerender = (reason) => reason !== 'save-status' && reason !== 'selection';
@@ -220,6 +221,7 @@ function drawPage() {
     ui.page.innerHTML = cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, {
       picture: ui.picture, refusal: ui.refusal, canUndoClear: canUndoClear(),
     });
+    ui.pageRevision = store.revisionOf(state);
     for (const el of ui.page.querySelectorAll('.cg-layout')) el.open = expanded.has(el.dataset.section);
     showBindingList(state, ui.guide);
     showBindingGrain(state, ui.guide);
@@ -235,6 +237,10 @@ function drawPage() {
 
 // Opening draws the page at once, with no refusal left from the last opening.
 function openGuide() {
+  ui.project = store.projectGeneration();
+  ui.opening++;
+  ui.prints.cancel();
+  dropPicture();
   clearSettingMessages(ui.settingInputs);
   ui.refusal = null;
   ui.handledBox = null;
@@ -458,21 +464,37 @@ function saveFocusedHaveBox() {
 }
 
 // ---------------------------------------------------------------- picture on the page
-// One picture per opening: redraws reuse it, the next opening draws a fresh one. A picture that arrives after its
-// opening has closed is released at once; the current one is released when the dialog closes.
-function startPicture() {
-  const opening = ++ui.opening;
+// Guide settings and ticks can reuse a design picture. A later design
+// revision must replace every instance, including SVG assembly diagrams.
+function dropPicture() {
+  if (ui.picture) {
+    const slot = ui.page.querySelector('.cg-picture-slot');
+    if (slot) {
+      slot.replaceChildren();
+      slot.hidden = true;
+    }
+    for (const layer of ui.page.querySelectorAll('.as-diagram image')) layer.removeAttribute('href');
+    releasePicture(ui.picture);
+  }
   ui.picture = '';
+}
+
+function startPicture() {
+  const requested = ui.pictures.start(), revision = store.revisionOf(store.state);
+  const current = () => ui.dialog.open && requested() && sameProject() &&
+    revision === store.revisionOf(store.state);
+  dropPicture();
+  ui.pictureRevision = revision;
   ui.printBtn.disabled = true;
-  ui.picturePending = drawPicture(store.state, () => opening === ui.opening)
+  ui.picturePending = drawPicture(store.state, current)
     .then((url) => {
-      if (opening !== ui.opening) {
+      if (!current()) {
         releasePicture(url);
         return '';
       }
       ui.picture = url;
       ui.printBtn.disabled = false;
-      if (url && ui.dialog.open) showPicture();
+      if (url && ui.pageRevision === revision) showPicture();
       return url;
     });
 }
@@ -490,18 +512,39 @@ function showPicture() {
   for (const layer of ui.page.querySelectorAll('.as-diagram image')) layer.setAttribute('href', ui.picture);
 }
 
+function showPacket(picture) {
+  const area = printArea.show('cutting-guide', printPageHtml(picture), { cleanup: () => { ui.packet = null; } });
+  // The same print area is reused between jobs. Track this particular
+  // content so clearing or replacing it retires its pending decode.
+  ui.packet = { area };
+  return ui.packet;
+}
+
 async function print() {
   saveFocusedBoxes();
-  const picture = await ui.picturePending;
-  const area = printArea.show('cutting-guide', printPageHtml(picture));
-  // decode() rejects (EncodingError) when the image failed to load or is corrupt; print the guide without it rather than not at all.
-  await Promise.all([...area.querySelectorAll('img, .as-diagram image')].map((img) => img.decode?.().catch(() => {})));
-  window.print();
+  const request = ui.prints.start();
+  const current = () => request() && sameProject() && ui.dialog.open;
+  // A delayed upload or guide edit can land while the printer is waiting
+  // for decoded images. Retry with the current page when that happens.
+  while (current()) {
+    const pending = ui.picturePending;
+    const picture = await pending;
+    if (!current()) return;
+    if (pending !== ui.picturePending) continue;
+    const packet = showPacket(picture);
+    const images = packet.area.querySelectorAll('img, .as-diagram image');
+    await Promise.all([...images].map((img) => img.decode?.().catch(() => {})));
+    if (current() && ui.packet === packet) {
+      window.print();
+      return;
+    }
+  }
 }
 
 // The templates are built from the quilt as it is now. When none prints (the quilt has changed since the button showed)
 // nothing is printed, rather than an empty page.
 async function printTemplates() {
+  ui.prints.cancel();
   saveFocusedBoxes();
   const state = store.state;
   const html = cuttingPage.templatesHtml(cuttingPage.build(state), state);
@@ -517,7 +560,7 @@ function preparePrint() {
     if (ui.chartDialog?.open) printArea.show('cutting-guide', ui.chartPage.innerHTML);
     else {
       saveFocusedBoxes();
-      printArea.show('cutting-guide', printPageHtml(ui.picture));
+      showPacket(ui.picture);
     }
   } catch (err) {
     reportError(err);
@@ -562,8 +605,21 @@ function saveFocusedSetting() {
 }
 
 function saveFocusedBoxes() {
+  if (!sameProject()) return;
   saveFocusedSetting();
   saveFocusedHaveBox();
+}
+
+// Normally blur sends change. A redraw can restore typed HAVE text on a
+// fresh input whose browser has no pending change event of its own.
+function finishEditing() {
+  const box = document.activeElement;
+  if (!ui.dialog.open || !sameProject() || !ui.dialog.contains(box)) return;
+  if (box.matches('input[data-setting], input[data-have]')) {
+    box.blur();
+    if (box.dataset.have !== undefined && box.value !== box.defaultValue &&
+        ui.handledBox !== box.dataset.have) saveHaveBox(box);
+  }
 }
 
 function clearSettingMessages(inputs) {
@@ -691,6 +747,7 @@ function init({ select, swatchStyle }) {
     jumps: $('cg-jumps'), toggle: $('cg-settings-toggle'),
     chartDialog: $('chart-dialog'), chartPage: $('chart-page'),
     guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
+    project: store.projectGeneration(), pictures: uiApi.latestRequest(), prints: uiApi.latestRequest(), packet: null,
     // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
     // next redraw puts the focus on the first tick box (after Clear ticks).
     refusal: null, handledBox: null, focusFirstTick: false, lastClear: null,
@@ -699,12 +756,20 @@ function init({ select, swatchStyle }) {
   for (const list of document.querySelectorAll('#cutting-settings select[data-setting]')) list.innerHTML = cuttingPage.settingOptionsHtml(list.dataset.setting);
   $('btn-cutting').addEventListener('click', openGuide);
   if (ui.chartDialog) initCharts($);
+  // Closing an old dialog can itself commit a field. Its controls still
+  // belong to the outgoing project even when a fabric ID is reused.
+  ui.dialog.addEventListener('change', e => {
+    if (!sameProject()) e.stopPropagation();
+  }, true);
   ui.dialog.addEventListener('close', () => {
+    if (ui.dialog.open) return;
     dropRedraws();
     ui.lastClear = null;
     ui.opening++;
-    releasePicture(ui.picture);
-    ui.picture = '';
+    ui.pictures.cancel();
+    ui.prints.cancel();
+    if (ui.packet) printArea.clear();
+    dropPicture();
   });
   ui.printBtn.addEventListener('click', () => print().catch(reportError));
   // The test page's mock dialog has none until its helper adds it.
@@ -731,9 +796,14 @@ function init({ select, swatchStyle }) {
   ui.dialog.addEventListener('contextmenu', endPress);
   store.subscribe((reason) => {
     if (!ui.dialog.open || !shouldRerender(reason)) return;
+    if (ui.packet) printArea.clear();
+    if (!sameProject()) return;
+    // A previously unavailable fabric can also finish decoding without
+    // an edit to the project records.
+    if (reason === 'fabrics' || store.revisionOf(store.state) !== ui.pictureRevision) startPicture();
     if (reason !== 'cut-progress') showSettings(cutPlan.settings(store.state.quilt));
     askRedraw();
   });
 }
 
-export const cuttingGuide = { checkSettingBox, pictureDpi, pictureUrl, releasePicture, drawPicture, shouldRerender, preparePrint, print, printTemplates, init };
+export const cuttingGuide = { checkSettingBox, pictureDpi, pictureUrl, releasePicture, drawPicture, shouldRerender, preparePrint, finishEditing, print, printTemplates, init };

@@ -48,7 +48,7 @@ function open(entry, origin, done) {
     const { width, height } = next.quilt;
     const buttons = layout.placesInQuilt(next.layout, g, blockMath.definitionById(next.blocks, g.block)).map((p) => {
       const cell = g.cells[p.index];
-      const name = cell.copy ? blockMath.definitionById(next.blocks, cell.block || g.block).name :
+      const name = cell.copy ? blockMath.definitionById(next.blocks, cell.block).name :
         cell.plain ? 'Plain block' : cell.pieces ? 'Unlinked pieces' : 'Empty';
       const description = label(p.index) + ' · ' + name;
       return html`<button type="button" class="plan-cell" data-cell="${p.index}" aria-label="${description}" title="${description}"

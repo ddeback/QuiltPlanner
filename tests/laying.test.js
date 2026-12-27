@@ -51,38 +51,33 @@
   const part = (id, x, y) => ({ id, shapeId: 'shp_r', x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1 });
 
   test("laying: copyPose puts a copy's centre on its place, with the cell's turn and flips", () => {
-    const block = { id: 'blk_1', name: 'Block 1', width: 12, height: 10, parts: [part('p1', 6, 5)] };
     const place = L().cellPlaces(grid({ down: 2 }), 12, 10)[4];
-    assert.deepEqual(L().copyPose(block, place, { copy: { rotation: 180, flipX: -1, flipY: 1 }, ids: {} }),
+    assert.deepEqual(L().copyPose(place, { copy: { rotation: 180, flipX: -1, flipY: 1 }, ids: {} }),
       { x: 18, y: 15, rotation: 180, flipX: -1, flipY: 1 });
   });
 
-  // v0.7.1's Repeat on point, 3 × 2, of a 6″ block of two 3″ × 6″ rectangles side by side: each copy's parts' x and y,
-  // copy by copy in laying order. Repeat laid each copy at its settled placement, a rounding step off the lattice for
-  // some of them.
-  const ON_POINT_COPIES = [
-    [3.182, 3.182, 5.3033, 5.3033], [11.6673, 3.182, 13.7886, 5.3033], [20.1525, 3.182, 22.2738, 5.3033],
-    [7.4246, 7.4246, 9.5459, 9.5459], [15.9099, 7.4246, 18.0312, 9.5459],
-    [3.182, 11.6673, 5.3033, 13.7886], [11.6673, 11.6673, 13.7886, 13.7886], [20.1525, 11.6673, 22.2738, 13.7886],
-  ];
-
-  test('laying: copies laid on point land where Repeat laid them', () => {
+  test('laying: both halves of a copy round independently from the exact on-point lattice', () => {
     const halves = { id: 'blk_1', name: 'Block 1', width: 6, height: 6, parts: [part('p1', 1.5, 3), part('p2', 4.5, 3)] };
     const cell = { copy: { rotation: 45, flipX: 1, flipY: 1 }, ids: {} };
     const copies = L().cellPlaces(onPoint(), 6, 6).map((place) =>
-      halves.parts.map((p) => Q.blocks.lay(halves, p, L().copyPose(halves, place, cell))));
-    assert.deepEqual(copies.map((parts) => parts.flatMap((p) => [p.x, p.y])), ON_POINT_COPIES);
+      halves.parts.map((p) => Q.blocks.lay(halves, p, L().copyPose(place, cell))));
+    const centres = [[1, 1], [3, 1], [5, 1], [2, 2], [4, 2], [1, 3], [3, 3], [5, 3]];
+    const expected = centres.map(([x, y]) => [-1.5, 1.5].flatMap(d =>
+      [x, y].map(n => Q.geo.round(n * 3 * Math.SQRT2 + d / Math.SQRT2))));
+    assert.deepEqual(copies.map((parts) => parts.flatMap((p) => [p.x, p.y])), expected);
     assert.deepEqual([...new Set(copies.flat().map((p) => p.rotation))], [45]);
   });
 
   test("laying: plain blocks lie in the plain cells only, each a rectangle the cell's size, as Repeat's Alternate lays them", () => {
-    // Cells 10 wide and 12 tall, so each plain block is turned; the width carries float noise, which Repeat rounds off.
+    // Each plain block is turned and keeps its fractional width.
     const copy = { copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: {} }, plain = (id) => ({ plain: { id } });
     const alternate = grid({ arrangement: 'alternate', cells: [copy, plain('pc1'), copy, plain('pc2'), {}, plain('pc3'), copy, { plain: { id: 'pc4', fabricId: 'f1' } }, copy] });
-    const laid = L().plainBlocks(alternate, L().cellPlaces(alternate, 10 + 1e-12, 12));
+    const width = 10.03125;
+    const laid = L().plainBlocks(alternate, L().cellPlaces(alternate, width, 12));
     assert.deepEqual(laid.map((p) => p.key), [1, 3, 5, 7]);
-    for (const p of laid) assert.deepEqual(p.shape, rectangle('Plain', 12, 10));
-    assert.deepEqual(laid.map((p) => p.pose), [pose(15, 6, 90), pose(5, 18, 90), pose(25, 18, 90), pose(15, 30, 90)]);
+    for (const p of laid) assert.deepEqual(p.shape, rectangle('Plain', 12, width));
+    assert.deepEqual(laid.map((p) => p.pose), [pose(width * 1.5, 6, 90), pose(width / 2, 18, 90),
+      pose(width * 2.5, 18, 90), pose(width * 1.5, 30, 90)]);
   });
 
   // ---------------------------------------------------------------- sashing
@@ -163,8 +158,7 @@
       assert.equal(t.shape.type, isSide ? 'qst' : 'hst', t.key);
       assert.equal(t.shape.word, isSide ? 'Side setting triangle' : 'Corner setting triangle', t.key);
       assert.near(t.shape.params.size, isSide ? d : d / 2, 1e-9, t.key);
-      // As Repeat makes a setting triangle's piece: onPointLaying's centre, rounded, and its turn.
-      const expected = pose(Q.geo.round(triangles[i].x), Q.geo.round(triangles[i].y), triangles[i].rotation);
+      const expected = pose(triangles[i].x, triangles[i].y, triangles[i].rotation);
       for (const field of Object.keys(expected)) assert.near(t.pose[field], expected[field], 1e-9, `${t.key} ${field}`);
       // A key names the triangle's own place, which its turn shows.
       assert.equal(t.pose.rotation, TURN_AT[t.key.split(':')[1]], `${t.key} turn`);
@@ -199,14 +193,11 @@
     assert.deepEqual(L().borderStrips({ centre, borders: [] }), []);
   });
 
-  // What v0.7.1 (3d425a1) laid when its Add border ran twice on a 169.5517″ × 120.25″ quilt, 1.9089″ then 3.5″, read from
-  // its addBorder in a scratch run. The second border moved the first one's strips out by 3.5″, rounding each place once
-  // more; rounding the two widths' sum once puts the inner side strips 0.0001″ away (task 1.2 review, finding 3).
-  test('laying: borderStrips round each place once per border, as v0.7.1 added borders one at a time', () => {
+  test('laying: round the view once after adding both border widths', () => {
     const quilt = { width: 169.5517, height: 120.25, pieces: [], grids: [] };
     const laid = L().borderStrips({ centre: quilt, borders: [border(1.9089), border(3.5)] });
     assert.deepEqual(laid.map((s) => [s.pose.x, s.pose.y, s.pose.rotation]), [
-      [4.4545, 65.5339, 90], [175.9151, 65.5339, 90], [90.1847, 4.4545, 0], [90.1847, 126.6134, 0],
+      [4.4544, 65.5339, 90], [175.9151, 65.5339, 90], [90.1847, 4.4544, 0], [90.1847, 126.6134, 0],
       [1.75, 65.5339, 90], [178.6195, 65.5339, 90], [90.1847, 1.75, 0], [90.1847, 129.3178, 0],
     ]);
     assert.deepEqual(laid.map((s) => [s.shape.params.w, s.shape.params.h]), [

@@ -4,6 +4,7 @@
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
+import { cellOf, placementIntent } from './grid-cells.js';
 import { laying } from './laying.js';
 import { layout } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
@@ -16,10 +17,9 @@ const unchanged = (state, blockId) => changeWith(state, { unchanged: true, count
 const editable = (grid) => Boolean(grid?.block && !grid.span && blockMath.LAYOUTS.includes(grid.arrangement));
 const gridOf = (state, id) => state.layout.centre.grids.find((g) => g.id === id && editable(g));
 const validIndex = (grid, i) => grid && Number.isInteger(i) && i >= 0 && i < grid.cells.length;
-const empty = (cell) => !cell.copy && !cell.plain && !cell.pieces;
-const linkedTo = (grid, cell, id) => cell.copy && (cell.block || grid.block) === id;
 const chooseCell = 'Choose a cell in a straight or turned block grid.';
 const unlinked = 'This cell has unlinked pieces. Move or remove those pieces first.';
+const badTurn = 'That turn does not fit the cell. Use a square block for quarter turns and on-point settings.';
 
 // The same complete centre can be offered by tools with different framing
 // rules. Joining detached grids here only constructs a candidate.
@@ -27,7 +27,8 @@ function completeGrid(original) {
   const state = mixedGrids.combine(original) || original;
   const { centre } = state.layout, [grid] = centre.grids;
   if (centre.pieces.length || centre.grids.length !== 1 || !editable(grid) ||
-      grid.cells.length !== grid.across * grid.down || grid.cells.some((cell) => !cell.copy && !cell.plain)) return null;
+      grid.cells.length !== grid.across * grid.down ||
+      grid.cells.some((cell) => !['linked', 'plain'].includes(cellOf(cell)?.kind))) return null;
   const block = blockMath.definitionById(state.blocks, grid.block), gap = grid.sashing?.width || 0;
   if (!block || !editCore.fillsCentre(centre, grid, laying.gridSize(grid, block))) return null;
   return { state, grid, block, gap };
@@ -38,15 +39,17 @@ function completeGrid(original) {
 function swap(state, gridId, from, to) {
   const grid = gridOf(state, gridId);
   if (!validIndex(grid, from) || !validIndex(grid, to)) return refused(chooseCell);
-  const a = grid.cells[from], b = grid.cells[to];
-  if (a.pieces || b.pieces) return refused(unlinked);
-  if (from === to || (empty(a) && empty(b))) return unchanged(state);
+  const a = cellOf(grid.cells[from]), b = cellOf(grid.cells[to]);
+  if (!a || !b) return refused(chooseCell);
+  if (a.kind === 'independent' || b.kind === 'independent') return refused(unlinked);
+  const count = Number(a.kind !== 'empty') + Number(b.kind !== 'empty');
+  if (from === to || !count) return unchanged(state);
   const cells = grid.cells.slice();
-  cells[from] = b;
-  cells[to] = a;
+  cells[from] = grid.cells[to];
+  cells[to] = grid.cells[from];
   const { centre } = state.layout;
   const grids = centre.grids.map((g) => g === grid ? { ...g, cells } : g);
-  return changeWith(state, { tree: withCentre(state, { ...centre, grids }), count: empty(a) || empty(b) ? 1 : 2 });
+  return changeWith(state, { tree: withCentre(state, { ...centre, grids }), count });
 }
 
 // Resolve the second checkerboard design against the records the first
@@ -54,20 +57,21 @@ function swap(state, gridId, from, to) {
 function resolve(state, entries, uid) {
   const shapes = [], fabrics = [], designs = [];
   let blocks = state.blocks;
-  for (const entry of entries) {
-    if (typeof entry === 'string') {
-      const block = blockMath.definitionById(state.blocks, entry);
+  for (const intent of entries.map(placementIntent)) {
+    const { kind } = intent;
+    if (kind === 'local') {
+      const block = blockMath.definitionById(state.blocks, intent.block);
       if (!block) return refused('Choose a block that is still in this quilt.');
-      designs.push({ block, order: block.parts.map((part) => part.id), copy: { rotation: 0, flipX: 1, flipY: 1 } });
+      designs.push({ kind, block, order: block.parts.map((part) => part.id), copy: { rotation: 0, flipX: 1, flipY: 1 } });
       continue;
     }
+    const { entry } = intent;
     const source = entry?.clipboard, block = source?.blocks?.[0], copy = entry?.copy;
     if (!copy || source?.blocks?.length !== 1 || !block?.parts?.length ||
         ![source.pieces, source.fabrics, source.shapes].every(Array.isArray) ||
-        ![copy.flipX, copy.flipY].every((flip) => flip === 1 || flip === -1) ||
         block.parts.length > blockMath.LIMITS.parts || !blockMath.isBlockName(block.name) ||
         !blockMath.isIntact(block, source.pieces)) return refused('Choose one complete linked block.');
-    if (blockMath.coveringTurn('straight', block, copy.rotation) === null)
+    if (!mixedGrids.validPose('straight', block, copy))
       return refused('Choose a block that fits a straight grid.');
     const library = { shapes: layout.libraryOf(state.shapes).concat(shapes), fabrics: state.fabrics.concat(fabrics), blocks };
     const incoming = patchLibrary.resolve(library, source, uid);
@@ -76,7 +80,7 @@ function resolve(state, entries, uid) {
     fabrics.push(...incoming.fabrics);
     if (incoming.blocks.length) blocks = blocks.concat(incoming.blocks);
     const id = incoming.pieces[0].block.id;
-    designs.push({ block: blockMath.definitionById(blocks, id), order: incoming.pieces.map((p) => p.block.part), copy });
+    designs.push({ kind, block: blockMath.definitionById(blocks, id), order: incoming.pieces.map((p) => p.block.part), copy });
   }
   if (designs.length === 2 && designs[0].block === designs[1].block)
     return refused('Choose two different designs for a checkerboard.');
@@ -112,7 +116,7 @@ function planLinkedCopy(cell, design, keepPose, layers) {
 
 // Only a checkerboard has two designs, and it uses both in the same grid.
 // Replacing linked copies can span several grids with different defaults.
-function placementPlan(state, targets, entries, designs, keepPoses) {
+function placementPlan(state, targets, designs, keepPoses) {
   const defaults = new Set(targets.map(({ grid }) => grid.block));
   for (const id of defaults) {
     const size = blockMath.definitionById(state.blocks, id);
@@ -124,18 +128,21 @@ function placementPlan(state, targets, entries, designs, keepPoses) {
   const edits = new Map(), layers = new Map();
   let count = 0, adding = 0, removing = 0;
   for (const { grid, index, pick = 0 } of targets) {
-    const { block, order, copy } = designs[pick], cell = grid.cells[index];
+    const { kind, block, order, copy } = designs[pick], cell = cellOf(grid.cells[index]);
+    if (!cell) return refused(chooseCell);
+    if (cell.kind === 'independent') return refused(unlinked);
     let edit;
-    if (linkedTo(grid, cell, block.id)) {
-      if (typeof entries[pick] === 'string') continue;
-      if (!planLinkedCopy(cell, designs[pick], keepPoses || entries.length === 2, layers)) continue;
+    if (cell.kind === 'linked' && cell.block === block.id) {
+      if (kind === 'local') continue;
+      if (!planLinkedCopy(cell, designs[pick], keepPoses || designs.length === 2, layers)) continue;
       edit = { index, copy };
     } else {
-      const gone = cell.plain ? [cell.plain.id] : Object.values(cell.ids || {});
+      const gone = cell.kind === 'linked' ? Object.values(cell.ids) : cell.kind === 'plain' ? [cell.plain.id] : [];
       adding += order.length;
       removing += gone.length;
-      edit = { index, block, order, gone, copy: keepPoses ? cell.copy : copy };
+      edit = { index, block, order, gone, copy: keepPoses && cell.kind === 'linked' ? cell.copy : copy };
     }
+    if (!mixedGrids.validPose(grid.arrangement, block, edit.copy)) return refused(badTurn);
     if (!edits.has(grid)) edits.set(grid, []);
     edits.get(grid).push(edit);
     count++;
@@ -164,7 +171,7 @@ function replace(state, targets, entries, uid, keepPoses = false) {
   const library = resolve(state, entries, uid);
   if (!library.ok) return library;
   const { shapes, fabrics, blocks, designs } = library, blockId = designs[0].block.id;
-  const plan = placementPlan(state, targets, entries, designs, keepPoses);
+  const plan = placementPlan(state, targets, designs, keepPoses);
   if (!plan.ok) return plan;
   const { edits, layers } = plan;
   const { centre } = state.layout, added = [];
@@ -183,8 +190,7 @@ function replace(state, targets, entries, uid, keepPoses = false) {
       if (edit.gone.length) assignLayers(layers, edit.gone, fresh);
       else filling.push(...fresh);
       const parts = Object.fromEntries(edit.order.map((part, i) => [part, fresh[i]]));
-      cells[index] = { copy: { ...copy }, ids: parts };
-      if (block.id !== grid.block) cells[index].block = block.id;
+      cells[index] = { kind: 'linked', block: block.id, copy: { ...copy }, ids: parts };
     }
     if (filling.length) baseOrder = gridOrderAfter(baseOrder, grid, { added: filling });
     return mixedGrids.withCells(grid, cells);
@@ -192,8 +198,7 @@ function replace(state, targets, entries, uid, keepPoses = false) {
   const { order, count } = restoreLayers(baseOrder, layers, plan.count);
   if (!count) return unchanged(state, blockId);
   if (!edits.size) return changeWith(state, { tree: { ...editCore.treeOf(state), order }, count, blockId });
-  if (mixedGrids.storedCount(grids) > layout.MAX_GRIDS)
-    return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
+  if (!mixedGrids.validTurns(grids, blocks)) return refused(badTurn);
   const tidy = withoutEmptyNodes(blocks, grids);
   const tree = withCentre({ ...state, blocks: tidy.blocks }, { ...centre, grids: tidy.grids }, order);
   return changeWith(state, { tree, added, shapes, fabrics, count, blockId });
@@ -208,7 +213,7 @@ function place(state, gridId, index, entry, uid) {
 function fillEmpty(state, gridId, entry, uid) {
   const grid = gridOf(state, gridId);
   if (!grid) return refused(chooseCell);
-  const targets = grid.cells.flatMap((cell, index) => empty(cell) ? [{ grid, index }] : []);
+  const targets = grid.cells.flatMap((cell, index) => cellOf(cell)?.kind === 'empty' ? [{ grid, index }] : []);
   if (!targets.length) return refused('There are no empty cells in this grid.');
   return replace(state, targets, [entry], uid);
 }
@@ -229,7 +234,8 @@ function linkedCopies(state, blockId) {
   const targets = [];
   for (const grid of state.layout.centre.grids) {
     grid.cells.forEach((cell, index) => {
-      if (linkedTo(grid, cell, blockId)) targets.push({ grid, index });
+      const instance = cellOf(cell);
+      if (instance?.kind === 'linked' && instance.block === blockId) targets.push({ grid, index });
     });
   }
   if (targets.some(({ grid }) => grid.span)) return refused('A feature block fixes the sections of this grid. Save a variation instead.');
@@ -253,7 +259,9 @@ function rebuildLinked(state, source, targets, draft, uid) {
 
   const shapes = patchLibrary.resolveShapes(state, draft, uid);
   const parts = design.parts.map((part) => ({ ...part, shapeId: shapes.ids.get(part.shapeId) }));
-  const revised = { ...source, name: design.name, parts };
+  const { construction, ...original } = source;
+  const revised = { ...original, name: design.name, parts };
+  if (design.construction) revised.construction = design.construction;
   const blocks = state.blocks.map((block) => block === source ? revised : block);
   const cellsByGrid = new Map(), layers = new Map(), added = [];
   for (const { grid, index } of targets) {

@@ -1,18 +1,19 @@
-/* Format 2 file and browser records. Reading a project has no editing or storage effects. */
+/* Format 3 file and browser records. Reading a project has no editing or storage effects. */
 
 import { layout } from './layout.js';
 import { layoutChecks } from './layout-checks.js';
-import { mixedGrids } from './mixed-grids.js';
 import { recordChecks } from './record-checks.js';
 
 const { STARTER_LEVEL, starterLevelOf, starterShapesLacking, quiltFieldsOf,
   fileQuiltOf, nameOrUntitled, NO_REPAIRS, repairQuilt } = recordChecks;
-const FORMAT = 2;
+const FORMAT = layoutChecks.version;
+
 const libraryOf = (shapes) => layout.libraryOf(shapes);
 const withoutPoints = ({ points, ...shape }) => shape;
 const storedShapes = (shapes) => libraryOf(shapes).map((shape) => (shape.type === 'custom' ? shape : withoutPoints(shape)));
 
-function openedV2(data, fabrics, level, repairs) {
+function openedProject(data, fabrics, level, repairs) {
+  if (!Array.isArray(data.shapes) || !Array.isArray(fabrics)) throw new Error('This quilt is missing its shapes or fabrics.');
   const read = layoutChecks.readTree({ ...data, fabrics }, data.shapes, repairs);
   if (!read.ok) throw read.error;
   const added = level === null ? [] : starterShapesLacking(read.shapes, level);
@@ -24,10 +25,10 @@ const UNKNOWN_RECORD = 'The saved quilt has a version Quilt Designer cannot read
 
 function storedState(project, fabrics) {
   if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
-  if (!Object.hasOwn(project, 'version') || !(Number(project.version) >= FORMAT)) throw new Error(UNKNOWN_RECORD);
+  if (!Object.hasOwn(project, 'version') || project.version !== FORMAT) throw new Error(UNKNOWN_RECORD);
   const repairs = { ...NO_REPAIRS };
   const level = starterLevelOf(project);
-  const opened = openedV2(project, fabrics, level, repairs);
+  const opened = openedProject(project, fabrics, level, repairs);
   const byId = new Map(opened.fabrics.map((f) => [f.id, f]));
   const ordered = [];
   for (const id of Array.isArray(project.fabricOrder) ? project.fabricOrder : []) {
@@ -55,7 +56,7 @@ function exportProjectFile(project) {
       shapes: storedShapes(project.shapes),
       fabrics: project.fabrics,
       blocks: project.blocks,
-      layout: mixedGrids.stored(project),
+      layout: project.layout,
       order: project.order,
     },
     null,
@@ -64,19 +65,15 @@ function exportProjectFile(project) {
 }
 
 const NOT_A_QUILT_FILE = 'This file is not a Quilt Designer project.';
-const FORMAT_1_FILE =
-  'This quilt was saved in format 1: convert it to format 2 with node scripts/upgrade-v1-quilt.mjs.';
+const UNSUPPORTED_FILE = 'This app opens only Format 3 quilt files.';
 
 // Reading a file for the block library must not open it, release the current
 // quilt's pictures, change its undo history or queue an autosave.
 function readProjectFile(data) {
   if (!data || data.app !== 'quilt-designer') throw new Error(NOT_A_QUILT_FILE);
-  if (!(Number(data.version) >= FORMAT)) {
-    if (Array.isArray(data.pieces)) throw new Error(FORMAT_1_FILE);
-    throw new Error(NOT_A_QUILT_FILE);
-  }
+  if (data.version !== FORMAT) throw new Error(UNSUPPORTED_FILE);
   const repairs = { ...NO_REPAIRS };
-  const opened = openedV2(data, data.fabrics, null, repairs);
+  const opened = openedProject(data, data.fabrics, null, repairs);
   return { opened: { ...opened, name: nameOrUntitled(data.name), locked: !!data.locked }, repairs };
 }
 
@@ -87,7 +84,7 @@ function storageRecord(state) {
     quilt: quiltFieldsOf(state.quilt),
     shapes: storedShapes(state.shapes),
     blocks: state.blocks,
-    layout: mixedGrids.stored(state),
+    layout: state.layout,
     order: state.order,
     locked: state.locked,
     fabricOrder: state.fabrics.map((f) => f.id),
@@ -95,4 +92,4 @@ function storageRecord(state) {
   };
 }
 
-export const projectFiles = { storageRecord, storedState, exportProjectFile, readProjectFile, FORMAT_1_FILE };
+export const projectFiles = { storageRecord, storedState, exportProjectFile, readProjectFile, UNSUPPORTED_FILE };

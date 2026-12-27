@@ -23,7 +23,7 @@ MOUSE_POINTER = {"pointerId": 1, "pointerType": "mouse", "isPrimary": True}
 BORDER_PROJECT = """() => {
   const square = { id: 'six', name: 'Square 6', type: 'square', params: { size: 6 }, points: Q.geo.buildShape('square', { size: 6 }) };
   const piece = (id, x, y) => ({ id, shapeId: 'six', x, y, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} });
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Border check',
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Border check',
     quilt: { gridSize: 1, snapGrid: false, snapPieces: false }, shapes: [square],
     fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 12, height: 12, pieces: [piece('b0', 3, 3), piece('b1', 9, 3), piece('b2', 3, 9), piece('b3', 9, 9)], grids: [] }, borders: [] },

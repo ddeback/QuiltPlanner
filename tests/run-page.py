@@ -6,16 +6,8 @@ Prints one PASS/FAIL line per test, then one "CONSOLE <type>: <text>" line per c
 its url:line) or uncaught page error, then the page's "RESULT: ..." line. Exits 0 only on "RESULT: PASS" with no
 CONSOLE lines. Dev tooling only: nothing here ships with the app.
 
-The page cannot read files, so this runner hands it quilt.v2.schema.json, parsed, as window.QUILT_SCHEMA before any of
-the page's scripts run (tests/schema.test.js reads it). The file is read from the folder above tests/; when it is
-missing nothing is set. The page opened by hand, without this runner, shows that one test failing by design.
-
-It hands the page the gate's fixtures the same way, as window.GATE_FIXTURES: every Format 2 quilt file in
-tests/gate/fixtures (not its subdirectories), parsed, by name as { saved }, and for each of GATE_REPEATS also the start
-quilt and Repeat's answers, as { start, answers, saved }. tests/blocks.test.js checks that format 2's Repeat lays the
-same pieces. The sashed fixture's file was saved after Repeat and then Add sashing; tests/borders.test.js checks
-format 2's Add sashing against it. Legacy Format 1 fixtures live in tests/gate/fixtures/v1-samples and are tested
-offline by tests/upgrade-v1-quilt.test.mjs.
+Before page scripts run, supply quilt.v3.schema.json as window.QUILT_SCHEMA and the gate quilts
+as window.GATE_FIXTURES. The Repeat and sashing checks also use the starting quilts and answers.
 """
 import json
 import sys
@@ -25,7 +17,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 RESULT_TIMEOUT_MS = 60_000
-SCHEMA_FILE = Path(__file__).resolve().parent.parent / "quilt.v2.schema.json"
+SCHEMA_FILE = Path(__file__).resolve().parent.parent / "quilt.v3.schema.json"
 GATE_FIXTURES = Path(__file__).resolve().parent / "gate" / "fixtures"
 GATE_REPEATS = ("straight", "turned", "alternate", "onpoint", "sashed")
 RESULT_SHOWN = "/^RESULT: (PASS|FAIL)/.test(document.getElementById('summary').textContent)"
@@ -34,13 +26,6 @@ RESULT_SHOWN = "/^RESULT: (PASS|FAIL)/.test(document.getElementById('summary').t
 def where(location):
     """A console message's source as url:line, the line counted from 1 as editors do (Playwright counts from 0)."""
     return f"{location['url']}:{location['lineNumber'] + 1}"
-
-
-def schema_init_script():
-    """JavaScript that sets window.QUILT_SCHEMA from the schema file, or None when the file is missing."""
-    if not SCHEMA_FILE.is_file():
-        return None
-    return f"window.QUILT_SCHEMA = {json.dumps(json.loads(SCHEMA_FILE.read_text(encoding='utf-8')))};"
 
 
 def read_json(path):
@@ -73,9 +58,10 @@ def run(page_url):
 
             page.on("console", on_console)
             page.on("pageerror", lambda e: problems.append(("pageerror", str(e))))
-            for script in (schema_init_script(), gate_init_script()):
-                if script:
-                    page.add_init_script(script=script)
+            page.add_init_script(script=f"window.QUILT_SCHEMA = {json.dumps(read_json(SCHEMA_FILE))};")
+            fixtures = gate_init_script()
+            if fixtures:
+                page.add_init_script(script=fixtures)
             page.goto(page_url)
             try:
                 page.wait_for_function(RESULT_SHOWN, timeout=RESULT_TIMEOUT_MS)

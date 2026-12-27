@@ -67,7 +67,7 @@ function bordersRefusal(borders) {
 // Plain and pieced borders share the same size limits, snap steps and
 // clearance checks. Do these before generating any patches or ids.
 function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, mitred = false, diagonalJoin = false }, replacing) {
-  const limit = bordersRefusal(state.layout.borders);
+  const limit = !replacing && bordersRefusal(state.layout.borders);
   if (limit) return limit;
   // Keep a scaled repeat's full width when reusing it. Only changing the
   // existing pattern in place can retain a width outside the input range.
@@ -80,7 +80,8 @@ function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, m
   }
   const old = state.quilt, width = keep ? typed : storedWidth(typed), endWidth = keep ? end : storedWidth(end);
   if (mitred === true && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
-  const newW = geo.round(old.width + 2 * width), newH = geo.round(old.height + 2 * endWidth);
+  const newW = geo.round(old.width + 2 * (width - (replacing?.width || 0)));
+  const newH = geo.round(old.height + 2 * (endWidth - (replacing?.endWidth || replacing?.width || 0)));
   const refusal = tooBig(newW, newH) || outsideRefusal(quiltChecks.readable(state), old);
   if (refusal) return refusal;
 
@@ -199,17 +200,17 @@ function piecedGrid(state, items, { across, down, w, h }, uid) {
   const boxOf = new Map(items.map((it) => [it.piece, it.box])), stored = new Map(state.layout.centre.pieces.map((p) => [p.id, p]));
   const held = places.map(() => []), crossing = [];
   for (const piece of state.pieces.filter(blockMath.isLoose)) {
-    const box = boxOf.get(piece);
+    const box = boxOf.get(piece), source = stored.get(piece.id);
     const cell = box ? laying.cellOfBox(grid, places, box)
-      : line(layoutApi.toCentre(state.layout.borders, piece.y, undefined, 'y'), h, down) * across + line(layoutApi.toCentre(state.layout.borders, piece.x), w, across);
+      : line(source.y, h, down) * across + line(source.x, w, across);
     if (cell === null) crossing.push(piece.id);
-    else held[cell].push(stored.get(piece.id));
+    else held[cell].push(source);
   }
   if (crossing.length) {
     return { ok: false, kind: CROSSING, message: plural(crossing.length, '1 piece crosses a block edge', 'N pieces cross a block edge'), pieceIds: crossing };
   }
-  const inCell = ({ left, top }) => (piece) => ({ ...piece, x: geo.round(piece.x - left), y: geo.round(piece.y - top) });
-  return { ok: true, grid: { ...grid, cells: held.map((pieces, i) => (pieces.length ? { pieces: pieces.map(inCell(places[i])) } : {})) } };
+  const inCell = ({ left, top }) => (piece) => ({ ...piece, x: piece.x - left, y: piece.y - top });
+  return { ok: true, grid: { ...grid, cells: held.map((pieces, i) => (pieces.length ? { kind: 'independent', pieces: pieces.map(inCell(places[i])) } : { kind: 'empty' })) } };
 }
 
 // The grid's sashing as Add sashing sets it, its strips and cornerstones in the fabric chosen for each kind, and the
@@ -530,10 +531,10 @@ function unlinkBorder(state, index, uid) {
     const { origin, ...piece } = strip, { x, y } = poseOf.get(slotOf(origin.node, origin.slot));
     return { ...piece, x, y, shapeId: shapeIdOf(strip), fill: piece.fill || {} };
   });
-  const size = laying.borderSizes(state.layout)[index + 1];
+  const dx = layoutApi.bordersWidth(inner), dy = layoutApi.bordersWidth(inner, 'y');
   const grown = {
-    ...centre, width: size.width, height: size.height,
-    pieces: centre.pieces.map((piece) => ({ ...piece, x: layoutApi.toQuilt(inner, piece.x), y: layoutApi.toQuilt(inner, piece.y, 'y') })).concat(freed),
+    ...centre, width: centre.width + 2 * dx, height: centre.height + 2 * dy,
+    pieces: centre.pieces.map((piece) => ({ ...piece, x: piece.x + dx, y: piece.y + dy })).concat(freed),
     grids: centre.grids.map((grid) => layoutApi.gridInQuilt(inner, grid)),
   };
   return editCore.changeWith(state, {
@@ -547,11 +548,11 @@ function unlinkBorder(state, index, uid) {
 // ---------------------------------------------------------------- sashing taken off (design §9.3, Remove sashing)
 // A pieced grid's cells' pieces as loose pieces of the centre, where its places lay them.
 const piecesLoosed = (grid, places) => grid.cells.flatMap((cell, i) =>
-  (cell.pieces || []).map((piece) => ({ ...piece, x: geo.round(places[i].left + piece.x), y: geo.round(places[i].top + piece.y) })));
+  (cell.pieces || []).map((piece) => ({ ...piece, x: places[i].left + piece.x, y: places[i].top + piece.y })));
 
 // The centre an edit leaves (`centre`, every other change of the edit made) once each grid it took the sashing off
-// closes its gaps. A block grid keeps its place. A pieced grid lays nothing but its cells and its sashing, so it
-// dissolves: its cells' pieces become loose pieces of the centre where they then lie, keeping their ids and their
+// closes its gaps. Linked blocks and plain patches still need their grid
+// for placement. When only independent pieces remain they become loose pieces of the centre, keeping their ids and their
 // places in the drawing order. A grid that filled the centre leaves the centre its size without the sashing, unless a
 // loose piece lies past that (§7.4). The same centre when no grid lost its sashing.
 function gapsClosed(state, centre) {
@@ -569,7 +570,7 @@ function gapsClosed(state, centre) {
       width = size.w;
       height = size.h;
     }
-    if (grid.arrangement === PIECED) {
+    if (grid.arrangement === PIECED && !grid.cells.some((cell) => cell.plain)) {
       dissolved.add(grid);
       loosed.push(...piecesLoosed(grid, places));
     }

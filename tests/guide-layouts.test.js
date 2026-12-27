@@ -93,7 +93,7 @@
   // docs/plans/2026-12-09-beginner-path-phase-cd-probes/d3/on-point.json and rev12/d3-rev12.log, and the review's
   // rev12-review/on-point-16/on-point-16.log; on-point.json's detail strings predate strip sharing and are not used.
   const onPoint = (st, across, down, triangleFabricId = 'teal') => {
-    const start = fx.v2(st);
+    const start = fx.design(st);
     return fx.applied(start, Q.blocks.repeat(start, start.pieces.map((p) => p.id), { name: '', across, down, setting: 'onPoint', triangleFabricId }, linkUid)); };
   const tealRows = (st) => { const g = CP.build(st);
     return g.fabrics.find((f) => f.fabricId === 'teal').rows.map((row) => [row.key, row.count, CP.rowText(row, g.settings).main]); };

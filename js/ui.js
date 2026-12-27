@@ -122,11 +122,6 @@ function initNotice() {
 function repairNotice(repairs) {
   const amount = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const count = (n, one, many) => n && amount(n, one, many);
-  const byBlock = (key, say, whole) => (repairs[key + 'Named'] ? repairs[key + 'Named'].map(say) : [whole]);
-  const gridRemoved = ({ name, grids, blocks }) => {
-    const what = `${name || 'Block'} ${grids === 1 ? 'grid' : 'grids'} removed`;
-    return `${grids === 1 ? '' : `${grids} `}${what}${blocks ? ` (${amount(blocks, 'block', 'blocks')})` : ''}`;
-  };
   const parts = [
     count(repairs.shapesRebuilt, 'shape rebuilt', 'shapes rebuilt'),
     count(repairs.shapesRemoved, 'shape removed', 'shapes removed'),
@@ -134,16 +129,6 @@ function repairNotice(repairs) {
     count(repairs.fabricsRemoved, 'fabric removed', 'fabrics removed'),
     count(repairs.sidesReduced, 'quilt side reduced to 1,000″', 'quilt sides reduced to 1,000″'),
     count(repairs.piecesPutBack, 'piece put back', 'pieces put back'),
-    count(repairs.blockPiecesUnlinked, 'piece unlinked from its block', 'pieces unlinked from their blocks'),
-    ...byBlock(
-      'blockPiecesRemoved',
-      ({ name, pieces }) => `${amount(pieces, 'piece', 'pieces')} removed from ${name || 'a block'}`,
-      count(repairs.blockPiecesRemoved, 'piece removed from a block', 'pieces removed from blocks')
-    ),
-    count(repairs.bordersRemoved, 'border removed', 'borders removed'),
-    ...byBlock('blockGridsRemoved', gridRemoved, count(repairs.blockGridsRemoved, 'block grid removed', 'block grids removed')),
-    count(repairs.blocksRemoved, 'block removed', 'blocks removed'),
-    count(repairs.blocksFreed, 'linked block is now ordinary pieces', 'linked blocks are now ordinary pieces'),
   ].filter(Boolean);
   return parts.length ? `Opened with repairs: ${parts.join(', ')}` : '';
 }

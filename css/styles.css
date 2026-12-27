@@ -1285,6 +1285,7 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 #layout-dialog { width: min(860px, calc(100vw - 24px)); }
 #layout-dialog .modal-body { display: grid; grid-template-columns: minmax(190px, 2fr) minmax(0, 3fr); gap: 20px; align-items: start; }
 #plan-controls { display: grid; gap: 12px; min-width: 0; }
+#pieced-fields:not([hidden]) { display: grid; gap: inherit; min-width: 0; }
 #plan-controls .hint { margin: 0; }
 #plan-controls select { max-width: 100%; }
 #plan-controls .link-btn { justify-self: start; }
@@ -1321,6 +1322,8 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
 }
 
 /* Rows of units inside a block. Keep the letters readable on plain paper. */
+.as-compound-row { break-inside: avoid; }
+.as-compound ol { padding-left: 1.5em; margin: .35em 0; }
 .as-unit-rows { list-style: none; padding: 0; margin: .5em 0; break-before: avoid; }
 .as-unit-rows li {
   display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: .65em;

@@ -2,63 +2,73 @@
 
 import { recordChecks } from './record-checks.js';
 
-// Validate detached records only after the reader has checked the raster MIME
-// type and base64. A valid data URL can still contain a truncated picture.
-// Decode one at a time without borrowing the active quilt's cache by fabric ID.
-async function checkPictures(record) {
-  const { opened, repairs } = record;
-  for (const [i, fabric] of opened.fabrics.entries()) {
-    if (fabric.kind !== 'image') continue;
-    const image = new Image();
-    image.src = fabric.dataUrl;
-    try {
-      await image.decode();
-    } catch (error) {
-      if (error.name !== 'EncodingError') throw error;
-      opened.fabrics[i] = recordChecks.fallbackFabric(fabric);
-      repairs.picturesLost++;
-    }
+// Both the reader and the editor display the same blob, even where the
+// browser blocks inline data URLs. A decode failure says nothing conclusive
+// about the original bytes (for example, a policy may block blobs too).
+function picture(fabric) {
+  let url;
+  try {
+    url = URL.createObjectURL(recordChecks.dataUrlToBlob(fabric.dataUrl));
+    const img = new Image();
+    img.src = url;
+    return { url, img, ready: img.decode().then(() => img, () => null) };
+  } catch {
+    if (url) URL.revokeObjectURL(url);
+    return null;
   }
-  return record;
 }
 
-function create() {
-  const { dataUrlToBlob } = recordChecks;
-  const fabricAssets = new Map();
+// Probe detached files one picture at a time. Only install their display
+// status if Open completes. Neither the fabric records nor repairs change.
+async function checkPictures(record) {
+  const unavailable = [];
+  for (const fabric of record.opened.fabrics) {
+    if (fabric.kind !== 'image') continue;
+    const asset = picture(fabric);
+    if (!await asset?.ready) unavailable.push(fabric.id);
+    if (asset) URL.revokeObjectURL(asset.url);
+  }
+  return { ...record, opened: { ...record.opened, unavailable } };
+}
+
+function create(redraw) {
+  // A null entry keeps redraws from retrying a failed photo indefinitely.
+  const assets = new Map();
+  const unavailable = (id) => assets.get(id) === null;
 
   function fabricAsset(fabric) {
     if (!fabric || fabric.kind !== 'image') return null;
-    let a = fabricAssets.get(fabric.id);
-    if (!a) {
-      let blob;
-      try {
-        blob = dataUrlToBlob(fabric.dataUrl);
-      } catch (_) {
-        return null;
-      }
-      const url = URL.createObjectURL(blob);
-      const img = new Image();
-      a = { url, img, ready: null };
-      a.ready = new Promise((res) => {
-        img.onload = () => res(img);
-        img.onerror = () => res(null);
-      });
-      img.src = url;
-      fabricAssets.set(fabric.id, a);
-    }
-    return a;
+    const { id } = fabric;
+    if (assets.has(id)) return assets.get(id);
+    const asset = picture(fabric);
+    assets.set(id, asset);
+    asset?.ready.then((img) => {
+      if (img || assets.get(id) !== asset) return;
+      URL.revokeObjectURL(asset.url);
+      assets.set(id, null);
+      redraw();
+    });
+    return asset;
+  }
+
+  async function retry(fabric) {
+    if (!fabric || !unavailable(fabric.id)) return;
+    assets.delete(fabric.id);
+    const asset = fabricAsset(fabric);
+    if (await asset?.ready && assets.get(fabric.id) === asset) redraw();
   }
 
   function releaseFabricAsset(id) {
-    const a = fabricAssets.get(id);
-    if (a) URL.revokeObjectURL(a.url);
-    fabricAssets.delete(id);
+    const asset = assets.get(id);
+    if (asset) URL.revokeObjectURL(asset.url);
+    assets.delete(id);
   }
 
-  function clear() {
-    for (const id of fabricAssets.keys()) releaseFabricAsset(id);
+  function clear(failed = []) {
+    for (const id of assets.keys()) releaseFabricAsset(id);
+    for (const id of failed) assets.set(id, null);
   }
-  return { fabricAsset, releaseFabricAsset, clear };
+  return { fabricAsset, releaseFabricAsset, clear, unavailable, retry };
 }
 const fabricAssetsApi = { create, checkPictures };
 

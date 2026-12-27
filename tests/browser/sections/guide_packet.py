@@ -1,8 +1,10 @@
 """Follow the two production examples from shopping to cutting to the assembly sheet."""
 
+import base64
 from pathlib import Path
 
 from guide import BINDING_LIST, close_guide, open_guide
+from page_state import HOLD_READ, FINISH_READ
 
 NAME = "guide_packet"
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
@@ -115,8 +117,81 @@ def check_example(run, filename, size, patches, cuts, rows, yardage):
     close_guide(run)
 
 
+def delayed_fabric_picture(run):
+    """A photo can finish after the old picture is already on screen."""
+    page = run.open_app(run.new_context())
+    page.set_input_files("#open-input", EXAMPLES / "Mixed-sampler-48.quilt")
+    page.wait_for_function("() => Q.store.state.pieces.length === 179")
+    photo = run.js("""() => {
+      Q.editor.setSelection([Q.store.state.pieces.find(p => p.block).id]);
+      const c = document.createElement('canvas'), ctx = c.getContext('2d');
+      c.width = c.height = 10;
+      ctx.fillStyle = '#ff00ff';
+      ctx.fillRect(0, 0, 10, 10);
+      return c.toDataURL().split(',')[1];
+    }""")
+    run.js(HOLD_READ, "decode")
+    page.set_input_files("#fabric-input", {"name": "Magenta.png", "mimeType": "image/png", "buffer": base64.b64decode(photo)})
+    page.wait_for_function("() => !!window.finishRead")
+    open_guide(run)
+    slot = page.locator(PAGE + ".cg-picture-slot img")
+    slot.wait_for()
+    old = slot.get_attribute("src")
+    run.js(FINISH_READ, False)
+    page.wait_for_function("""old => { const image = document.querySelector('#cutting-page .cg-picture-slot img');
+      return image?.naturalWidth && image.src !== old &&
+        document.querySelector('#cutting-page .as-diagram image')?.getAttribute('href') === image.src; }""", arg=old)
+    run.js("() => { window.print = () => { window.printed = true; }; }")
+    page.click("#cutting-print")
+    page.wait_for_function("() => window.printed")
+    result = run.js("""async () => {
+      const piece = Q.store.state.pieces.find(p => p.block);
+      const fresh = await Q.exporter.renderCanvas({ dpi: 25, seams: true });
+      const pixel = source => {
+        const c = document.createElement('canvas'), ctx = c.getContext('2d');
+        c.width = fresh.width;
+        c.height = fresh.height;
+        ctx.drawImage(source, 0, 0);
+        return Array.from(ctx.getImageData(piece.x * 25, piece.y * 25, 1, 1).data);
+      };
+      const check = selector => {
+        const area = document.querySelector(selector), image = area.querySelector('.cg-picture img');
+        const diagrams = [...area.querySelectorAll('.as-diagram image')];
+        return { fabric: area.textContent.includes('Magenta'), pixel: pixel(image),
+          aligned: diagrams.length > 0 && diagrams.every(layer => layer.getAttribute('href') === image.src) };
+      };
+      return { screen: check('#cutting-page'), printed: check('#print-area'), fresh: pixel(fresh) };
+    }""")
+    red, green, blue, _ = result["fresh"]
+    expected = {"fabric": True, "pixel": result["fresh"], "aligned": True}
+    run.check("guide: a delayed photo matches the fresh export in the shopping list, diagrams and print packet",
+              red > 245 and green < 10 and blue > 245 and result["screen"] == result["printed"] == expected, result=result)
+    run.js("() => window.dispatchEvent(new Event('afterprint'))")
+    # Retire a second packet while its image is decoding. A superseded
+    # decode failure must neither print old labels nor cancel the new job.
+    run.js("() => { delete window.finishRead; window.printed = false; }")
+    run.js(HOLD_READ, "decode")
+    page.click("#cutting-print")
+    page.wait_for_function("() => !!window.finishRead")
+    previous = slot.get_attribute("src")
+    run.js("""() => {
+      const changed = Q.store.state.fabrics.find(f => f.name === 'Magenta');
+      Q.store.updateFabric(changed.id, { name: 'Revised magenta' });
+    }""")
+    run.js(FINISH_READ, True)
+    page.wait_for_function("() => window.printed")
+    packet = page.locator("#print-area")
+    current = packet.locator(".cg-picture img").get_attribute("src")
+    run.check("guide: a design edit during print decoding replaces the pending packet and its image",
+              "Revised magenta" in packet.text_content() and current != previous
+              and current == packet.locator(".as-diagram image").first.get_attribute("href"))
+    run.js("() => window.dispatchEvent(new Event('afterprint'))")
+    close_guide(run)
+
+
 def run(run):
     check_example(run, "Mixed-sampler-48", 48, 179, 30, 5,
                   {0.125: "3¼ yd", 0.25: "3½ yd", 0.375: "4 yd", 0.5: "4⅛ yd"})
     check_example(run, "Tumbling-HST", 36, 540, 5, 3,
                   {0.125: "1⅞ yd", 0.25: "2⅜ yd", 0.375: "2⅞ yd", 0.5: "3⅝ yd"})
+    delayed_fabric_picture(run)

@@ -294,13 +294,11 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
   the newer quilt and its fabrics. Use *Save* to download your local changes before reloading.
   After the 0.8.0 storage upgrade, older versions cannot autosave. Download unsaved work
   from those tabs before closing them. If the upgrade was blocked, reload the new tab to retry.
-- **Save to a file**: *Save* downloads a `.quilt` file you can open again later or on another
-  computer. Earlier Format 2 files open here. Older Format 2 apps can show the linked designs
-  in a mixed grid as separate grids. Keep your original file when using an older app, since saving
-  there can lose the grouping. [Convert Format 1 files](QUILT_FORMAT.md#opening-version-1-files)
-  before opening them. [QUILT_FORMAT.md](QUILT_FORMAT.md) describes what a `.quilt` file holds,
-  and [quilt.v2.schema.json](quilt.v2.schema.json) is its JSON Schema, for tools that write or check
-  one.
+- **Save to a file** — *Save* downloads a `.quilt` file. This development build accepts
+  **Format 3 only**, including My blocks and browser saves. It does not convert earlier files.
+  Keep backups of any earlier work. If a browser record cannot be read, autosave stays
+  paused until you explicitly replace it. See the [project format](QUILT_FORMAT.md) and
+  [JSON Schema](quilt.v3.schema.json).
 - **Opening a file**. If you edit the quilt while a file opens or have a block draft open, the app asks before replacing your work. Cancel to keep editing the current quilt.
 - **If the app cannot start**, use **Retry** after checking your connection. During a partial update the last fully installed version remains available offline.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
@@ -353,7 +351,6 @@ icons/                    App icons
 samples/                  The sample quilts as .quilt files, and index.json: their order and card lines
 examples/                 Four library projects with cutting lists, layouts and sewing instructions
 js/                       Application modules grouped by quilting task in the architecture guide
-scripts/upgrade-v1-quilt.mjs  Standalone offline CLI/library converter from legacy Format 1 .quilt files to Format 2
 scripts/module-manifest.mjs   Module groups for tests and architecture checks
 scripts/stamp-release.mjs     Stamp the staged site and record script and stylesheet integrity
 scripts/sync-modules.mjs      Generate the release import map, test exports and offline file list

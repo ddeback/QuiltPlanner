@@ -1,5 +1,5 @@
 """Section blocks: linked blocks as a quilter meets them: Repeat as a block, the side panel's Block section, Unlink, the
-layout lock, the repair notice on open, undo and a reload.
+layout lock, refusing a damaged file, undo and a reload.
 
 Each task's checks sit under its own # D3a-n comment. The checks run in order on one page, each from where the one
 before left the quilt. Clicks on side-panel controls go through run.click, which on a phone opens the sheet first, and
@@ -9,15 +9,16 @@ import json
 
 from common import BOOTED
 from guide import GUIDE_OPEN, close_guide
-from page_state import CANVAS, NOTICE_SAYS, PIECE_COUNT_IS, SELECTION_SIZE_IS, SET_SELECTION, TOAST_IS
+from page_state import CANVAS, PIECE_COUNT_IS, SELECTION_SIZE_IS, SET_SELECTION, TOAST_IS
 from canvas_driver import (DRAWN, LOG_POINTER, client_at, drawn_elsewhere, move_through, piece_middle, press_at,
                              press_rotate_handle, release, turn_through)
+from sections.block_library import FILE
 from sections.fabric import PIECE_MIDDLE, click_fabric, drop_fabric
 
 NAME = "blocks"
 
 # The change that adds `pieces` to the quilt's centre as loose pieces, drawn last, with the change's other `fields`:
-# the tree a change carries (format 2). Pasted into the page scripts below that lay pieces.
+# the tree a change carries. Pasted into the page scripts below that lay pieces.
 ADD_LOOSE = """const addLoose = (s, pieces, fields) => Q.quiltEdits.changeWith(s, { ...fields, tree: { blocks: s.blocks,
     layout: { ...s.layout, centre: { ...s.layout.centre, pieces: s.layout.centre.pieces.concat(pieces) } },
     order: s.order.concat(pieces.map((p) => p.id)) } });"""
@@ -176,7 +177,7 @@ KINDS_OF = "(ids) => Q.store.state.pieces.filter((p) => ids.includes(p.id)).map(
 NO_BLOCK_SECTION = "() => !document.querySelector('#inspector .block-section')"
 
 
-# Format 2 (design §9.2): a freed block's pieces stay in its grid's cell, and Repeat takes only loose pieces, so the
+# A freed block's pieces stay in its grid's cell, and Repeat takes only loose pieces, so the
 # side panel offers nothing for them.
 def unlink_frees_a_block(run):
     b1 = ids_of(run, "b1")
@@ -230,21 +231,19 @@ def repeat_dialog_takes_the_counts_first(run):
     run.close_sheet()
 
 
-def probe_file_a_with_a_duplicate():
-    """File A of the D3 format probe (make_fixtures.py): a Nine Patch blk_9p laid 3 across and 4 down as placed blocks
-    b1…b12, 27″ × 36″, pieces pc_<b>_p<k>; plus a 109th piece, a copy of pc_1_p5 at (7.5, 4.5) with the same link, as an
-    older version's Duplicate leaves it."""
+def file_with_a_missing_shape():
+    """Twelve linked copies of a Nine Patch with one extra part missing its shape."""
     parts = [{"id": f"p{k + 1}", "shapeId": "shp_sq3", "x": 1.5 + 3 * (k % 3), "y": 1.5 + 3 * (k // 3), "rotation": 0,
               "flipX": 1, "flipY": 1, "scale": 1,
               "fabricId": "fab_navy" if f"p{k + 1}" in ("p1", "p3", "p5", "p7", "p9") else "fab_cream", "fill": {}}
              for k in range(9)]
-    cells = [{"copy": {"rotation": 0, "flipX": 1, "flipY": 1},
+    cells = [{"kind": "linked", "block": "blk_9p", "copy": {"rotation": 0, "flipX": 1, "flipY": 1},
               "ids": {part["id"]: f"pc_{b}_{part['id']}" for part in parts}} for b in range(1, 13)]
     order = [cell["ids"][part["id"]] for cell in cells for part in parts]
     bad_part = {"id": "p_bad", "shapeId": "shp_gone", "x": 1.5, "y": 1.5, "rotation": 0, "flipX": 1, "flipY": 1,
                 "scale": 1, "fabricId": "fab_navy", "fill": {}}
     return json.dumps({
-        "app": "quilt-designer", "version": 2, "name": "A quilt.blocks", "quilt": {}, "locked": False,
+        "app": "quilt-designer", "version": 3, "name": "A quilt.blocks", "quilt": {}, "locked": False,
         "shapes": [{"id": "shp_sq3", "name": "Square 3", "type": "square", "params": {"size": 3}}],
         "fabrics": [{"id": "fab_navy", "name": "Navy", "kind": "color", "color": "#22344f"},
                     {"id": "fab_cream", "name": "Cream", "kind": "color", "color": "#f3ead8"}],
@@ -257,14 +256,15 @@ def probe_file_a_with_a_duplicate():
         "order": order}, indent=1)
 
 
-def repair_notice_names_unlinked_pieces(run):
+def damaged_block_refused(run):
+    before = run.js(FILE)
     run.page.set_input_files("#open-input", files=[{"name": "A quilt.blocks.quilt", "mimeType": "application/json",
-                                                    "buffer": probe_file_a_with_a_duplicate().encode()}])
-    shown = run.wait_until(NOTICE_SAYS, arg="Opened with repairs:")
-    notice, quilt = run.notice(), run.js(QUILT)
-    run.check("blocks: opening a Format 2 file with a damaged block part says Opened with repairs: 1 piece removed from Nine Patch",
-              shown and notice == "Opened with repairs: 1 piece removed from Nine Patch"
-              and quilt["pieces"] == 108 and quilt["linked"] == 108, notice=notice, quilt=quilt)
+                                                    "buffer": file_with_a_missing_shape().encode()}])
+    message = "Opening this quilt would remove a block or its parts. Check the definitions and shapes."
+    shown = run.wait_until(TOAST_IS, arg=message)
+    run.check("blocks: a part with a missing shape prevents Open and preserves the current quilt",
+              shown and run.js(FILE) == before and run.js("() => Q.store.canUndo()"),
+              toast=run.toast(), quilt=run.js(QUILT))
 
 
 def undo_repeat(run):
@@ -297,7 +297,7 @@ HEAD_IS = "(text) => { const h = document.querySelector('#inspector .insp-head h
 # A file whose one piece f1 is cut from a shape of three points in a line: the open keeps it with no repair, but its
 # outline cannot be read, so Repeat would lay nothing from it.
 FLAT_FILE = json.dumps({
-    "app": "quilt-designer", "version": 2, "name": "Flat", "quilt": {}, "locked": False,
+    "app": "quilt-designer", "version": 3, "name": "Flat", "quilt": {}, "locked": False,
     "shapes": [{"id": "flat", "name": "Flat", "type": "custom", "params": None, "points": [[0, 0], [3, 0], [6, 0]]}],
     "fabrics": [], "blocks": [],
     "layout": {"centre": {"width": 12, "height": 12, "grids": [],
@@ -539,7 +539,7 @@ def dragging_one_piece_out_of_its_block_is_drawn_back(run):
 
 
 def dragging_a_block_is_refused(run):
-    """Rewritten in format 2 (design section 14): a linked block stays in its grid's cell, so dragging it whole is refused
+    """A linked block stays in its grid's cell, so dragging it whole is refused
     with the toast that names Unlink, and it is drawn back."""
     laid = twelve_blocks(run)
     b5 = ids_of(run, "b5")
@@ -666,17 +666,15 @@ FOCUSED = """() => { const a = document.activeElement;
 PIECES_RECT = """(ids) => { const rects = ids.map((id) => document.querySelector(`.piece[data-id="${id}"]`).getBoundingClientRect());
   return [Math.min(...rects.map((r) => r.left)), Math.min(...rects.map((r) => r.top)),
     Math.max(...rects.map((r) => r.right)), Math.max(...rects.map((r) => r.bottom))]; }"""
-# A new quilt holding a 1 × 1 grid of a 3″ block whose definition has only part p1, laid as piece kept, while its one
-# copy also names p9 as piece lost: no open or edit leaves such a cell, so it is set through Q.quiltEdits.applyChange,
-# which runs no repair.
-LAY_LOST_PART = """() => { Q.store.newProject(false); const s = Q.store.state;
-  const sq3 = { id: 'sq3', name: 'Square 3', type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
-  const definition = { id: 'blk_lost', name: 'Lost', width: 3, height: 3,
-    parts: [{ id: 'p1', shapeId: 'sq3', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null }] };
-  const grid = { id: 'grd_lost', left: 0, top: 0, block: 'blk_lost', arrangement: 'straight', across: 1, down: 1,
-    cells: [{ copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: 'kept', p9: 'lost' } }], plainFabric: null, triangles: null, sashing: null };
-  const tree = { blocks: [definition], layout: { ...s.layout, centre: { ...s.layout.centre, grids: [grid] } }, order: ['kept', 'lost'] };
-  return Q.quiltEdits.applyChange(Q.quiltEdits.changeWith(s, { shapes: [sq3], tree })).applied; }"""
+
+# A proposed edit that gives one instance an id for a non-existent part.
+EXTRA_PART = """() => {
+  const s = Q.store.state;
+  const tree = structuredClone(Q.editCore.treeOf(s));
+  tree.layout.centre.grids[0].cells[0].ids.unknown = 'extra';
+  tree.order.push('extra');
+  return Q.quiltEdits.applyChange(Q.quiltEdits.changeWith(s, { tree }));
+}"""
 
 
 def select_buttons_keep_the_focus_off_unlink(run):
@@ -716,17 +714,18 @@ def block_outline_turns_with_its_block(run):
               outlines=turning["outlines"], pieces=pieces, unchanged=unchanged)
 
 
-def block_with_a_lost_part_draws_no_outline(run):
-    """Rewritten in format 2: a copy lays its definition's parts, so a cell naming a part the definition lacks lays
-    nothing for it. Selecting the block draws its one piece and one block outline, with no console message."""
-    seen = len(run.record["console"])
-    laid = run.js(LAY_LOST_PART)
-    ids = run.js("() => Q.store.state.pieces.map((p) => p.id)")
-    select(run, ["kept"])
+def reject_extra_part(run):
+    """An invalid part map must leave the saved design and selected block intact."""
+    laid = twelve_blocks(run)
+    b5 = ids_of(run, "b5")
+    click_piece(run, b5[0])
+    before = run.js("() => Q.store.exportProjectFile()")
+    result = run.js(EXTRA_PART)
     drawn = run.js(OUTLINES)
-    run.check("blocks: a copy naming a part its definition lacks lays only the parts it has, with no console message",
-              laid and ids == ["kept"] and drawn["box"] is not None and len(drawn["outlines"]) == 1
-              and len(run.record["console"]) == seen, ids=ids, drawn=drawn, console=run.record["console"][seen:])
+    run.check("blocks: an unknown part is refused without changing the quilt or its selection",
+              laid and not result["applied"] and result["reason"] == "refused"
+              and run.js("() => Q.store.exportProjectFile()") == before
+              and sorted(selection(run)) == sorted(b5) and len(drawn["outlines"]) == 1, result=result, drawn=drawn)
 
 
 # D3b-1
@@ -971,7 +970,7 @@ CHECKS = [
     unlink_frees_a_block,
     block_buttons_hidden_while_locked,
     repeat_dialog_takes_the_counts_first,
-    repair_notice_names_unlinked_pieces,
+    damaged_block_refused,
     undo_repeat,
     blocks_survive_reload,
     unlink_takes_the_focus_to_the_panel_heading,
@@ -992,7 +991,7 @@ CHECKS = [
     fabric_dropped_on_a_block_piece_follows,
     select_buttons_keep_the_focus_off_unlink,
     block_outline_turns_with_its_block,
-    block_with_a_lost_part_draws_no_outline,
+    reject_extra_part,
     repeat_turned_layout,
     plain_block_fabric_shown_for_alternate,
     repeat_layouts_offered,

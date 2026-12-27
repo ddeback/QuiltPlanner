@@ -87,14 +87,16 @@
       }
     });
 
-  test('sections: square frame strips follow the verified repeat size too', () => {
+  test('sections: fitted square frame strips retain the trim target through resize', () => {
     const source = feature(grid(3, 1), { entry: squares(1), index: 3, across: 3, down: 1 });
     const state = reopened(fx.applyBlockEdit(source, Q.resizeDesign.resize(source, 36.3)));
     const { sections, centre } = Q.assemblyPlan.build(state);
     const { frame } = sections;
-    assert.deepEqual(measure(frame.core), [12.625, 12.625]);
+    const cuts = Q.production.build(state).fabrics.flatMap(f => f.rows);
+    assert.ok(cuts.some(r => r.recipe.cutW === 12.625 && Math.abs(r.recipe.trimTo?.[0] - 12.6) < 1e-8));
+    assert.deepEqual(measure(frame.core), [12.6, 12.6]);
     assert.deepEqual(frame.sides.strip, frame.core);
-    assert.deepEqual(measure(frame.sides.after), [36.875, 12.625]);
+    assert.deepEqual(measure(frame.sides.after), [36.8, 12.6]);
     assert.deepEqual(measure(sections.parts[0]), measure(frame.sides.after));
     assert.deepEqual(sections.joins.at(-1).size, centre);
   });
@@ -103,15 +105,19 @@
     const first = feature(grid(2), { entry: squares(4), inset: 1 });
     const entry = Q.blockLibrary.fromSelection(first, first.order, 'Framed squares');
     const file = JSON.parse(Q.blockLibrary.toFile(entry));
-    // An imported part with a similar name is ordinary patchwork.
-    const part = file.blocks[0].parts[0], ids = file.layout.centre.grids[0].cells[0].ids;
-    ids.frame_title = ids[part.id];
+    // Neither a similar name nor the old frame prefix determines a role.
+    const { parts, construction: { core } } = file.blocks[0];
+    const part = parts[0], ids = file.layout.centre.grids[0].cells[0].ids;
+    const renamed = 'frame_title';
+    ids[renamed] = ids[part.id];
     delete ids[part.id];
-    part.id = 'frame_title';
+    core.partIds[0] = renamed;
+    core.construction.units[0].partIds[0] = renamed;
+    part.id = renamed;
     return Q.blockLibrary.fromFile(JSON.stringify(file))[0];
   }
 
-  test('sections: sew a saved frame before its new outer frame and skip only unverified layers', () => {
+  test('sections: sew a saved frame before its new outer frame and reject misplaced strips', () => {
     const state = reopened(feature(grid(3), { entry: savedFrame(), across: 3, down: 3, inset: 6 }));
     const guide = Q.cuttingPage.build(state), { frame } = guide.assembly.sections;
     const [inner] = frame.inner;
@@ -126,18 +132,15 @@
     // Swap left and right positions without affecting overall coverage.
     // Only the individual frame checks can detect the misplaced names.
     const file = JSON.parse(Q.store.exportProjectFile(state));
-    const parts = file.blocks.find((b) => b.width === 36).parts;
+    const { parts, construction: { layers } } = file.blocks.find((b) => b.width === 36);
     assert.ok(parts.some((p) => p.id === 'frame_title'));
-    function swapSides(suffix) {
-      const left = parts.find((p) => p.id === 'frame_left' + suffix);
-      const right = parts.find((p) => p.id === 'frame_right' + suffix);
+    for (const layer of layers) {
+      const left = parts.find((p) => p.id === layer.left);
+      const right = parts.find((p) => p.id === layer.right);
       [left.x, right.x] = [right.x, left.x];
-      return Q.assemblyPlan.build(fx.viewFile(file)).sections.frame;
+      assert.ok(!Q.layoutChecks.readTree(file, file.shapes, { ...Q.store.NO_REPAIRS }).ok);
+      [left.x, right.x] = [right.x, left.x];
     }
-    const outer = swapSides('_1');
-    assert.ok(!outer.inner);
-    assert.deepEqual(outer.ends, frame.ends);
-    assert.equal(swapSides(''), null);
   });
 
   test('sections: a turned and reflected inner frame needs its ends sewn before its sides', () => {
@@ -176,8 +179,9 @@
       for (const line of ['22½″ × 22½″', '1½″ × 22½″', '24½″ × 1½″']) assert.ok(text.includes(line), line);
     }
     const damaged = JSON.parse(Q.store.exportProjectFile(block));
-    damaged.blocks[0].parts.find(p => p.id === 'frame_left').x += 0.5;
-    assert.ok(!Q.assemblyViews.html(fx.viewFile(damaged)).includes('Piece the inner block'));
+    const [definition] = damaged.blocks;
+    definition.parts.find(p => p.id === definition.construction.layers[0].left).x += 0.5;
+    assert.ok(!Q.layoutChecks.readTree(damaged, damaged.shapes, { ...Q.store.NO_REPAIRS }).ok);
   });
 
   test.each('sections: unused shapes cannot change the frame cuts or assembly after reopening', [
@@ -193,7 +197,15 @@
     assert.ok(clean.assembly.sections.frame);
     assert.deepEqual(extra.assembly.sections.frame, clean.assembly.sections.frame);
     assert.deepEqual(cuts(extra), cuts(clean));
-    assert.deepEqual(cuts(extra).map(row => row.slice(0, 3)), [[2, 24.5, 1.5], [2, 22.5, 1.5]]);
+    const raw = inset === 1 ? 1.5 : 1.625;
+    assert.deepEqual(cuts(extra).map(row => row.slice(0, 3)), [[2, 24.5, raw], [2, 22.5, raw]]);
+    const { frame } = extra.assembly.sections;
+    for (const [i, pair] of [frame.ends, frame.sides].entries()) {
+      const [, w, h, trim] = cuts(extra)[i];
+      assert.near(trim?.[1] ?? h, inset + 0.5);
+      assert.near(Math.min(...measure(pair.strip)), trim?.[1] ?? h);
+      assert.near(Math.max(...measure(pair.strip)), trim?.[0] ?? w);
+    }
   });
 
   test.each('sections: frame a 24″ Ohio Star to fill four spaces in the 48″ sampler',

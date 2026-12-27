@@ -32,7 +32,7 @@
   // A 36 × 48 quilt with fabric f1 and one 3″ square in its top left corner, held as a tree.
   function plain() {
     const sq = fx.shape('square', { size: 3 });
-    const state = fx.v2(fx.state({ shapes: [sq], fabrics: [fx.fabric('Fabric 1', 'f1')], pieces: [fx.at(sq, 0, 0)], quilt: { width: 36, height: 48 } }));
+    const state = fx.design(fx.state({ shapes: [sq], fabrics: [fx.fabric('Fabric 1', 'f1')], pieces: [fx.at(sq, 0, 0)], quilt: { width: 36, height: 48 } }));
     return { sq, state };
   }
 
@@ -41,7 +41,7 @@
   const SQ12 = fx.shape('square', { size: 12 }, 'sq12');
   const sixSquares = () => fx.many(6, (i) => fx.at(SQ12, (i % 2) * 12, Math.floor(i / 2) * 12));
   const blocksOf = (pieces, quilt = { width: 24, height: 36 }) =>
-    fx.v2(fx.state({ shapes: [SQ12], fabrics: [fx.fabric('Fabric 1', 'f1'), fx.fabric('Fabric 2', 'f2')], pieces, quilt }));
+    fx.design(fx.state({ shapes: [SQ12], fabrics: [fx.fabric('Fabric 1', 'f1'), fx.fabric('Fabric 2', 'f2')], pieces, quilt }));
   const blocks = () => ({ sq12: SQ12, state: blocksOf(sixSquares()) });
   const blocksWith = (more) => blocksOf([...sixSquares(), ...more(SQ12)]);
 
@@ -96,7 +96,7 @@
   // strips are its four slots, cut from layout shapes, so the library gains none, and the centre is not touched.
   test("borders: Add border appends a border and the view equals v0.7.0's addBorder output", () => {
     const sq = fx.shape('square', { size: 3 }, 'sq3');
-    const state = fx.v2(fx.state({ shapes: [sq], fabrics: [fx.fabric('Fabric 1', 'f1')], quilt: { width: 36, height: 48, snapStep: 0.5 }, pieces: [
+    const state = fx.design(fx.state({ shapes: [sq], fabrics: [fx.fabric('Fabric 1', 'f1')], quilt: { width: 36, height: 48, snapStep: 0.5 }, pieces: [
       fx.at(sq, 0, 0, { id: 'a', fabricId: 'f1' }),
       fx.at(sq, 10, 20, { id: 'b', rotation: 45, flipX: -1, scale: 2, fill: { zoom: 2, offsetX: 1 } }),
     ] }));
@@ -138,7 +138,7 @@
     const { state } = blocks();
     const change = Q.borders.addBorder(state, { width: 2, endWidth: 5, fabricId: 'f1' }, ids());
     const framed = fx.applied(state, change), data = JSON.parse(Q.store.exportProjectFile(framed));
-    assert.deepEqual([data.version, data.layout.borders[0].endWidth], [2, 5]);
+    assert.deepEqual([data.version, data.layout.borders[0].endWidth], [3, 5]);
     const reopened = fx.viewFile(data);
     assert.deepEqual(reopened.layout, framed.layout);
     assert.deepEqual(reopened.pieces, framed.pieces);
@@ -227,7 +227,7 @@
     assert.deepEqual(sizeOf(Q.borders.changeBorder(equal, 0, { width: 4 })), { width: 44, height: 56 });
   });
 
-  test('borders: opening repairs invalid ends and caps the two axes independently', () => {
+  test('borders: opening refuses lossy border removal and caps the two axes independently', () => {
     const { state } = plain();
     const framed = fx.applied(state, Q.borders.addBorder(state, { width: 3, endWidth: 6 }, ids()));
     const read = (overrides) => {
@@ -236,9 +236,9 @@
       return Q.store.readProjectFile(data);
     };
     for (const invalid of [{ endWidth: 0 }, { endWidth: 500 }, { mitred: true }]) {
-      const { opened, repairs } = read(invalid);
-      assert.equal(repairs.bordersRemoved, 1);
-      assert.equal(opened.tree.layout.borders.length, 0);
+      let message;
+      try { read(invalid); } catch (error) { message = error.message; }
+      assert.ok(message?.includes('remove a border'));
     }
     const { opened, repairs } = read({ endWidth: 490 });
     assert.equal(repairs.sidesReduced, 1);
@@ -252,7 +252,7 @@
   });
   test('borders: a quilt that would pass 400″ is refused', () => {
     const sq = fx.shape('square', { size: 3 });
-    const wide = fx.v2(fx.state({ shapes: [sq], pieces: [fx.at(sq, 0, 0)], quilt: { width: 396, height: 48 } }));
+    const wide = fx.design(fx.state({ shapes: [sq], pieces: [fx.at(sq, 0, 0)], quilt: { width: 396, height: 48 } }));
     assert.deepEqual(Q.borders.addBorder(wide, { width: 4, fabricId: null }, ids()), { ok: false, message: 'That would make the quilt 404″ × 56″: the limit is 400″ each way' });
   });
   test('borders: the quilt size limit is the one Q.quiltEdits keeps', () => {
@@ -268,14 +268,14 @@
   });
   test('borders: pieces reaching outside the quilt are named and nothing is added', () => {
     const sq = fx.shape('square', { size: 3 }), over = fx.at(sq, 34, 0), parked = fx.at(sq, 37, 0);
-    const quiltWith = (...more) => fx.v2(fx.state({ shapes: [sq], pieces: [fx.at(sq, 0, 0), ...more], quilt: { width: 36, height: 48 } }));
+    const quiltWith = (...more) => fx.design(fx.state({ shapes: [sq], pieces: [fx.at(sq, 0, 0), ...more], quilt: { width: 36, height: 48 } }));
     assert.deepEqual(Q.borders.addBorder(quiltWith(over), { width: 4, fabricId: null }, ids()),
       { ok: false, message: "1 piece reaches outside the quilt: move it in or change the quilt's size first", pieceIds: [over.id] });
     assert.deepEqual(Q.borders.addBorder(quiltWith(over, parked), { width: 4, fabricId: null }, ids()),
       { ok: false, message: "2 pieces reach outside the quilt: move them in or change the quilt's size first", pieceIds: [over.id, parked.id] });
   });
   test('borders: an empty quilt gets a border, and piecesBox says what the pieces cover', () => {
-    const empty = fx.v2(fx.state({ quilt: { width: 36, height: 36 } }));
+    const empty = fx.design(fx.state({ quilt: { width: 36, height: 36 } }));
     assert.equal(applied(empty, Q.borders.addBorder(empty, { width: 4, fabricId: null }, ids())).pieces.length, 4);
     assert.equal(Q.borders.piecesBox(empty), null);
     const b = Q.borders.piecesBox(plain().state);
@@ -309,7 +309,7 @@
   });
   test.timed('borders: a 4″ border surrounds 57,600 pieces', () => {
     const sq = fx.shape('square', { size: 1 });
-    const big = fx.v2(fx.state({ shapes: [sq], pieces: fx.many(57600, (i) => fx.at(sq, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
+    const big = fx.design(fx.state({ shapes: [sq], pieces: fx.many(57600, (i) => fx.at(sq, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
     const uid = ids();
     const c = test.measure('addBorder', () => Q.borders.addBorder(big, { width: 4, fabricId: null }, uid));
     assert.equal(c.ok, true);
@@ -355,9 +355,9 @@
     for (const cols of [0, 2.5, 101, NaN, '2']) assert.deepEqual(ask(state, { cols }), { ok: false, message: 'Blocks across and down: whole numbers from 1 to 100' });
     assert.deepEqual(ask(state, { cols: 1, rows: 1 }), { ok: false, message: 'One block across and one down is the whole quilt: there is nothing to put sashing between' });
     const cell = fx.shape('square', { size: 1 });
-    const grid = fx.v2(fx.state({ shapes: [cell], pieces: [fx.at(cell, 0, 0)], quilt: { width: 100, height: 100 } }));
+    const grid = fx.design(fx.state({ shapes: [cell], pieces: [fx.at(cell, 0, 0)], quilt: { width: 100, height: 100 } }));
     assert.deepEqual(ask(grid, { cols: 100, rows: 100, width: 1 }), { ok: false, message: 'That would add 9,999 pieces: use fewer blocks' });
-    assert.deepEqual(ask(fx.v2(fx.state({ shapes: [cell], pieces: [fx.at(cell, 0, 0)], quilt: { width: 390, height: 36 } })), { cols: 10, rows: 1 }),
+    assert.deepEqual(ask(fx.design(fx.state({ shapes: [cell], pieces: [fx.at(cell, 0, 0)], quilt: { width: 390, height: 36 } })), { cols: 10, rows: 1 }),
       { ok: false, message: 'That would make the quilt 408″ × 36″: the limit is 400″ each way' });
   });
   // The m4 fixes, B10: the count is written as the piece-count refusal beside it writes its own, with a thousands comma.
@@ -379,7 +379,7 @@
     const half = fx.shape('rectangle', { w: 12, h: 6 });
     // turned 90° the rectangle is 6 wide and 12 tall: centred on (15, 6) it fills the left half of block (column 1, row 0)
     const turned = fx.piece(half, { x: 15, y: 6, rotation: 90, flipX: -1 }), lost = fx.piece(half, { shapeId: 'gone', x: 18, y: 6 });
-    const state = fx.v2(fx.state({ shapes: [half], pieces: [turned, lost], quilt: { width: 24, height: 36 } })), c = ask(state);
+    const state = fx.design(fx.state({ shapes: [half], pieces: [turned, lost], quilt: { width: 24, height: 36 } })), c = ask(state);
     assert.equal(c.ok, true);
     const { byId } = laidAfter(state, c), t = byId.get(turned.id);
     assert.deepEqual([t.x, t.y, t.rotation, t.flipX], [17, 6, 90, -1]);
@@ -413,7 +413,7 @@
   });
   test.timed('borders: sashing sorts 57,600 pieces into 400 blocks', () => {
     const cell = fx.shape('square', { size: 1 });
-    const big = fx.v2(fx.state({ shapes: [cell], pieces: fx.many(57600, (i) => fx.at(cell, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
+    const big = fx.design(fx.state({ shapes: [cell], pieces: fx.many(57600, (i) => fx.at(cell, i % 240, Math.floor(i / 240))), quilt: { width: 240, height: 240 } }));
     const uid = ids();
     const c = test.measure('addSashing', () => Q.borders.addSashing(big, {
       cols: 20, rows: 20, width: 2, fabricId: null, cornerstones: true, cornerFabricId: null,
@@ -422,7 +422,7 @@
     assert.equal(c.tree.layout.centre.grids[0].cells.length, 400);
   });
 
-  // ---------------------------------------------------------------- Add sashing on the tree (format 2, task 1.8)
+  // ---------------------------------------------------------------- Add sashing on the tree (format 3, task 1.8)
   const grids = (change) => change.tree.layout.centre.grids;
 
   test('borders: sashing on loose pieces makes a pieced grid whose cells hold them, ids and order kept', () => {
@@ -448,10 +448,10 @@
     assert.equal(JSON.stringify(state), before);
   });
 
-  // NINE (fx.nine) repeated 3 across and 4 down by Repeat, as format 2 lays it: a 27″ × 36″ centre filled by one block grid
+  // NINE (fx.nine) repeated 3 across and 4 down by Repeat, as format 3 lays it: a 27″ × 36″ centre filled by one block grid
   // of 12 linked Nine Patches, 9″ each.
   function nineGrid(over = {}) {
-    const nine = fx.v2(fx.nine()), change = Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 4, ...over }, ids());
+    const nine = fx.design(fx.nine()), change = Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 4, ...over }, ids());
     return fx.applied(nine, change);
   }
 
@@ -472,7 +472,7 @@
   // The sashed gate fixture: v0.7.0 Repeated a 6″ kite block 3 × 3 straight on a 36″ quilt, then added the sashing
   // tests/gate/v070_fixtures.js names (SASHING), and saved the file (tests/gate/fixtures/sashed.quilt). The pieces are
   // compared by their fields, ids Repeat and Add sashing made left out, and their shape's type and size: v0.7.0 cut a
-  // cornerstone from the library's 2″ square and named it so, format 2 cuts it from a layout shape.
+  // cornerstone from the library's 2″ square and named it so, format 3 cuts it from a layout shape.
   test("borders: sashing on a block grid lays the pieces v0.7.0's Add sashing laid", () => {
     const fixture = (window.GATE_FIXTURES || {}).sashed;
     assert.ok(fixture, 'tests/run-page.py hands the page the sashed gate fixture');
@@ -493,10 +493,10 @@
   test('borders: loose pieces over the grid\'s cells are refused, and loose pieces beside it stay', () => {
     const nine = fx.nine(), extra = [fx.at(nine.shapes[0], 0, 0, { id: 'over1' }), fx.at(nine.shapes[0], 4, 10, { id: 'over2' }),
       fx.at(nine.shapes[0], 30, 0, { id: 'beside' })];
-    const state = fx.v2({ ...nine, pieces: [...nine.pieces, ...extra] });
+    const state = fx.design({ ...nine, pieces: [...nine.pieces, ...extra] });
     const repeated = fx.applied(state, Q.blocks.repeat(state, nine.pieces.map((p) => p.id), { name: '', across: 2, down: 2 }, ids()));
     assert.deepEqual(ask(repeated, { width: 2 }), { ok: false, message: '2 pieces lie over the blocks: move them off, or delete them', pieceIds: ['over1', 'over2'] });
-    const besideOnly = fx.v2({ ...nine, pieces: [...nine.pieces, extra[2]] });
+    const besideOnly = fx.design({ ...nine, pieces: [...nine.pieces, extra[2]] });
     const laid = fx.applied(besideOnly, Q.blocks.repeat(besideOnly, nine.pieces.map((p) => p.id), { name: '', across: 2, down: 2 }, ids()));
     const c = ask(laid, { width: 2 });
     assert.equal(c.ok, true, c.message);
@@ -506,9 +506,9 @@
 
   // NINE repeated 2 × 2 from (0, 0) in its 36″ quilt, with loose 3″ squares: an 18″ grid that does not fill the centre,
   // which 2″ sashing spreads to 20″. v0.7.1 divided the whole quilt by the typed counts and sashed round such pieces;
-  // format 2 sashes only between the grid's blocks, so a piece in the 2″ band it spreads into is refused in its own words.
+  // format 3 sashes only between the grid's blocks, so a piece in the 2″ band it spreads into is refused in its own words.
   function nineByTwoWith(...loose) {
-    const nine = fx.nine(), state = fx.v2({ ...nine, pieces: [...nine.pieces, ...loose.map(([id, left, top]) => fx.at(nine.shapes[0], left, top, { id }))] });
+    const nine = fx.nine(), state = fx.design({ ...nine, pieces: [...nine.pieces, ...loose.map(([id, left, top]) => fx.at(nine.shapes[0], left, top, { id }))] });
     return fx.applied(state, Q.blocks.repeat(state, nine.pieces.map((p) => p.id), { name: '', across: 2, down: 2 }, ids()));
   }
   const SPREAD = 'lie where the sashing spreads the blocks';
@@ -586,7 +586,7 @@
   });
 
   test('borders: sashing on an on-point grid is refused, and the refusal names Change blocks', () => {
-    const nine = fx.v2(fx.nine());
+    const nine = fx.design(fx.nine());
     const onPoint = fx.applied(nine, Q.blocks.repeat(nine, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 3, setting: 'onPoint', triangleFabricId: null }, ids()));
     assert.deepEqual(ask(onPoint), { ok: false, message: 'Sashing cannot go between blocks set on point: use Change blocks to set them straight, or add a border instead' });
   });
@@ -744,7 +744,7 @@
     assert.ok(areIntact(placedAfter(state, c)));
   });
 
-  // ---------------------------------------------------------------- Change sashing, Remove sashing and Unlink sashing (format 2, task 2.1)
+  // ---------------------------------------------------------------- Change sashing, Remove sashing and Unlink sashing (format 3, task 2.1)
   const gridOf = (state) => state.layout.centre.grids[0];
   const treeOf = (state) => ({ blocks: state.blocks, layout: state.layout, order: state.order });
   // The state holding `tree` on the same library, fabrics and quilt fields.
@@ -772,7 +772,7 @@
   // NINE repeated 3 × 3 (or as `over` says) with Teal in the library, then sashed 2″ with cornerstones: strips Cream and
   // cornerstones Navy.
   function sashedNine(over = {}, answers = {}) {
-    const nine = fx.nine(), state = fx.v2({ ...nine, fabrics: [...nine.fabrics, fx.fabric('Teal', 'teal')] });
+    const nine = fx.nine(), state = fx.design({ ...nine, fabrics: [...nine.fabrics, fx.fabric('Teal', 'teal')] });
     const repeated = fx.applied(state, Q.blocks.repeat(state, nine.pieces.map((p) => p.id), { name: '', across: 3, down: 3, ...over }, ids()));
     return fx.applied(repeated, ask(repeated, { cols: 3, rows: 3, width: 2, fabricId: 'cream', cornerstones: true, cornerFabricId: 'navy', ...answers }));
   }
@@ -925,7 +925,7 @@
 
   // One 3″ square, Repeated across × down as linked blocks of one piece each, then sashed 1″.
   function sashedSquares(across, down) {
-    const sq3 = fx.shape('square', { size: 3 }, 'sq3'), one = fx.v2(fx.state({ shapes: [sq3], fabrics: [fx.fabric('Navy', 'navy')], pieces: [fx.at(sq3, 0, 0)] }));
+    const sq3 = fx.shape('square', { size: 3 }, 'sq3'), one = fx.design(fx.state({ shapes: [sq3], fabrics: [fx.fabric('Navy', 'navy')], pieces: [fx.at(sq3, 0, 0)] }));
     const repeated = fx.applied(one, Q.blocks.repeat(one, one.pieces.map((p) => p.id), { name: '', across, down }, ids()));
     return fx.applied(repeated, ask(repeated, { width: 1, fabricId: 'navy' }));
   }
@@ -1003,7 +1003,7 @@
   // The test page's store holding NINE repeated 3 × 3 and sashed 2″ (two undo steps), its snap step 1.
   function openSashedNine() {
     const nine = fx.nine();
-    Q.store.importProjectFile(JSON.stringify(fx.v2File({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
     const S = () => Q.store.state;
     assert.deepEqual(Q.quiltEdits.applyChange(Q.blocks.repeat(S(), S().pieces.map((p) => p.id), { name: '', across: 3, down: 3 }, Q.store.uid)), { applied: true });
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addSashing(S(), { cols: 3, rows: 3, width: 2, fabricId: 'cream', cornerstones: true, cornerFabricId: null }, Q.store.uid)), { applied: true });
@@ -1058,7 +1058,7 @@
   // any layout step: refused while locked, and undone only once the layout is unlocked.
   storeTest('borders: Change sashing: a Cornerstones tick on one row of blocks is refused while locked, and undone as a layout step', () => {
     const nine = fx.nine(), S = () => Q.store.state;
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(nine)));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(nine)));
     assert.deepEqual(Q.quiltEdits.applyChange(Q.blocks.repeat(S(), S().pieces.map((p) => p.id), { name: '', across: 2, down: 1 }, Q.store.uid)), { applied: true });
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addSashing(S(), { cols: 2, rows: 1, width: 2, fabricId: 'cream', cornerstones: false, cornerFabricId: null }, Q.store.uid)), { applied: true });
     const tick = () => Q.borders.changeSashing(S(), gridOf(S()).id, { width: 2, cornerstones: true, fabricId: undefined, cornerFabricId: undefined }, Q.store.uid);
@@ -1209,7 +1209,7 @@
     const state = framed(4);
     for (const width of [25, 0.25, null]) assert.deepEqual(changed(state, 0, { width }), { ok: false, message: BORDER_WIDTH }, String(width));
     assert.deepEqual(changed(state, 1, {}), { ok: false, message: BORDER_GONE });
-    const empty = fx.v2(fx.state({ quilt: { width: 380, height: 380 } })), big = fx.applied(empty, Q.borders.addBorder(empty, { width: 4, fabricId: null }, ids()));
+    const empty = fx.design(fx.state({ quilt: { width: 380, height: 380 } })), big = fx.applied(empty, Q.borders.addBorder(empty, { width: 4, fabricId: null }, ids()));
     assert.deepEqual(changed(big, 0, { width: 12 }), Q.borders.tooBig(404, 404));
   });
 
@@ -1343,7 +1343,7 @@
   // §11 row 5 keeps at most Q.layout.MAX_BORDERS on open; the plan's call 10 set it at 20, and Add border keeps to it.
   test('borders: more than 20 borders: Add border is refused, by the line too', () => {
     const uid = ids();
-    let state = fx.v2(fx.state({ quilt: { width: 10, height: 10 } }));
+    let state = fx.design(fx.state({ quilt: { width: 10, height: 10 } }));
     for (let i = 0; i < Q.layout.MAX_BORDERS; i++) state = fx.applied(state, Q.borders.addBorder(state, { width: 0.5, fabricId: null }, uid));
     assert.deepEqual([state.layout.borders.length, state.pieces.length], [20, 80]);
     const refusal = 'That would make 21 borders: the most a quilt can hold is 20';
@@ -1362,7 +1362,7 @@
   // so its sashing strips are read as sashing, never as that border's strips.
   test('borders: a file whose grid id is "border:0" opens with a new id, its sashing read as sashing and its border as the border', () => {
     const state = withBorder(sashedNine(), 2), layout = { ...state.layout, centre: { ...state.layout.centre, grids: [{ ...gridOf(state), id: 'border:0' }] } };
-    const file = { version: 2, fabrics: state.fabrics, blocks: state.blocks, layout, order: state.order };
+    const file = JSON.parse(Q.store.exportProjectFile({ ...state, layout }));
     const read = Q.layoutChecks.readTree(file, Q.layout.libraryOf(state.shapes), { ...Q.store.NO_REPAIRS });
     assert.ok(read.ok, String(read.error));
     const opened = fx.fromTree(read.tree, { shapes: read.shapes, fabrics: read.fabrics }), gridId = gridOf(opened).id;
@@ -1376,7 +1376,7 @@
   // The test page's store holding NINE inside a 2″ border in Cream (one undo step), its snap step 1.
   function openBorderedNine() {
     const nine = fx.nine();
-    Q.store.importProjectFile(JSON.stringify(fx.v2File({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
     assert.deepEqual(Q.quiltEdits.applyChange(Q.borders.addBorder(Q.store.state, { width: 2, fabricId: 'cream' }, Q.store.uid)), { applied: true });
     return () => Q.store.state;
   }
@@ -1409,7 +1409,7 @@
   // ================================================================ R18c: 45° Mitred borders
   test('mitred border: lays four 45° trapezoid strips with zero overlaps or gaps, toggles cleanly, and unlinks in place', () => {
     const sq12 = fx.shape('square', { size: 12 }, 'sq12');
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       shapes: [sq12],
       fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
       quilt: { width: 12, height: 24 },
@@ -1466,7 +1466,7 @@
 
   test('mitred border: multi-border mitred and butted combinations toggle independently and unlink outer with inner', () => {
     const sq12 = fx.shape('square', { size: 12 }, 'sq12');
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       shapes: [sq12],
       fabrics: [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')],
       quilt: { width: 12, height: 24 },
@@ -1498,7 +1498,7 @@
 
   test('mitred border: unlinking promotes trapezoids without mitredBorder flag so they cut as templates', () => {
     const sq12 = fx.shape('square', { size: 12 }, 'sq12');
-    const base = fx.v2(fx.state({
+    const base = fx.design(fx.state({
       shapes: [sq12],
       fabrics: [fx.fabric('Navy', 'navy')],
       quilt: { width: 12, height: 12 },
@@ -1521,7 +1521,7 @@
 
   storeTest('mitred border: locked layout refuses mitred toggle while fabric-only change applies and keeps mitred: true', () => {
     const nine = fx.nine();
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(nine)));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(nine)));
     const S = () => Q.store.state;
     assert.deepEqual(
       Q.quiltEdits.applyChange(Q.borders.addBorder(S(), { width: 2, fabricId: 'cream', mitred: true }, Q.store.uid)),
@@ -1543,7 +1543,7 @@
 
   storeTest('diagonalJoin border (R20): addBorder, changeBorder, layout lock, and round-trip omit false and preserve true', () => {
     const nine = fx.nine();
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(nine)));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(nine)));
     const S = () => Q.store.state;
     assert.deepEqual(
       Q.quiltEdits.applyChange(Q.borders.addBorder(S(), { width: 3, fabricId: 'cream', mitred: true, diagonalJoin: true }, Q.store.uid)),

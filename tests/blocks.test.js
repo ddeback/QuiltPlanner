@@ -85,7 +85,7 @@
 
   test.timed('blocks: Repeat rejects 4,000 pieces with distinct unreadable shapes', () => {
     const shapes = fx.many(4000, (i) => fx.custom([[0, 0], [1, 0], [2, 0]], 'Flat', 'flat' + i));
-    const state = fx.v2(fx.state({ shapes, pieces: shapes.map((shape, i) => fx.piece(shape, { id: 'f' + i, x: i })) }));
+    const state = fx.design(fx.state({ shapes, pieces: shapes.map((shape, i) => fx.piece(shape, { id: 'f' + i, x: i })) }));
     const result = test.measure('hasRepeatablePiece', () => B().hasRepeatablePiece(state, state.pieces));
     assert.equal(result, false);
   });
@@ -120,7 +120,7 @@
   // turns are each placed block's, read from its laid pieces, in cell order.
   test('blocks: sashing added to a turned layout keeps every block intact and turned', async () => {
     try {
-      Q.store.importProjectFile(JSON.stringify(fx.v2File(ARROW)));
+      Q.store.importProjectFile(JSON.stringify(fx.projectFile(ARROW)));
       assert.deepEqual(Q.quiltEdits.applyChange(laidAs(Q.store.state, 2, 2, 'turned')), { applied: true });
       const TURNS = [0, 90, 270, 180], turns = () => Object.values(turnsOf(Q.store.state));
       assert.deepEqual(turns(), TURNS, 'turned as a pinwheel before the sashing');
@@ -143,13 +143,12 @@
   const isNearPoint = ([x, y], [ex, ey]) => isWithinAStep(x, ex) && isWithinAStep(y, ey);
   const byNumber = (a, b) => a - b;
 
-  // ================================================================ format 2: Repeat lays a block grid (task 1.6)
-  // The quilt as the store holds it in format 2: Repeat adds a definition and a block grid to the tree, and the view lays
-  // each copy's parts, the plain blocks and the setting triangles. Every state here goes through fx.v2 or fx.fromTree,
+  // ================================================================ Repeat lays a block grid (task 1.6)
+  // The quilt as the store holds it in Repeat adds a definition and a block grid to the tree, and the view lays
+  // each copy's parts, the plain blocks and the setting triangles. Every state here goes through fx.design or fx.fromTree,
   // and every change through fx.applied, as applyChange applies it.
   let made2 = 0;
   const uid2 = (prefix) => prefix + '_g' + ++made2;
-  const v2 = (state) => fx.v2(state);
   const after = (state, change) => fx.applied(state, change);
   // Repeat of the pieces of pieceIds (every piece when none is given) with these answers, the name blank unless given.
   const repeat2 = (state, answers, pieceIds = ids(state.pieces)) => B().repeat(state, pieceIds, { name: '', ...answers }, uid2);
@@ -172,12 +171,12 @@
   const ONE_AT_A_TIME = refusedWith("Change one block's pieces at a time: the change is made in every linked block");
   // NINE at (0, 0), repeated 3 across and 4 down: the state after, and the change.
   function nineByTwelve() {
-    const nine = v2(fx.nine()), change = repeat2(nine, { across: 3, down: 4 });
+    const nine = fx.design(fx.nine()), change = repeat2(nine, { across: 3, down: 4 });
     return { state: after(nine, change), change };
   }
-  // ARROW laid across × down in the layout, from its format 2 state.
+  // ARROW laid across × down in the layout, from its project state.
   const arrowLaid = (across, down, layout, plainFabricId = null) => {
-    const arrow = v2(ARROW);
+    const arrow = fx.design(ARROW);
     return after(arrow, repeat2(arrow, { across, down, layout, plainFabricId }));
   };
   const onPoint2 = (state, across, down, over = {}) => repeat2(state, { across, down, setting: 'onPoint', triangleFabricId: 'teal', ...over });
@@ -197,7 +196,7 @@
   // NINE as a 2 × 1 grid grd_1 of blk_9p by hand, its copies n1…n9 and m1…m9, and one loose square: in format 2.
   function twoNines2() {
     const nine = fx.nine(), definition = nineDefinition(nine);
-    const cell = (prefix) => ({ copy: STRAIGHT_COPY, ids: Object.fromEntries(PARTS.map((part, i) => [part, prefix + (i + 1)])) });
+    const cell = (prefix) => ({ kind: 'linked', block: 'blk_9p', copy: STRAIGHT_COPY, ids: Object.fromEntries(PARTS.map((part, i) => [part, prefix + (i + 1)])) });
     const grid = { id: 'grd_1', left: 0, top: 0, block: 'blk_9p', arrangement: 'straight', across: 2, down: 1, cells: [cell('n'), cell('m')],
       plainFabric: null, triangles: null, sashing: null };
     const plain = { ...nine.pieces[0], id: 'plain', x: 30.5, fill: {} };
@@ -230,7 +229,7 @@
 
   // ---------------------------------------------------------------- Repeat on the tree
   test('repeat: a Nine Patch 3 across and 4 down fills a 27″ by 36″ quilt', () => {
-    const nine = v2(fx.nine()), before = JSON.stringify([nine.blocks, nine.layout, nine.order]);
+    const nine = fx.design(fx.nine()), before = JSON.stringify([nine.blocks, nine.layout, nine.order]);
     const change = repeat2(nine, { across: 3, down: 4 });
     assert.equal(JSON.stringify([nine.blocks, nine.layout, nine.order]), before, 'the state given is unchanged');
     assert.deepEqual([change.ok, change.shapes, change.placedCount], [true, [], 12]);
@@ -240,7 +239,7 @@
     assert.deepEqual([definition.name, definition.width, definition.height, definition.parts.length], ['Block 1', 9, 9, 9]);
     assert.deepEqual([grid.block, grid.arrangement, grid.across, grid.down, grid.left, grid.top, grid.cells.length, grid.triangles, grid.sashing],
       [definition.id, 'straight', 3, 4, 0, 0, 12, null, null]);
-    assert.deepEqual(grid.cells[0], { copy: STRAIGHT_COPY, ids: Object.fromEntries(PARTS.map((part, i) => [part, NINE_IDS[i]])) });
+    assert.deepEqual(grid.cells[0], { kind: 'linked', block: definition.id, copy: STRAIGHT_COPY, ids: Object.fromEntries(PARTS.map((part, i) => [part, NINE_IDS[i]])) });
     assert.equal(state.pieces.length, 108);
     assert.deepEqual(ids(state.pieces.slice(0, 9)), NINE_IDS, 'n1…n9 keep their ids');
     assert.deepEqual(state.pieces.slice(0, 9).map((p) => p.block), PARTS.map((part) => ({ id: definition.id, placed: grid.id + ':0', part })));
@@ -256,7 +255,7 @@
   });
 
   test("repeat: a block that is the whole quilt starts the grid at the canvas's corner", () => {
-    const nine = v2(fx.nine(10, 10)), state = after(nine, repeat2(nine, { across: 2, down: 2 }));
+    const nine = fx.design(fx.nine(10, 10)), state = after(nine, repeat2(nine, { across: 2, down: 2 }));
     assert.deepEqual(spot(state.pieces[0]), [1.5, 1.5]);
     assert.deepEqual([state.quilt.width, state.quilt.height, gridIn(state).left, gridIn(state).top], [18, 18, 0, 0]);
     assert.deepEqual(spot(partPiece(state, 3, 'p9')), [16.5, 16.5]);
@@ -265,7 +264,7 @@
 
   test('repeat: with other pieces the quilt only grows', () => {
     const nine = fx.nine(), square = { ...nine.pieces[0], id: 'sq', x: 30, y: 30 };
-    const state = v2({ ...nine, pieces: [...nine.pieces, square] }), sqBefore = state.pieces[9];
+    const state = fx.design({ ...nine, pieces: [...nine.pieces, square] }), sqBefore = state.pieces[9];
     const fourAcross = after(state, repeat2(state, { across: 4, down: 1 }, NINE_IDS));
     assert.deepEqual([fourAcross.quilt.width, fourAcross.quilt.height], [36, 36], 'a 36″ × 9″ grid fits the 36″ × 36″ quilt');
     assert.deepEqual(spot(fourAcross.pieces[0]), [1.5, 1.5], 'the grid starts at the block');
@@ -279,7 +278,7 @@
 
   // A border is a node round the centre: the grid fills the centre, which grows, and the border is laid round it.
   test('repeat: Repeat inside a bordered quilt pushes the border outward', () => {
-    const nine = v2(fx.nine()), bordered = after(nine, Q.borders.addBorder(nine, { width: 2, fabricId: null }, uid2));
+    const nine = fx.design(fx.nine()), bordered = after(nine, Q.borders.addBorder(nine, { width: 2, fabricId: null }, uid2));
     const state = after(bordered, repeat2(bordered, { across: 5, down: 4 }, NINE_IDS)), { centre, borders } = state.layout;
     assert.deepEqual([centre.width, centre.height, gridIn(state).left, gridIn(state).top], [45, 36, 0, 0]);
     assert.deepEqual([state.quilt.width, state.quilt.height], [49, 40], 'the border goes round the grown centre');
@@ -294,7 +293,7 @@
   // that grows the centre does.
   test('repeat: in a bordered quilt Repeat is refused past 400″ counting the borders, by the line too', () => {
     const sq9 = fx.shape('square', { size: 9 }, 'sq9');
-    const square = v2(fx.state({ shapes: [sq9], pieces: [fx.at(sq9, 0, 0, { id: 'a' })] }));
+    const square = fx.design(fx.state({ shapes: [sq9], pieces: [fx.at(sq9, 0, 0, { id: 'a' })] }));
     const bordered = after(square, Q.borders.addBorder(square, { width: 10, fabricId: null }, uid2));
     const all = (n) => repeat2(bordered, { across: n, down: n }, ['a']);
     assert.deepEqual(all(44), refusedWith('That would make the quilt 416″ × 416″: the limit is 400″ each way'));
@@ -306,7 +305,7 @@
   });
 
   test('repeat: 1 across and 1 down links the block', () => {
-    const nine = v2(fx.nine()), change = repeat2(nine, { across: 1, down: 1 }), state = after(nine, change);
+    const nine = fx.design(fx.nine()), change = repeat2(nine, { across: 1, down: 1 }), state = after(nine, change);
     assert.deepEqual([state.pieces.length, state.quilt.width, state.quilt.height, state.blocks.length], [9, 9, 9, 1]);
     assert.deepEqual([change.placedCount, change.added], [1, []]);
     assert.deepEqual(state.pieces.map((p) => [p.block.placed, p.block.part]), PARTS.map((part) => [gridIn(state).id + ':0', part]));
@@ -314,7 +313,7 @@
   });
 
   test('repeat: the name is trimmed, and a blank name is the next Block number', () => {
-    const nine = v2(fx.nine());
+    const nine = fx.design(fx.nine());
     assert.equal(repeat2(nine, { across: 1, down: 1, name: '  ' + 'x'.repeat(60) + '  ' }).tree.blocks[0].name, 'x'.repeat(60));
     assert.equal(repeat2(nine, { across: 1, down: 1, name: '   ' }).tree.blocks[0].name, 'Block 1');
     const named = { ...nine, blocks: [{ id: 'd1', name: 'Block 4' }, { id: 'd2', name: 'Star' }] };
@@ -323,7 +322,7 @@
   });
 
   test('repeat: refusals in order', () => {
-    const nine = v2(fx.nine()), all = (state, across, down, name = '') => repeat2(state, { across, down, name });
+    const nine = fx.design(fx.nine()), all = (state, across, down, name = '') => repeat2(state, { across, down, name });
     const COUNTS = refusedWith('Blocks across and down: whole numbers from 1 to 100');
     // 1 and 2: the counts
     assert.deepEqual(all(nine, null, 4), refusedWith('Type how many blocks across and down'));
@@ -335,11 +334,11 @@
     assert.deepEqual(all(nine, 101, 1, 'x'.repeat(61)), COUNTS, '2 before 3');
     // 4 and 5: what the repair on open keeps
     const sq1 = fx.shape('square', { size: 1 }, 'sq1');
-    const squares = v2(fx.state({ shapes: [sq1], pieces: fx.many(5001, (i) => fx.piece(sq1, { id: 's' + i, x: 0.5 + (i % 100), y: 0.5 + Math.floor(i / 100) })) }));
+    const squares = fx.design(fx.state({ shapes: [sq1], pieces: fx.many(5001, (i) => fx.piece(sq1, { id: 's' + i, x: 0.5 + (i % 100), y: 0.5 + Math.floor(i / 100) })) }));
     assert.deepEqual(all(squares, 1, 1), refusedWith('A linked block holds at most 5000 pieces: select fewer'));
     assert.deepEqual(all(squares, 1, 1, 'x'.repeat(61)), refusedWith('Block name: up to 60 characters'), '3 before 4');
     const sq3 = fx.shape('square', { size: 3 }, 'sq3');
-    const huge = v2(fx.state({ shapes: [sq3], pieces: [fx.piece(sq3, { id: 'big', x: 600, y: 600, scale: 400 })] }));
+    const huge = fx.design(fx.state({ shapes: [sq3], pieces: [fx.piece(sq3, { id: 'big', x: 600, y: 600, scale: 400 })] }));
     assert.deepEqual(all(huge, 1, 1), refusedWith('A linked block is at most 1000″ each way: these pieces span 1200″ × 1200″'), '5 before 6');
     // 6 and 7: Sashing's limits
     assert.deepEqual(all(nine, 45, 1), refusedWith('That would make the quilt 405″ × 9″: the limit is 400″ each way'));
@@ -356,9 +355,9 @@
   // The task 1.10 milestone review, I1: a 501st grid is removed, with its pieces, the next time the quilt opens, so Repeat
   // refuses once the quilt holds the most grids, and its line says so too.
   const quiltOfGrids = (count) => {
-    const nine = v2(fx.nine()), definition = { id: 'd0', name: 'Block 1', width: 3, height: 3, parts: [nineDefinition(fx.nine()).parts[0]] };
+    const nine = fx.design(fx.nine()), definition = { id: 'd0', name: 'Block 1', width: 3, height: 3, parts: [nineDefinition(fx.nine()).parts[0]] };
     const grids = fx.many(count, (i) => ({ id: 'g' + i, left: 0, top: 0, block: 'd0', arrangement: 'straight', across: 1, down: 1,
-      cells: [{ copy: STRAIGHT_COPY, ids: { p1: 'c' + i } }], plainFabric: null, triangles: null, sashing: null }));
+      cells: [{ kind: 'linked', block: 'd0', copy: STRAIGHT_COPY, ids: { p1: 'c' + i } }], plainFabric: null, triangles: null, sashing: null }));
     const tree = { blocks: [definition], layout: { ...nine.layout, centre: { ...nine.layout.centre, grids } }, order: [...nine.order, ...grids.map((g, i) => 'c' + i)] };
     return fx.fromTree(tree, { shapes: nine.shapes });
   };
@@ -378,7 +377,7 @@
 
   test('repeat: the laid pieces of a selection are left out, and a selection of laid pieces only is refused', () => {
     const nine = fx.nine(), plain = { ...nine.pieces[0], id: 'plain', x: 30 };
-    const start = v2({ ...nine, pieces: [...nine.pieces, plain] }), state = after(start, repeat2(start, { across: 3, down: 1 }, NINE_IDS));
+    const start = fx.design({ ...nine, pieces: [...nine.pieces, plain] }), state = after(start, repeat2(start, { across: 3, down: 1 }, NINE_IDS));
     assert.deepEqual(repeat2(state, { across: 1, down: 1 }, ids(cellPieces(state, 0))), refusedWith('Unlink the blocks first'));
     const change = repeat2(state, { across: 2, down: 1 }, ['plain', 'n5']), laid = after(state, change);
     assert.equal(change.ok, true, 'the loose piece is repeated');
@@ -394,7 +393,7 @@
   const quiltPanelChanges = (state) => Q.quiltTools.changeList(state).map((change) => [change.tool, change.node]);
 
   test('repeat: pieces the sashing goes between are refused with Remove sashing, which gives them back for Repeat', () => {
-    const nine = v2(fx.nine());
+    const nine = fx.design(fx.nine());
     const pieced = after(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid2));
     const state = withLooseSquare(pieced, 'loose', 1.5, 40), grid = gridIn(state), drawn = ids(kindOf(state, 'cell'));
     assert.deepEqual([grid.arrangement, drawn.length, kindOf(state, 'loose').length], ['pieced', 9, 1]);
@@ -409,7 +408,7 @@
   // The m4 fix review, M2: a file may hold a pieced grid with no sashing, which opens unrepaired and has no Change in
   // the Quilt panel, so its refusal names the editor's Cut and Paste.
   test('repeat: pieces in a grid with no sashing are refused with cut and paste, which give them back for Repeat', () => {
-    const nine = v2(fx.nine());
+    const nine = fx.design(fx.nine());
     const sashed = after(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid2));
     const { centre } = sashed.layout, grids = [{ ...gridIn(sashed), sashing: null }];
     const unsashed = fx.fromTree({ blocks: sashed.blocks, layout: { ...sashed.layout, centre: { ...centre, grids } }, order: sashed.order },
@@ -438,7 +437,7 @@
 
   test('repeat: the first copy keeps the selected pieces’ ids and places in order', () => {
     const nine = fx.nine(), square = { ...nine.pieces[0], id: 'sq', x: 30, y: 30 };
-    const state = v2({ ...nine, pieces: [...nine.pieces.slice(0, 4), square, ...nine.pieces.slice(4)] });
+    const state = fx.design({ ...nine, pieces: [...nine.pieces.slice(0, 4), square, ...nine.pieces.slice(4)] });
     const change = repeat2(state, { across: 2, down: 1 }, NINE_IDS), laid = after(state, change);
     assert.deepEqual(laid.order.slice(0, 10), [...NINE_IDS.slice(0, 4), 'sq', ...NINE_IDS.slice(4)], 'the selected ids keep their places');
     assert.deepEqual(laid.order.slice(10), change.added, 'the second copy is drawn after them');
@@ -447,7 +446,7 @@
   });
 
   test('repeat: a name of up to 60 characters is taken, counted as the format counts them', () => {
-    const nine = v2(fx.nine()), named = (name) => repeat2(nine, { across: 1, down: 1, name });
+    const nine = fx.design(fx.nine()), named = (name) => repeat2(nine, { across: 1, down: 1, name });
     for (const count of [31, 60]) assert.equal(named('🧵'.repeat(count)).tree.blocks[0].name, '🧵'.repeat(count), count + ' emoji');
     assert.deepEqual(named('🧵'.repeat(61)), refusedWith('Block name: up to 60 characters'), '61 emoji');
   });
@@ -471,7 +470,7 @@
     const flat = fx.custom([[0, 0], [3, 0], [6, 0]], 'Flat', 'flat'), sq3 = fx.shape('square', { size: 3 }, 'sq3');
     const flats = [fx.piece(flat, { id: 'f1', x: 3, y: 0 }), fx.piece(flat, { id: 'f2', x: 9, y: 0 })];
     const square = fx.piece(sq3, { id: 's1', x: 1.5, y: 4.5 });
-    const state = v2(fx.state({ shapes: [flat, sq3], pieces: [...flats, square] }));
+    const state = fx.design(fx.state({ shapes: [flat, sq3], pieces: [...flats, square] }));
     const R = B().hasRepeatablePiece, [f1, f2, s1] = state.pieces;
     assert.equal(R(state, [f1, f2]), false, 'flat pieces only');
     assert.equal(R(state, [f1, f2, s1]), true, 'flat pieces and a square');
@@ -487,13 +486,13 @@
 
   test('repeat: a piece Repeat cannot read is left out of the block, so the next open keeps every link', () => {
     for (const kind of ['missing', 'none', 'flat']) {
-      const state = v2(nineAndAnUnreadablePiece(kind)), odd = state.pieces[9];
+      const state = fx.design(nineAndAnUnreadablePiece(kind)), odd = state.pieces[9];
       const change = repeat2(state, { across: 2, down: 1 }), laid = after(state, change);
       assert.deepEqual([change.ok, change.placedCount, laid.pieces.length], [true, 2, 19], `${kind}: 9 squares laid twice, and the odd piece`);
       assert.deepEqual(laid.blocks[0].parts.map((part) => part.shapeId), fx.many(9, () => 'sq3'), `${kind}: only the squares are parts`);
       assert.equal(laid.pieces.find((p) => p.id === 'odd'), odd, `${kind}: the odd piece stays as it was, loose`);
       assert.deepEqual([laid.quilt.width, laid.quilt.height], [18, 9], `${kind}: Ctrl+A's selection is the whole quilt`);
-      const repairs = { ...Q.store.NO_REPAIRS }, raw = JSON.parse(JSON.stringify({ blocks: laid.blocks, layout: laid.layout, order: laid.order }));
+      const repairs = { ...Q.store.NO_REPAIRS }, raw = JSON.parse(Q.store.exportProjectFile(laid));
       const opened = Q.layoutChecks.readTree(raw, Q.layout.libraryOf(laid.shapes), repairs);
       assert.ok(opened.ok, `${kind}: the tree opens`);
       assert.deepEqual([opened.tree.blocks.length, opened.tree.layout.centre.grids.length], [1, 1], `${kind}: the next open keeps the grid`);
@@ -503,7 +502,7 @@
 
   test('repeat: a selection that leaves out a piece Repeat cannot read is not the whole quilt, so the quilt never shrinks', () => {
     // A flat piece is drawn as a line and a click selects it; here the quilter leaves it out.
-    const state = v2(nineAndAnUnreadablePiece('flat', 10, 10)), laid = after(state, repeat2(state, { across: 1, down: 1 }, NINE_IDS));
+    const state = fx.design(nineAndAnUnreadablePiece('flat', 10, 10)), laid = after(state, repeat2(state, { across: 1, down: 1 }, NINE_IDS));
     assert.deepEqual(spot(laid.pieces[0]), [11.5, 11.5], 'the block stays where it is');
     assert.deepEqual([laid.quilt.width, laid.quilt.height], [36, 36], 'the quilt keeps its 36″ × 36″');
   });
@@ -521,7 +520,7 @@
   });
 
   test('repeat turned: a block that is not square is refused', () => {
-    const nine = fx.nine(), sixSquares = v2({ ...nine, pieces: nine.pieces.slice(0, 6) });
+    const nine = fx.nine(), sixSquares = fx.design({ ...nine, pieces: nine.pieces.slice(0, 6) });
     const laid = (state, across, down, layout, name = '') => repeat2(state, { across, down, layout, name });
     const NOT_SQUARE = refusedWith('Turned blocks must be square: this block is 9″ × 6″');
     assert.deepEqual(laid(sixSquares, 2, 2, 'turned'), NOT_SQUARE);
@@ -530,7 +529,7 @@
     assert.deepEqual(laid(sixSquares, 2, 2, 'turned', 'x'.repeat(61)), refusedWith('Block name: up to 60 characters'), '3 before the square refusal');
     assert.deepEqual(laid(sixSquares, 45, 1, 'turned'), NOT_SQUARE, 'the square refusal before 6');
     const sq1 = fx.shape('square', { size: 1 }, 'sq1');
-    const squares = v2(fx.state({ shapes: [sq1], pieces: fx.many(5001, (i) => fx.piece(sq1, { id: 's' + i, x: 0.5 + (i % 100), y: 0.5 + Math.floor(i / 100) })) }));
+    const squares = fx.design(fx.state({ shapes: [sq1], pieces: fx.many(5001, (i) => fx.piece(sq1, { id: 's' + i, x: 0.5 + (i % 100), y: 0.5 + Math.floor(i / 100) })) }));
     assert.deepEqual(laid(squares, 1, 1, 'turned'), refusedWith('Turned blocks must be square: this block is 100″ × 51″'), 'the square refusal before 4');
   });
 
@@ -542,7 +541,7 @@
   });
 
   test('repeat alternate: five copies and four plain blocks, on a layout shape', () => {
-    const arrow = v2(ARROW), change = repeat2(arrow, { across: 3, down: 3, layout: 'alternate', plainFabricId: 'cream' }), state = after(arrow, change);
+    const arrow = fx.design(ARROW), change = repeat2(arrow, { across: 3, down: 3, layout: 'alternate', plainFabricId: 'cream' }), state = after(arrow, change);
     assert.deepEqual([change.ok, change.placedCount, change.plainCount, state.quilt.width, state.quilt.height], [true, 5, 4, 27, 27]);
     const grid = gridIn(state), plain = kindOf(state, 'plain');
     assert.deepEqual([kindOf(state, 'part').length, plain.length, change.added.length], [45, 4, 40]);
@@ -557,7 +556,7 @@
     assert.ok(plain.every((p) => change.added.includes(p.id) && grid.cells[p.origin.cell].plain.id === p.id), 'each plain block keeps its id in its cell');
     // ARROW's triangle fills half its 3″ square, so its line says so; NINE fills its rectangle.
     const alternateLine = (state) => Q.quiltTools.repeatText(state, ids(state.pieces), { name: '', across: '3', down: '3', layout: 'alternate', plainFabricId: 'cream' });
-    assert.equal(alternateLine(v2(fx.nine())), '5 blocks and 4 plain blocks, each 9″ × 9″. The quilt becomes 27″ × 27″.');
+    assert.equal(alternateLine(fx.design(fx.nine())), '5 blocks and 4 plain blocks, each 9″ × 9″. The quilt becomes 27″ × 27″.');
     assert.equal(alternateLine(arrow), '5 blocks and 4 plain blocks, each 9″ × 9″. The quilt becomes 27″ × 27″.' +
       ' These pieces do not fill their 9″ × 9″ rectangle, so the blocks will have gaps between them.');
     assert.deepEqual(kindOf(arrowLaid(3, 3, 'alternate', 'gone'), 'plain').map((p) => p.fabricId), [null, null, null, null],
@@ -565,7 +564,7 @@
   });
 
   test('repeat alternate: the piece cap counts the plain blocks', () => {
-    const squares = v2(SQUARES_400), laid = (across, down, layout) => repeat2(squares, { across, down, layout });
+    const squares = fx.design(SQUARES_400), laid = (across, down, layout) => repeat2(squares, { across, down, layout });
     const fiveByFive = laid(5, 5, 'alternate');
     assert.deepEqual([fiveByFive.ok, fiveByFive.placedCount, fiveByFive.added.length], [true, 13, 12 * 400 + 12]);
     assert.deepEqual(laid(6, 5, 'alternate'), refusedWith('That would add 5,615 pieces: use fewer blocks'));
@@ -575,7 +574,7 @@
   test('repeat turned: a block square to within 0.01″ is square', () => {
     const block = (h) => {
       const rect = fx.shape('rectangle', { w: 9, h }, 'rect');
-      return v2(fx.state({ shapes: [rect], pieces: [fx.piece(rect, { id: 'r1', x: 4.5, y: h / 2 })] }));
+      return fx.design(fx.state({ shapes: [rect], pieces: [fx.piece(rect, { id: 'r1', x: 4.5, y: h / 2 })] }));
     };
     const nearlySquare = repeat2(block(9.004), { across: 2, down: 2, layout: 'turned' });
     assert.deepEqual([nearlySquare.ok, nearlySquare.placedCount], [true, 4]);
@@ -649,7 +648,7 @@
   const GRIDS = {
     turned: () => arrowLaid(2, 2, 'turned'),
     mirrored: mirroredGrid,
-    'on point': () => { const nine = v2(fx.ninePatch(6)); return after(nine, onPoint2(nine, 3, 3)); },
+    'on point': () => { const nine = fx.design(fx.ninePatch(6)); return after(nine, onPoint2(nine, 3, 3)); },
   };
   for (const [gridName, gridOfTest] of Object.entries(GRIDS)) {
     for (const [editName, { builder, piece }] of Object.entries(EDITS)) {
@@ -670,7 +669,7 @@
 
   test('follow: a turn or mirror of a whole block that still covers its cell works; others are refused', () => {
     const rect = fx.shape('rectangle', { w: 12, h: 10 }, 'r12');
-    const oblong = v2(fx.state({ shapes: [rect], pieces: [fx.piece(rect, { id: 'r1', x: 6, y: 5, fabricId: 'navy' })] }));
+    const oblong = fx.design(fx.state({ shapes: [rect], pieces: [fx.piece(rect, { id: 'r1', x: 6, y: 5, fabricId: 'navy' })] }));
     const state = after(oblong, repeat2(oblong, { across: 2, down: 1 })), second = ids(cellPieces(state, 1));
     const halfTurn = Q.quiltEdits.rotate(state, second, 180);
     assert.equal(halfTurn.ok, true, halfTurn.message);
@@ -748,7 +747,7 @@
     assert.deepEqual(Q.quiltEdits.setRotation(state, whole, 45), RESHAPED);
     // Four 3″ triangles, three of them at 90° and one at 0°: Angle 90 changes one piece, but the block was given whole.
     const hst3 = fx.shape('hst', { size: 3 }, 'hst3');
-    const four = v2(fx.state({ shapes: [hst3], pieces: [[1.5, 1.5, 90], [4.5, 1.5, 90], [1.5, 4.5, 90], [4.5, 4.5, 0]]
+    const four = fx.design(fx.state({ shapes: [hst3], pieces: [[1.5, 1.5, 90], [4.5, 1.5, 90], [1.5, 4.5, 90], [4.5, 4.5, 0]]
       .map(([x, y, rotation], i) => fx.piece(hst3, { id: 't' + (i + 1), x, y, rotation })) }));
     const laid = after(four, repeat2(four, { across: 2, down: 1 }));
     assert.deepEqual(Q.quiltEdits.setRotation(laid, ids(cellPieces(laid, 1)), 90), RESHAPED);
@@ -756,7 +755,7 @@
 
   test('blocks: deleting a whole block empties its cell', () => {
     const { state } = nineByTwelve(), gone = ids(cellPieces(state, 4)), emptied = apply(state, Q.quiltEdits.removePieces(state, gone));
-    assert.deepEqual(gridIn(emptied).cells[4], {});
+    assert.deepEqual(gridIn(emptied).cells[4], { kind: 'empty' });
     assert.equal(emptied.pieces.length, 99);
     assert.ok(gone.every((id) => !emptied.order.includes(id)), 'its ids leave the drawing order');
     assert.equal(emptied.blocks.length, 1, 'the definition stays while copies lay it');
@@ -771,14 +770,14 @@
     assert.ok(p5.every((id) => !less.order.includes(id)));
   });
 
-  test('blocks: deleting every plain block leaves {} cells; deleting every setting triangle gives triangles: null', () => {
+  test('blocks: deleting every plain block leaves empty cells; deleting every setting triangle gives triangles: null', () => {
     const alternate = arrowLaid(3, 3, 'alternate', 'cream'), plain = ids(kindOf(alternate, 'plain'));
     const one = Q.quiltEdits.removePieces(alternate, plain.slice(0, 1));
     assert.deepEqual([one.ok, one.message, one.pieceIds], [false, BLOCKS_LAY, plain.slice(0, 1)], 'one plain block is refused');
     const noPlain = apply(alternate, Q.quiltEdits.removePieces(alternate, plain));
-    assert.deepEqual([1, 3, 5, 7].map((i) => gridIn(noPlain).cells[i]), [{}, {}, {}, {}]);
+    assert.deepEqual([1, 3, 5, 7].map((i) => gridIn(noPlain).cells[i]), Array(4).fill({ kind: 'empty' }));
     assert.equal(noPlain.pieces.length, 45);
-    const nine = v2(fx.ninePatch(6)), onPoint = after(nine, onPoint2(nine, 3, 3)), triangles = ids(kindOf(onPoint, 'triangle'));
+    const nine = fx.design(fx.ninePatch(6)), onPoint = after(nine, onPoint2(nine, 3, 3)), triangles = ids(kindOf(onPoint, 'triangle'));
     assert.equal(Q.quiltEdits.removePieces(onPoint, triangles.slice(2, 3)).ok, false, 'one setting triangle is refused');
     const bare = apply(onPoint, Q.quiltEdits.removePieces(onPoint, triangles));
     assert.deepEqual([gridIn(bare).triangles, bare.pieces.length], [null, 117]);
@@ -795,7 +794,7 @@
     const all = after(navy, Q.quiltEdits.assignFabric(navy, plain, 'navy')), allGrid = gridIn(all);
     assert.deepEqual([allGrid.plainFabric, ...[1, 3, 5, 7].map((i) => allGrid.cells[i].plain)], ['navy', ...plain.map((id) => ({ id }))],
       'every plain block alike: the fabric moves to the grid');
-    const nine = v2(fx.ninePatch(6)), onPoint = after(nine, onPoint2(nine, 3, 3)), [triangle] = kindOf(onPoint, 'triangle');
+    const nine = fx.design(fx.ninePatch(6)), onPoint = after(nine, onPoint2(nine, 3, 3)), [triangle] = kindOf(onPoint, 'triangle');
     const filled = after(onPoint, Q.quiltEdits.setFill(onPoint, [triangle.id], { scale: 2 }));
     assert.deepEqual(gridIn(filled).triangles.own[triangle.origin.slot], { id: triangle.id, fill: { scale: 2 } });
     assert.deepEqual(filled.pieces.find((p) => p.id === triangle.id).fill, { scale: 2 });
@@ -849,14 +848,16 @@
   });
 
   // ---------------------------------------------------------------- Remove shape
-  test('blocks: Remove shape takes its parts out, and a definition left with no part goes with its grid and all it lays', () => {
+  test('blocks: Remove shape drops the empty definition and retains unrelated plain patches', () => {
     const arrow = arrowLaid(3, 3, 'alternate', 'cream');
     const lessTriangles = Q.quiltEdits.removeShape(arrow, 'hst3'), less = after(arrow, lessTriangles);
     assert.deepEqual([less.blocks[0].parts.length, less.pieces.length, lessTriangles.removedCount], [8, 44, 5]);
-    const nine = v2(fx.nine()), alternate = after(nine, repeat2(nine, { across: 3, down: 3, layout: 'alternate', plainFabricId: 'cream' }));
+    const nine = fx.design(fx.nine()), alternate = after(nine, repeat2(nine, { across: 3, down: 3, layout: 'alternate', plainFabricId: 'cream' }));
     const change = Q.quiltEdits.removeShape(alternate, 'sq3'), gone = after(alternate, change);
-    assert.deepEqual([gone.blocks, gone.layout.centre.grids, gone.pieces, gone.order], [[], [], [], []]);
-    assert.equal(change.removedCount, 49, 'the confirmation counts the copies and the plain blocks');
+    const plains = kindOf(alternate, 'plain');
+    assert.deepEqual([gone.blocks, gone.pieces, gone.order], [[], plains, ids(plains)]);
+    assert.equal(gridIn(gone).arrangement, 'pieced');
+    assert.equal(change.removedCount, 45, 'only copies cut from the deleted shape go');
     assert.ok(!gone.shapes.some((s) => s.id === 'sq3'));
   });
 
@@ -864,7 +865,7 @@
   // The setting triangles by kind, each [x, y, rotation], in the order laid.
   const laidTrianglesOf = (state, type) => kindOf(state, 'triangle').filter((p) => shapeNamed(state, p).type === type).map((p) => [p.x, p.y, p.rotation]);
   const centresOf = (state) => gridIn(state).cells.map((cell, k) => B().placementOf(state.blocks[0], state.blocks[0].parts[0], partPiece(state, k, 'p1')));
-  const onPointState = (w, across, down) => { const nine = v2(fx.ninePatch(w)), change = onPoint2(nine, across, down); return { change, state: after(nine, change) }; };
+  const onPointState = (w, across, down) => { const nine = fx.design(fx.ninePatch(w)), change = onPoint2(nine, across, down); return { change, state: after(nine, change) }; };
 
   test('on point: unlinking Pinwheel keeps the side setting triangle recipe and yardage', () => {
     const pinwheel = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'pinwheel'));
@@ -946,13 +947,13 @@
   });
 
   test('on point: the piece cap counts the triangles', () => {
-    const squares = v2(SQUARES_400), allowed = onPoint2(squares, 3, 3);
+    const squares = fx.design(SQUARES_400), allowed = onPoint2(squares, 3, 3);
     assert.deepEqual([allowed.ok, allowed.placedCount, allowed.added.length], [true, 13, 12 * 400 + 12]);
     assert.deepEqual(onPoint2(squares, 4, 3), refusedWith('That would add 6,814 pieces: use fewer blocks'));
   });
 
   test('on point: the layout is ignored', () => {
-    const nine = v2(fx.ninePatch(6));
+    const nine = fx.design(fx.ninePatch(6));
     const lie = (change) => after(nine, change).pieces.map((p) => [p.x, p.y, p.rotation, p.flipX, p.flipY, p.fabricId, p.origin.kind, p.block && p.block.part]);
     const straight = onPoint2(nine, 3, 3, { layout: 'straight' });
     assert.deepEqual(lie(onPoint2(nine, 3, 3, { layout: 'turned' })), lie(straight), 'turned');
@@ -961,7 +962,7 @@
   });
 
   test('on point: a block that is not square is refused', () => {
-    const nine = fx.ninePatch(9), six = v2({ ...nine, pieces: nine.pieces.slice(0, 6) });
+    const nine = fx.ninePatch(9), six = fx.design({ ...nine, pieces: nine.pieces.slice(0, 6) });
     const NOT_SQUARE = refusedWith('On point needs square blocks: this block is 9″ × 6″');
     assert.deepEqual(onPoint2(six, 3, 3), NOT_SQUARE);
     assert.deepEqual(onPoint2(six, 3, 3, { layout: 'turned' }), NOT_SQUARE, "the layout is ignored, so Turned's refusal is not given");
@@ -972,9 +973,9 @@
   test('on point: the selection must be every loose piece of a centre with no grid', () => {
     const WHOLE_QUILT = refusedWith('On point lays out the whole quilt: select every piece first');
     const nine = fx.nine(), square = { ...nine.pieces[0], id: 'sq', x: 30, y: 30 };
-    const withSquare = v2({ ...nine, pieces: [...nine.pieces, square] });
+    const withSquare = fx.design({ ...nine, pieces: [...nine.pieces, square] });
     assert.deepEqual(repeat2(withSquare, { across: 3, down: 3, setting: 'onPoint' }, NINE_IDS), WHOLE_QUILT);
-    const sixAndASquare = v2({ ...nine, pieces: [...nine.pieces.slice(0, 6), square] });
+    const sixAndASquare = fx.design({ ...nine, pieces: [...nine.pieces.slice(0, 6), square] });
     assert.deepEqual(repeat2(sixAndASquare, { across: 3, down: 3, setting: 'onPoint' }, NINE_IDS.slice(0, 6)), WHOLE_QUILT, 'before the square refusal');
     assert.equal(repeat2(withSquare, { across: 3, down: 3, setting: 'straight' }, NINE_IDS).ok, true, 'Straight lays part of the quilt as before');
     const laid = after(withSquare, repeat2(withSquare, { across: 1, down: 1 }, ['sq']));
@@ -985,7 +986,7 @@
     const state = arrowLaid(2, 2, 'turned'), turnOf = B().blockTurnOf(state), p1 = partPiece(state, 1, 'p1');
     assert.equal(turnOf(p1), 90);
     assert.equal(turnOf(partPiece(state, 0, 'p1')), 0);
-    assert.equal(turnOf(v2(fx.nine()).pieces[0]), 0, 'a loose piece');
+    assert.equal(turnOf(fx.design(fx.nine()).pieces[0]), 0, 'a loose piece');
     assert.equal(turnOf({ ...p1, origin: { ...p1.origin, node: 'grd_x' } }), 0, 'a grid the quilt lacks');
     assert.equal(turnOf({ ...p1, origin: { ...p1.origin, cell: 9 } }), 0, 'a cell the grid lacks');
     const { state: onPoint } = onPointState(6, 3, 3);
@@ -1006,7 +1007,7 @@
   const S2 = () => Q.store.state;
   const snapshot2 = () => JSON.stringify({ pieces: S2().pieces, shapes: S2().shapes, size: [S2().quilt.width, S2().quilt.height] });
   function openNineOnPoint2(triangleFabricId = null) {
-    Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.nine())));
+    Q.store.importProjectFile(JSON.stringify(fx.projectFile(fx.nine())));
     const opened = snapshot2();
     const change = B().repeat(S2(), ids(S2().pieces), { name: '', across: 3, down: 3, setting: 'onPoint', triangleFabricId }, Q.store.uid);
     assert.deepEqual(Q.quiltEdits.applyChange(change), { applied: true }, 'NINE set on point 3 by 3');
@@ -1089,7 +1090,7 @@
   };
   // NINE at (0, 0) repeated across × down in the layout, plain blocks in Cream: the whole quilt.
   const nineLaid = (across, down, layout = 'straight') => {
-    const nine = v2(fx.nine());
+    const nine = fx.design(fx.nine());
     return after(nine, repeat2(nine, { across, down, layout, plainFabricId: 'cream' }));
   };
   // The state with a loose piece `id` on its library's first shape added to the centre at (x, y), drawn on top.
@@ -1112,7 +1113,7 @@
     assert.equal(change.ok, true, change.message);
     assert.deepEqual([grid.across, grid.down, grid.cells.length, grid.arrangement], [3, 3, 9, 'straight']);
     assert.ok([0, 1, 3, 4].every((index, k) => grid.cells[index] === before[k]), 'row 1, column 0 is cell 3 now, not cell 2');
-    assert.deepEqual([grid.cells[3].copy.rotation, grid.cells[1], cellKind(grid.cells[4])], [90, {}, 'pieces'], 'the hand turn, the hole and the unlinked block stay');
+    assert.deepEqual([grid.cells[3].copy.rotation, grid.cells[1], cellKind(grid.cells[4])], [90, { kind: 'empty' }, 'pieces'], 'the hand turn, the hole and the unlinked block stay');
     assert.deepEqual([2, 5, 6, 7, 8].map((i) => grid.cells[i].copy), fx.many(5, () => STRAIGHT_COPY), 'the new places take copies');
     assert.equal(change.added.length, 45);
     assert.deepEqual([grown.quilt.width, grown.quilt.height], [27, 27], 'a grid that filled the quilt keeps filling it');
@@ -1170,7 +1171,7 @@
     assert.equal(grid.arrangement, 'turned');
     assert.deepEqual(grid.cells.map((cell) => cell.copy && [cell.copy.rotation, cell.copy.flipX, cell.copy.flipY]),
       [[0, 1, 1], undefined, [0, 1, 1], [270, 1, 1], [180, 1, 1], [270, 1, 1], [0, 1, 1], [90, 1, 1], [0, 1, 1]], 'pinwheel turns, mirrors reset');
-    assert.deepEqual(grid.cells[1], {}, 'the hole stays a hole');
+    assert.deepEqual(grid.cells[1], { kind: 'empty' }, 'the hole stays a hole');
     assert.ok(grid.cells.every((cell, i) => !cell.copy || cell.ids === was.cells[i].ids), 'each copy keeps its ids');
     assert.deepEqual([change.added, turned.order], [[], state.order]);
     assert.ok(isLaidIntact(turned));
@@ -1190,7 +1191,7 @@
   });
 
   test('change blocks: changing Setting rebuilds the cells, counts the hand turns and the empty cells, and refuses loose pieces', () => {
-    const nine = v2(fx.ninePatch(6));
+    const nine = fx.design(fx.ninePatch(6));
     let state = after(nine, repeat2(nine, { across: 3, down: 3 }));
     state = after(state, Q.quiltEdits.rotate(state, ids(cellPieces(state, 0)), 90));
     state = after(state, Q.quiltEdits.removePieces(state, ids(cellPieces(state, 5))));
@@ -1212,16 +1213,16 @@
 
   test('change blocks: to or from On point only when the grid is all the quilt holds, at its corner, with no sashing and a square block', () => {
     const TO = 'On point lays out the whole quilt with square blocks and no sashing: ';
-    const nine = v2(fx.ninePatch(6)), withSquare = withLooseSquare(nine, 'sq', 30, 30);
+    const nine = fx.design(fx.ninePatch(6)), withSquare = withLooseSquare(nine, 'sq', 30, 30);
     const beside = after(withSquare, repeat2(withSquare, { across: 3, down: 3 }, NINE_IDS));
     assert.deepEqual(changed(beside, { setting: 'onPoint' }), refusedWith(TO + 'the quilt holds 1 other piece'));
-    const moved = withLooseSquare(v2(fx.state({ ...fx.ninePatch(6), pieces: fx.ninePatch(6).pieces.map((p) => ({ ...p, x: p.x + 2, y: p.y + 2 })) })), 'sq', 30, 30);
+    const moved = withLooseSquare(fx.design(fx.state({ ...fx.ninePatch(6), pieces: fx.ninePatch(6).pieces.map((p) => ({ ...p, x: p.x + 2, y: p.y + 2 })) })), 'sq', 30, 30);
     const off = after(moved, repeat2(moved, { across: 2, down: 2 }, NINE_IDS));
     assert.deepEqual([gridIn(off).left, gridIn(off).top], [2, 2]);
     assert.deepEqual(changed(off, { setting: 'onPoint' }), refusedWith(TO + "the quilt holds 1 other piece and the blocks do not start at the quilt's top left corner"));
     const sashedNine = sashed(nineLaid(2, 2), 2, false);
     assert.deepEqual(changed(sashedNine, { setting: 'onPoint' }), refusedWith(TO + 'these blocks have sashing'));
-    const sixSquares = v2({ ...fx.nine(), pieces: fx.nine().pieces.slice(0, 6) }), oblong = after(sixSquares, repeat2(sixSquares, { across: 2, down: 2 }));
+    const sixSquares = fx.design({ ...fx.nine(), pieces: fx.nine().pieces.slice(0, 6) }), oblong = after(sixSquares, repeat2(sixSquares, { across: 2, down: 2 }));
     assert.deepEqual(changed(oblong, { setting: 'onPoint' }), refusedWith(TO + 'this block is 9″ × 6″'));
     const { state: onPoint } = onPointState(6, 3, 3);
     assert.deepEqual(changed(withLooseSquare(onPoint, 'sq', 3, 3), { setting: 'straight' }),
@@ -1233,7 +1234,7 @@
   // corner meant, and blocks moved there go on point. The quilt's own corner lies on the border.
   test('change blocks: on a bordered quilt, On point names the top left corner inside the border, and blocks moved there go on point', () => {
     const TO = 'On point lays out the whole quilt with square blocks and no sashing: ';
-    const nine = v2(fx.ninePatch(6)), laid = after(nine, repeat2(nine, { across: 2, down: 2 }, NINE_IDS));
+    const nine = fx.design(fx.ninePatch(6)), laid = after(nine, repeat2(nine, { across: 2, down: 2 }, NINE_IDS));
     const bordered = after(laid, Q.borders.addBorder(laid, { width: 2, fabricId: null }, uid2)), blocks = ids(bordered.pieces.filter((p) => p.origin.node === gridIn(bordered).id));
     const moved = after(bordered, Q.quiltEdits.moveBy(bordered, blocks, 2, 2));
     assert.deepEqual([gridIn(moved).left, gridIn(moved).top, blocks.length], [2, 2, 36]);
@@ -1322,7 +1323,7 @@
     assert.deepEqual(loose.pieces.map((p) => [p.id, p.x, p.y, p.rotation, p.origin.kind]), state.pieces.map((p) => [p.id, p.x, p.y, p.rotation, 'loose']));
     const { state: onPoint } = onPointState(6, 2, 2);
     assert.equal(B().unlinkGrid(onPoint, gridIn(onPoint).id, uid2).line, '5 linked blocks and the setting triangles become plain pieces.');
-    const nine = v2(fx.nine()), pieced = after(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid2));
+    const nine = fx.design(fx.nine()), pieced = after(nine, Q.borders.addSashing(nine, { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid2));
     assert.equal(gridIn(pieced).arrangement, 'pieced');
     const piecedLine = B().unlinkGrid(pieced, gridIn(pieced).id, uid2).line;
     assert.equal(piecedLine, 'The sashing and the pieces become plain pieces.');
@@ -1335,7 +1336,7 @@
   function squaresGrid(across, down, sashingWidth) {
     const sq1 = fx.shape('square', { size: 1 }, 'sq1');
     const parts = fx.many(100, (i) => ({ id: 'p' + (i + 1), shapeId: 'sq1', x: 0.5 + (i % 10), y: 0.5 + Math.floor(i / 10), rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'navy' }));
-    const cells = fx.many(across * down, (k) => ({ copy: STRAIGHT_COPY, ids: Object.fromEntries(parts.map((part) => [part.id, `c${k}_${part.id}`])) }));
+    const cells = fx.many(across * down, (k) => ({ kind: 'linked', block: 'blk_100', copy: STRAIGHT_COPY, ids: Object.fromEntries(parts.map((part) => [part.id, `c${k}_${part.id}`])) }));
     const bare = { id: 'grd_sq', left: 0, top: 0, block: 'blk_100', arrangement: 'straight', across, down, cells, plainFabric: null, triangles: null, sashing: null };
     const node = sashingWidth ? { width: sashingWidth, fabric: null, cornerstones: false, cornerFabric: null, own: {} } : null;
     const keys = node ? Q.laying.sashing({ ...bare, sashing: node }, 10, 10).map((laid) => laid.key) : [];
@@ -1373,7 +1374,7 @@
   });
 
   test('change blocks: refusals use Change’s words, not Repeat’s', () => {
-    const nine = v2(fx.ninePatch(6)), withSquare = withLooseSquare(nine, 'sq', 30, 30);
+    const nine = fx.design(fx.ninePatch(6)), withSquare = withLooseSquare(nine, 'sq', 30, 30);
     const beside = after(withSquare, repeat2(withSquare, { across: 3, down: 3 }, NINE_IDS));
     const laid = nineLaid(3, 3), unlinked = after(laid, B().unlink(laid, ids(cellPieces(laid, 4))));
     const words = [changed(beside, { setting: 'onPoint' }), changed(laid, { across: null }), changed(laid, { down: 101 }),
@@ -1381,13 +1382,13 @@
     assert.ok(words.every((text) => typeof text === 'string' && !/select/i.test(text)), JSON.stringify(words));
     assert.ok(!words.includes('On point lays out the whole quilt: select every piece first'));
     assert.deepEqual(words.slice(1, 3), ['Type how many blocks across and down', 'Blocks across and down: whole numbers from 1 to 100']);
-    const pieced = after(v2(fx.nine()), Q.borders.addSashing(v2(fx.nine()), { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid2));
+    const pieced = after(fx.design(fx.nine()), Q.borders.addSashing(fx.design(fx.nine()), { cols: 3, rows: 3, width: 1, cornerstones: false, fabricId: null, cornerFabricId: null }, uid2));
     assert.deepEqual(B().changeBlocks(pieced, gridIn(pieced).id, answersOf(nineLaid(3, 3)), uid2),
       refusedWith('A grid of drawn pieces has no linked blocks to change: to change its sashing, click Change sashing'));
   });
 
   test('change blocks: the line counts loose pieces over the grid that stay where they are, with Show', () => {
-    const withSquare = withLooseSquare(v2(fx.nine()), 'beside', 30, 30);
+    const withSquare = withLooseSquare(fx.design(fx.nine()), 'beside', 30, 30);
     const laid = withLooseSquare(after(withSquare, repeat2(withSquare, { across: 2, down: 2 }, NINE_IDS)), 'over', 10.5, 1.5);
     const one = changed(laid, { across: 3 });
     assert.deepEqual([one.line, one.pieceIds], ['1 piece over the blocks stays where it is.', ['over']]);
@@ -1439,7 +1440,7 @@
 
   test('change blocks: while the layout is locked a fabric-only change applies, and Undo takes it back', async () => {
     try {
-      Q.store.importProjectFile(JSON.stringify(fx.v2File(fx.ninePatch(6))));
+      Q.store.importProjectFile(JSON.stringify(fx.projectFile(fx.ninePatch(6))));
       const S = () => Q.store.state;
       assert.deepEqual(Q.quiltEdits.applyChange(repeat2(S(), { across: 3, down: 3, setting: 'onPoint', triangleFabricId: 'teal' })), { applied: true });
       assert.deepEqual(Q.quiltEdits.applyChange(Q.resizeDesign.resize(S(), 30.05)), { applied: true });
@@ -1519,7 +1520,7 @@
     const p1 = partPiece(state, 1, 'p1');
     assert.equal(turnOf(p1), 90);
     assert.equal(turnOf(partPiece(state, 0, 'p1')), 0);
-    assert.equal(turnOf(v2(fx.nine()).pieces[0]), 0, 'loose piece');
+    assert.equal(turnOf(fx.design(fx.nine()).pieces[0]), 0, 'loose piece');
     assert.equal(turnOf({ ...p1, origin: { ...p1.origin, node: 'grd_missing' } }), 0, 'missing grid');
     assert.equal(turnOf({ ...p1, origin: { ...p1.origin, cell: 99 } }), 0, 'missing cell');
     assert.equal(pieceReads, 0, 'grid-backed lookup never scans state.pieces');

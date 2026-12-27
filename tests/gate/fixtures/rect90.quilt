@@ -1,6 +1,6 @@
 {
  "app": "quilt-designer",
- "version": 2,
+ "version": 3,
  "name": "Test quilt",
  "quilt": {
   "background": "#fbfaf7",
@@ -204,6 +204,8 @@
      "down": 3,
      "cells": [
       {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -218,6 +220,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -232,6 +236,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -246,6 +252,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -259,8 +267,12 @@
         "p5": "pc_f9tgttwp5jo"
        }
       },
-      {},
       {
+       "kind": "empty"
+      },
+      {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -275,6 +287,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -289,6 +303,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,
@@ -303,6 +319,8 @@
        }
       },
       {
+       "kind": "linked",
+       "block": "blk_c7irdq4p5jo",
        "copy": {
         "rotation": 0,
         "flipX": 1,

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:quilt-designer:file-format:v2",
-  "title": "Quilt Designer Project File (.quilt) v2",
-  "description": "JSON Schema for Quilt Designer v2 .quilt project files. All lengths are finished measurements in inches; a rotation is in clockwise degrees, and a shape's angle is a corner of the shape, not a turn. Every place is measured with +x right and +y down from the top-left corner of the node that holds it: a loose piece and a grid from the centre's, a cell's piece from its cell's, a part from its block's, and a shape's points from their bounding box's. The quilt's own top-left corner is the outer border's, or the centre's when it has none. A file holds the quilt as a tree: block definitions (blocks), the layout (a centre of loose pieces and block grids, wrapped in borders) and the drawing order (order); the pieces drawn are worked out from it.",
+  "$id": "urn:quilt-designer:file-format:v3",
+  "title": "Quilt Designer Project File (.quilt) v3",
+  "description": "Quilt Designer Format 3. Finished dimensions and coordinates use inches. Angles use clockwise degrees. Each grid holds all its placements directly.",
   "type": "object",
   "required": [
     "app",
@@ -25,8 +25,7 @@
       "description": "Format identifier required for Quilt Designer to recognise the file."
     },
     "version": {
-      "const": 2,
-      "description": "Project file format major version. A file with no list of pieces is refused by versions before 2."
+      "const": 3
     },
     "name": {
       "type": "string",
@@ -130,7 +129,7 @@
     },
     "QuiltSettings": {
       "type": "object",
-      "description": "Editor display and snapping options, and the cutting guide's settings and state. The quilt's width and height are not stored: they follow from the layout's centre and borders. A field this version does not know is kept as written. width, height and blocks are refused: version 1 held the quilt's size and its block definitions here, format 2 holds them in layout and blocks, and an open ignores them here.",
+      "description": "Editor display, snapping, cutting and guide settings. The layout determines finished width and height. Definitions belong to the top-level blocks collection.",
       "properties": {
         "background": {
           "$ref": "#/$defs/HexColour",
@@ -1420,6 +1419,9 @@
             "$ref": "#/$defs/BlockPart"
           },
           "description": "The block's pieces, p1, p2 and so on in drawing order. Each id is used once in a definition."
+        },
+        "construction": {
+          "$ref": "#/$defs/Construction"
         }
       },
       "additionalProperties": false
@@ -1510,7 +1512,7 @@
     },
     "Cell": {
       "type": "object",
-      "description": "One cell of a grid, in laying order: a copy of the grid's block (its turn and flips, and its parts' piece ids), a plain block, its own loose pieces, or nothing ({}). A cell holds one of them and that one's fields alone.",
+      "description": "One explicit occupant per grid position. Each linked instance names its definition and binds local parts to physical patch IDs.",
       "properties": {
         "copy": {
           "type": "object",
@@ -1587,38 +1589,77 @@
           "items": {
             "$ref": "#/$defs/Piece"
           },
-          "description": "Loose pieces in the cell's frame."
+          "minItems": 1,
+          "description": "One or more loose pieces in the cell's frame."
+        },
+        "block": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "kind": {
+          "enum": [
+            "linked",
+            "plain",
+            "independent",
+            "empty"
+          ]
         }
       },
       "additionalProperties": false,
       "oneOf": [
         {
           "required": [
+            "kind",
+            "block",
             "copy",
             "ids"
           ],
-          "maxProperties": 2
+          "maxProperties": 4,
+          "properties": {
+            "kind": {
+              "const": "linked"
+            }
+          }
         },
         {
           "required": [
+            "kind",
             "plain"
           ],
-          "maxProperties": 1
+          "maxProperties": 2,
+          "properties": {
+            "kind": {
+              "const": "plain"
+            }
+          }
         },
         {
           "required": [
+            "kind",
             "pieces"
           ],
-          "maxProperties": 1
+          "maxProperties": 2,
+          "properties": {
+            "kind": {
+              "const": "independent"
+            }
+          }
         },
         {
-          "maxProperties": 0
+          "required": [
+            "kind"
+          ],
+          "maxProperties": 1,
+          "properties": {
+            "kind": {
+              "const": "empty"
+            }
+          }
         }
       ]
     },
     "Grid": {
       "type": "object",
-      "description": "A block grid (made by Repeat; it names its block) or a pieced grid (made by Add sashing on loose pieces; it has a cell size). Its sashing strips, cornerstones and setting triangles are worked out from it, never stored.",
+      "description": "A quilt grid with a base definition for spacing or explicit dimensions for independent pieces.",
       "required": [
         "id",
         "left",
@@ -1658,23 +1699,42 @@
         "block": {
           "$ref": "#/$defs/Identifier"
         },
-        "members": {
-          "type": "object",
-          "description": "Optional mixed grid links from an empty cell index to the id of a separate, aligned single-copy grid.",
-          "propertyNames": { "pattern": "^(0|[1-9][0-9]*)$" },
-          "additionalProperties": { "$ref": "#/$defs/Identifier" }
-        },
         "span": {
           "type": "object",
           "description": "One larger linked member filling a rectangle including its internal sashing. The index points to its top-left cell in row order, starting at zero.",
-          "required": ["index", "across", "down"],
+          "required": [
+            "index",
+            "across",
+            "down"
+          ],
           "additionalProperties": false,
           "properties": {
-            "index": { "type": "integer", "minimum": 0, "maximum": 9999 },
-            "across": { "type": "integer", "minimum": 1, "maximum": 100 },
-            "down": { "type": "integer", "minimum": 1, "maximum": 100 }
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            },
+            "across": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "down": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           },
-          "not": { "properties": { "across": { "const": 1 }, "down": { "const": 1 } } }
+          "not": {
+            "properties": {
+              "across": {
+                "const": 1
+              },
+              "down": {
+                "const": 1
+              }
+            }
+          }
         },
         "cellWidth": {
           "$ref": "#/$defs/CuttableLength",
@@ -1802,12 +1862,29 @@
       },
       "allOf": [
         {
-          "if": { "required": ["span"] },
+          "if": {
+            "required": [
+              "span"
+            ]
+          },
           "then": {
-            "required": ["members", "block"],
+            "required": [
+              "block"
+            ],
             "properties": {
-              "arrangement": { "enum": ["straight", "turned"] },
-              "sashing": { "properties": { "cornerstones": { "const": true } } }
+              "arrangement": {
+                "enum": [
+                  "straight",
+                  "turned"
+                ]
+              },
+              "sashing": {
+                "properties": {
+                  "cornerstones": {
+                    "const": true
+                  }
+                }
+              }
             }
           }
         }
@@ -1861,23 +1938,11 @@
             "cells": {
               "items": {
                 "not": {
-                  "anyOf": [
-                    {
-                      "required": [
-                        "copy"
-                      ]
-                    },
-                    {
-                      "required": [
-                        "plain"
-                      ]
-                    }
+                  "required": [
+                    "copy"
                   ]
                 }
               }
-            },
-            "plainFabric": {
-              "type": "null"
             }
           }
         }
@@ -1962,22 +2027,66 @@
         "own"
       ],
       "additionalProperties": false,
-      "if": { "required": ["pattern"] },
+      "if": {
+        "required": [
+          "pattern"
+        ]
+      },
       "then": {
-        "not": { "anyOf": [{ "required": ["mitred"] }, { "required": ["diagonalJoin"] }, { "required": ["endWidth"] }] },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "mitred"
+              ]
+            },
+            {
+              "required": [
+                "diagonalJoin"
+              ]
+            },
+            {
+              "required": [
+                "endWidth"
+              ]
+            }
+          ]
+        },
         "properties": {
           "own": {
             "type": "object",
-            "required": ["topLeft", "topRight", "bottomLeft", "bottomRight"],
-            "propertyNames": { "pattern": "^(topLeft|topRight|bottomLeft|bottomRight|(left|right|top|bottom):[0-9]+:[0-9]+)$" },
-            "additionalProperties": { "$ref": "#/$defs/SlotEntry" }
+            "required": [
+              "topLeft",
+              "topRight",
+              "bottomLeft",
+              "bottomRight"
+            ],
+            "propertyNames": {
+              "pattern": "^(topLeft|topRight|bottomLeft|bottomRight|(left|right|top|bottom):[0-9]+:[0-9]+)$"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/SlotEntry"
+            }
           }
         }
       },
-      "else": { "properties": { "own": { "$ref": "#/$defs/BorderSlots" } } },
+      "else": {
+        "properties": {
+          "own": {
+            "$ref": "#/$defs/BorderSlots"
+          }
+        }
+      },
       "not": {
-        "required": ["mitred", "endWidth"],
-        "properties": { "mitred": { "const": true } }
+        "required": [
+          "mitred",
+          "endWidth"
+        ],
+        "properties": {
+          "mitred": {
+            "const": true
+          }
+        }
       },
       "properties": {
         "width": {
@@ -2013,13 +2122,31 @@
         "pattern": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["style", "direction"],
+          "required": [
+            "style",
+            "direction"
+          ],
           "properties": {
-            "style": { "enum": ["sawtooth", "geese", "checkerboard", "keys", "diamond"] },
-            "direction": { "enum": ["clockwise", "counterclockwise"] }
+            "style": {
+              "enum": [
+                "sawtooth",
+                "geese",
+                "checkerboard",
+                "keys",
+                "diamond"
+              ]
+            },
+            "direction": {
+              "enum": [
+                "clockwise",
+                "counterclockwise"
+              ]
+            }
           }
         },
-        "own": { "type": "object" }
+        "own": {
+          "type": "object"
+        }
       }
     },
     "Layout": {
@@ -2108,6 +2235,353 @@
       },
       "additionalProperties": {
         "$ref": "#/$defs/SlotEntry"
+      }
+    },
+    "Frame": {
+      "type": "object",
+      "description": "A fitted core and its frame layers, in sewing order. Each local part belongs to the core or to exactly one strip role.",
+      "required": [
+        "core",
+        "layers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "core": {
+          "type": "object",
+          "description": "The independent inner block in its own axes. Its part IDs refer to this definition and use the same physical ID map as the strips. Apply flips before the clockwise turn.",
+          "required": [
+            "rotation",
+            "flipX",
+            "flipY",
+            "partIds"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rotation": {
+              "enum": [
+                0,
+                90,
+                180,
+                270
+              ]
+            },
+            "flipX": {
+              "enum": [
+                1,
+                -1
+              ]
+            },
+            "flipY": {
+              "enum": [
+                1,
+                -1
+              ]
+            },
+            "partIds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4998,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/Identifier"
+              }
+            },
+            "construction": {
+              "$ref": "#/$defs/CoreConstruction"
+            }
+          }
+        },
+        "layers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2499,
+          "items": {
+            "$ref": "#/$defs/FrameLayer"
+          }
+        }
+      }
+    },
+    "FrameLayer": {
+      "type": "object",
+      "description": "Paired strips in the fitted block’s axes. The short pair is attached first.",
+      "required": [
+        "endsFirst"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "endsFirst": {
+          "type": "boolean"
+        },
+        "left": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "right": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "top": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "bottom": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "left",
+            "right"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "top"
+                ]
+              },
+              {
+                "required": [
+                  "bottom"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "endsFirst": {
+              "const": false
+            }
+          }
+        },
+        {
+          "required": [
+            "top",
+            "bottom"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "left"
+                ]
+              },
+              {
+                "required": [
+                  "right"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "endsFirst": {
+              "const": false
+            }
+          }
+        },
+        {
+          "required": [
+            "left",
+            "right",
+            "top",
+            "bottom"
+          ]
+        }
+      ]
+    },
+    "Construction": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CoreConstruction"
+        },
+        {
+          "$ref": "#/$defs/Frame"
+        }
+      ]
+    },
+    "ConstructionUnit": {
+      "type": "object",
+      "required": [
+        "type",
+        "partIds"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "square",
+            "hst",
+            "qst",
+            "split",
+            "geese",
+            "patch"
+          ]
+        },
+        "partIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "square"
+            },
+            "partIds": {
+              "minItems": 1,
+              "maxItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "hst"
+            },
+            "partIds": {
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "qst"
+            },
+            "partIds": {
+              "minItems": 4,
+              "maxItems": 4
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "split"
+            },
+            "partIds": {
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "geese"
+            },
+            "partIds": {
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "patch"
+            },
+            "partIds": {
+              "minItems": 1,
+              "maxItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "CoreConstruction": {
+      "type": "object",
+      "description": "Each local part occurs once. Drafts use across and row order. Compound blocks use ordered groups and individual patches.",
+      "required": [
+        "units"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "across": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "units": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5000,
+          "items": {
+            "$ref": "#/$defs/ConstructionUnit"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "description": "Rows from top to bottom. Each entry names a unit by its first part ID, or lists a vertical stack in sewing order.",
+          "minItems": 1,
+          "maxItems": 5000,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5000,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Identifier"
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 5000,
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/$defs/Identifier"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "across"
+        ]
+      },
+      "then": {
+        "properties": {
+          "units": {
+            "maxItems": 144,
+            "items": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "square",
+                    "hst",
+                    "qst"
+                  ]
+                }
+              }
+            }
+          },
+          "rows": false
+        }
+      },
+      "else": {
+        "properties": {
+          "units": {
+            "items": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "patch",
+                    "hst",
+                    "qst",
+                    "split",
+                    "geese"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

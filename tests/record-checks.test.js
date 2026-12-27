@@ -97,7 +97,7 @@
 
   // ---------------------------------------------------------------- untrusted colours and ids
 
-  const colourFile = (fabricColor, quilt) => JSON.stringify(fx.v2File({ name: 'Colours', quilt,
+  const colourFile = (fabricColor, quilt) => JSON.stringify(fx.projectFile({ name: 'Colours', quilt,
     shapes: [sq()], fabrics: [{ id: 'f1', name: 'Probe', kind: 'color', color: fabricColor }],
     pieces: [fx.piece(sq(), { id: 'p1', fabricId: 'f1' })] }));
   const colours = () => [store().fabricById('f1').color, S().quilt.background, S().quilt.seamColor];
@@ -187,10 +187,10 @@
 
   const printFabric = (overrides = {}) => ({ id: 'f2', name: 'Print', kind: 'image', widthIn: 8, dataUrl: PNG, imgW: 1, imgH: 1, ...overrides });
   const libraryFile = (shapes, fabrics, pieces = []) => JSON.stringify({
-    app: 'quilt-designer', version: 2, name: 'Bad', quilt: {}, locked: false,
+    app: 'quilt-designer', version: 3, name: 'Bad', quilt: {}, locked: false,
     shapes, fabrics, blocks: [],
     layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] },
-    order: [],
+    order: pieces.map(p => p?.id),
   });
   const goodShapes = () => [sq(), fx.shape('hst', { size: 3 }, 'hst')];
   const openQuiltFile = () => libraryFile(goodShapes(), [colourFabric()], [fx.piece(sq(), { id: 'p1', fabricId: 'f1' })]);
@@ -216,7 +216,7 @@
   const libraryIds = () => ({ shapes: S().shapes.map((s) => s.id), fabrics: S().fabrics.map((f) => f.id) });
   const withRepairs = (look) => () => ({ ...look(), repairs: store().lastRepairs() });
 
-  storeTest('store: a shapes or fabrics value that is not a list opens as an empty one, and an entry that is not an object is removed', async () => {
+  storeTest('store: refuse a missing library and count unusable entries inside valid lists', async () => {
     await fresh();
     const files = {
       'shapes {}': libraryFile({}, [colourFabric()]),
@@ -225,18 +225,14 @@
       'shapes false': libraryFile(false, [colourFabric()]),
       'fabrics 7': libraryFile(goodShapes(), 7),
       "fabrics ''": libraryFile(goodShapes(), ''),
+    };
+    assert.deepEqual(attemptsAt(files), allAs(files, { message: 'This quilt is missing its shapes or fabrics.', untouched: true }));
+    const entries = {
       'a null shape and a numbered one': libraryFile([null, ...goodShapes(), 5], [colourFabric()]),
       'a null fabric and a list as one': libraryFile(goodShapes(), [null, colourFabric(), ['f9']]),
     };
-    const noShapes = { shapes: [], fabrics: ['f1'] }, noFabrics = { shapes: ['sq', 'hst'], fabrics: [] };
     const opened = (library, counts) => ({ message: 'opened', untouched: false, ...library, repairs: repairs(counts) });
-    assert.deepEqual(attemptsAt(files, withRepairs(libraryIds)), {
-      'shapes {}': opened(noShapes, { shapesRemoved: 1 }),
-      "shapes 'x'": opened(noShapes, { shapesRemoved: 1 }),
-      'shapes 0': opened(noShapes, { shapesRemoved: 1 }),
-      'shapes false': opened(noShapes, { shapesRemoved: 1 }),
-      'fabrics 7': opened(noFabrics, { fabricsRemoved: 1 }),
-      "fabrics ''": opened(noFabrics, { fabricsRemoved: 1 }),
+    assert.deepEqual(attemptsAt(entries, withRepairs(libraryIds)), {
       'a null shape and a numbered one': opened({ shapes: ['sq', 'hst'], fabrics: ['f1'] }, { shapesRemoved: 2 }),
       'a null fabric and a list as one': opened({ shapes: ['sq', 'hst'], fabrics: ['f1'] }, { fabricsRemoved: 2 }),
     });
@@ -251,7 +247,7 @@
     return { shapes: S().shapes.map((s) => s.id), points: shape ? shape.points : null, pieceShapes: S().pieces.map((p) => p.shapeId) };
   };
 
-  storeTest('store: in format 2 a built-in shape builds its outline from its sizes, ignoring any stray stored points without counting a rebuild', async () => {
+  storeTest('store: in format 3 a built-in shape builds its outline from its sizes, ignoring any stray stored points without counting a rebuild', async () => {
     await fresh();
     const hst = (points) => withBadShape({ type: 'hst', params: { size: 3 }, points });
     const noPoints = withBadShape({ type: 'hst', params: { size: 3 } });
@@ -274,7 +270,7 @@
     await store().saveNow();
   });
 
-  storeTest('record-checks & format 2: unknown types, counts > 100, or unknown choice angles refuse a v2 file as newer, while Q.recordChecks clamps and rebuilds raw shape records', async () => {
+  storeTest('record-checks & format 3: unknown types, counts > 100, or unknown choice angles refuse a Format 3 file as newer, while Q.recordChecks clamps and rebuilds raw shape records', async () => {
     await fresh();
     const newerMsg = 'This quilt was saved by a newer version of Quilt Designer: reload the page to get the newest version';
     const newerFiles = {
@@ -342,22 +338,67 @@
   const repairedPrint = {
     id: 'f2', name: 'Print', kind: 'color', color: '#bdbdbd', boughtAs: 'fatQuarter', directional: true,
   };
-  storeTest('store: a truncated raster in browser storage is repaired once and keeps its purchasing settings', async () => {
+  storeTest('store: a truncated raster is unavailable without rewriting the library or changing its purchasing settings', async () => {
     await fresh();
     const print = printFabric({ dataUrl: 'data:image/png;base64,iVBORw0KGgo=', boughtAs: 'fatQuarter', directional: true });
     store().importProjectFile(libraryFile(goodShapes(), [print, printFabric({ id: 'valid' })]));
     await store().saveNow();
-    await store().load();
-    assert.deepEqual(store().lastRepairs(), repairs({ picturesLost: 1 }));
-    assert.deepEqual(store().fabricById('f2'), repairedPrint);
-    assert.equal(store().fabricById('valid').dataUrl, PNG);
-    await store().flushPending();
+    const { transactions } = await writesDuring(() => store().load());
+    assert.deepEqual(transactions, []);
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
+    assert.equal(store().fabricAsset(store().fabricById('f2')), null);
+    assert.ok(await store().fabricAsset(store().fabricById('valid')).ready);
+    await store().retryPicture('f2');
+    assert.ok(store().pictureUnavailable('f2'));
+    assert.deepEqual(store().fabricById('f2'), print);
+    assert.equal(store().canUndo(), false);
+    store().updateFabric('f2', { dataUrl: PNG });
+    assert.ok(await store().fabricAsset(store().fabricById('f2')).ready);
+    store().undo();
+    assert.deepEqual(store().fabricById('f2'), print);
+    store().redo();
+    await store().saveNow();
     await store().load();
     assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
-    assert.deepEqual(store().fabricById('f2'), repairedPrint);
+    assert.deepEqual(store().fabricById('f2'), { ...print, dataUrl: PNG });
+    assert.ok(!store().pictureUnavailable('f2'));
   });
 
-  storeTest('store: an image fabric whose picture cannot be shown, or a fabric of no known kind, opens as a grey solid', async () => {
+  storeTest('store: a blocked photo survives unrelated repairs and fabric edits, then recovers by retry or reload', async () => {
+    await fresh();
+    const print = printFabric({ boughtAs: 'charm', directional: true });
+    store().importProjectFile(libraryFile(goodShapes(), [print]));
+    await store().saveNow();
+    const { project } = await stored();
+    await putRecord({ ...project, shapes: [...project.shapes, project.shapes[0]] });
+    const proto = HTMLImageElement.prototype, decode = proto.decode;
+    const renamed = { ...print, name: 'Renamed' };
+    try {
+      proto.decode = async () => { throw new DOMException('Denied', 'EncodingError'); };
+      const { written } = await writesDuring(() => store().load());
+      assert.deepEqual(store().lastRepairs(), repairs({ shapesRemoved: 1 }));
+      assert.deepEqual(written.fabrics, [print]);
+      assert.ok(store().pictureUnavailable(print.id));
+      store().updateFabric(print.id, { name: renamed.name });
+      assert.ok(store().pictureUnavailable(print.id));
+      assert.deepEqual(JSON.parse(store().exportProjectFile()).fabrics, [renamed]);
+      await store().saveNow();
+      assert.deepEqual((await stored()).fabrics, [renamed]);
+      await store().load();
+      assert.equal(store().fabricAsset(store().fabricById(print.id)), null);
+    } finally {
+      proto.decode = decode;
+    }
+    const { transactions } = await writesDuring(() => store().retryPicture(print.id));
+    assert.deepEqual(transactions, []);
+    assert.equal(store().canUndo(), false);
+    assert.ok(await store().fabricAsset(store().fabricById(print.id)).ready);
+    await store().load();
+    assert.deepEqual(store().fabricById(print.id), renamed);
+    assert.ok(await store().fabricAsset(store().fabricById(print.id)).ready);
+  });
+
+  storeTest('store: an image fabric without structurally valid raster data, or a fabric of no known kind, opens as a grey solid', async () => {
     await fresh();
     const withFabric = (fabric) =>
       libraryFile(goodShapes(), [colourFabric(), printFabric(), fabric], [fx.piece(sq(), { id: 'p1', fabricId: 'f3' })]);
@@ -426,7 +467,7 @@
     const files = {
       'a bad piece id beside a garbled outline': libraryFile([sq(), { ...sq(), id: 'bad', points: null }], [colourFabric()], [fx.piece(sq(), { id: 'p"><x' })]),
       'a bad shape id beside a null fabric': libraryFile([{ ...sq(), id: 'a b' }], [null, colourFabric()]),
-      'a bad fabric id beside a list read as empty': libraryFile(0, [{ ...printFabric(), id: '<f2>', dataUrl: 7 }]),
+      'a bad fabric id beside an empty list': libraryFile([], [{ ...printFabric(), id: '<f2>', dataUrl: 7 }]),
     };
     const refused = { message: UNREADABLE, untouched: true, repairs: NO_REPAIRS };
     assert.deepEqual(attemptsAt(files, withRepairs(() => ({}))), allAs(files, refused));
@@ -544,56 +585,27 @@
     await store().saveNow();
   });
 
-  storeTest('store: a second piece with an id already seen gets a new id, silently, and keeps its place and fields', async () => {
+  const invalidOrder = 'The drawing order must identify each patch exactly once.';
+  storeTest('store: ambiguous physical patch IDs leave the current quilt unchanged', async () => {
     await fresh();
     const files = {
-      'one id three times': [piece1({ x: 1 }), piece1({ x: 2 }), piece1({ x: 3 })],
-      'two ids, the first again': [piece1({ x: 1 }), piece1({ id: 'p2', x: 2 }), piece1({ x: 3 })],
+      'one id three times': withPieces([piece1({ x: 1 }), piece1({ x: 2 }), piece1({ x: 3 })]),
+      'two ids, the first again': withPieces([piece1({ x: 1 }), piece1({ id: 'p2', x: 2 }), piece1({ x: 3 })]),
     };
-    for (const [what, pieces] of Object.entries(files)) {
-      store().importProjectFile(withPieces(pieces));
-      const opened = S().pieces;
-      const ids = opened.map((p) => p.id);
-      assert.deepEqual(opened.map((p) => p.x), [1, 2, 3], `${what}: the pieces keep their order`);
-      assert.deepEqual([ids[0], new Set(ids).size, opened.every((p) => p.shapeId === 'sq' && p.fabricId === 'f1')], ['p1', 3, true], `${what}: three ids, the first kept`);
-      assert.deepEqual(store().lastRepairs(), NO_REPAIRS, `${what}: nothing is counted`);
-      if (what === 'two ids, the first again') assert.equal(ids[1], 'p2', 'the other piece keeps its id');
-      await store().saveNow();
-      await store().load();
-      assert.deepEqual([S().pieces.map((p) => p.id), store().lastRepairs()], [ids, NO_REPAIRS], `${what}: the new ids are read back as they are`);
-    }
-  });
-
-  storeTest('store: the new id of a repeated piece is not one that another piece in the file holds', async () => {
-    await fresh();
-    const realRandom = Math.random, realNow = Date.now;
-    try {
-      // The first two draws make the id the app would give; the third makes another.
-      const draws = [0.5, 0.5, 0.25];
-      let drawn = 0;
-      Math.random = () => draws[Math.min(drawn++, draws.length - 1)];
-      Date.now = () => 1e12;
-      const clash = store().uid('pc');
-      drawn = 0;
-      store().importProjectFile(withPieces([piece1({ x: 1 }), piece1({ x: 2 }), piece1({ id: clash, x: 3 })]));
-    } finally {
-      Math.random = realRandom;
-      Date.now = realNow;
-    }
-    const ids = S().pieces.map((p) => p.id);
-    assert.deepEqual([S().pieces.map((p) => p.x), ids[0], ids[2] === ids[1], new Set(ids).size], [[1, 2, 3], 'p1', false, 3]);
+    assert.deepEqual(attemptsAt(files), allAs(files, { message: invalidOrder, untouched: true }));
     await store().saveNow();
   });
 
-  storeTest('store: a stored quilt with a piece id used twice opens with new ids, silently', async () => {
+  storeTest('store: do not overwrite a stored quilt with ambiguous patch IDs on load', async () => {
     const { project } = await saveQuilt();
     const [first] = project.layout.centre.pieces;
     await putRecord({ ...withCentrePieces(project, [first, { ...first, x: 7 }]), order: [first.id, first.id] });
+    const before = await stored();
     try {
       await store().load();
-      const ids = S().pieces.map((p) => p.id);
-      assert.deepEqual([S().pieces.length, new Set(ids).size, ids[0] === first.id], [2, 2, true], 'two pieces, two ids, the first kept');
-      assert.deepEqual([store().lastRepairs(), store().saveStatus()], [NO_REPAIRS, { ok: true }]);
+      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', message: invalidOrder });
+      await store().saveNow();
+      assert.deepEqual(await stored(), before);
     } finally {
       await fresh();
     }
@@ -617,7 +629,7 @@
     }
   });
 
-  storeTest('store: a stored v2 quilt with a broken drawn shape or missing image fabric opens repaired, is written back, and opens clean next time', async () => {
+  storeTest('store: a stored quilt with a broken drawn shape or missing image fabric opens repaired, is written back, and opens clean next time', async () => {
     const { project } = await saveQuilt();
     await putRecord({
       ...project,
@@ -660,17 +672,19 @@
     assert.equal(store().saveStatus().ok, true, 'the stored quilt opened');
     assert.deepEqual(store().lastRepairs(), NO_REPAIRS, 'the stored quilt opened with no repairs');
 
-    const bare = (extra) => JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Bare', quilt: {}, blocks: [], layout: { centre: { width: 36, height: 36, pieces: [], grids: [] }, borders: [] }, order: [], ...extra });
+    const bare = (extra) => JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Bare', quilt: {}, blocks: [], layout: { centre: { width: 36, height: 36, pieces: [], grids: [] }, borders: [] }, order: [], ...extra });
     for (const [what, text] of [['no shapes or fabrics key', bare({})], ['both null', bare({ shapes: null, fabrics: null })]]) {
-      store().importProjectFile(text);
-      assert.deepEqual([S().shapes, S().fabrics, store().lastRepairs()], [[], [], NO_REPAIRS], `${what}: empty lists, no repairs`);
+      let message;
+      try { store().importProjectFile(text); } catch (error) { message = error.message; }
+      assert.ok(message?.includes('missing'), what);
+      assert.equal(JSON.stringify([S().shapes, S().fabrics]), library);
     }
     await store().saveNow();
   });
 
   // ---------------------------------------------------------------- a quilt's name that is not text
   const NOT_NAMES = [5, 0, true, {}, ['Star'], null, '', '   '];
-  const namedFile = (fields) => JSON.stringify({ app: 'quilt-designer', version: 2, quilt: {}, shapes: [], fabrics: [], blocks: [], layout: { centre: { width: 40, height: 40, pieces: [], grids: [] }, borders: [] }, order: [], ...fields });
+  const namedFile = (fields) => JSON.stringify({ app: 'quilt-designer', version: 3, quilt: {}, shapes: [], fabrics: [], blocks: [], layout: { centre: { width: 40, height: 40, pieces: [], grids: [] }, borders: [] }, order: [], ...fields });
 
   storeTest('store: a quilt file whose name is not text, or is blank, opens as Untitled quilt', async () => {
     await fresh();

@@ -178,7 +178,7 @@
     assert.ok(!bad.ok && bad.message.includes('1″ left over') && bad.message.includes('Add 2″'), bad.message);
     for (const over of [{ width: 0 }, { width: 25 }, { style: 'plain' }, { direction: 'left' }])
       assert.ok(!change(s, { ...opts, ...over }, withoutIds).ok);
-    const empty = fx.v2(fx.state({ quilt: { width: 396, height: 396 } }));
+    const empty = fx.design(fx.state({ quilt: { width: 396, height: 396 } }));
     assert.ok(!change(empty, opts, withoutIds).ok);
     const tooMany = change(empty, { ...opts, width: 0.5, replace: false }, withoutIds);
     assert.ok(!tooMany.ok && tooMany.message.includes('5,000'), tooMany.message);
@@ -216,6 +216,29 @@
     const positions = (state) => state.pieces.map(({ id, x, y, rotation, scale, fabricId }) => [id, x, y, rotation, scale, fabricId]);
     assert.deepEqual(positions(free), positions(v));
     assert.deepEqual(Q.quiltChecks.coverage(free, 48, 48), { minimumGap: 0, uncertain: false, hasOverlap: false });
+  });
+
+  test('pieced border: edit the selected inner layer without invalidating or replacing the outer one', () => {
+    const base = sampler(), opts = options(base);
+    const middle = preview(base, change(base, opts, uid));
+    const state = preview(middle, change(middle, { ...opts, style: 'keys', replace: false }, uid));
+    const [inner, outside] = state.layout.borders;
+    const selected = Q.quiltTools.selectionChange(state, [inner.own.topLeft.id]);
+    assert.deepEqual(selected, { tool: 'changePiecedBorder', name: 'Inner border', node: 'border:0', label: 'Change pieced border…' });
+    assert.deepEqual(Q.quiltTools.changeList(state).at(-2), selected);
+    const repaint = change(state, { ...opts, index: 0, cornerId: opts.accentId }, withoutIds);
+    assert.equal(repaint.layout, false);
+    const result = preview(state, repaint);
+    assert.deepEqual(result.order, state.order);
+    assert.deepEqual(outer(result), outside);
+    assert.equal(result.layout.borders[0].own.topLeft.fabricId, opts.accentId);
+    const shifted = change(state, { ...opts, index: 0, width: 2 }, uid);
+    assert.ok(!shifted.ok && shifted.message.includes('outer pieced border'));
+    const replacement = preview(state, change(state, { ...opts, index: 0, style: 'diamond' }, uid));
+    const reopened = fx.viewFile(JSON.parse(exportProjectFile(replacement)));
+    assert.deepEqual(outer(reopened), outside);
+    assert.deepEqual(reopened.pieces, replacement.pieces);
+    assert.deepEqual(Q.quiltChecks.coverage(reopened, 56, 56), { minimumGap: 0, uncertain: false, hasOverlap: false });
   });
 
   test('pieced border: refuse an inside change that breaks the repeat and undo back to the plain border', async () => {

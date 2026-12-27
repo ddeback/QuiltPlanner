@@ -15,7 +15,7 @@ const {
 const { templateRecipe } = cutTemplates;
 
 const rectangleKey = (kind, directional, diag, w, h, finished) =>
-  kind + '|' + (directional ? 'dir|' : '') + (diag ? 'diag|' : '') + w + '|' + h + '|' + finished.join('x');
+  kind + '|' + (directional ? 'dir|' : '') + (diag ? 'diag|' : '') + w + '|' + h + '|' + finished.map(cutMeasures.keySide).join('x');
 
 // Plain fabric can turn so the longer side comes first. A print fixes the width and height.
 function rectRecipe(shape, a, b, seam, directional = false) {
@@ -222,7 +222,7 @@ function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
 function recipeFor(shape, scale, seam, fixed = false) {
   const clean = cleanOutline(shape.points);
   if (!clean) return null;
-  // A typed shape's outline is always the one its sizes build (format 2 builds it from them, §7.2), so they are its
+  // A typed shape's outline is always the one its sizes build (Format 3 builds it from them, §7.2), so they are its
   // measures; a drawn shape has none.
   const params = geo.shapeParams(shape.type, shape.params);
   if (shape.mitredBorder === true && shape.type === 'trapezoid' && params) return mitredBorderRecipe(shape, params, scale, seam);

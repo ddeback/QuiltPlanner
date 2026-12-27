@@ -202,7 +202,7 @@
     try {
       Q.store.importProjectFile(JSON.stringify({
         app: 'quilt-designer',
-        version: 2,
+        version: 3,
         name: 'Pattern Cache Test',
         quilt: {},
         shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 2 } }],
@@ -261,7 +261,7 @@
     try {
       Q.store.importProjectFile(JSON.stringify({
         app: 'quilt-designer',
-        version: 2,
+        version: 3,
         name: 'Curved Export Test',
         quilt: {},
         shapes: [

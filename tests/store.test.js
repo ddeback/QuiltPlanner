@@ -193,7 +193,7 @@
 
     db().setFailWriteOn((names) => names.includes('fabrics'));
     const imported = await writesDuring(() => store().importProjectFile(JSON.stringify({
-      app: 'quilt-designer', version: 2, name: 'Imported Quilt', quilt: {}, shapes: [],
+      app: 'quilt-designer', version: 3, name: 'Imported Quilt', quilt: {}, shapes: [],
       fabrics: [{ id: 'imp1', name: 'Teal', kind: 'color', color: '#008080' }],
       blocks: [], layout: { centre: { width: 20, height: 20, pieces: [], grids: [] }, borders: [] }, order: [],
     })));
@@ -496,7 +496,7 @@
     });
   }
 
-  storeTest.each('format 2: a direct upgrade to database version 3 preserves project and fabrics', [
+  storeTest.each('format 3: a direct upgrade to database version 3 preserves project and fabrics', [
     { label: 'from version 1', version: 1 },
     { label: 'from version 2', version: 2 },
   ], async ({ version }) => {

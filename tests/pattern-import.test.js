@@ -180,7 +180,7 @@
 
   const sq3 = fx.shape('square', { size: 3 });
   // A quilt held as a tree, as the store holds it.
-  const quiltOf = (parts) => fx.v2(fx.state(parts));
+  const quiltOf = (parts) => fx.design(fx.state(parts));
   const quilt = (fields) => quiltOf({ shapes: [sq3], pieces: [fx.at(sq3, 0, 0)], quilt: { width: 36, height: 48, ...fields } });
   // The pieces of the quilt an import leaves, as the quilt draws them, without their origin; and the quilt's size with
   // the fields the import sets on it.

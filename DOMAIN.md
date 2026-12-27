@@ -1,0 +1,42 @@
+# QuiltPlanner domain model
+
+**Format 3 on development.** A quilt records how to build a top. All coordinates and dimensions use inches. The editor, saved file and production packet must describe the same patches.
+
+## Ownership and invariants
+
+The [review and verification record](REVIEW.md) lists the regression cases for these invariants.
+
+| Concept | Owns | Must hold |
+| --- | --- | --- |
+| Project | Name, lock, settings, libraries and design | Each accepted edit applies to the revision it previewed. Storage and UI resources stay outside the design. |
+| Shape and fabric | Geometry, print, direction and purchase properties | Stable project-local IDs. A saved library block is an independent snapshot. |
+| Block definition | Finished size, local parts and construction | Part IDs are unique within the definition. Ordered units reference these IDs. A unit must agree with the geometry. Freeform blocks remain valid. |
+| Block instance | Definition reference, turn, reflection and part-to-patch ID map | Each physical patch has its own ID. Changing the definition edits all linked instances. Detaching retains the placed patches independently. |
+| Grid | Cell positions, dimensions, arrangement, feature span, sashing and setting triangles | One occupant per cell. A linked copy must fit the cell and permit its turn. A span covers otherwise empty cells and omits only internal sashing. |
+| Border layer | Pattern, width, joins, corners and patch placements | Keep physical orientation and cut references per placement even when pieces share a cutting row. |
+| Layout | Centre, grids, loose patches, borders and drawing order | Each visible patch occurs once in the order. A removed design cannot erase another cell's independent pieces. |
+| Measurement | Finished and unfinished sizes, trim and ruler cuts | Scale source coordinates without cumulative rounding. Add two seam allowances once per axis. Round stock up only after establishing the trim target. |
+| Production plan | Cuts, assembly order, sewn dimensions, fabric purchases | One plan for the whole quilt. Pool compatible stock by fabric. Exact-size claims need measured support. No separate per-block yardage totals. |
+
+## Representation
+
+Use plain records for saved data and immutable replacements for edited definitions and placements. Domain operations validate the proposed result before the store installs it. The flattened canvas pieces and generated shapes are derived views, never a second editable design.
+
+Keep construction relationships separate from part coordinates. Editing and assembly can use the ordered part IDs even after scaling. A change that breaks a relationship must invalidate it. Unsupported freeform geometry must never acquire invented sewing instructions.
+
+Format 3 stores a mixed grid once. Its cells distinguish a linked copy, a plain patch, independent pieces and an empty position. Only Format 3 opens. Unsupported browser records stay unread and writes are held pending explicit replacement. Project-local references and imported library snapshots have different placement semantics.
+
+## From design to sewn top
+
+1. The layout owns precise local coordinates. A fabric-only edit preserves them even if the canvas shows rounded coordinates. Resizing scales the entire construction in those local frames.
+2. A linked cell owns its definition ID and patch IDs. If the grid loses its default, a surviving linked cell of the right size can take its place. A pieced grid can keep plain and independent cells without any definition.
+3. A draft lists equal units in row order. A compound block can specify rows with vertical stacks. A frame wraps a core and adds ordered pairs of side or end strips. Local references survive scaling and placement. The assembly chart resolves them to physical cuts.
+4. Cutting chooses a method for each geometric unit. Pressed edges establish the centre. Each plain layer must fit that centre or the preceding layer. Pieced bands must also fit their corners, and mitres retain tails for joining. The result is verified, mismatched or unmeasured. A supported measured size supplies assembly, binding and backing. A target search requires a verified fit.
+5. The same slot and order checks protect edits, files and autosaves. Replacement retires pending fields and asynchronous work from the outgoing project. A photograph’s encoded bytes outlive temporary display failures.
+
+## Acceptance checks
+
+- Repeat a resize, export and reopen in both directions. Preserve original size, patch IDs, draft editing and assembly order.
+- Reject an invalid turn before committing. Accepting then reopening an edit must not remove valid cells or require repair.
+- Unlink a mixed-grid cell and delete the last default definition. Retain independent patches, their order and their cuts.
+- Check each sample against its own geometry and instructions. Compare preview, committed and reopened production plans for the 48″ sampler, Sawtooth Star and Pinwheel.

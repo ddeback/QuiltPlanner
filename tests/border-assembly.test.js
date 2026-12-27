@@ -21,7 +21,7 @@
     const base = pieced(sampler(), { style });
     const source = Q.editCore.preview(base, Q.resizeDesign.resize(base, width));
     const uid = Q.store.uid, clip = Q.quiltEdits.clipboardOf(source, source.pieces.map(p => p.id));
-    const blank = fx.v2({ quilt: { width, height: width } });
+    const blank = fx.design({ quilt: { width, height: width } });
     const unlinked = Q.editCore.preview(source, Q.borders.unlinkBorder(source, 0, uid));
     const copy = Q.editCore.preview(blank, Q.quiltEdits.paste(blank, clip, { corner: [0, 0] }, uid));
     const reopen = (s) => fx.viewFile(JSON.parse(Q.store.exportProjectFile(s)));
@@ -292,5 +292,38 @@
     const base = sampler(), state = pieced(base, { style: 'keys', accentId: fx.cloth(base, 'Navy') });
     const words = Q.assemblyViews.html(state, Q.cuttingPage.build(state));
     assert.ok(words.includes('long edges') && !words.includes('Alternate colours'));
+  });
+
+  test('pieced borders: printed corner locations distinguish equal cuts and a single template with the picture off', () => {
+    const base = pieced(sampler(), { style: 'keys' });
+    const file = JSON.parse(Q.store.exportProjectFile(base));
+    const { own } = file.layout.borders[0], id = own.topLeft.fabricId;
+    file.fabrics = file.fabrics.map(f => f.id === id ? { id, name: f.name, kind: 'image',
+      directional: true, imgW: 1, imgH: 1, widthIn: 6, dataUrl: QTestStore.PNG } : f);
+    const corners = { topLeft: 90, topRight: 180, bottomRight: 45, bottomLeft: 0 };
+    for (const [key, rotation] of Object.entries(corners)) own[key].fill = { rotation };
+    const state = fx.viewFile(file), guide = Q.cuttingPage.build(state);
+    const [layer] = guide.assembly.borders;
+    const byKey = new Map(layer.placements.map(p => [p.key, p]));
+    assert.equal(byKey.size, 84);
+    assert.equal(byKey.get('topLeft').ref, byKey.get('topRight').ref);
+    assert.ok(byKey.get('topLeft').ref !== byKey.get('bottomRight').ref);
+    const refs = new Map();
+    for (const f of guide.fabrics) f.rows.forEach((row, i) => {
+      for (const piece of row.pieceIds) refs.set(piece, f.letter + (i + 1));
+    });
+    for (const [key, entry] of Object.entries(own)) {
+      const placement = byKey.get(key);
+      assert.equal(placement.id, entry.id);
+      assert.equal(placement.ref, refs.get(entry.id));
+    }
+    for (const print of [false, true]) {
+      const text = Q.cuttingPage.guideHtml(guide, state, () => '', { print }).split('as-pieced-border').at(-1);
+      for (const [key, label] of Object.entries({ topLeft: 'Top left', topRight: 'Top right', bottomRight: 'Bottom right', bottomLeft: 'Bottom left' })) {
+        const placement = byKey.get(key);
+        assert.equal(placement.print, corners[key]);
+        assert.ok(text.includes(label + ' · ' + placement.ref + ' · print ' + corners[key] + '° clockwise from upright'));
+      }
+    }
   });
 })();

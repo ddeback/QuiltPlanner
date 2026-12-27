@@ -3,8 +3,8 @@
 
 import { borders as bordersApi } from './borders.js';
 import { editCore } from './edit-core.js';
-import { geo } from './geometry.js';
 import { layout } from './layout.js';
+import { measurements } from './measurements.js';
 import { mixedGrids } from './mixed-grids.js';
 import { patchLibrary } from './patch-library.js';
 import { quiltChecks } from './quilt-checks.js';
@@ -68,16 +68,16 @@ function framedSampler(base, { border, sashing }, data) {
 // spans up to the next bottom edge. The preview still checks the actual
 // polygons, and its controls let the quilter override this suggestion.
 function nextSpace(state, width, height) {
-  const { centre, borders } = state.layout;
-  const x = layout.toQuilt(borders, 0), y = layout.toQuilt(borders, 0, 'y');
-  const boxes = quiltChecks.readable(state).map((item) => item.box);
+  const { centre } = state.layout;
+  const pieces = layout.piecesInCentre(state, state.pieces.filter(p => p.origin.kind !== 'border'));
+  const boxes = quiltChecks.readable({ ...state, pieces: pieces.filter(p => !p.block) }).map((item) => item.box);
   // Even the empty edges of a linked design belong to its cell.
-  for (const { box } of quiltEdits.blockFrames(state)) boxes.push(box);
+  for (const { box } of quiltEdits.blockFrames(state, pieces)) boxes.push(box);
   boxes.sort((a, b) => a.minX - b.minX);
   if (!boxes.length) return [0, 0];
-  const eps = 0.0001, right = x + centre.width, bottom = y + centre.height;
-  for (let top = y; top + height <= bottom + eps;) {
-    let left = x, next = Infinity;
+  const eps = 0.0001, right = centre.width, bottom = centre.height;
+  for (let top = 0; top + height <= bottom + eps;) {
+    let left = 0, next = Infinity;
     for (const box of boxes) {
       if (box.minX >= left + width - eps) break;
       if (box.maxX <= left + eps || box.maxY <= top + eps || box.minY >= top + height - eps) continue;
@@ -85,7 +85,7 @@ function nextSpace(state, width, height) {
       next = Math.min(next, box.maxY);
       if (left + width > right + eps) break;
     }
-    if (left + width <= right + eps) return [geo.round(left - x), geo.round(top - y)];
+    if (left + width <= right + eps) return [measurements.calculated(left), measurements.calculated(top)];
     top = next;
   }
   return [centre.width, 0];

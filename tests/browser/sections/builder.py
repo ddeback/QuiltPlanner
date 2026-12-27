@@ -33,7 +33,7 @@ BUILDER_NOW = """() => { const dlg = document.querySelector('#shape-dialog');
 L_SHAPE = [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]]
 LIBRARY_PROJECT = """(outline) => {
   const shape = (id, name, type) => ({ id, name, type, params: null, points: outline });
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Builder safety', quilt: { gridSize: 1 },
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Builder safety', quilt: { gridSize: 1 },
     shapes: [shape('ctor', 'Constructor L', 'custom'), shape('drawn', 'Drawn L', 'custom')],
     fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 36, height: 36, pieces: [], grids: [] }, borders: [] }, order: [] }));
@@ -190,7 +190,7 @@ LIBRARY = """(drawnL) => {
   const square = { id: 'sq', name: 'Square 4', type: 'square', params: { size: 4 }, points: Q.geo.buildShape('square', { size: 4 }) };
   const drawn = { id: 'drawn', name: 'Drawn L', type: 'custom', params: null, points: drawnL };
   const piece = { id: 'p0', shapeId: 'sq', x: 2, y: 2, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} };
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Builder dialog', quilt: { gridSize: 1 },
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Builder dialog', quilt: { gridSize: 1 },
     shapes: [square, drawn], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 36, height: 36, pieces: [piece], grids: [] }, borders: [] }, order: ['p0'] }));
 }"""

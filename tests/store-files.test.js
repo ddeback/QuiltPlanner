@@ -7,14 +7,17 @@
     PNG, UNREADABLE, NO_REPAIRS, repairs, sq, colourFabric, V042_QUILT, V050_QUILT, throwsTypeError,
   } = window.QTestStore;
 
-  // ---------------------------------------------------------------- linked blocks in Format 2
+  // ---------------------------------------------------------------- linked blocks in Format 3
   const linkedPieces = (pieces) => pieces.filter((p) => Object.prototype.hasOwnProperty.call(p, 'block'));
   const linkedFileGrid = () => ({ across: 3, down: 4, block: 'blk_9p', arrangement: 'straight',
     ids: fx.many(12, (k) => Object.fromEntries(fx.many(9, (i) => ['p' + (i + 1), `pc_${k + 1}_p${i + 1}`]))) });
   const gridOfFile = ({ across, down, block, arrangement, cells }) => ({ across, down, block, arrangement, ids: cells.map((cell) => cell.ids) });
-  const linkedFileDefinition = () => JSON.parse(fx.linkedFile()).blocks[0];
+  const linkedFileDefinition = () => ({
+    ...JSON.parse(fx.linkedFile()).blocks[0],
+    construction: { across: 3, units: fx.many(9, (i) => ({ type: 'square', partIds: ['p' + (i + 1)] })) },
+  });
 
-  storeTest('blocks file: opens a format 2 linked grid, counts no repair, and saves it back', async () => {
+  storeTest('blocks file: opens a format 3 linked grid, counts no repair, and saves it back', async () => {
     await fresh();
     store().importProjectFile(fx.linkedFile());
     assert.deepEqual([linkedPieces(S().pieces).length, store().lastRepairs()], [108, NO_REPAIRS], 'opened cleanly');
@@ -57,14 +60,15 @@
     await fresh();
   });
 
-  storeTest('blocks file: in format 2, a part on a shape the open removes drops the part and its emptied definition and grid', async () => {
+  storeTest('blocks file: refusing a missing outline keeps the active project intact', async () => {
     await fresh();
-    const noOutline = (data) => { data.shapes[0] = { id: 'shp_sq3', name: 'Square 3', type: 'custom', params: null }; };
-    store().importProjectFile(fx.linkedFile(noOutline));
-    assert.deepEqual([S().shapes.length, S().blocks.length, S().layout.centre.grids.length, S().pieces.length], [0, 0, 0, 0]);
-    assert.equal(store().lastRepairs().shapesRemoved, 1);
-    assert.equal(store().lastRepairs().blockPiecesRemoved, 9);
-    assert.equal(store().lastRepairs().blockGridsRemoved, 1);
+    store().importProjectFile(fx.linkedFile());
+    const before = store().exportProjectFile();
+    const noOutline = data => { data.shapes[0] = { id: 'shp_sq3', name: 'Square 3', type: 'custom', params: null }; };
+    let message;
+    try { store().importProjectFile(fx.linkedFile(noOutline)); } catch (error) { message = error.message; }
+    assert.ok(message?.includes('remove a block'));
+    assert.equal(store().exportProjectFile(), before);
     await store().saveNow();
   });
 
@@ -76,7 +80,7 @@
     await store().saveNow();
   });
 
-  storeTest('format 2: a file round-trips its tree, and holds no pieces and no quilt size', async () => {
+  storeTest('format 3: a file round-trips its tree, and holds no pieces and no quilt size', async () => {
     await fresh();
     Q.quiltEdits.applyChange(Q.quiltEdits.addShape(S(), fx.custom([[0, 0], [4, 0], [2, 3]], 'Drawn', 'drawn'), store().uid));
     const piece = addPiece(S().fabrics[0].id);
@@ -84,7 +88,7 @@
     const tree = JSON.parse(JSON.stringify(storedTree()));
     const text = store().exportProjectFile(), file = JSON.parse(text);
     assert.deepEqual(Object.keys(file), ['app', 'version', 'name', 'quilt', 'locked', 'shapes', 'fabrics', 'blocks', 'layout', 'order'], 'the keys, in order');
-    assert.deepEqual([file.version, 'width' in file.quilt, 'height' in file.quilt], [2, false, false]);
+    assert.deepEqual([file.version, 'width' in file.quilt, 'height' in file.quilt], [3, false, false]);
     assert.ok(file.shapes.every((shape) => (shape.type === 'custom') === ('points' in shape)), 'a typed shape is saved by its sizes, a custom one by its points');
     await fresh();
     store().importProjectFile(text);
@@ -96,10 +100,10 @@
   // The milestone 3 review, M7: a quilt with borders saved and opened again is the same quilt, with nothing repaired. Its
   // outer border is 2⅓″ wide as a file may hold it, past the 0.0001″ the app stores, and one of its strips is on Choose
   // later, a slot's own null.
-  storeTest('format 2: a quilt with borders saves and opens again as it was, its widths and a strip on Choose later kept', async () => {
+  storeTest('format 3: a quilt with borders saves and opens again as it was, its widths and a strip on Choose later kept', async () => {
     await fresh();
     const nine = fx.nine();
-    store().importProjectFile(JSON.stringify(fx.v2File({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
+    store().importProjectFile(JSON.stringify(fx.projectFile({ ...nine, quilt: { ...nine.quilt, snapStep: 1 } })));
     Q.quiltEdits.applyChange(Q.borders.addBorder(S(), { width: 2, fabricId: 'cream' }, store().uid));
     Q.quiltEdits.applyChange(Q.borders.addBorder(S(), { width: 3, fabricId: 'navy' }, store().uid));
     const strip = S().pieces.find((p) => p.origin.node === 'border:1');
@@ -121,11 +125,11 @@
 
   // Task 4.5, A7: a shape whose type is not text but whose points the drawing can use opens as a drawn shape with those
   // points, uncounted, as v1's upgrade reads a shape of no type it knows. Saved, it keeps them, so it opens again the same.
-  storeTest('format 2: a shape whose type is not text opens as a drawn shape, and saves and opens again as it was', async () => {
+  storeTest('format 3: a shape whose type is not text opens as a drawn shape, and saves and opens again as it was', async () => {
     await fresh();
     const points = [[0, 0], [2, 0], [2, 2], [0, 2]];
     const piece = { id: 'p1', shapeId: 'odd', x: 1, y: 1, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null };
-    const file = { app: 'quilt-designer', version: 2, name: 'Odd shape', quilt: {}, locked: false, shapes: [{ id: 'odd', name: 'Odd', type: 5, points }],
+    const file = { app: 'quilt-designer', version: 3, name: 'Odd shape', quilt: {}, locked: false, shapes: [{ id: 'odd', name: 'Odd', type: 5, points }],
       fabrics: [], blocks: [], layout: { centre: { width: 10, height: 10, pieces: [piece], grids: [] }, borders: [] }, order: ['p1'] };
     const quiltNow = () => ({ shapes: JSON.parse(JSON.stringify(Q.layout.libraryOf(S().shapes))), pieces: S().pieces.map((p) => [p.id, p.shapeId, p.x, p.y]) });
     store().importProjectFile(JSON.stringify(file));
@@ -137,7 +141,7 @@
     await store().saveNow();
   });
 
-  storeTest('format 2: sashed.quilt gate fixture opens with its sashing grid intact and 0 repairs', async () => {
+  storeTest('format 3: sashed.quilt gate fixture opens with its sashing grid intact and 0 repairs', async () => {
     await fresh();
     assert.ok(window.GATE_FIXTURES, 'fixtures not given: run tests/run.sh');
     store().importProjectFile(JSON.stringify(window.GATE_FIXTURES.sashed.saved));
@@ -147,13 +151,13 @@
   });
 
   // v0.7.x refuses a file whose pieces are not a list (its importProjectFile tests !Array.isArray(data.pieces)), so it
-  // says the file is not one of its own instead of opening a v2 file as an empty quilt.
-  storeTest('format 2: an old version refuses the file, which holds no list of pieces', async () => {
+  // says the file is not one of its own instead of opening a Format 3 file as an empty quilt.
+  storeTest('format 3: an old version refuses the file, which holds no list of pieces', async () => {
     await fresh();
     addPiece(null);
     const file = JSON.parse(store().exportProjectFile());
     const refusedByV07 = (data) => !data || data.app !== 'quilt-designer' || !Array.isArray(data.pieces);
-    assert.deepEqual([refusedByV07(file), refusedByV07({ app: 'quilt-designer', version: 2 })], [true, true]);
+    assert.deepEqual([refusedByV07(file), refusedByV07({ app: 'quilt-designer', version: 3 })], [true, true]);
     await store().saveNow();
   });
 
@@ -328,7 +332,7 @@
 
     await fresh();
     const text = JSON.stringify({
-      app: 'quilt-designer', version: 2, name: 'Proto strip',
+      app: 'quilt-designer', version: 3, name: 'Proto strip',
       quilt: { futureSetting: { on: true } }, locked: false,
       shapes: [sq()], fabrics: [colourFabric()], blocks: [],
       layout: { centre: { width: 36, height: 36, pieces: [fx.piece(sq(), { id: 'p1', fabricId: 'f1', fill: { zoom: 2, futureField: 'ok' } })], grids: [] }, borders: [] },
@@ -352,7 +356,7 @@
     const fabric = colourFabric();
     const piece = fx.piece(shape, { id: 'p1', fabricId: 'f1' });
     const fileWith = (shapes, fabrics, pieces) => JSON.stringify({
-      app: 'quilt-designer', version: 2, name: 'Bad proto', quilt: {}, locked: false,
+      app: 'quilt-designer', version: 3, name: 'Bad proto', quilt: {}, locked: false,
       shapes, fabrics, blocks: [],
       layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] },
       order: [],
@@ -397,7 +401,7 @@
     assert.equal(store().fabricAsset(fabric), asset);
     assert.deepEqual([fabric.kind, fabric.name, fabric.imgH, fabric.directional], ['image', 'Print', 1, true]);
     store().updateFabric(id, { imgH: 0 });
-    assert.equal(fabric.imgH, 0, 'Format 2 allows a zero pixel height for legacy images');
+    assert.equal(fabric.imgH, 0, 'Format 3 allows a zero pixel height for legacy images');
     store().updateFabric(id, { kind: 'color', color: '#ace', directional: false });
     assert.deepEqual({ ...fabric }, { id, kind: 'color', name: 'Print', color: '#aaccee', boughtAs: 'charm' });
     await store().saveNow();

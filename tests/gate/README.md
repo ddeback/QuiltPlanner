@@ -10,7 +10,7 @@ production and browser checks see [QuiltPlanner checks](../README.md).
 work=$(mktemp -d)
 mkdir "$work/base"
 git archive HEAD | tar -x -C "$work/base"
-python3 tests/gate/capture.py --app "$work/base" --out "$work/old" --fixtures tests/gate/fixtures
+python3 tests/gate/capture.py --app "$work/base" --out "$work/old" --fixtures "$work/base/tests/gate/fixtures"
 python3 tests/gate/capture.py --app . --out "$work/new" --fixtures tests/gate/fixtures
 python3 tests/gate/compare.py "$work/old" "$work/new" --diff
 ```
@@ -20,11 +20,12 @@ Each capture uses the samples in its own `--app` folder. The example compares
 HEAD with the working tree, including uncommitted changes. Omit `--fixtures`
 on both runs to compare samples alone. Each output folder must be new or empty.
 
-The current app opens 13 samples and 22 Format 2 fixtures, giving 315 matrix
+The current app opens 13 samples and 22 Format 3 fixtures, giving 315 matrix
 points. `fixtures/start/` holds the starting quilts and Repeat answers and is
-excluded. The runner reports each skipped file in `fixtures/v1-samples/` when
-the app rejects Format 1. These historical inputs are outside that comparison.
-Use `node tests/upgrade-v1-quilt.test.mjs` for current conversion checks.
+excluded. The 44″ Churn Dash, Ohio Star and Sawtooth Star fixtures include the
+original borders. Their 36″ picker counterparts contain the centres alone.
+Each build must use fixtures in its own project format. Check for changed
+sample and fixture content when comparing builds across a format change.
 
 `capture.py` serves a temporary copy of the app over loopback HTTP. It reuses the
 browser suite’s startup check and exposes the modules as `window.Q` only in the
@@ -73,20 +74,21 @@ that matches no differing file (`expected but unchanged`) each fail the run.
 ## Historical Format 1 captures
 
 For v0.7.1 (`3d425a1`), use its eight samples and the three archived Format 1
-samples. The root of `tests/gate/fixtures` holds Format 2 files that v0.7.1
+samples. The root of `tests/gate/fixtures` holds Format 3 files that v0.7.1
 cannot read. The original base capture and timing quilts are local artifacts.
 
 ```sh
 legacy=$(mktemp -d)
 mkdir "$legacy/app"
 git archive 3d425a1 | tar -x -C "$legacy/app"
-python3 tests/gate/capture.py --app "$legacy/app" --fixtures tests/gate/fixtures/v1-samples --out "$legacy/capture"
+git archive 1563efb tests/gate/fixtures/v1-samples | tar -x -C "$legacy"
+python3 tests/gate/capture.py --app "$legacy/app" --fixtures "$legacy/tests/gate/fixtures/v1-samples" --out "$legacy/capture"
 ```
 
 ### Recreate the historical fixtures
 
 Use the app archive above and the Format 1 fixture helper from `1563efb`.
-The current helper generates Format 2 projects. Keep this output separate from
+The current helper generates Format 3 projects. Keep this output separate from
 the checked-in fixtures.
 
 ```sh

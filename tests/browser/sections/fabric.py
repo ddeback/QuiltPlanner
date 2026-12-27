@@ -33,7 +33,7 @@ FABRIC_PROJECT = """() => {
   const pieces = [piece('f0', 0, 'print', { fill: { zoom: 2, rotation: 30, offsetX: 1, offsetY: -1 } }), piece('f1', 1, 'print'),
     piece('f2', 2, 'white', { fill: {} }), piece('f3', 3, 'white', { fill: {} })];
   const fabrics = [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }, { id: 'red', name: 'Red', kind: 'color', color: '#c0392b' }, print];
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Fabric check', quilt: { gridSize: 1 },
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Fabric check', quilt: { gridSize: 1 },
     shapes: [sq], fabrics, blocks: [],
     layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) }));
 }"""
@@ -426,7 +426,7 @@ DIRECTIONAL_PROJECT = """() => {
     rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'stripe', fill: {},
   }));
   const fabrics = [{ id: 'stripe', name: 'Stripe', kind: 'color', color: '#2b4c7e' }];
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Directional check',
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Directional check',
     quilt: { gridSize: 1 }, shapes: [rect], fabrics, blocks: [],
     layout: { centre: { width: 42, height: 24, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) }));
 }"""
@@ -436,7 +436,7 @@ XSS_PROJECT = """(payload) => {
   const sq = { id: 'sqx', name: payload, type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
   const fabrics = [{ id: 'fabx', name: payload, kind: 'color', color: '#336699' }];
   const pieces = [{ id: 'px', shapeId: 'sqx', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'fabx', fill: {} }];
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: payload,
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: payload,
     quilt: { gridSize: 1 }, shapes: [sq], fabrics, blocks: [],
     layout: { centre: { width: 24, height: 24, pieces, grids: [] }, borders: [] }, order: ['px'] }));
 }"""

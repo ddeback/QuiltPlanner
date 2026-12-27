@@ -2,6 +2,7 @@
  * Extracted from js/blocks.js so laying, layout, layoutChecks, and cuttingTemplates
  * never form cycles with block-editing controllers. All lengths are in inches. */
 
+import { measurements } from './measurements.js';
 import { geo } from './geometry.js';
 
 const LIMITS = Object.freeze({ definitions: 500, parts: 5000, side: 1000, nameLength: 60 });
@@ -24,7 +25,7 @@ const CORNER_TRIANGLE = { type: 'hst', word: 'Corner setting triangle' };
 const flipOf = (value) => value || 1;
 const angleOf = (piece) => piece.rotation || 0;
 const isLoose = (piece) => piece.origin.kind === LOOSE_KIND;
-const isSquare = (box) => Math.abs(box.w - box.h) <= NEAR;
+const isSquare = (box) => Math.abs(box.w - box.h) <= NEAR + Number.EPSILON * Math.max(1, box.w, box.h) * 2;
 const isSquareBlock = (definition) => isSquare({ w: definition.width, h: definition.height });
 const isNameShortEnough = (name) => name.length <= 2 * LIMITS.nameLength && Array.from(name).length <= LIMITS.nameLength;
 const isBlockName = (name) => typeof name === 'string' && isNameShortEnough(name) && /\S/.test(name);
@@ -38,12 +39,17 @@ function blockNames(blocks = []) {
 }
 
 function definitionFrom(pieces, box, { id, name }) {
+  // A turned outline can put a corner a few ulps past the origin. Keep
+  // genuine fractional positions, including those between drawing marks.
+  const magnitude = Math.max(Math.abs(box.minX), Math.abs(box.minY), box.w, box.h);
+  const length = value => measurements.calculated(value, magnitude);
+  const left = length(box.minX), top = length(box.minY);
   const parts = pieces.map((piece, i) => ({
     id: 'p' + (i + 1),
     ...(piece.exactCut ? { exactCut: true } : {}),
     shapeId: piece.shapeId,
-    x: geo.round(piece.x - box.minX),
-    y: geo.round(piece.y - box.minY),
+    x: length(piece.x - left),
+    y: length(piece.y - top),
     rotation: angleOf(piece),
     flipX: flipOf(piece.flipX),
     flipY: flipOf(piece.flipY),
@@ -51,7 +57,7 @@ function definitionFrom(pieces, box, { id, name }) {
     fabricId: piece.fabricId ?? null,
     ...(piece.fill ? { fill: piece.fill } : {}),
   }));
-  return { id, name, width: box.w, height: box.h, parts };
+  return { id, name, width: length(box.w), height: length(box.h), parts };
 }
 
 function partOffset(definition, part, { rotation, flipX, flipY }) {
@@ -60,20 +66,29 @@ function partOffset(definition, part, { rotation, flipX, flipY }) {
   return geo.rotateAround([dx, dy], [0, 0], rotation);
 }
 
-function lay(definition, part, placement) {
+// Transform at design precision. An upright copy can translate its parts
+// directly, without subtracting and adding back the same half-width.
+function placedPart(definition, part, placement) {
   const flipX = flipOf(placement.flipX), flipY = flipOf(placement.flipY);
   const rotation = placement.rotation || 0;
   const [ox, oy] = partOffset(definition, part, { rotation, flipX, flipY });
   return {
     shapeId: part.shapeId,
     ...(part.exactCut ? { exactCut: true } : {}),
-    x: geo.round(placement.x + ox),
-    y: geo.round(placement.y + oy),
+    x: measurements.calculated(!rotation && flipX === 1 ? placement.x - definition.width / 2 + part.x : placement.x + ox),
+    y: measurements.calculated(!rotation && flipY === 1 ? placement.y - definition.height / 2 + part.y : placement.y + oy),
     rotation: geo.normAngle(flipX * flipY * angleOf(part) + rotation),
     flipX: flipOf(part.flipX) * flipX,
     flipY: flipOf(part.flipY) * flipY,
     scale: geo.pieceScale(part),
   };
+}
+
+function lay(definition, part, placement) {
+  const piece = placedPart(definition, part, placement);
+  piece.x = geo.round(piece.x);
+  piece.y = geo.round(piece.y);
+  return piece;
 }
 
 function placementOf(definition, part, piece) {
@@ -82,11 +97,6 @@ function placementOf(definition, part, piece) {
   const rotation = geo.normAngle(angleOf(piece) - flipX * flipY * angleOf(part));
   const [ox, oy] = partOffset(definition, part, { rotation, flipX, flipY });
   return { x: piece.x - ox, y: piece.y - oy, rotation, flipX, flipY };
-}
-
-function settledPlacement(definition, placement) {
-  const [first] = definition.parts;
-  return first ? placementOf(definition, first, lay(definition, first, placement)) : placement;
 }
 
 function areAnglesNear(a, b) {
@@ -109,39 +119,36 @@ const groupKey = (link) => link.id + '|' + link.placed;
 const partIndex = (definition) => new Map(definition.parts.map((part, i) => [part.id, i]));
 const partsById = (definition) => new Map(definition.parts.map((part) => [part.id, part]));
 
-// Keep the original four ids on the outside. A saved block nested inside
-// another frame moves its existing strips one layer inward. Other parts,
-// including unrelated names starting with "frame_", keep their own ids.
+// The inner block keeps its part IDs through each fitting. A quarter turn
+// baked into a rectangular feature changes strip roles and the order of
+// the two pairs, without changing any unit's members or drawing order.
 const frameSides = ['top', 'right', 'bottom', 'left'];
-const frameId = (side, depth = 0) => 'frame_' + side + (depth ? '_' + depth : '');
 
-function frameLayers(parts) {
-  const byId = new Map(parts.map((part) => [part.id, part])), layers = [];
-  for (let depth = 0; ; depth++) {
-    const layer = {};
-    for (const side of frameSides) {
-      const part = byId.get(frameId(side, depth));
-      if (part) layer[side] = part;
-    }
-    if (!Object.keys(layer).length) return layers;
-    layers.push(layer);
-  }
-}
-
-// When a quarter turn is baked into a rectangular feature, the old
-// frame's left/right strips can become the new top/bottom strips.
-function nestedFrameIds(parts, copy = {}) {
-  const ids = new Map();
-  const turn = Math.round(angleOf(copy) / 90);
-  frameLayers(parts).forEach((layer, depth) => {
+function framedConstruction(block, pose, outer) {
+  const { rotation, flipX, flipY } = pose;
+  const turn = rotation / 90;
+  const previous = block.construction;
+  const core = previous?.core || {
+    rotation: 0, flipX: 1, flipY: 1, partIds: block.parts.map(p => p.id),
+    ...(previous && { construction: previous }),
+  };
+  const layers = (previous?.layers || []).map(layer => {
+    const both = layer.left && layer.top;
+    const next = { endsFirst: both && turn % 2 ? !layer.endsFirst : layer.endsFirst };
     frameSides.forEach((side, i) => {
       if (!layer[side]) return;
-      const flip = i % 2 ? copy.flipX : copy.flipY;
+      const flip = i % 2 ? flipX : flipY;
       const placed = frameSides[(i + turn + (flip === -1 ? 2 : 0)) % 4];
-      ids.set(layer[side].id, frameId(placed, depth + 1));
+      next[placed] = layer[side];
     });
+    return next;
   });
-  return ids;
+  layers.push(outer);
+  return {
+    core: { ...core, rotation: geo.normAngle(rotation + flipX * flipY * core.rotation),
+      flipX: flipX * core.flipX, flipY: flipY * core.flipY },
+    layers,
+  };
 }
 
 // Ordinary frames span the full width at the ends. A turned inner frame
@@ -160,6 +167,77 @@ function frameStrips({ width, height }, { x, y }, endsFirst = false) {
       { side: 'bottom', x: width / 2, y: height - y / 2, w, h: y });
   }
   return strips;
+}
+
+// Work inward from the outside edge, consuming each named strip once.
+// Use the typed dimensions. The display outline rounds to drawing marks,
+// which can move a seam when a saved block is enlarged.
+function resolveLayer(layer, remaining, shapes, bounds) {
+  if (!geo.isPlainObject(layer) || typeof layer.endsFirst !== 'boolean') return null;
+  const parts = {}, sizes = {};
+  for (const [side, id] of Object.entries(layer)) {
+    if (side === 'endsFirst') continue;
+    const part = remaining.get(id), shape = shapes.get(part?.shapeId);
+    if (!frameSides.includes(side) || !part || !shape?.params ||
+        !['rectangle', 'square'].includes(shape.type) || angleOf(part) % 90) return null;
+    const { size, w = size, h = size } = shape.params;
+    const scale = geo.pieceScale(part);
+    const [width, height] = angleOf(part) % 180 ? [h, w] : [w, h];
+    sizes[side] = { w: width * scale, h: height * scale };
+    parts[side] = part;
+    remaining.delete(id);
+  }
+  const { left, top, width, height } = bounds;
+  const x = sizes.left?.w || 0, y = sizes.top?.h || 0;
+  if ((!x && !y) || x * 2 >= width || y * 2 >= height || (layer.endsFirst && (!x || !y))) return null;
+  const strips = frameStrips(bounds, { x, y }, layer.endsFirst);
+  if (strips.length !== Object.keys(parts).length) return null;
+  for (const strip of strips) {
+    const part = parts[strip.side], size = sizes[strip.side];
+    if (!part || !measurements.sameSide(size.w, strip.w) || !measurements.sameSide(size.h, strip.h) ||
+        !measurements.sameSide(part.x, left + strip.x) || !measurements.sameSide(part.y, top + strip.y)) return null;
+  }
+  const inside = { left: left + x, top: top + y, width: width - 2 * x, height: height - 2 * y };
+  return { parts, inside, width, height, x, y, endsFirst: layer.endsFirst,
+    sideHeight: sizes.left?.h, endWidth: sizes.top?.w };
+}
+
+// The core is an independent snapshot in the fitted definition. Its local
+// axes undo the stored pose, so a draft or compound plan can be read and
+// verified by the same code as an ordinary block. A cell's ids map covers
+// both core and strips. No definition, scale or fabric is stored twice.
+function frameOf(definition, shapes) {
+  const plan = definition.construction;
+  if (!geo.isPlainObject(plan) || Object.keys(plan).length !== 2 || !geo.isPlainObject(plan.core) ||
+      !Array.isArray(plan.layers) || !plan.layers.length || plan.layers.length * 2 >= definition.parts.length) return null;
+  const { core } = plan, { rotation, flipX, flipY, partIds } = core;
+  if (![0, 90, 180, 270].includes(rotation) || ![1, -1].includes(flipX) || ![1, -1].includes(flipY) ||
+      !Array.isArray(partIds) || !partIds.length || Object.keys(core).some(key =>
+        !['rotation', 'flipX', 'flipY', 'partIds', 'construction'].includes(key))) return null;
+  const remaining = partsById(definition), layers = [];
+  if (remaining.size !== definition.parts.length) return null;
+  const library = shapes instanceof Map ? shapes : new Map(shapes.map(s => [s.id, s]));
+  let bounds = { left: 0, top: 0, width: definition.width, height: definition.height };
+  for (let i = plan.layers.length - 1; i >= 0; i--) {
+    const layer = resolveLayer(plan.layers[i], remaining, library, bounds);
+    if (!layer) return null;
+    bounds = layer.inside;
+    layers.push(layer);
+  }
+  if (partIds.length !== remaining.size) return null;
+  const width = rotation % 180 ? bounds.height : bounds.width;
+  const height = rotation % 180 ? bounds.width : bounds.height;
+  const inverse = { x: width / 2, y: height / 2, rotation: -flipX * flipY * rotation, flipX, flipY };
+  const parts = [];
+  for (const id of partIds) {
+    const part = remaining.get(id);
+    if (!part) return null;
+    parts.push({ ...part, ...placedPart(definition, part, inverse) });
+    remaining.delete(id);
+  }
+  const inner = { id: definition.id, name: definition.name, width, height, parts };
+  if (Object.hasOwn(core, 'construction')) inner.construction = core.construction;
+  return { core: inner, layers: layers.reverse() };
 }
 
 function partsOfEachPiece(definition, pieces) {
@@ -344,12 +422,12 @@ function withoutShapeParts(blocks, shapeId) {
 }
 
 function scaledDefinitions(blocks, factor) {
-  const placed = (length) => geo.round(length * factor);
+  const scale = new measurements.DesignScale(factor);
   return blocks.map((definition) => ({
     ...definition,
-    width: definition.width * factor,
-    height: definition.height * factor,
-    parts: definition.parts.map((part) => ({ ...part, x: placed(part.x), y: placed(part.y), scale: part.scale * factor })),
+    width: scale.apply(definition.width),
+    height: scale.apply(definition.height),
+    parts: definition.parts.map((part) => ({ ...part, x: scale.apply(part.x), y: scale.apply(part.y), scale: scale.apply(part.scale) })),
   }));
 }
 
@@ -376,17 +454,16 @@ export const blockMath = {
   isNameShortEnough,
   isBlockName,
   blockNames,
-  frameId,
-  frameLayers,
-  nestedFrameIds,
+  framedConstruction,
+  frameOf,
   frameStrips,
   areAnglesNear,
   definitionsOf,
   definitionById,
   definitionFrom,
+  placedPart,
   lay,
   placementOf,
-  settledPlacement,
   isIntact,
   placedBlocks,
   blockTurnOf,

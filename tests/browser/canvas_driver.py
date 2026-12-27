@@ -113,7 +113,7 @@ SNAP_PROJECT = """() => {
   const pieces = [];
   for (let c = 2; c <= 12; c++) for (let r = 2; r <= 12; r++) pieces.push(piece(`g${c}-${r}`, 'one', c + 0.5, r + 0.5));
   pieces.push(piece('static', 'one', 14.5, 1.5), piece('strip', 'long', 12, 20.5));
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Snap check',
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Snap check',
     quilt: { gridSize: 1, snapGrid: false, snapPieces: true }, shapes,
     fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 24, height: 24, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) }));

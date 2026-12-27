@@ -23,7 +23,7 @@ SHAPES_PROJECT = """(withTilted) => {
   const pieces = [0, 1, 2, 3].map((i) => piece('sq' + i, 'sq3', 1.5 + 3 * i, 1.5))
     .concat([piece('h0', 'hst3', 1.5, 4.5), piece('h1', 'hst3', 4.5, 4.5), piece('r0', 'rect', 3, 7.5)]);
   if (withTilted) pieces.push({ ...piece('t45', 'hst3', 20, 20), rotation: 45 });
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Shapes check', quilt: { gridSize: 1 },
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Shapes check', quilt: { gridSize: 1 },
     shapes, fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) }));
   return { shapes: shapes.length, pieces: pieces.length };
@@ -119,7 +119,7 @@ def shapes_edit(run):
 POLYGON_PROJECT = """() => {
   const shape = { id: 'poly', name: 'Polygon', type: 'polygon', params: { sides: 100, side: 2 } };
   const piece = { id: 'p0', shapeId: 'poly', x: 3, y: 3, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} };
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Polygon check', quilt: { gridSize: 1 },
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Polygon check', quilt: { gridSize: 1 },
     shapes: [shape], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 36, height: 36, pieces: [piece], grids: [] }, borders: [] }, order: ['p0'] }));
   Q.store.state.shapes[0].params = { sides: 150, side: 2 };
@@ -509,7 +509,7 @@ STAR_PROJECT = """() => {
   const params = { points: 5, outer: 3, inner: 1.3 };
   const star = { id: 'star', name: 'Star', type: 'star', params, points: Q.geo.buildShape('star', params) };
   const piece = { id: 'p0', shapeId: 'star', x: 4, y: 4, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} };
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'Star check', quilt: { gridSize: 1 },
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Star check', quilt: { gridSize: 1 },
     shapes: [star], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 36, height: 36, pieces: [piece], grids: [] }, borders: [] }, order: ['p0'] }));
 }"""
@@ -543,7 +543,7 @@ BASIC_TAB = """() => ({ active: [...document.querySelectorAll('#type-grid .type-
 # A quilt file; a shape given no points is built from its type and sizes, as the dialog would draw it.
 LOAD_LIBRARY = """({ shapes, pieces }) => {
   const built = shapes.map((s) => (s.points ? s : { ...s, points: Q.geo.buildShape(s.type, s.params) }));
-  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 2, name: 'As drawn check', quilt: { gridSize: 1 },
+  Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'As drawn check', quilt: { gridSize: 1 },
     shapes: built, fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
     layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) })); }"""
 

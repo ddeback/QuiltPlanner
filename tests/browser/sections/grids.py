@@ -1,4 +1,4 @@
-"""Section grids: a grid's pieces in the side panel and under the pointer (design §9.1, task 1.7 of the format 2 plan), the
+"""Section grids: a grid's pieces in the side panel and under the pointer (design §9.1), the
 Change the side panel offers for what laid them (design §9.3, task 2.3), and the Border section's line for strips of more
 than one border, which have no one Change (§9.4).
 

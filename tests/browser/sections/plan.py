@@ -3,7 +3,7 @@ import base64
 import json
 from pathlib import Path
 
-from page_state import CONFIRM_GONE, FINISH_READ, HOLD_READ, NAME_IS
+from page_state import CONFIRM_GONE, FINISH_READ, HOLD_READ, NAME_IS, SET_SELECTION
 from sections.block_library import FILE, LAYOUT, open_library
 from sections.fabric import PHOTO
 
@@ -329,6 +329,26 @@ def plan_tools(run):
                     s.layout.borders[0].pattern.direction === 'counterclockwise';
               }"""))
     patterned = run.js(FILE)
+    run.click('#inspector [data-change="changePiecedBorder"]')
+    run.check("plan: Whole quilt opens the existing pieced border without changing its direction",
+              page.inner_text("#plan-title") == "Change pieced border"
+              and page.input_value("#pieced-direction") == "counterclockwise"
+              and page.is_disabled("#plan-apply"))
+    page.keyboard.press("Escape")
+    run.close_sheet()
+    corner = run.js("() => Q.store.state.layout.borders[0].own.topLeft.id")
+    run.js(SET_SELECTION, [corner])
+    run.click('#inspector .border-section [data-change="changePiecedBorder"]')
+    page.select_option("#pieced-style", "keys")
+    run.check("plan: selecting a corner opens the same editor and previews a replacement",
+              page.is_enabled("#plan-apply") and "20 repeats" in page.inner_text("#pieced-counts")
+              and run.js(FILE) == patterned)
+    run.click("#plan-apply")
+    run.close_sheet()
+    run.check("plan: the selected layer uses the new pattern",
+              run.js("() => Q.store.state.layout.borders[0].pattern.style") == "keys")
+    run.click("#btn-undo")
+    run.check("plan: undo an edited pattern with all its original patches", run.js(FILE) == patterned)
     run.check("plan: a pieced border permits a feature but cannot be resized by Find a finished size",
               page.locator("#q-target").count() == 0 and page.locator("#q-feature").count() == 1)
     run.click("#q-feature")

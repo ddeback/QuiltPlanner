@@ -16,7 +16,7 @@
     }
     assert.equal(store().NO_REPAIRS, Q.recordChecks.NO_REPAIRS);
     assert.equal(store().recordFields, Q.recordChecks.recordFields);
-    assert.equal(typeof store().FORMAT_1_FILE, 'string');
+    assert.equal(typeof store().UNSUPPORTED_FILE, 'string');
     assert.equal('v1Upgrade' in Q, false, 'Q.v1Upgrade removed from active runtime');
 
     assert.ok(Q.swStatus, 'Q.swStatus is loaded');

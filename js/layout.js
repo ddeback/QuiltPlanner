@@ -6,6 +6,7 @@ import { blockMath } from './block-math.js';
 import { borderPattern } from './border-pattern.js';
 import { geo } from './geometry.js';
 import { laying as layingApi } from './laying.js';
+import { measurements } from './measurements.js';
 import { quiltChecks } from './quilt-checks.js';
 import { recordChecks } from './record-checks.js';
 
@@ -36,34 +37,25 @@ const quiltSize = (layout) => layingApi.borderSizes(layout).at(-1);
 // borders' widths from a place. bordersWidth is what the borders take on one side, of a layout's or of the ones a
 // resize would give it. Pass 'y' for the top and bottom strips, which may
 // have a different finished width from the sides of a butted border.
-const bordersWidth = (borders, axis) => borders.reduce((sum, border) => sum + layingApi.borderWidth(border, axis), 0);
+const bordersWidth = layingApi.bordersWidth;
 
-// Where a centre length shows on the quilt: rounded once per border, as the borders' strips are laid.
+// Map a precise centre coordinate to its displayed position.
 const toQuilt = layingApi.inBorders;
 
 // Where a quilt length is stored in the centre. A place the edit left (`was` shows at `length`) keeps its stored value,
 // unrounded, so an unmoved piece never drifts by the rounding.
 function toCentre(borders, length, was, axis) {
-  if (was !== undefined && toQuilt(borders, was, axis) === length) return was;
-  return borders.length ? geo.round(length - bordersWidth(borders, axis)) : length;
+  return layingApi.localPosition(length, bordersWidth(borders, axis), was);
 }
 
-const inCentre = (layout, length, axis) => toCentre(layout.borders, length, undefined, axis);
-
-// View pieces measured in the centre, as new objects; the same array when there is no border.
-const piecesInCentre = (layout, pieces) => (layout.borders.length
-  ? pieces.map((piece) => ({ ...piece, x: inCentre(layout, piece.x), y: inCentre(layout, piece.y, 'y') }))
-  : pieces);
-
-// The readable items (quiltChecks.readable's, measured on the quilt) of the centre's loose pieces among `items`, as
-// { piece, box } with the box measured in the centre as the tree stores it: it moves as inCentre moves its
-// piece's place, so no piece is copied and measured again. A grid's place is in the centre too, so this is what lies
-// on it.
+// Move the measured boxes by the exact difference between each stored
+// centre coordinate and the displayed coordinate used by the checks.
 function looseItemsInCentre(layout, items) {
   const loose = items.filter(({ piece }) => blockMath.isLoose(piece));
-  if (!layout.borders.length) return loose;
+  const stored = new Map(layout.centre.pieces.map(p => [p.id, p]));
   return loose.map(({ piece, box }) => {
-    const dx = inCentre(layout, piece.x) - piece.x, dy = inCentre(layout, piece.y, 'y') - piece.y;
+    const source = stored.get(piece.id);
+    const dx = source.x - piece.x, dy = source.y - piece.y;
     return { piece, box: { ...box, minX: box.minX + dx, maxX: box.maxX + dx, minY: box.minY + dy, maxY: box.maxY + dy } };
   });
 }
@@ -74,7 +66,7 @@ const looseInCentre = (state) =>
 
 // The grid at the place the view lays it: inside the borders. The grid itself with none.
 const gridInQuilt = (borders, grid) => (borders.length
-  ? { ...grid, left: toQuilt(borders, grid.left), top: toQuilt(borders, grid.top, 'y') }
+  ? { ...grid, left: grid.left + bordersWidth(borders), top: grid.top + bordersWidth(borders, 'y') }
   : grid);
 
 // The places of a grid's cells where the view lays them (placesOf, inside the borders), for edits that read its view
@@ -96,7 +88,7 @@ function centrePieceView(piece) {
   if (!shown) {
     // The origin goes first. A copy that gained a key after the stored piece's own would give the stored pieces' hidden
     // class a transition, after which Chrome writes them as JSON a third slower: every snapshot of the tree.
-    shown = { origin: LOOSE_ORIGIN, ...piece };
+    shown = { origin: LOOSE_ORIGIN, ...piece, x: geo.round(measurements.calculated(piece.x)), y: geo.round(measurements.calculated(piece.y)) };
     centrePieceViews.set(piece, shown);
   }
   return shown;
@@ -181,7 +173,7 @@ function partView(node, index, definition, part, id, placement) {
 const copyViews = new WeakMap();
 
 function copyPieces(node, place, cell, definition) {
-  const placement = layingApi.copyPose(definition, place, cell);
+  const placement = layingApi.copyPose(place, cell);
   let kept = copyViews.get(cell);
   if (!kept || kept.node !== node || kept.index !== place.index || kept.definitionId !== definition.id || !isSamePose(kept.placement, placement)) {
     kept = { node, index: place.index, definitionId: definition.id, placement, byPart: new WeakMap() };
@@ -205,7 +197,7 @@ function copyPieces(node, place, cell, definition) {
 const cellPieceViews = new WeakMap();
 
 function cellPieceView(node, place, piece) {
-  const x = geo.round(place.left + piece.x), y = geo.round(place.top + piece.y);
+  const x = geo.round(measurements.calculated(place.left + piece.x)), y = geo.round(measurements.calculated(place.top + piece.y));
   let shown = cellPieceViews.get(piece);
   if (!shown || shown.origin.node !== node || shown.origin.cell !== place.index || shown.x !== x || shown.y !== y) {
     shown = { origin: { node, kind: CELL, slot: place.index, cell: place.index }, ...piece, x, y };
@@ -221,14 +213,15 @@ const slotViews = new WeakMap();
 function slotView({ entry, shape, pose, fabricId }, origin, exactCut = false) {
   const kept = slotViews.get(entry);
   if (kept && kept.node === origin.node && kept.slot === origin.slot && kept.shape === shape && kept.fabricId === fabricId &&
-    kept.exactCut === exactCut && kept.fill === entry.fill && isSamePose(kept.shown, pose)) {
+    kept.exactCut === exactCut && kept.fill === entry.fill && isSamePose(kept.pose, pose)) {
     return kept;
   }
-  const shown = { origin, id: entry.id, shapeId: shape.id, ...pose, fabricId, fill: entry.fill || {} };
+  const x = geo.round(measurements.calculated(pose.x)), y = geo.round(measurements.calculated(pose.y));
+  const shown = { origin, id: entry.id, shapeId: shape.id, ...pose, x, y, fabricId, fill: entry.fill || {} };
   // Unlink and copy carry the repeat's precision with the patch, even when
   // an ordinary patch shares its shape and scale.
   if (exactCut) shown.exactCut = true;
-  const made = { node: origin.node, slot: origin.slot, shape, fabricId, fill: entry.fill, exactCut, shown };
+  const made = { node: origin.node, slot: origin.slot, shape, pose, fabricId, fill: entry.fill, exactCut, shown };
   slotViews.set(entry, made);
   return made;
 }
@@ -250,7 +243,7 @@ function patchSlot(laid, entry, fabricId, box = laid.box) {
 function cellSlot(grid, place) {
   const { index, left, top, w, h } = place, cell = grid.cells?.[index];
   const common = { gridId: grid.id, index, key: index }, box = { left, top, w, h };
-  // Retain the unturned place for settling the block's individual parts.
+  // Retain the unturned place for positioning the block's individual parts.
   if (grid.arrangement === ON_POINT) {
     const d = w * Math.SQRT2;
     box.left += (w - d) / 2;
@@ -258,7 +251,7 @@ function cellSlot(grid, place) {
     box.w = box.h = d;
   }
   if (cell?.copy) {
-    return { ...common, kind: 'block', blockId: cell.block ?? grid.block, ids: Object.values(cell.ids || {}), place, box };
+    return { ...common, kind: 'block', blockId: cell.block, ids: Object.values(cell.ids || {}), place, box };
   }
   if (cell?.pieces) return { ...common, kind: CELL, ids: cell.pieces.map((p) => p.id), place, box };
   if (cell?.plain) {
@@ -290,8 +283,52 @@ function gridSlots(grid, definition) {
   return slots.sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
 }
 
-// The view and the guide consume the same positions. Only the view needs
-// the actual copy parts. Drawing order is applied to their ids below.
+// A copy becoming independent pieces. Pass a place starting at (0,0) to
+// keep them in their own cell, or its grid position to free them entirely.
+function independentPieces(definition, place, cell) {
+  const placement = layingApi.copyPose(place, cell);
+  return definition.parts.map(part => ({
+    id: cell.ids[part.id],
+    ...blockMath.placedPart(definition, part, placement),
+    fabricId: part.fabricId ?? null,
+    fill: part.fill || {},
+  }));
+}
+
+// Regroup and Unlink change ownership. Take coordinates directly from the
+// tree, in drawing order, without reversing border offsets or view rounding.
+function piecesInCentre({ layout, blocks }, pieces) {
+  const { centre, borders } = layout;
+  const nodes = new Set(pieces.map(p => p.origin.node));
+  const positions = new Map(pieces.map(p => [p.id, null]));
+  if (nodes.has(CENTRE)) for (const p of centre.pieces) positions.set(p.id, p);
+  if (pieces.some(p => p.origin.kind === BORDER_KIND)) {
+    const dx = bordersWidth(borders), dy = bordersWidth(borders, 'y');
+    for (const { id, pose } of borderSlots(layout)) positions.set(id, { x: pose.x - dx, y: pose.y - dy });
+  }
+  const definitions = definitionMap(blocks);
+  for (const grid of centre.grids) {
+    if (!nodes.has(grid.id)) continue;
+    for (const slot of gridSlots(grid, definitions.get(grid.block))) {
+      if (!slot.ids.some(id => positions.has(id))) continue;
+      const { kind, place, index } = slot, cell = grid.cells[index];
+      if (kind === 'block') {
+        for (const p of independentPieces(definitions.get(slot.blockId), place, cell)) positions.set(p.id, p);
+      } else if (kind === CELL) {
+        for (const p of cell.pieces) positions.set(p.id, {
+          x: measurements.calculated(place.left + p.x), y: measurements.calculated(place.top + p.y),
+        });
+      } else if (slot.id) positions.set(slot.id, slot.pose);
+    }
+  }
+  return pieces.map(piece => {
+    const { x, y } = positions.get(piece.id);
+    return { ...piece, x, y };
+  });
+}
+
+// The view and the guide consume the same positions. Drawing order is
+// applied to their ids below.
 function layGrid(grid, physical, definitions) {
   const node = grid.id, pieces = [], slots = [];
   for (const slot of physical) {
@@ -319,7 +356,7 @@ const gridLayings = new WeakMap();
 function gridPlan(grid, definitions, borders, frame) {
   const definition = definitions.get(grid.block), kept = gridLayings.get(grid);
   // Recolouring a secondary design must also invalidate the whole mixed grid.
-  const mixed = kept ? kept.mixed : grid.cells?.some((cell) => cell?.block);
+  const mixed = kept ? kept.mixed : grid.cells?.some((cell) => cell?.block && cell.block !== grid.block);
   const source = mixed ? definitions : definition;
   if (kept && kept.frame === frame && kept.source === source) return kept;
   const physical = gridSlots(gridInQuilt(borders, grid), definition);
@@ -543,7 +580,7 @@ function viewShapes(library, slots, order, pieces) {
 const answers = new WeakMap();
 
 // The view of the tree with the library: `shapes` may be the library or a view's shapes, read through libraryOf. The
-// tree's piece ids are unique: v1's repairs, §11 row 10 and freshId keep them so. With an id held twice, which of its
+// tree's piece ids are unique: layout checks and freshId keep them so. With an id held twice, which of its
 // pieces is drawn would depend on the views worked out before.
 function view(tree, shapes) {
   const library = libraryOf(shapes), kept = answers.get(tree.layout);
@@ -570,25 +607,62 @@ function gridIds(grid) {
   return ids.concat(ownIds(grid.triangles), ownIds(grid.sashing));
 }
 
-// Every piece id the tree holds or lays: loose pieces, its grids' (gridIds) and its borders'. Kept by layout object:
-// a paste asks for one id per piece it adds, all against the same tree.
+// IDs form one project-wide namespace across loose pieces, grid cells,
+// sashing, setting triangles and borders. Cache by immutable layout identity.
 const idsByLayout = new WeakMap();
 
-function pieceIdsOf(layout) {
-  let ids = idsByLayout.get(layout);
-  if (!ids) {
-    ids = new Set(layout.centre.pieces.map((piece) => piece.id));
-    for (const grid of layout.centre.grids) for (const id of gridIds(grid)) ids.add(id);
-    for (const border of layout.borders) for (const id of ownIds(border)) ids.add(id);
-    idsByLayout.set(layout, ids);
+function physicalIds(layout) {
+  let index = idsByLayout.get(layout);
+  if (!index) {
+    const ids = new Set();
+    let count = 0;
+    function add(id) {
+      ids.add(id);
+      count++;
+    }
+    for (const piece of layout.centre.pieces) add(piece.id);
+    for (const grid of layout.centre.grids) for (const id of gridIds(grid)) add(id);
+    for (const border of layout.borders) for (const id of ownIds(border)) add(id);
+    index = { ids, count };
+    idsByLayout.set(layout, index);
   }
-  return ids;
+  return index;
+}
+
+// The key is as important as the ID. A renamed key occupies no drawn
+// position even if its ID occurs exactly once in the stacking order.
+function slotMapMatches(node, keys) {
+  if (!geo.isPlainObject(node.own) || Object.keys(node.own).length !== keys.length) return false;
+  return new Set(Object.values(node.own).map(slot => slot?.id)).size === keys.length &&
+    keys.every(key => Object.hasOwn(node.own, key) && recordChecks.isOwnId(node.own[key]?.id));
+}
+
+function validGridSlots(grid, definition) {
+  if (!grid.triangles && !grid.sashing) return true;
+  const size = cellSizeOf(grid, definition);
+  if (!size) return false;
+  if (grid.triangles && !slotMapMatches(grid.triangles,
+    layingApi.triangles(grid, size.w * Math.SQRT2).map(s => s.key))) return false;
+  return !grid.sashing || slotMapMatches(grid.sashing,
+    layingApi.sashingPlaces(grid, size.w, size.h).map(s => s.key));
+}
+
+function validSlots({ blocks, layout }) {
+  const definitions = definitionMap(blocks);
+  return layout.centre.grids.every(grid => validGridSlots(grid, definitions.get(grid.block)));
+}
+
+function validOrder({ layout, order }) {
+  if (!Array.isArray(order)) return false;
+  const { ids, count } = physicalIds(layout);
+  return ids.size === count && order.length === count && new Set(order).size === count &&
+    order.every(id => recordChecks.isOwnId(id) && ids.has(id));
 }
 
 // A new piece id no piece of the tree holds or lays. uid(prefix) makes ids as store.uid does; a file can hold any
 // id, so the one it makes may be taken. uid must not repeat an id, or the search never ends.
 function freshId(tree, uid) {
-  const taken = pieceIdsOf(tree.layout);
+  const { ids: taken } = physicalIds(tree.layout);
   let id = uid(PIECE_ID_PREFIX);
   while (taken.has(id)) id = uid(PIECE_ID_PREFIX);
   return id;
@@ -696,22 +770,21 @@ function unbackedInCell(cell, definition) {
   return count;
 }
 
-function unbackedInGrid(grid, definitions, stored) {
+function unbackedInGrid(grid, definitions) {
   const across = countOf(grid.across), down = countOf(grid.down);
-  const definition = definitions.get(grid.block);
   let count = Math.max(0, placesCount(across, down, grid.arrangement) - listOf(grid.cells).length);
   for (const cell of recordsOf(grid.cells)) {
-    // Stored members live in separate grids. Ignore stray cell.block fields
-    // until the reader has verified and reconstructed the links.
-    count += unbackedInCell(cell, !stored && cell.block ? definitions.get(cell.block) : definition);
+    // Before validation a damaged file may omit the reference. Budget
+    // its possible expansion conservatively. The reader still refuses it.
+    count += unbackedInCell(cell, definitions.get(cell.block ?? grid.block));
   }
   if (isPlainObject(grid.triangles)) count += unbackedSlots(trianglesCount(across, down), grid.triangles);
   if (isPlainObject(grid.sashing)) {
     let slots = layingApi.sashingCount(across, down, Boolean(grid.sashing.cornerstones));
     // A stored span is provisional. Check the actual slots again after
-    // restoring its member, before creating ids for any missing strips.
+    // restoring its member, before accepting the saved strip map.
     if (grid.sashing.cornerstones === true && grid.span && across <= blockMath.MAX_BLOCKS && down <= blockMath.MAX_BLOCKS &&
-        layingApi.spanFits(grid) && (!stored || isPlainObject(grid.members) && isIdentifier(grid.members[grid.span.index]))) {
+        layingApi.spanFits(grid)) {
       slots -= layingApi.sashingCount(grid.span.across, grid.span.down, true);
     }
     count += unbackedSlots(slots, grid.sashing);
@@ -720,13 +793,13 @@ function unbackedInGrid(grid, definitions, stored) {
 }
 
 // The ids and cells the open would make without a stored backing id, counted without laying the tree.
-function unbackedCount(tree, stored = false) {
+function unbackedCount(tree) {
   const { blocks, layout } = isPlainObject(tree) ? tree : {};
   const { centre, borders } = isPlainObject(layout) ? layout : {};
   const { grids } = isPlainObject(centre) ? centre : {};
   const definitions = definitionsById(blocks);
   let count = 0;
-  for (const grid of recordsOf(grids)) count += unbackedInGrid(grid, definitions, stored);
+  for (const grid of recordsOf(grids)) count += unbackedInGrid(grid, definitions);
   const layers = recordsOf(borders), sizes = layingApi.borderSizes({ centre, borders: layers });
   for (const [i, border] of layers.entries()) {
     const { width, height } = sizes[i];
@@ -741,20 +814,17 @@ function unbackedCount(tree, stored = false) {
 // or too few units on a particular side. Check each key before committing.
 function validBorders({ centre, borders }) {
   const sizes = layingApi.borderSizes({ centre, borders });
-  const seen = new Set();
+  let count = 0;
   for (const [i, b] of borders.entries()) {
-    if (Object.hasOwn(b, 'pattern')) {
-      if (b.mitred || b.diagonalJoin || b.endWidth !== undefined || !geo.isPlainObject(b.own)) return false;
-      const size = sizes[i];
-      const args = [size.width, size.height, b.width, b.pattern];
-      const fit = borderPattern.describe(...args);
-      if (!fit.ok || seen.size + fit.count > MAX_LAID_PIECES || fit.count !== Object.keys(b.own).length) return false;
-      for (const [key] of borderPattern.entries(...args)) {
-        const id = b.own[key]?.id;
-        if (!Object.hasOwn(b.own, key) || !recordChecks.isOwnId(id) || seen.has(id)) return false;
-        seen.add(id);
-      }
+    if (!Object.hasOwn(b, 'pattern')) {
+      if (!slotMapMatches(b, ['left', 'right', 'top', 'bottom'])) return false;
+      continue;
     }
+    if (b.mitred || b.diagonalJoin || b.endWidth !== undefined || !geo.isPlainObject(b.own)) return false;
+    const args = [sizes[i].width, sizes[i].height, b.width, b.pattern];
+    const fit = borderPattern.describe(...args);
+    if (!fit.ok || (count += fit.count) > MAX_LAID_PIECES || fit.count !== Object.keys(b.own).length) return false;
+    if (!slotMapMatches(b, borderPattern.entries(...args).map(([key]) => key))) return false;
   }
   return true;
 }
@@ -769,7 +839,7 @@ const fillsCentre = (centre, grid, size) =>
 
 const layoutApi = {
   FILL_SLACK, fillsCentre,
-  validBorders,
+  validBorders, validGridSlots, validSlots,
   LAYOUT_PREFIX,
   MAX_LAID_PIECES,
   MAX_GRIDS,
@@ -792,6 +862,7 @@ const layoutApi = {
   bordersWidth,
   toQuilt,
   toCentre,
+  independentPieces,
   piecesInCentre,
   looseItemsInCentre,
   looseInCentre,
@@ -799,7 +870,7 @@ const layoutApi = {
   placesInQuilt,
   placesCount,
   layoutShapeOf,
-  gridIds,
+  gridIds, validOrder,
   freshId,
   slotFabric,
   promoted,

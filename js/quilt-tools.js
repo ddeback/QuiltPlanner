@@ -367,8 +367,12 @@ function borderName(index, count) {
   if (index === 0) return 'Inner border';
   return index === count - 1 ? 'Outer border' : `Border ${index + 1} of ${count}, from the inside`;
 }
-const borderChange = (state, node) =>
-  nodeChange({ kind: 'border', node }, borderName(layoutApi.borderIndexOf(node), state.layout.borders.length));
+function borderChange(state, node) {
+  const { borders } = state.layout, index = layoutApi.borderIndexOf(node);
+  const name = borderName(index, borders.length);
+  return borders[index]?.pattern ? { tool: 'changePiecedBorder', node, name, label: 'Change pieced border…' } :
+    nodeChange({ kind: 'border', node }, name);
+}
 
 // "Block 1: 9 linked blocks", counting the copies this grid lays, not every grid's of its definition; "Block 1: no
 // linked blocks" for a grid that lays only plain blocks.
@@ -387,7 +391,13 @@ function selectionChange(state, ids) {
   if (found.kind === 'sashing') return nodeChange(found, SASHING_NAME);
   const given = new Set(ids), grid = gridOf(state, found.node);
   const isTrianglesOnly = state.pieces.every((piece) => !given.has(piece.id) || piece.origin.kind === 'triangle');
-  return nodeChange(found, isTrianglesOnly ? TRIANGLES_NAME : blocksName(blockMath.definitionById(state.blocks, grid.block), grid));
+  if (isTrianglesOnly) return nodeChange(found, TRIANGLES_NAME);
+  return blockChange(state, grid);
+}
+
+function blockChange(state, grid) {
+  const definition = grid?.block && blockMath.definitionById(state.blocks, grid.block);
+  return definition ? nodeChange({ kind: 'blocks', node: grid.id }, blocksName(definition, grid)) : null;
 }
 
 // The Quilt panel's Change list: each grid's sashing, then its blocks; then the borders from the inside out, as they are
@@ -395,10 +405,10 @@ function selectionChange(state, ids) {
 // nothing to change.
 function changeList(state) {
   const grids = state.layout.centre.grids.flatMap((grid) => {
-    const definition = grid.arrangement === PIECED ? null : blockMath.definitionById(state.blocks, grid.block);
+    const change = blockChange(state, grid);
     return [
       ...(grid.sashing ? [nodeChange({ kind: 'sashing', node: grid.id }, SASHING_NAME)] : []),
-      ...(definition ? [nodeChange({ kind: 'blocks', node: grid.id }, blocksName(definition, grid))] : []),
+      ...(change ? [change] : []),
     ];
   });
   return grids.concat(state.layout.borders.map((border, index) => borderChange(state, layoutApi.BORDER_NODE + index)));

@@ -212,6 +212,20 @@ for (const frame of blockLayouts.samplerFrames)
   checkExample('Mixed-sampler-' + frame.side + '.quilt', blockLayouts.framedSampler(sampler, frame, sampleQuiltFiles));
 checkExample('Tumbling-HST.quilt', squareCubes.example(squareCubes.blocks()[0]));
 
+// sync-samples checks the picker sources. Include every other shipped
+// project here, even the starting quilts excluded from capture comparisons.
+const { recordChecks } = await import('../js/record-checks.js');
+for (const folder of ['examples', 'tests/gate/fixtures']) {
+  const dir = path.join(repoRoot, folder);
+  for (const file of fs.readdirSync(dir, { recursive: true })) {
+    if (!file.endsWith('.quilt')) continue;
+    const source = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+    const { opened, repairs } = store.readProjectFile(structuredClone(source));
+    assert.ok(!recordChecks.wasRepaired(repairs), file);
+    assert.deepEqual(JSON.parse(store.exportProjectFile({ ...opened, ...opened.tree })), source, file);
+  }
+}
+
 // The public guide entry points must still share the calculation module.
 const { cuttingPage } = await import('../js/cutting-page.js');
 const { production } = await import('../js/production.js');

@@ -13,7 +13,7 @@ from common import BOOTED
 from page_state import CLEAR_TOAST, CONFIRM_GONE, FINISH_READ, HOLD_READ, NOTICE_AND_QUILT, TWO_FRAMES
 from sections.block_library import FILE, open_library
 from canvas_driver import LOG_EVENTS, LOG_POINTER, MIDDLE, POINTER_MOVED_TO, open_touch_app, release
-from sections.fabric import PHOTO
+from sections.fabric import PHOTO, open_fabric_edit
 from sections.shapes import IMPORT_LINE, open_import_with_picture
 
 NAME = "files_and_storage"
@@ -36,7 +36,7 @@ PIECE_ID = f'p"><img src=x onerror="{RUN}">'
 OPEN_CRAFTED = """([fabricColour, seamColour, background, pieceId]) => {
   const shape = { id: 'sq', name: 'Square', type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
   const piece = (id, x, fabricId) => ({ id, shapeId: 'sq', x, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, fill: {} });
-  const file = { app: 'quilt-designer', version: 2, name: 'Crafted', quilt: { background, seamColor: seamColour, seams: true },
+  const file = { app: 'quilt-designer', version: 3, name: 'Crafted', quilt: { background, seamColor: seamColour, seams: true },
     shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 3 } }],
     fabrics: [{ id: 'evil', name: 'Evil', kind: 'color', color: fabricColour }], blocks: [],
     layout: { centre: { width: 12, height: 12, pieces: [piece(pieceId, 1.5, 'evil'), piece('p2', 4.5, 'evil')], grids: [] }, borders: [] },
@@ -107,13 +107,13 @@ NO_PICTURE = {"id": "c1", "name": "No picture", "kind": "image", "widthIn": 8, "
 
 
 def quilt_file(name, points=SQUARE, fabric=COLOUR_FABRIC):
-    """The text of a Format 2 .quilt file: one shape (plus an optional broken drawn shape when points != SQUARE), one fabric and one piece."""
+    """Make a single square patch, optionally adding a damaged drawn shape."""
     shapes = [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}}]
     if points != SQUARE:
         shapes.append({"id": "bad_drawn", "name": "Broken", "type": "custom", "params": None, "points": points})
     piece = {"id": "p1", "shapeId": "sq", "x": 1.5, "y": 1.5, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1,
              "fabricId": fabric["id"], "fill": {}}
-    return json.dumps({"app": "quilt-designer", "version": 2, "name": name, "quilt": {}, "locked": False,
+    return json.dumps({"app": "quilt-designer", "version": 3, "name": name, "quilt": {}, "locked": False,
                        "shapes": shapes, "fabrics": [fabric], "blocks": [],
                        "layout": {"centre": {"width": 12, "height": 12, "pieces": [piece], "grids": []}, "borders": []},
                        "order": ["p1"]})
@@ -170,17 +170,18 @@ def superseded_file_reads(run):
     run.check("files: a superseded error stays out of the new quilt", not run.toast() and not run.state()["pieces"])
 
 
+def hold_open(run, incoming, method):
+    run.js("() => { delete window.finishRead; }")
+    run.js(HOLD_READ, method)
+    run.page.set_input_files("#open-input", {"name": "incoming.quilt", "mimeType": "application/json", "buffer": incoming})
+    run.page.wait_for_function("() => !!window.finishRead")
+
+
 def edits_during_open(run):
     page = run.page
     photo = {**NO_PICTURE, "dataUrl": "data:image/png;base64," + run.js(PHOTO)}
     incoming = quilt_file("Incoming", fabric=photo).encode()
     prompt = page.locator("dialog[open] .confirm-text")
-
-    def hold(method):
-        run.js("() => { delete window.finishRead; }")
-        run.js(HOLD_READ, method)
-        page.set_input_files("#open-input", {"name": "incoming.quilt", "mimeType": "application/json", "buffer": incoming})
-        page.wait_for_function("() => !!window.finishRead")
 
     def keep_edit(label, history):
         before = run.js(FILE)
@@ -196,14 +197,14 @@ def edits_during_open(run):
                   and run.js("() => [Q.store.canUndo(), Q.store.canRedo()]") == history)
 
     open_file(run, quilt_file("Original"), "Opened")
-    hold("decode")
+    hold_open(run, incoming, "decode")
     page.fill("#project-name", "My work")
     page.keyboard.press("Enter")
     keep_edit("rename", [True, False])
-    hold("text")
+    hold_open(run, incoming, "text")
     run.click("#btn-undo")
     keep_edit("Undo", [False, True])
-    hold("text")
+    hold_open(run, incoming, "text")
     run.js("() => Q.store.setGuideState({cutDone: {'c1|binding|2.5|0.25': 1}})")
     keep_edit("cutting progress", [False, True])
     before = run.js(FILE)
@@ -212,7 +213,7 @@ def edits_during_open(run):
     run.check("files: the retained quilt and progress survive reload",
               run.js(FILE) == before and json.loads(before)["quilt"]["cutDone"] == {"c1|binding|2.5|0.25": 1})
 
-    hold("text")
+    hold_open(run, incoming, "text")
     run.js("() => Q.store.setCuttingSettings({seamAllowance: 0.375})")
     run.js(FINISH_READ, False)
     prompt.wait_for()
@@ -223,7 +224,7 @@ def edits_during_open(run):
     run.check("files: the replacement decision only covers changes made before the question",
               run.js(FILE) == current and "quilt changed again" in run.toast())
 
-    hold("text")
+    hold_open(run, incoming, "text")
     run.js("() => Q.store.setCuttingSettings({seamAllowance: 0.5})")
     run.js(FINISH_READ, False)
     prompt.wait_for()
@@ -232,6 +233,51 @@ def edits_during_open(run):
     run.check("files: explicitly accepting Open after a preference change replaces the quilt",
               not run.js("() => Q.store.canUndo()") and run.save_and_reopen()["ok"]
               and run.js("() => Q.store.state.name") == "Incoming")
+
+
+def pending_fields_during_open(run):
+    """Finish the read while the outgoing edit still has focus. Both files use the same fabric ID."""
+    photo = {**NO_PICTURE, "dataUrl": "data:image/png;base64," + run.js(PHOTO)}
+    incoming = json.loads(quilt_file("Incoming", fabric=photo))
+    incoming["layout"]["centre"]["width"] = 49
+    values = """() => { const { name, quilt } = Q.store.state;
+      return [name, quilt.width, Q.cutPlan.settings(quilt).copies, quilt.onHand?.c1?.amount || 0]; }"""
+    cases = [("#q-w", "width", "22", [22, 1, 0]),
+             ("#cg-copies", "Make", "7", [12, 7, 0]),
+             ("[data-have=c1]", "on hand", "7", [12, 1, 7])]
+    for selector, label, value, retained in cases:
+        for accept in (False, True):
+            page = run.page
+            run.js("text => Q.store.importProjectFile(text)", quilt_file("Outgoing"))
+            hold_open(run, json.dumps(incoming).encode(), "decode")
+            if selector != "#q-w":
+                page.click("#btn-cutting")
+            page.fill(selector, value)
+            run.js("() => { window.previousField = document.activeElement; }")
+            run.js(FINISH_READ, False)
+            page.locator("dialog[open] .confirm-text").wait_for()
+            committed = run.js(values)
+            page.click("dialog[open] [value=yes]" if accept else "dialog[open] [value=no]")
+            run.wait_until(CONFIRM_GONE)
+            page.keyboard.press("Tab")
+            if accept:
+                run.js("""() => { previousField.value = '27';
+                  previousField.dispatchEvent(new Event('change', { bubbles: true })); }""")
+            expected = ["Incoming", 49, 1, 0] if accept else ["Outgoing", *retained]
+            actual = run.js(values)
+            undo = run.js("() => Q.store.canUndo()")
+            if not accept and selector == "#q-w":
+                history = run.js("""() => {
+                  const { store } = Q;
+                  return [store.undo().applied, store.state.quilt.width, store.redo().applied, store.state.quilt.width];
+                }""")
+                run.check("files: cancelling Open leaves the completed width as one undoable edit",
+                          history == [True, 12, True, 22], history=history)
+            saved = run.save_and_reopen()
+            action = "accept" if accept else "cancel"
+            run.check(f"files: {action} Open with unfinished {label} keeps the correct project through Tab and reload",
+                      committed == ["Outgoing", *retained] and actual == expected and undo == (not accept and selector == "#q-w")
+                      and saved["ok"] and run.js(values) == expected, actual=actual, committed=committed)
 
 
 def held_new(run):
@@ -322,6 +368,29 @@ def damaged_picture(run):
     run.check("files: a late image decode cannot publish a superseded project",
               run.js(FILE) == newer and run.toast() == "Opened “Newer quilt”")
 
+    # Fail one valid decode, then recover it from the same bytes in the editor.
+    run.js("""() => {
+      const proto = HTMLImageElement.prototype, decode = proto.decode;
+      proto.decode = async function () {
+        proto.decode = decode;
+        throw new DOMException('Blocked', 'EncodingError');
+      };
+    }""")
+    placeholder = open_file(run, json.dumps(project), "Opened with 1 photo")
+    first_fill = """() => document.querySelector('#stage .pieces .piece path').getAttribute('fill')"""
+    grey = run.js(first_fill)
+    saved = run.js(FILE)
+    run.click("[data-side-tab=fabrics]")
+    open_fabric_edit(run, 1)
+    run.click("#fabric-retry")
+    run.wait_until("() => document.querySelector('#fabric-unavailable').hidden")
+    run.page.keyboard.press("Escape")
+    run.check("files: a blocked photo shows grey and retry restores the blue patch without editing the file",
+              "Edit the fabric to retry" in placeholder["notice"] and grey == "#bdbdbd"
+              and json.loads(saved)["fabrics"] == project["fabrics"] and run.js(FILE) == saved
+              and not run.js("() => Q.store.canUndo()") and run.js(first_fill).startswith("url(")
+              and run.js(NINE_PATCH_PIXEL) == pixel, placeholder=placeholder, grey=grey)
+
     # Valid base64 and PNG signature, but no image beyond the eight-byte header.
     navy["dataUrl"] = "data:image/png;base64,iVBORw0KGgo="
     broken = json.dumps(project)
@@ -332,17 +401,18 @@ def damaged_picture(run):
     run.wait_until("() => document.querySelector('#bl-status.error, #block-library[data-source=import]')")
     status = run.page.inner_text("#bl-status")
     run.check("files: library import refuses a truncated PNG and preserves the open quilt",
-              "needs repairs" in status and run.js(FILE) == before
+              "photo is unavailable" in status and run.js(FILE) == before
               and run.page.get_attribute("#block-library", "data-source") == "samples", status=status)
     run.page.keyboard.press("Escape")
 
-    repaired = open_file(run, broken, "Opened")
+    unavailable = open_file(run, broken, "Opened with 1 photo")
     fabric = run.js("() => Q.store.state.fabrics.find(f => f.id === 'fabric-navy')")
-    pixel = run.js(NINE_PATCH_PIXEL)
-    run.check("files: Open reports the missing picture and exports the repaired Navy patch in grey",
-              repaired == {"toast": "", "notice": f"{REPAIRED}: 1 picture missing (now grey)"}
-              and fabric == {"id": "fabric-navy", "name": "Navy", "kind": "color", "color": "#bdbdbd"}
-              and pixel == [189, 189, 189, 255], repaired=repaired, fabric=fabric, pixel=pixel)
+    error = run.js("""async () => {
+      try { await Q.exporter.renderCanvas({ dpi: 10 }); } catch (e) { return e.message; }
+    }""")
+    run.check("files: Open preserves the truncated PNG and avoids exporting a misleading grey patch",
+              fabric == navy and run.js(first_fill) == "#bdbdbd" and "Navy” is unavailable" in (error or ""),
+              unavailable=unavailable, fabric=fabric, error=error)
 
 
 # Opens the app's database beside the app's own connection, at the version it is at, to write or read the stored quilt
@@ -361,7 +431,7 @@ STORE_DAMAGED = "async () => {" + OPEN_DATABASE + """
   const db = await openDatabase();
   const t = db.transaction(['kv', 'fabrics'], 'readwrite');
   const piece = (id, shapeId, x) => ({ id, shapeId, x, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'c1', fill: {} });
-  t.objectStore('kv').put({ version: 2, name: 'Damaged', quilt: {}, locked: false, fabricOrder: ['c1'],
+  t.objectStore('kv').put({ version: 3, name: 'Damaged', quilt: {}, locked: false, fabricOrder: ['c1'],
     shapes: [{ id: 'sq', name: 'Square', type: 'square', params: { size: 3 } },
       { id: 'drawn', name: 'Drawn', type: 'custom', params: null, points: null }],
     blocks: [], layout: { centre: { width: 12, height: 12, pieces: [piece('p1', 'sq', 1.5), piece('p2', 'drawn', 4.5)], grids: [] }, borders: [] },
@@ -407,7 +477,7 @@ def repaired_at_start_up(run):
 
 
 FAR_PIECE_FILE = json.dumps({
-    "app": "quilt-designer", "version": 2, "quilt": {}, "locked": False,
+    "app": "quilt-designer", "version": 3, "quilt": {}, "locked": False,
     "shapes": [{"id": "s1", "name": "sq", "type": "custom", "params": None, "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}],
     "fabrics": [], "blocks": [],
     "layout": {"centre": {"width": 36, "height": 36, "grids": [],
@@ -425,34 +495,6 @@ def far_piece_put_back(run):
     said = open_file(run, FAR_PIECE_FILE, REPAIRED)
     run.check("quilt_file_safety: opening it says the piece was put back, in the notice",
               said == {"toast": "", "notice": f"{REPAIRED}: 1 piece put back"}, said=said)
-
-
-# A v2 file (task 1.5) whose block Nine Patch has a part on a shape the file does not hold, whose one border has no
-# width, and whose grid names a block the file does not hold, with two plain blocks in it. Its loose piece p_a stays.
-V2_PIECE = {"shapeId": "sq", "x": 1.5, "y": 1.5, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1, "fabricId": "c1",
-            "fill": {}}
-V2_REPAIRED_FILE = json.dumps({
-    "app": "quilt-designer", "version": 2, "name": "Repaired", "quilt": {}, "locked": False,
-    "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}}], "fabrics": [COLOUR_FABRIC],
-    "blocks": [{"id": "blk_9p", "name": "Nine Patch", "width": 3, "height": 3,
-                "parts": [{**V2_PIECE, "id": "p1"}, {**V2_PIECE, "id": "p2", "shapeId": "gone"}]}],
-    "layout": {"centre": {"width": 12, "height": 12, "pieces": [{**V2_PIECE, "id": "p_a"}],
-                          "grids": [{"id": "grd_1", "left": 0, "top": 0, "block": "blk_gone", "arrangement": "straight",
-                                     "across": 2, "down": 1, "cells": [{"plain": {"id": "pl1"}}, {"plain": {"id": "pl2"}}],
-                                     "plainFabric": None, "triangles": None, "sashing": None}]},
-               "borders": [{"width": 0, "fabric": None, "own": {}}]},
-    "order": ["p_a"]})
-
-
-def v2_repairs_said(run):
-    """The notice names what an open of a v2 file repaired, block by block (task 1.4's words, first shown here)."""
-    said = open_file(run, V2_REPAIRED_FILE, REPAIRED)
-    opened = run.js(LIBRARY)
-    expected = f"{REPAIRED}: 1 piece removed from Nine Patch, 1 border removed, Block grid removed (2 blocks)"
-    run.check("quilt_file_safety: a v2 file opened with a part, a border and a grid removed names each in the notice",
-              said == {"toast": "", "notice": expected} and opened["name"] == "Repaired"
-              and opened["pieces"] == [["p_a", "sq", "c1"]] and opened["drawn"] == 1,
-              said=said, opened=opened)
 
 
 NAME_BOX = "() => document.querySelector('#project-name').value"
@@ -506,7 +548,7 @@ STORE_OLD = "async ({ library, drawn, squareLost }) => {" + OPEN_DATABASE + """
   const extra = squareLost ? [{ id: 'broken_drawn', name: 'Broken', type: 'custom', params: null, points: null }] : [];
   const own = drawn.map((outline, i) => ({ id: 'own' + (i + 1), name: 'Drawn ' + (i + 1), type: 'custom', params: null, points: built(outline) }));
   const piece = { id: 'p1', shapeId: 'old1', x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'c1', fill: {} };
-  t.objectStore('kv').put({ version: 2, name: 'Old library', quilt: {}, locked: false, fabricOrder: ['c1'],
+  t.objectStore('kv').put({ version: 3, name: 'Old library', quilt: {}, locked: false, fabricOrder: ['c1'],
     shapes: [...old, ...extra, ...own], blocks: [],
     layout: { centre: { width: 12, height: 12, pieces: [piece], grids: [] }, borders: [] }, order: ['p1'] }, 'project');
   t.objectStore('fabrics').clear();
@@ -608,23 +650,95 @@ def escaped_where_written(run):
     run.close_sheet()
 
 
-def format_1_file_refused(run):
-    """Opening a Format 1 .quilt file through #open-input refuses it with FORMAT_1_FILE toast and leaves the open quilt untouched."""
+def unsupported_files_refused(run):
+    """No unsupported version should replace an open project or its autosave."""
     open_file(run, quilt_file("Keep Me"), "Opened")
-    before = run.js(LIBRARY)
-    v1_text = json.dumps({
-        "app": "quilt-designer", "name": "Old Format 1",
-        "quilt": {"width": 24, "height": 24, "gridSize": 1},
-        "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}, "points": SQUARE}],
-        "fabrics": [COLOUR_FABRIC],
-        "pieces": [{"id": "p1", "shapeId": "sq", "x": 1.5, "y": 1.5, "rotation": 0, "flipX": 1, "flipY": 1, "scale": 1, "fabricId": "c1", "fill": {}}],
-    })
-    expected = run.js("() => Q.store.FORMAT_1_FILE")
-    refused = open_file(run, v1_text, expected)
-    after = run.js(LIBRARY)
-    run.check("quilt_file_safety: opening a Format 1 .quilt file via #open-input shows FORMAT_1_FILE toast and preserves the open quilt",
-              bool(expected) and refused["toast"] == expected and refused["notice"] == "" and after == before,
-              expected=expected, refused=refused, before=before, after=after)
+    run.js("() => Q.store.flushPending()")
+    before = run.js(FILE)
+    stored = run.js(READ_AUTOSAVE)
+    old = {"app": "quilt-designer", "version": 1, "name": "Old Format 1", "quilt": {}, "pieces": [], "shapes": [], "fabrics": []}
+    expected = run.js("() => Q.store.UNSUPPORTED_FILE")
+    for version in (1, 2, 4):
+        data = old if version == 1 else {**json.loads(quilt_file("Other quilt")), "version": version}
+        refused = open_file(run, json.dumps(data), expected)
+        run.check(f"quilt_file_safety: Format {version} is refused and preserves the current file and autosave",
+                  expected == "This app opens only Format 3 quilt files."
+                  and refused == {"toast": expected, "notice": ""} and run.js(FILE) == before
+                  and run.js(READ_AUTOSAVE) == stored, refused=refused)
+
+
+def damaged_layouts_refused(run):
+    """Break one relationship at a time, keeping the original file and both browser stores intact."""
+    open_file(run, quilt_file("Keep this quilt"), "Opened")
+    run.js("() => Q.store.flushPending()")
+    before, stored = run.js(FILE), run.js(READ_AUTOSAVE)
+    sampler = (REPO / "examples" / "Mixed-sampler-48.quilt").read_text()
+
+    def refused(label, project, message):
+        result = open_file(run, json.dumps(project), message)
+        run.js("() => Q.store.flushPending()")
+        run.check(f"quilt_file_safety: {label} prevents Open and preserves the current quilt and autosave",
+                  result == {"toast": message, "notice": ""} and run.js(FILE) == before
+                  and run.js(READ_AUTOSAVE) == stored, result=result)
+
+    project = json.loads(sampler)
+    project["layout"]["centre"]["grids"][0]["block"] = "missing"
+    refused("a missing grid definition", project,
+            "Opening this quilt would remove a block or its parts. Check the definitions and shapes.")
+
+    project = json.loads(sampler)
+    project["blocks"][0]["construction"]["units"][0]["partIds"][0] = "missing"
+    refused("an unknown part in a sewing unit", project,
+            "This quilt has a sewing unit that does not match its block parts.")
+
+    project = json.loads(sampler)
+    project["layout"]["borders"][0]["width"] = 0
+    refused("a zero-width border", project, "Opening this quilt would remove a border. Check its width.")
+
+    project = json.loads(sampler)
+    project["layout"]["centre"]["grids"][0]["sashing"]["width"] = 0
+    refused("zero-width sashing", project,
+            "Opening this quilt would change its grid layout, sashing or setting triangles.")
+
+    order_error = "The drawing order must identify each patch exactly once."
+    project = json.loads(sampler)
+    project["order"].pop()
+    refused("a missing patch in the drawing order", project, order_error)
+    project = json.loads(sampler)
+    project["order"][0] = project["order"][1]
+    refused("a repeated patch in the drawing order", project, order_error)
+
+
+def saved_grid_occupants(run):
+    """Store one of each occupant and interleave their drawing order."""
+    data = json.loads(quilt_file("Four cells"))
+    centre = data["layout"]["centre"]
+    piece = centre["pieces"].pop()
+    data["blocks"] = [{"id": "square", "name": "Square", "width": 3, "height": 3,
+                       "parts": [{**piece, "id": "part"}]}]
+    cells = [
+        {"kind": "linked", "block": "square", "copy": {"rotation": 90, "flipX": -1, "flipY": 1}, "ids": {"part": "patch"}},
+        {"kind": "plain", "plain": {"id": "plain"}},
+        {"kind": "independent", "pieces": [piece]},
+        {"kind": "empty"},
+    ]
+    centre["grids"] = [{"id": "row", "block": "square", "left": 0, "top": 0, "across": 4, "down": 1,
+                        "arrangement": "straight", "cells": cells, "plainFabric": "c1", "sashing": None, "triangles": None}]
+    data["order"] = ["plain", "p1", "patch"]
+    opened = open_file(run, json.dumps(data), "Opened")
+    saved = run.save_and_reopen()
+    record = run.js(READ_AUTOSAVE)
+    exported = json.loads(run.js(FILE))
+    actual = run.js("""() => {
+      const [grid] = Q.store.state.layout.centre.grids;
+      return grid.cells;
+    }""")
+    run.check("files: one Format 3 grid keeps all four cell kinds in the editor, database and exported file",
+              saved["ok"] and not opened["notice"] and record["revision"] and record["database"] == 3
+              and record["project"]["version"] == exported["version"] == 3
+              and record["project"]["layout"] == exported["layout"] == data["layout"]
+              and record["project"]["order"] == exported["order"] == data["order"] and actual == cells,
+              cells=actual, version=exported["version"])
 
 
 def run_quilt_file_safety(run):
@@ -632,12 +746,14 @@ def run_quilt_file_safety(run):
     safe_colours(run)
     unreadable_id(run)
     far_piece_put_back(run)
-    v2_repairs_said(run)
     superseded_file_reads(run)
     edits_during_open(run)
+    pending_fields_during_open(run)
     held_new(run)
     repaired_library(run)
-    format_1_file_refused(run)
+    unsupported_files_refused(run)
+    damaged_layouts_refused(run)
+    saved_grid_occupants(run)
     damaged_picture(run)
     repaired_at_start_up(run)
     named_5_saves_untitled(run)
@@ -940,7 +1056,7 @@ def old_tab_left_open(run):
               and after == before
               and after_cancel_status.get("ok") is False and after_cancel_status.get("reason") == "unread"
               and after_cancel_record == before
-              and after_confirm_status.get("ok") is True and after_confirm_record.get("version") == 2,
+              and after_confirm_status.get("ok") is True and after_confirm_record.get("version") == 3,
               saved_old=saved_old, before=before, status=status, new_shown=new_shown, held_record=held_record,
               failed=failed, shown=shown, after=after,
               after_cancel_status=after_cancel_status, after_cancel_record=after_cancel_record,
@@ -967,7 +1083,12 @@ def upgrade_without_revision(run):
     """The last release without revision checks saved Format 2 quilts in database version 2."""
     context = run.new_context()
     old = run.open_app(context, old_release_copy(run, PRE_REVISION_RELEASE))
-    saved = old.evaluate(IMPORT_AND_SAVE, quilt_file("Saved by v0.7.8"))
+
+    # Only the archived app receives Format 2 files.
+    def historical_file(name):
+        return json.dumps({**json.loads(quilt_file(name)), "version": 2})
+
+    saved = old.evaluate(IMPORT_AND_SAVE, historical_file("Saved by v0.7.8"))
     before = old.evaluate(READ_AUTOSAVE)
     # An extra connection ignores versionchange. The real app connection closes as usual.
     old.evaluate("async () => {" + OPEN_DATABASE + "window.blocker = await openDatabase(); }")
@@ -980,7 +1101,7 @@ def upgrade_without_revision(run):
     opened = new.evaluate(IMPORT_AND_SAVE, quilt_file("Only in memory"))
     held = old.evaluate(READ_AUTOSAVE)
     run.check("storage_reconnect: a blocked upgrade explains recovery and keeps New and Open in memory until reload",
-              saved == {"ok": True} and before["database"] == 2 and before["revision"] is None
+              saved == {"ok": True} and before["database"] == 2 and before["project"]["version"] == 2 and before["revision"] is None
               and blocked.get("reason") == "blocked" and "other Quilt Designer tabs" in banner and "reload" in banner
               and created == opened == blocked and held == before,
               blocked=blocked, banner=banner, created=created, opened=opened, database=held["database"])
@@ -992,18 +1113,32 @@ def upgrade_without_revision(run):
     new.wait_for_function(BOOTED)
     upgraded = new.evaluate(READ_AUTOSAVE)
     shown = new.evaluate(QUILT)
-    run.check("storage_reconnect: reload upgrades v0.7.8 in place with the last saved quilt and palette intact",
-              upgraded == {**latest, "database": 3} and shown == {"name": "Ready to upgrade", "fabrics": ["c1"], "banner": ""}
+    unread = new.evaluate("() => Q.store.saveStatus()")
+    held = new.evaluate(RENAME_AND_SAVE, "Only in memory")
+    run.check("storage_reconnect: upgrading IndexedDB preserves the older project without opening or rewriting it",
+              upgraded == {**latest, "database": 3} and upgraded["project"]["version"] == 2
+              and shown["name"] == "Untitled quilt" and "couldn't be read" in shown["banner"]
+              and unread.get("reason") == "unread" and held == unread and new.evaluate(READ_AUTOSAVE) == upgraded
               and upgraded["fabrics"] == [COLOUR_FABRIC] and upgraded["project"]["order"] == ["p1"],
-              shown=shown, upgraded=upgraded)
+              shown=shown, upgraded=upgraded, status=unread, held=held)
 
     fabric = {**COLOUR_FABRIC, "id": "new", "color": "#abcdef"}
-    saved = new.evaluate(IMPORT_AND_SAVE, quilt_file("New tab", fabric=fabric))
+    replacement = {"name": "new.quilt", "mimeType": "application/json", "buffer": quilt_file("New tab", fabric=fabric).encode()}
+    new.set_input_files("#open-input", replacement)
+    new.click("dialog[open] [value=no]")
+    new.wait_for_function(CONFIRM_GONE)
+    run.check("storage_reconnect: canceling Open leaves the unreadable record and palette protected",
+              new.evaluate("() => Q.store.saveStatus()") == unread and new.evaluate(READ_AUTOSAVE) == upgraded)
+    new.set_input_files("#open-input", replacement)
+    new.click("dialog[open] [value=yes]")
+    new.wait_for_function("() => Q.store.state.name === 'New tab'")
+    saved = new.evaluate("() => Q.store.flushPending()")
     current = new.evaluate(READ_AUTOSAVE)
-    failed = old.evaluate(IMPORT_AND_SAVE, quilt_file("Stale tab"))
+    failed = old.evaluate(IMPORT_AND_SAVE, historical_file("Stale tab"))
     after = new.evaluate(READ_AUTOSAVE)
     run.check("storage_reconnect: the v0.7.8 tab can export its changes but cannot overwrite either store",
-              saved == {"ok": True} and current["revision"] and current["project"]["name"] == "New tab"
+              saved == {"ok": True} and current["revision"] and current["database"] == 3
+              and current["project"]["version"] == 3 and current["project"]["name"] == "New tab"
               and current["fabrics"] == [fabric] and failed.get("reason") == "unavailable" and after == current
               and old.locator(".save-banner button").is_visible()
               and old.evaluate("() => JSON.parse(Q.store.exportProjectFile()).name") == "Stale tab",

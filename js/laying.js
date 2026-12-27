@@ -8,13 +8,14 @@
 import { blockMath } from './block-math.js';
 import { borderPattern } from './border-pattern.js';
 import { geo } from './geometry.js';
+import { measurements } from './measurements.js';
 
 const { ON_POINT } = blockMath;
 // What a layout shape's name starts with: the word for what it lays (§7.6).
 const PLAIN_WORD = 'Plain', SASHING_WORD = 'Sashing', CORNERSTONE_WORD = 'Cornerstone', BORDER_WORD = 'Border', MITRED_BORDER_WORD = 'Mitred border';
 
 const pose = (x, y, rotation) => ({ x, y, rotation, flipX: 1, flipY: 1, scale: 1 });
-const boxPose = ({ left, top, w, h }, rotation) => pose(geo.round(left + w / 2), geo.round(top + h / 2), rotation);
+const boxPose = ({ left, top, w, h }, rotation) => pose(left + w / 2, top + h / 2, rotation);
 
 // A strip or block whose box is w × h from (left, top): centred on its box, on a rectangle long × short, turned a
 // quarter when taller than wide.
@@ -99,17 +100,14 @@ function onPointPlaces(grid, cellW, cellH) {
 // cell's block, unturned.
 const cellPlaces = (grid, cellW, cellH) => (grid.arrangement === ON_POINT ? onPointPlaces : rowPlaces)(grid, cellW, cellH);
 
-// Where a copy of the definition goes, as blocks.lay takes it: its centre on the place, at the cell's own turn and
-// flips, which are the truth (§7.4). It is settled as Repeat settled it, so its parts land where Repeat laid them.
-function copyPose(definition, place, { copy }) {
-  const placement = { x: place.left + place.w / 2, y: place.top + place.h / 2, rotation: copy.rotation, flipX: copy.flipX, flipY: copy.flipY };
-  return blockMath.settledPlacement(definition, placement);
+// The cell determines the copy's centre, independently of the order or
+// drawing precision of its parts.
+function copyPose(place, { copy }) {
+  return { x: place.left + place.w / 2, y: place.top + place.h / 2, rotation: copy.rotation, flipX: copy.flipX, flipY: copy.flipY };
 }
 
-// The plain blocks of the cells that hold one, keyed by cell index. Each is the size of its cell, rounded as Repeat
-// rounded it, since a block measured round its pieces carries float noise.
-const plainBlock = ({ index, left, top, w, h }) =>
-  ({ key: index, ...laidRectangle(PLAIN_WORD, { left, top, w: geo.round(w), h: geo.round(h) }) });
+// Plain blocks use the full cell size, including fractional dimensions.
+const plainBlock = place => ({ key: place.index, ...laidRectangle(PLAIN_WORD, place) });
 
 const plainBlocks = (grid, places) => places.filter(({ index }) => grid.cells[index]?.plain).map(plainBlock);
 
@@ -159,15 +157,14 @@ function triangleKeys({ across, down }) {
   return [...sides, ...CORNERS.map((corner) => `corner:${corner}`)];
 }
 
-// The setting triangles round an on-point grid whose blocks lie d apart, keyed by their place; none once they were
-// deleted. Each is onPointLaying's, its centre rounded as Repeat rounded it.
+// The setting triangles round an on-point grid whose blocks lie d apart, keyed by their place.
 function triangles(grid, d) {
   if (!grid.triangles) return [];
   const keys = triangleKeys(grid);
   return blockMath.onPointLaying({ w: d / Math.SQRT2 }, grid).triangles.map(({ kind, size, x, y, rotation }, i) => ({
     key: keys[i],
     shape: { type: kind.type, params: { size }, word: kind.word },
-    pose: pose(geo.round(grid.left + x), geo.round(grid.top + y), rotation),
+    pose: pose(grid.left + x, grid.top + y, rotation),
   }));
 }
 
@@ -200,7 +197,7 @@ function sashingPlaces(grid, cellW, cellH) {
     }
   }
   if (!cornerstones) {
-    const fullWidth = gridSpan(across, cellW, width);
+    const fullWidth = axisSpan(across, cellW, width);
     for (let r = 1; r < down; r++) {
       slots.push(sashingStrip(`a:r${r - 1}`, 'across', { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
     }
@@ -228,7 +225,7 @@ const sashing = (grid, w, h) => sashingPlaces(grid, w, h).map(({ key, kind, shap
 // One border's strips round a quilt width × height, from the border's own top left corner: the sides the height inside
 // them, then the top and bottom the full width. Add border's arithmetic.
 function borderBoxes(width, height, { width: side, endWidth: end = side }) {
-  const fullWidth = geo.round(width + 2 * side);
+  const fullWidth = measurements.calculated(width + 2 * side);
   return [
     ['left', { left: 0, top: end, w: side, h: height }],
     ['right', { left: side + width, top: end, w: side, h: height }],
@@ -240,35 +237,42 @@ function borderBoxes(width, height, { width: side, endWidth: end = side }) {
 // 45° mitred border strips round an inner frame width × height: four isosceles trapezoids meeting along the four 45°
 // corner diagonals from (0, 0) to (b, b) and their mirrors.
 function mitredBorderLaids(width, height, b) {
-  const fullWidth = geo.round(width + 2 * b), fullHeight = geo.round(height + 2 * b);
+  const fullWidth = measurements.calculated(width + 2 * b), fullHeight = measurements.calculated(height + 2 * b);
   const horiz = { type: 'trapezoid', params: { top: width, bottom: fullWidth, h: b }, word: MITRED_BORDER_WORD, mitredBorder: true };
   const vert = { type: 'trapezoid', params: { top: height, bottom: fullHeight, h: b }, word: MITRED_BORDER_WORD, mitredBorder: true };
-  const halfW = geo.round(fullWidth / 2), halfH = geo.round(fullHeight / 2), halfB = geo.round(b / 2);
+  const halfW = fullWidth / 2, halfH = fullHeight / 2, halfB = b / 2;
   return [
     ['left', { shape: vert, pose: pose(halfB, halfH, 90) }],
-    ['right', { shape: vert, pose: pose(geo.round(b + width + b / 2), halfH, 270) }],
+    ['right', { shape: vert, pose: pose(b + width + b / 2, halfH, 270) }],
     ['top', { shape: horiz, pose: pose(halfW, halfB, 180) }],
-    ['bottom', { shape: horiz, pose: pose(halfW, geo.round(b + height + b / 2), 0) }],
+    ['bottom', { shape: horiz, pose: pose(halfW, b + height + b / 2, 0) }],
   ];
 }
 
-// Where a length measured inside these borders lies on the quilt: v0.7's Add border moved every piece already there in
-// by the new border's width, rounding its place each time, so a place is rounded once per border. Rounding the widths'
-// sum once would put some strips of odd widths 0.0001″ off where v0.7.1 laid them (§12.3: nothing moves).
+// Keep the centre and every layer precise. Only the displayed position is rounded.
 const borderWidth = (border, axis) => axis === 'y' ? border.endWidth ?? border.width : border.width;
-const inBorders = (borders, length, axis) => borders.reduce((at, border) => geo.round(at + borderWidth(border, axis)), length);
+const bordersWidth = (borders, axis) => borders.reduce((sum, border) => sum + borderWidth(border, axis), 0);
+const displayed = (local, offset) => geo.round(measurements.calculated(local + offset));
+const inBorders = (borders, length, axis) => displayed(length, bordersWidth(borders, axis));
+
+// Keep the original coordinate if an edit touched only the other axis,
+// fabric or print. A movement uses the precise offset of the local frame.
+function localPosition(coordinate, offset, was) {
+  if (was !== undefined && displayed(was, offset) === coordinate) return was;
+  return measurements.calculated(coordinate - offset, Math.abs(coordinate) + Math.abs(offset));
+}
 
 // The rectangle inside each border, followed by the size of the quilt.
-// A proportional resize can leave a repeating decimal inside a pieced
-// border. Keep the full lengths through the layers so both runs still
-// measure whole units. Plain layouts keep Add border's rounding.
+// Preserve the measured run through every layer. Round the displayed
+// outside dimensions once, including when there is no border.
 function borderSizes({ centre, borders }) {
   let width = Number(centre?.width), height = Number(centre?.height);
-  const sizes = [{ width, height }], pieced = borders.some((b) => b.pattern);
+  if (!borders.length) return [{ width: geo.round(width), height: geo.round(height) }];
+  const sizes = [{ width, height }];
   for (const [index, border] of borders.entries()) {
     width += 2 * border.width;
     height += 2 * borderWidth(border, 'y');
-    if (!pieced || index === borders.length - 1) {
+    if (index === borders.length - 1) {
       width = geo.round(width);
       height = geo.round(height);
     }
@@ -330,4 +334,4 @@ function layoutShape(type, params, word = geo.SHAPE_TYPES[type].label, options =
 }
 
 export const laying = { gridSpan, gridExtent, gridSize, sashingCount, cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlock, plainBlocks,
-  triangleKeys, triangles, sashingPlaces, sashing, borderWidth, inBorders, borderSizes, borderPlaces, borderStrips, layoutShape, exactShapeId };
+  triangleKeys, triangles, sashingPlaces, sashing, borderWidth, bordersWidth, inBorders, localPosition, borderSizes, borderPlaces, borderStrips, layoutShape, exactShapeId };

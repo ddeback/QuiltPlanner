@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEST_PAGE = process.argv[2] || 'tests/index.html';
 const TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS || 120_000);
 
-const SCHEMA_FILE = path.join(ROOT, 'quilt.v2.schema.json');
+const SCHEMA_FILE = path.join(ROOT, 'quilt.v3.schema.json');
 const GATE_FIXTURES_DIR = path.join(ROOT, 'tests', 'gate', 'fixtures');
 const GATE_REPEATS = ['straight', 'turned', 'alternate', 'onpoint', 'sashed'];
 
@@ -32,10 +32,6 @@ const MIME = {
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-}
-
-function loadSchema() {
-  return fs.existsSync(SCHEMA_FILE) && fs.statSync(SCHEMA_FILE).isFile() ? readJson(SCHEMA_FILE) : null;
 }
 
 function loadGateFixtures() {
@@ -118,9 +114,9 @@ try {
     if (res.status() >= 400) missingAssets.push(`${res.status()} ${res.url()}`);
   });
 
-  const initData = { schema: loadSchema(), fixtures: loadGateFixtures() };
+  const initData = { schema: readJson(SCHEMA_FILE), fixtures: loadGateFixtures() };
   await page.addInitScript(({ schema, fixtures }) => {
-    if (schema) window.QUILT_SCHEMA = schema;
+    window.QUILT_SCHEMA = schema;
     if (fixtures) window.GATE_FIXTURES = fixtures;
   }, initData);
 

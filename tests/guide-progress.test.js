@@ -36,6 +36,19 @@
     const par = fx.shape('parallelogram', { w: 4.5, h: 2, slant: 2 }), parRow = firstRow(squaresIn('f1', par));
     assert.ok(!/\.\d{4}/.test(parRow.key) && /\.\d{4}/.test(String(parRow.recipe.cutW)), parRow.key);
   });
+  test('ticks: a newly fixed print axis requires a fresh mark for the same rectangle', () => {
+    const single = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'rail-fence'));
+    const [{ id }] = single.layout.centre.grids;
+    const state = Q.editCore.preview(single, Q.blocks.changeBlocks(single, id, { across: 13, down: 1 }, Q.store.uid));
+    const row = firstRow(state);
+    const quilt = { ...state.quilt, cutDone: { [row.key]: row.tick.count } };
+    const fabrics = state.fabrics.map(f => f.id === row.fabricId ? { ...f, directional: true } : f);
+    const fixed = firstRow({ ...state, quilt, fabrics });
+    assert.deepEqual([row.stripHeight, fixed.stripHeight], [6.5, 2.5]);
+    assert.equal(fixed.tick.count, row.tick.count);
+    assert.ok(!fixed.tick.ticked && fixed.key !== row.key);
+    assert.ok(firstRow({ ...state, quilt }).tick.ticked);
+  });
   test('ticks: sizes that differ past the third decimal share a key', () => {
     const g = CP.build(navyQuilt()), row = g.fabrics[0].rows[0];
     const sized = (d) => CP.rowKey({ ...row, recipe: { ...row.recipe, key: 'another key', cutW: row.recipe.cutW + d, cutH: row.recipe.cutH - d,

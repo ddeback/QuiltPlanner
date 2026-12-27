@@ -74,7 +74,7 @@
     assert.deepEqual([v.pieces.length, Q.blockMath.placedBlocks(v).size], [115, 6]);
     assert.equal(grid(v).block, grid(s).block);
     assert.equal(grid(v).cells[0].block, edit.blockId);
-    for (const i of [1, 3, 4]) assert.deepEqual(grid(v).cells[i], {});
+    for (const i of [1, 3, 4]) assert.deepEqual(grid(v).cells[i], { kind: 'empty' });
     for (const i of [2, 5, 6, 7, 8]) assert.deepEqual(grid(v).cells[i], grid(s).cells[i]);
     const sash = grid(v).sashing;
     assert.equal(Object.keys(sash.own).length, 11);

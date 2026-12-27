@@ -178,7 +178,7 @@ const isQuotedNumber = (value) => typeof value === 'string' && value.trim() !== 
 const unquoted = (value) => (isQuotedNumber(value) ? Number(value) : value);
 
 const PIECE_FIELDS = Object.freeze(['id', 'shapeId', 'fabricId', 'x', 'y', 'rotation', 'scale', 'flipX', 'flipY', 'fill', 'exactCut']);
-const DEFINITION_FIELDS = Object.freeze(['id', 'name', 'width', 'height', 'parts']);
+const DEFINITION_FIELDS = Object.freeze(['id', 'name', 'width', 'height', 'parts', 'construction']);
 
 const FILL_FIELDS = ['zoom', 'rotation', 'offsetX', 'offsetY'];
 const isFillValue = (key, n) => Number.isFinite(n) && (key !== 'zoom' || n > 0);
@@ -223,27 +223,6 @@ function pieceAsStored(piece) {
   if (!isPlainObject(stored.fill)) delete stored.fill;
   if (stored.exactCut !== true) delete stored.exactCut;
   return stored;
-}
-
-function unusedPieceId(taken) {
-  let id = uid('pc');
-  while (taken.has(id)) id = uid('pc');
-  return id;
-}
-
-function repairPieces(list, repairs) {
-  const pieces = list.map((piece) => repairPiece(piece, repairs));
-  const taken = new Set(pieces.map((piece) => piece.id));
-  const used = new Set();
-  return pieces.map((piece) => {
-    if (!used.has(piece.id)) {
-      used.add(piece.id);
-      return piece;
-    }
-    const id = unusedPieceId(taken);
-    taken.add(id);
-    return { ...piece, id };
-  });
 }
 
 const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -437,12 +416,6 @@ const NO_REPAIRS = Object.freeze({
   fabricsRemoved: 0,
   sidesReduced: 0,
   piecesPutBack: 0,
-  blockPiecesUnlinked: 0,
-  blockPiecesRemoved: 0,
-  bordersRemoved: 0,
-  blockGridsRemoved: 0,
-  blocksRemoved: 0,
-  blocksFreed: 0,
 });
 const wasRepaired = (repairs) => Object.values(repairs).some((count) => count > 0);
 
@@ -577,7 +550,6 @@ export const recordChecks = {
   isReadableLibrary,
   pieceAsStored,
   repairPiece,
-  repairPieces,
   repairFill,
   repairShape,
   newFabric,
