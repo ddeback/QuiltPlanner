@@ -89,8 +89,38 @@ function unambiguousEdges(edges) {
   return clear;
 }
 
-// Work along a single seam. Compare from one common endpoint to the next.
-// Never bridge a gap, count two overlapping edges, or compare a partial edge.
+// At each shared endpoint, keep the difference between the sewn distances
+// from the start. The largest discrepancy between any two endpoints is the
+// range of those differences. This includes adjacent joins and catches drift
+// that cancels later. Slice the affected edges only once per continuous run.
+function compareRun(a, b, i, j, seam, consider) {
+  let low = { i, j, left: 0, right: 0, drift: 0 }, high = low;
+  let left = 0, right = 0;
+  const continues = (edges, k) => k < edges.length && near(edges[k - 1].end, edges[k].start);
+  let matched;
+  do {
+    const endA = a[i].end, endB = b[j].end;
+    matched = near(endA, endB);
+    const takeA = matched || endA < endB, takeB = matched || endB < endA;
+    if (takeA) left += measurements.finished(a[i++].length, seam);
+    if (takeB) right += measurements.finished(b[j++].length, seam);
+    if (matched) {
+      const drift = left - right;
+      if (drift < low.drift) low = { i, j, left, right, drift };
+      if (drift > high.drift) high = { i, j, left, right, drift };
+    }
+    if ((takeA && !continues(a, i)) || (takeB && !continues(b, j))) break;
+  } while (!matched || near(a[i].start, b[j].start));
+  if (!near(low.drift, high.drift)) {
+    const [start, end] = low.i < high.i ? [low, high] : [high, low];
+    consider({ length: measurements.unfinished(end.left - start.left, seam), edges: a.slice(start.i, end.i) },
+      { length: measurements.unfinished(end.right - start.right, seam), edges: b.slice(start.j, end.j) });
+  }
+  return { i, j, matched };
+}
+
+// Only start a comparison at a shared endpoint. Gaps and ambiguous overlaps
+// interrupt a run even when the next pair of edges begins at the same point.
 function compareRuns(a, b, seam, consider) {
   let i = 0, j = 0, complete = true;
   while (i < a.length && j < b.length) {
@@ -100,23 +130,10 @@ function compareRuns(a, b, seam, consider) {
       else j++;
       continue;
     }
-    const first = i, second = j;
-    let left = a[i].length, right = b[j].length;
-    while (!near(a[i].end, b[j].end)) {
-      if (a[i].end < b[j].end) {
-        if (!a[i + 1] || !near(a[i].end, a[i + 1].start)) break;
-        left += measurements.finished(a[++i].length, seam);
-      } else {
-        if (!b[j + 1] || !near(b[j].end, b[j + 1].start)) break;
-        right += measurements.finished(b[++j].length, seam);
-      }
-    }
-    if (!near(a[i].end, b[j].end)) complete = false;
-    else if (!near(left, right)) {
-      consider({ length: left, edges: a.slice(first, i + 1) }, { length: right, edges: b.slice(second, j + 1) });
-    }
-    i++;
-    j++;
+    const run = compareRun(a, b, i, j, seam, consider);
+    i = run.i;
+    j = run.j;
+    if (!run.matched) complete = false;
   }
   return complete && i === a.length && j === b.length;
 }

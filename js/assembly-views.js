@@ -87,7 +87,7 @@ function rowsHtml(grid, diagrams) {
   return html`<h3>Prepare the blocks · ${across} across × ${down} down</h3>
       <p>${list.join(' · ')}</p>
       <p class="as-check">Check each block at ${checkpoint(block)}.</p>
-      ${counts.some((c) => c.mirrored) && html`<p>For mirrored blocks, reverse the patch layout with the fabric faces visible. Apply any turn after piecing.</p>`}
+      ${counts.some((c) => c.mirrored) && html`<p>Keep the fabric faces visible. Each block chart accounts for its marked mirror. Apply any row turn after piecing.</p>`}
       ${diagrams.detail}
       <h3>Lay out the rows</h3>
       <p>Work from left to right. Match the diagrams with the fabric faces up.${across > 1 ? ' Sew each row together and press.' : ''}</p>
@@ -123,9 +123,11 @@ function frameHtml(frame) {
         ${strips.map((strip, i) => placementText({ key: edges[i], ...strip })).join(' / ')}.`)}
       Check for ${unfinished(pair.after)} unfinished.</p>`;
   const layers = [...(frame.inner || []), frame];
-  const directional = layers.some(layer => [layer.sides, layer.ends].some(pair =>
-    pair && pair.placements.some(p => p.strips.some(s => s.print != null))));
+  const placements = layers.flatMap(layer => [layer.sides, layer.ends].flatMap(pair => pair ? pair.placements : []));
+  const directional = placements.some(p => p.strips.some(s => s.print != null));
+  const mirrored = placements.some(p => p.poses.some(pose => pose.mirror));
   return html`<p>Piece the inner block to ${unfinished(layers[0].core)} unfinished.</p>
+      ${mirrored && html`<p>For mirrored copies, reverse the strip positions along the axis marked in the layout before sewing.</p>`}
       ${directional && html`<p>Strip positions refer to the upright block before mirroring or turning.
         Measure print angles clockwise from the top edge of the completed quilt.</p>`}
       ${layers.map((layer) => {
@@ -348,9 +350,8 @@ function planHtml(state, guide, picture = '') {
         'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
       ${hasCentre && draftAssembly.html(state, guide, seam)}
       ${hasCentre && compoundAssembly.html(state, guide, seam)}
-      ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">
+      ${plan.frames?.map(({ name, count, frame }) => html`<section class="as-frame">
         <h3>Frame each block · ${count} × ${name}</h3>
-        ${mirrored > 0 && html`<p>For mirrored copies, mirror the frame fabrics with the inner block.</p>`}
         ${frameHtml(frame)}
         <p>Turn the completed block as shown in the layout.</p>
       </section>`)}

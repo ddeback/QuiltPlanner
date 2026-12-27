@@ -269,12 +269,15 @@
   const same = ({ shapeType, ...rest }) => rest;
   const round4 = (x) => Math.round(x * 1e4) / 1e4;
 
-  test('cut-plan: a diamond by side and angle is cut as the diamond of the same size, at every scale', () => {
+  test('cut-plan: three ways of drawing a rhombus share one cutting recipe at every scale', () => {
     for (const angle of [30, 45, 60]) for (const side of [2, 3, 3.3]) for (const scale of [1, 1.1547, 1.25]) {
       const half = (angle * Math.PI) / 360, w = round4(2 * side * Math.sin(half)), h = round4(2 * side * Math.cos(half));
       const note = angle + '° side ' + side + ' × ' + scale, made = R('angleDiamond', { side, angle }, scale);
       assert.equal(made.kind, 'strip', note);
       assert.deepEqual(same(made), same(R('diamond', { w, h }, scale)), note);
+      const rise = round4(side * Math.sin(2 * half)), slant = round4(side * Math.cos(2 * half));
+      const rhombus = R('parallelogram', { w: side, h: rise, slant }, scale);
+      assert.deepEqual(same(made), same(rhombus), note);
     }
   });
 

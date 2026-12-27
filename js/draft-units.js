@@ -9,12 +9,12 @@ import { measurements } from './measurements.js';
 /** @typedef {{type:UnitType, partIds:string[]}} ConstructionUnit */
 /** @typedef {{across:number, units:ConstructionUnit[]}} BlockConstruction */
 /** @typedef {{flipX?:number, flipY?:number, fill?:object}} PrintPlacement */
-/** @typedef {PrintPlacement & {id:string, shapeId:string, x:number, y:number, scale?:number, rotation?:number, fabricId:string|null}} BlockPart */
+/** @typedef {PrintPlacement & {id:string, shapeId:string, x:number, y:number, scale?:number, rotation?:number, fabricId:string|null, exactCut?:true}} BlockPart */
 /** @typedef {{id:string, name:string, width:number, height:number, parts:BlockPart[], construction?:BlockConstruction}} BlockDefinition */
 /** @typedef {{id:string, type:string, params:{size?:number, w?:number, h?:number}|null}} Shape */
 /** @typedef {Shape[]|Map<string, Shape>} Shapes */
 /** @typedef {{part:BlockPart, type:UnitType, length:number, rotation:number}} Pose */
-/** @typedef {{type:UnitType, rotation:number, primary:string, secondary:string|null, placements?:PrintPlacement[]}} DraftUnit */
+/** @typedef {{type:UnitType, rotation:number, primary:string, secondary:string|null, placements?:PrintPlacement[], exactCuts?:boolean[]}} DraftUnit */
 /** @typedef {{size:number, across:number, cells:DraftUnit[]}} Draft */
 
 const MAX_ACROSS = 12;
@@ -145,8 +145,8 @@ function groupOf(record, index, across, side, remaining) {
   return group;
 }
 
-// The editor and two-colour diagrams require a complete fabric assignment.
-// In particular an hourglass needs equal fabrics on opposite edges.
+// Block Studio edits two-colour units. An editable hourglass needs equal
+// fabrics on opposite edges. The assembly guide can use the full group.
 /** @param {Pose[]} group @returns {DraftUnit|null} */
 function readUnit(group) {
   const [{ type, rotation }] = group;
@@ -155,6 +155,8 @@ function readUnit(group) {
   if (group.some(({ part }, i) => part.fabricId !== (i % 2 ? secondary : primary))) return null;
   /** @type {DraftUnit} */
   const unit = { type, rotation, primary, secondary };
+  if (group.some(({ part }) => part.exactCut))
+    unit.exactCuts = group.map(({ part }) => part.exactCut === true);
   const placements = group.map(({ part: { flipX = 1, flipY = 1, fill = {} } }) => ({ flipX, flipY, fill }));
   if (placements.some((p) => !geo.isPlainObject(p.fill))) return null;
   if (placements.some((p) => p.flipX !== 1 || p.flipY !== 1 || Object.keys(p.fill).length))
@@ -196,8 +198,11 @@ function resolve(definition, shapes) {
 // A definition without authored units is freeform. Reading or printing
 // never tries to discover units from the current drawing.
 /** @param {BlockDefinition} definition @param {Shapes} shapes */
+const resolveRecorded = (definition, shapes) => definition?.construction ? resolve(definition, shapes) : null;
+
+/** @param {BlockDefinition} definition @param {Shapes} shapes */
 function decode(definition, shapes) {
-  const resolved = definition?.construction && resolve(definition, shapes);
+  const resolved = resolveRecorded(definition, shapes);
   if (!resolved) return null;
   const { construction, groups } = resolved, cells = [];
   for (const group of groups) {
@@ -212,7 +217,7 @@ function decode(definition, shapes) {
 /** @param {BlockDefinition} definition @param {Shapes} shapes @returns {Draft|null} */
 const read = (definition, shapes) => decode(definition, shapes)?.draft || null;
 /** @param {BlockDefinition} definition @param {Shapes} shapes */
-const validConstruction = (definition, shapes) => Boolean(definition?.construction && resolve(definition, shapes));
+const validConstruction = (definition, shapes) => Boolean(resolveRecorded(definition, shapes));
 
 // Repair just the optional relationship. The definition and its placements
 // remain usable even when a patch edit makes a grid no longer sewable.
@@ -227,4 +232,4 @@ function withConstruction(definition, shapes) {
   return decoded ? { ...definition, construction: decoded.construction } : definition;
 }
 
-export const draftUnits = { MAX_ACROSS, turns, types, divisions, patches, flipTurn, matchesPosition, decode, read, validConstruction, withConstruction };
+export const draftUnits = { MAX_ACROSS, turns, types, divisions, patches, flipTurn, matchesPosition, resolveRecorded, decode, read, validConstruction, withConstruction };

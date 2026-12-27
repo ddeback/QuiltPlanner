@@ -1,5 +1,6 @@
 /* Template cutting lines, patch allowances and keys for grouping mirrored or direction-sensitive cuts. */
 
+import { blockMath } from './block-math.js';
 import { cutMeasures } from './cut-measures.js';
 import { geo, M } from './geometry.js';
 import { measurements } from './measurements.js';
@@ -31,8 +32,7 @@ function templateLines(outline, seam, sewWire) {
   return { cutting, cutBulge, box };
 }
 
-function patchSize(pts, seam, wire) {
-  const { cutting, box } = templateLines(pts, seam, wire);
+function patchSize({ cutting, box }, seam) {
   // Where the seam overlaps itself, allow for the furthest a mitred point can reach.
   const grown = cutting ? 0 : 2 * geo.OFFSET_MITRE_LIMIT * seam;
   // The full-size cutting line must fit the stock. Round up only when choosing the blank.
@@ -81,24 +81,19 @@ function sameDrawing(a, b) {
   return matches(b) || matches(b.map(([x, y]) => [-x, y]));
 }
 
-// Group by the actual blank on either side of a ruler mark. Including
-// stock even on a lone drawing also makes its progress key independent
-// of whether another size happens to appear in the same guide.
-function withStock(recipe, shape, scale, drawings) {
-  const stock = recipe.cutW + 'x' + recipe.cutH;
-  const key = recipe.key + '|stock|' + stock;
-  if (recipe.directional) return { ...recipe, key };
-
-  // A free template may turn or flip. Two congruent outlines can have
-  // different bounding boxes when drawn in different frames. Only do
-  // the precise comparison if the rounded outline matches across sizes.
-  const options = drawings.get(recipe.key) || [];
-  const points = () => cutMeasures.cleanOutline(shape.points).map(([x, y]) => [x * scale, y * scale]);
-  const match = options.find(other => other.stock !== stock && sameDrawing(points(), other.points()));
-  if (match) return { ...recipe, key: match.key };
-  options.push({ key, stock, points });
-  drawings.set(recipe.key, options);
-  return { ...recipe, key };
+// A free template may turn or flip. Congruent outlines can have different
+// bounding boxes in different frames. If a rounded drawing key spans two
+// stock sizes, check congruence before sharing the same paper template.
+function drawingGroup(recipe, drawings) {
+  const { key, cutW, cutH } = recipe;
+  const options = drawings.get(key) || [];
+  const match = options.find(({ first }) => (first.cutW === cutW && first.cutH === cutH) ||
+    (!recipe.directional && sameDrawing(recipe.lines.outline, first.lines.outline)));
+  if (match) return match;
+  const group = { first: recipe, entries: [] };
+  options.push(group);
+  drawings.set(key, options);
+  return group;
 }
 
 // Some builds clamp a param; the template shows the value the shape is really drawn with.
@@ -138,12 +133,13 @@ function printOutlineKey(pts, box) {
 // pts is the scaled outline, already in print coordinates for directional fabric.
 function templateRecipe(shape, pts, params, scale, seam, print = null) {
   const wire = print ? templateWire(print.piece, shape, print.fabric) : templateWire({ scale }, shape);
-  const box = geo.bounds(pts), patch = patchSize(pts, seam, wire);
+  const lines = { outline: pts, sewWire: wire, ...templateLines(pts, seam, wire) };
+  const box = geo.bounds(pts), patch = patchSize(lines, seam);
   const { key, chiral, ownReversed } = print ? printOutlineKey(pts, box) : outlineKey(pts);
   const sides = ({ w, h }) => print ? [w, h] : [Math.max(w, h), Math.min(w, h)];
   const [exactW, exactH] = sides(patch);
   return {
-    kind: 'template', key, shapeType: shape.type, name: shape.name,
+    kind: 'template', key, lines, shapeType: shape.type, name: shape.name,
     finished: sides(box).map(snapEighth),
     measures: templateMeasures(shape.type, params, scale),
     ...measurements.stockSize(exactW, exactH), piecesPerCut: 1, odd: false,
@@ -151,4 +147,227 @@ function templateRecipe(shape, pts, params, scale, seam, print = null) {
   };
 }
 
-export const cutTemplates = { templateRecipe, templateWire, templateLines, withStock };
+// The grain arrow is at most 2″ long, else 0.6 of the shorter side of the outline's box; its heads reach 0.08″ back
+// from each tip and 0.06″ to each side.
+const LONGEST_ARROW = 2;
+const ARROW_SHARE = 0.6;
+const ARROW_HEAD_BACK = 0.08;
+const ARROW_HEAD_ASIDE = 0.06;
+// Two pieces' arrows agree within this many degrees, measured round the 90° circle.
+const SAME_GRAIN = 0.5;
+// The outline fit lays every corner within this share of the drawn outline's longer box side.
+const FIT_SHARE = 0.001;
+const QUARTER_TURNS = [0, 90, 180, 270];
+
+// A piece's template as the quilter sees it: its shape's clean outline at its scale, mirrored when it is flipped, with no
+// turn (or upright in print space for a directional fabric). outline is the sewing line and cuttingLine that moved out by
+// the seam allowance, both shifted so the cutting line's box (w × h) starts at 0, 0. Where the seam allowance overlaps
+// itself there is no cutting line: cuttingLine is null and the outline sits at its own box.
+function templateDrawing({ outline, sewWire, cutting, cutBulge, box }, mirrored) {
+  const fromCorner = ([x, y]) => [mirrored ? box.maxX - x : x - box.minX, y - box.minY];
+  const shiftWire = (w) => w.map(({ p, bulge }) => ({ p: fromCorner(p), bulge: mirrored ? -bulge : bulge }));
+  return {
+    outline: outline.map(fromCorner),
+    cuttingLine: cutting ? cutting.points.map(fromCorner) : null,
+    ...(cutBulge ? {
+      sewWire: shiftWire(sewWire),
+      cutWire: shiftWire(cutBulge.wire),
+      notches: cutBulge.notches.map(([a, b]) => [fromCorner(a), fromCorner(b)]),
+    } : {}),
+    w: box.w,
+    h: box.h,
+    flats: cutBulge ? cutBulge.flats : (cutting ? cutting.flats : 0),
+  };
+}
+
+// Rotate the actual cutting line until the arrow is upright. Either fabric
+// axis may take the long side. Curves need their true arc extrema after rotation.
+function onGrain({ cuttingLine, cutWire, grain }) {
+  const turn = M.rotate(grain.angle);
+  const { w, h } = cutWire ? geo.bulgeWireBounds(geo.transformBulgeWire(cutWire, turn))
+    : geo.bounds(cuttingLine.map(p => M.apply(turn, p)));
+  return measurements.stockSize(Math.max(w, h), Math.min(w, h));
+}
+
+// The first piece sets the plain hand, even when a different fabric prints
+// first. A linked block's pieces follow its own edges however it is set.
+// Without a shared arrow, use the blank in the printed frame. A directional
+// template already has fixed axes and cannot swap width with height.
+function planDrawing(entries, turnOf) {
+  const { piece, recipe } = entries[0];
+  const { lines, ...base } = recipe;
+  const drawing = templateDrawing(lines, !recipe.directional && isFlipped(piece));
+  const angle = recipe.directional ? 0 : sharedGrainAngle(entries, turnOf);
+  drawing.grain = angle === null ? { none: 'angles' }
+    : grainArrow(drawing.outline, angle, recipe.directional) || { none: 'room' };
+  const stock = drawing.cuttingLine && drawing.grain.angle ? onGrain(drawing) : null;
+  const plan = { ...base, ...stock, drawing };
+  plan.key += '|stock|' + plan.cutW + 'x' + plan.cutH;
+  // Preserve each source's hand so cutPlan can count the turned-over pieces.
+  for (const entry of entries) {
+    entry.recipe = entry.recipe.ownReversed === plan.ownReversed ? plan : { ...plan, ownReversed: entry.recipe.ownReversed };
+  }
+}
+
+// Group before choosing grain, once per recipe and once per quilt or selection.
+function planStock(entries, state) {
+  const drawings = new Map(), byRecipe = new Map();
+  for (const entry of entries) {
+    const { recipe } = entry;
+    if (!byRecipe.has(recipe)) byRecipe.set(recipe, drawingGroup(recipe, drawings));
+    byRecipe.get(recipe).entries.push(entry);
+  }
+  const turnOf = blockMath.blockTurnOf(state);
+  for (const options of drawings.values()) {
+    for (const { entries } of options) planDrawing(entries, turnOf);
+  }
+}
+
+// The angle every piece cut with the template shares: the drawn piece's, when each piece's lies within SAME_GRAIN of it
+// round the 90° circle; else null. Null too when a piece's shape cannot be laid on the drawn shape, and when an achiral
+// shape's pieces come in both hands but its mirror line is not at a multiple of 45° to its up–down: its other hand, cut
+// face up, is the outline turned by other than a quarter turn, so no one arrow lies on the grain of both.
+function sharedGrainAngle(entries, turnOf) {
+  const drawn = entries[0], { chiral } = drawn.recipe;
+  const poses = drawnShapePoses(drawn, entries, turnOf);
+  if (!poses) return null;
+  const drawnFlipped = isFlipped(drawn.piece);
+  const angleOf = (pose) => grainAngle(pose, chiral, drawnFlipped);
+  const angle = angleOf(poseOf(drawn.piece, AS_DRAWN, turnOf(drawn.piece)));
+  if (!poses.every((pose) => apartRoundNinety(angleOf(pose), angle) <= SAME_GRAIN)) return null;
+  if (!chiral && inBothHands(poses) && !hasSquareMirrorLine(drawn)) return null;
+  return angle;
+}
+
+// Degrees brought into 0 up to 90: the straight grain runs either way, along the selvedge or across it.
+const roundNinety = (deg) => geo.normAngle(deg) % 90;
+// How far apart two angles lie round the 90° circle: 89.8 and 0.1 are 0.3 apart.
+const apartRoundNinety = (a, b) => {
+  const apart = roundNinety(a - b);
+  return Math.min(apart, 90 - apart);
+};
+const inBothHands = (poses) => new Set(poses.map((pose) => pose.flipX * pose.flipY < 0)).size > 1;
+
+// The angle from the template's up–down to the quilt's for a piece of the drawn shape in pose { rotation, flipX, flipY }.
+// A chiral template takes the quilt's up–down (0, 1) into the piece's shape frame, undoing M.rotate and the flips, and
+// mirrors it only when the drawn piece is flipped: a reversed piece is cut with the template turned over, which carries
+// the arrow with it. An achiral template is never turned over, so its arrow follows the piece's turn alone.
+function grainAngle(pose, chiral, drawnFlipped) {
+  if (!chiral) return roundNinety(pose.rotation);
+  const turn = (pose.rotation * Math.PI) / 180;
+  const across = Math.sin(turn) / pose.flipX, down = Math.cos(turn) / pose.flipY;
+  return roundNinety((Math.atan2(drawnFlipped ? -across : across, down) * 180) / Math.PI);
+}
+
+// The fit of a piece of the drawn shape itself: no turn, no mirror.
+const AS_DRAWN = { alpha: 0, mirrored: false };
+
+// Each of pieces ({ piece, recipe }) read as a piece of the drawn shape, by the fit of its shape's outline (outlineFit,
+// once a shape), in its placed block's frame: [{ rotation, flipX, flipY }]; null
+// when a shape has no fit, a key shared by rounding alone.
+function drawnShapePoses(drawn, pieces, turnOf) {
+  const drawnOutline = drawn.recipe.lines.outline;
+  const fits = new Map([[drawn.recipe, AS_DRAWN]]);
+  const poses = [];
+  for (const { piece, recipe } of pieces) {
+    if (!fits.has(recipe)) fits.set(recipe, outlineFit(drawnOutline, recipe.lines.outline));
+    const fit = fits.get(recipe);
+    if (!fit) return null;
+    poses.push(poseOf(piece, fit, turnOf(piece)));
+  }
+  return poses;
+}
+
+// A piece read as a piece of the drawn shape, whose outline its own shape's is after the fit: turned flipX · flipY · α
+// more (a flip turns the other way), and turned over again across when the fit mirrors. turn, its placed block's,
+// is taken off its rotation; its flips are read as they are, since a placed block's mirror is already in them and a
+// template's other hand is counted from the piece's own (design call D3-21).
+function poseOf(piece, fit, turn = 0) {
+  const flipX = cutMeasures.flipSign(piece.flipX), flipY = cutMeasures.flipSign(piece.flipY);
+  return { rotation: geo.normAngle((piece.rotation || 0) - turn + flipX * flipY * fit.alpha), flipX: fit.mirrored ? -flipX : flipX, flipY };
+}
+
+// The rigid map that lays the drawn outline on another (each clean, at its piece's scale): { alpha, mirrored }, a
+// clockwise turn alpha (the sense of a piece's rotation, 0 up to 360) after a left-to-right mirror when mirrored. Face up
+// wins over mirrored, then the smallest turn. Null when none lays every corner within FIT_SHARE of the drawn outline's
+// longer box side.
+function outlineFit(drawnOutline, otherOutline) {
+  if (drawnOutline.length !== otherOutline.length) return null;
+  const box = geo.bounds(drawnOutline), near = FIT_SHARE * Math.max(box.w, box.h);
+  for (const mirrored of [false, true]) {
+    const from = mirrored ? drawnOutline.map(([x, y]) => [-x, y]) : drawnOutline;
+    const turns = cornerWalks(otherOutline).map((onto) => turnOnto(from, onto, near)).filter((turn) => turn !== null);
+    if (turns.length) return { alpha: Math.min(...turns), mirrored };
+  }
+  return null;
+}
+
+// The outline walked from each corner, each way round.
+function cornerWalks(points) {
+  const fromCorner = (list, start) => list.slice(start).concat(list.slice(0, start));
+  const reversed = points.slice().reverse();
+  return points.flatMap((_, start) => [fromCorner(points, start), fromCorner(reversed, start)]);
+}
+
+// The turn (0 up to 360) that, with a shift, carries from's first edge onto onto's and every corner of from onto onto's
+// corner of the same place, each within near; null when a corner lands further.
+function turnOnto(from, onto, near) {
+  const edgeAngle = ([a, b]) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+  const turn = edgeAngle(onto) - edgeAngle(from);
+  const shift = [onto[0][0] - from[0][0], onto[0][1] - from[0][1]];
+  const lands = from.every((point, i) => {
+    const [x, y] = geo.rotateAround(point, from[0], turn);
+    return Math.hypot(x + shift[0] - onto[i][0], y + shift[1] - onto[i][1]) <= near;
+  });
+  return lands ? geo.normAngle(turn) : null;
+}
+
+// Whether the shape's outline mirrored left to right is the outline turned a quarter turn or none: its mirror line lies at
+// a multiple of 45° to its up–down. Read at scale 1, since the outlines are compared within 0.001″ and a large piece
+// would miss that by rounding alone.
+function hasSquareMirrorLine({ piece, recipe }) {
+  const scale = geo.pieceScale(piece);
+  const clean = recipe.lines.outline.map(([x, y]) => [x / scale, y / scale]), outline = geo.normalize(clean);
+  const mirrored = clean.map(([x, y]) => [-x, y]);
+  return QUARTER_TURNS.some((turn) =>
+    geo.sameOutlineFromAnyCorner(geo.normalize(mirrored.map((point) => geo.rotateAround(point, [0, 0], turn))), outline));
+}
+
+// The arrow at angle through the outline's area centroid, else its box's centre, whichever first lies inside it; as long
+// as LONGEST_ARROW or ARROW_SHARE of the box's shorter side, halved once when a tip or a head end falls outside the
+// sewing line. { angle, at, length }, or null when no centre lies inside, or neither length fits.
+function grainArrow(outline, angle, directional = false) {
+  const box = geo.bounds(outline), inside = (point) => geo.pointInPolygon(point, outline);
+  const at = [areaCentroid(outline), [box.minX + box.w / 2, box.minY + box.h / 2]].find(inside);
+  if (!at) return null;
+  const longest = Math.min(LONGEST_ARROW, ARROW_SHARE * Math.min(box.w, box.h));
+  const length = [longest, longest / 2].find((len) => arrowStrokes({ angle, at, length: len, directional }).flat().every(inside));
+  if (length === undefined) return null;
+  return directional ? { angle, at, length, directional: true } : { angle, at, length };
+}
+
+function areaCentroid(points) {
+  const area = geo.signedArea(points);
+  let x = 0, y = 0;
+  points.forEach((p, i) => {
+    const q = points[(i + 1) % points.length], cross = p[0] * q[1] - q[0] * p[1];
+    x += (p[0] + q[0]) * cross;
+    y += (p[1] + q[1]) * cross;
+  });
+  return [x / (6 * area), y / (6 * area)];
+}
+
+// The arrow's strokes, each a list of points: the shaft from tip to tip, through at along (sin angle, cos angle), and at
+// each tip its head, ARROW_HEAD_BACK back from it and ARROW_HEAD_ASIDE to each side.
+function arrowStrokes({ angle, at, length, directional = false }) {
+  const turn = (angle * Math.PI) / 180, along = [Math.sin(turn), Math.cos(turn)], aside = [along[1], -along[0]];
+  const step = (point, ahead, side) => [point[0] + along[0] * ahead + aside[0] * side, point[1] + along[1] * ahead + aside[1] * side];
+  const tips = [1, -1].map((way) => step(at, (way * length) / 2, 0));
+  const heads = tips.map((tip, i) => {
+    const back = (i ? 1 : -1) * ARROW_HEAD_BACK;
+    return [step(tip, back, ARROW_HEAD_ASIDE), tip, step(tip, back, -ARROW_HEAD_ASIDE)];
+  });
+  return directional ? [tips, heads[1]] : [tips, ...heads];
+}
+
+export const cutTemplates = { templateRecipe, templateWire, planStock, arrowStrokes };

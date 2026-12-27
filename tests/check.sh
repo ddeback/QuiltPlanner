@@ -35,6 +35,7 @@ for group in static production modules ui; do
       bash tests/release-stamp.test.sh
       ;;
     production) node tests/domain-model.test.mjs
+      node tests/assembly-orientation.test.mjs
       node tests/sample-production.test.mjs ;;
     modules)
       npm run check:types

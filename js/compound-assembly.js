@@ -76,7 +76,7 @@ function rowHtml(row, index, { measure, labels, methods }) {
 }
 
 function chartHtml(top, group, { name, count, pose, measured, directional }) {
-  const { labels, measure, mirrored, poses } = group, methods = new Set();
+  const { labels, measure, poses } = group, methods = new Set();
   const rows = top.items.map((row, i) => rowHtml(row, i, { measure, labels, methods }));
   let height = top.items[0].height;
   const checks = top.items.slice(1).map((row, i) => {
@@ -84,15 +84,13 @@ function chartHtml(top, group, { name, count, pose, measured, directional }) {
     return html`<li>Sew row ${i + 2} below ${i ? 'the joined rows' : 'row 1'}.
       Check for <strong>${dimensions({ width: top.width, height }, measure)} unfinished</strong>.</li>`;
   });
-  const placement = draftAssembly.poseWords(pose);
   return html`<section class="as-compound">
       <h3>Piece ${name} · ${guideFields.plural(group.count, pose ? 'inner block' : 'block')}</h3>
-      ${count > 1 && html`<p>Use these cuts for copies marked ${[...poses].join(' or ')}.</p>`}
+      ${count > 1 && html`<p>Use this chart for copies marked ${[...poses].join(' or ')}.</p>`}
       ${!measured && html`<p class="as-note">These sizes are design targets. Measure a test block before cutting more.</p>`}
       <p>Match the cutting list references with the fabric faces up. Sizes are unfinished, width × height.
         ${directional && 'Print angles run clockwise from upright in the completed quilt. '}
-        ${placement}
-        ${mirrored && 'For mirrored copies, reverse the layout and each diagonal along the axis given in the quilt rows before sewing. Turn after piecing.'}</p>
+        ${group.pose}</p>
       ${methodsHtml(methods)}
       <p>Sew right sides together. Press and check each unit before joining the row.</p>
       ${rows}
@@ -125,7 +123,7 @@ function plans(state, guide, seam) {
     }
     const measure = assemblyPlan.centreMeasure(state.layout.centre, guide.sewnSize, seam);
     const groups = draftAssembly.charts(core, cells, placed, cuts, measure, pose);
-    if (!groups) {
+    if (!groups || groups.some(group => group.oversized)) {
       sections.push(html`<p class="as-note">Check missing or oversized cuts for ${name} before piecing.
         The cutting list cannot supply every unit in the row plan.</p>`);
       continue;

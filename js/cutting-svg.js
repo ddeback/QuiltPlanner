@@ -6,7 +6,7 @@ import { guideFields } from './guide-fields.js';
 import { yardage } from './yardage.js';
 
 const { cutsInLastStrip } = yardage;
-const { EPS, isPrecutSquare, isBindingRow, isTemplateRow, isFlipped, leansLeft,
+const { EPS, isPrecutSquare, isBindingRow, isTemplateRow, isFlipped, stripLean,
   placedPieces, pieceOutlineInPrint, bandsOf } = guideFields;
 
 // ---------------------------------------------------------------- outline picture
@@ -63,9 +63,9 @@ const pathLine = ([x1, y1], [x2, y2]) => 'M' + point(x1, y1) + ' L' + point(x2, 
 
 // An angled strip's n cuts are n + 1 lines, line k running from the strip's foot at k × advance to its top lead further
 // on. Where the pieces alternate, every other line runs from the top instead, so the cuts zigzag; a parallelogram whose
-// words say it leans left leans each line the other way (leansLeft). Returns the path and where the last line ends.
+// words say it leans left leans each line the other way (stripLean). Returns the path and where the last line ends.
 function angledCutsSvg(row, n, y) {
-  const r = row.recipe, foot = y + (r.trimStrip ?? row.stripHeight), isLeaningLeft = leansLeft(row), lines = [];
+  const r = row.recipe, foot = y + (r.trimStrip ?? row.stripHeight), isLeaningLeft = stripLean(row) === 'left', lines = [];
   for (let k = 0; k <= n; k++) {
     const x = k * r.advance, isBackward = (r.alternates && k % 2 === 1) !== isLeaningLeft;
     lines.push(isBackward ? pathLine([x, y], [x + r.lead, foot]) : pathLine([x, foot], [x + r.lead, y]));

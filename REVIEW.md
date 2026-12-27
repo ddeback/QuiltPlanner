@@ -1,5 +1,29 @@
 # QuiltPlanner development review
 
+## Follow-up on the seven findings against 0c41ddc
+
+The [reviewed revision](https://github.com/ddeback/QuiltPlanner/tree/0c41ddc4b6f5c6a725c4778a5a4d75970a316cbf) passed the original sample matrix. The failures appeared in edited designs. Each now has a permanent regression test. The project file format remains unchanged.
+
+| Finding | Resolution and verification |
+| --- | --- |
+| 1 · Continuous seam drift | [Edge fit](js/edge-fit.js) measures accumulated error between shared endpoints. A 100-copy Nine Patch now reports the 150⅝″ and 150½″ unfinished lengths and refuses an exact target. Tests cover both axes, cancellation and gaps. [Tests](tests/domain-model.test.mjs) |
+| 2 · Mirrored framed chart | [Draft and compound assembly](js/draft-assembly.js) compose the core and placement mirrors. The 90° Card Trick now instructs a top-to-bottom mirror before the turn, putting C1 left of centre. Tests compare the chart instructions with the final patch coordinates. [Tests](tests/assembly-orientation.test.mjs) |
+| 3 · Equivalent rhombuses | [Strip recipes](js/cut-recipes.js) use one calculation for all three representations. At 41″ usable width and ¼″ seam, sixteen 4″ diamonds at 45° require two 3⅜″ strips trimmed to 3.3284″. Each yields eight and the fabric purchase is ¼ yd. [Recipe tests](tests/cut-plan.test.js) and [packet tests](tests/domain-model.test.mjs) |
+| 4 · Exact cuts in Block Studio | [Draft reading](js/draft-units.js) and [rebuilding](js/block-draft.js) keep part cutting requirements. The browser download retained four of four flags. Reusing the variation preserved all 80 exact squares. Replacing one cell with two triangles still produced a verified 40⅛″ row. [Tests](tests/block-draft.test.js) |
+| 5 · Grain and precut fit | [Template cutting](js/cut-templates.js) measures the cutting line in the shared grain direction before pricing stock. The 45° template needs a 6″ × 3⅛″ blank. The packet warns that a 5″ charm is too small and prices yardage. The inspector and guide use the same group. [Tests](tests/guide-templates.test.js) |
+| 6 · Multicolour assembly | [Draft assembly](js/draft-assembly.js) resolves recorded units independently of the editor palette. Each of 16 quarter-triangle recolours keeps the Ohio Star charts. Oversized units retain a placement diagram with a stock warning. [Tests](tests/assembly-orientation.test.mjs) |
+| 7 · Reuse after resizing | [Library matching](js/patch-library.js) allows floating-point noise only in scaled block measurements. Across 288 round trips, reapplying the saved design preserved one definition, every patch ID and subsequent linked recolouring. Real geometry, cutting policy, print, construction and fabric-stock differences remain distinct. [Tests](tests/grid-edits.test.js) |
+
+### Verification of the seven fixes
+
+- The [production matrix](tests/sample-production.test.mjs) passed 936 cases covering 13 samples, four examples and nine edited layouts at 100%, 125% and 150%. Each ran with ⅛″, ¼″, ⅜″ and ½″ seams and all three triangle methods. The 48″ sampler, Sawtooth Star and Pinwheel passed another 540 cases across three additional width and waste settings. All four CSV outputs matched the reviewed revision byte for byte.
+- Separate checks covered 348 plans, 61,392 patch assignments, 912 fabric purchases and 192 grid assemblies. Sixteen off-ruler Patchwork Squares cases correctly flagged mismatches. All 576 linked and detached comparisons agreed. A separate exhaustive comparison on 5,000 generated seams matched the accumulated-error calculation.
+- Irish Chain On Point and diamond Tumbling Blocks retained verified status over 25 widths and four seam allowances each. A placement check compared 21,760 polygons across 384 diagrams. The module map covers all 94 modules and all 98 illustrated imports were checked.
+- Chromium generated 17 sample packets with 76 Letter pages. Cut-row counts and the top, binding and standard backing purchases matched the production matrix. Eleven additional PDFs covered the problem designs and controls. A final comparison against the PDF build matched both guide and template markup for all 27 designs. No physical printing or sewing was performed.
+- Static checks, measurement types, 52 domain tests, 6 assembly orientation tests and 2,162 Chromium module checks passed. The targeted desktop run passed 92 checks for planning, the production packet and printed instructions. An intermediate run exposed failures in unmarked charts and oversized drafts. The final suite passed after both corrections.
+
+**Timing observations in seconds** · Standard matrix 98.8, alternate stock runs 21.2 / 21.4 / 14.2, independent arithmetic 24.2, linked comparisons 41.9, sample PDF export 143.5, static checks 66.0, Chromium modules 125.4, desktop checks 120.7, combined domain and chart tests 19.8. Concurrent cloud runs can vary. Durations did not determine acceptance.
+
 ## Follow-up on the eleven findings against de597b4
 
 **All eleven findings are resolved in the working tree. Their regression tests pass.** The reviewed commit [de597b4](https://github.com/ddeback/QuiltPlanner/tree/de597b492155b4cbede7228c990c40541816957a) still has the original defects. Keep that revision off `main`. The changes here clear the three production blockers. This assessment covers the corrected files, including the [forward-only Format 3 release notice](CHANGELOG.md#unreleased).

@@ -153,6 +153,63 @@
   const NO_ANGLES = 'No grain arrow: the pieces lie at different angles';
   const NO_ROOM = 'No grain arrow: no room inside the sewing line';
 
+  // Turning the printed arrow upright also turns every point of the cutting
+  // line. Measure that polygon independently of the blank calculation.
+  function onGrain(template) {
+    const angle = template.grain.angle * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+    const span = values => Math.max(...values) - Math.min(...values);
+    const w = span(template.cuttingLine.map(([x, y]) => x * c - y * s));
+    const h = span(template.cuttingLine.map(([x, y]) => x * s + y * c));
+    return template.directional ? [w, h] : [Math.max(w, h), Math.min(w, h)];
+  }
+
+  const slanted = () => fx.shape('parallelogram', { w: 2.25, h: 3, slant: 1.75 });
+  const charm = (id) => ({ ...fx.fabric('Cream', id), boughtAs: 'charm' });
+  test('templates: the straight-grain blank can outgrow a 5″ charm square', () => {
+    const shape = slanted(), fabric = charm('A');
+    for (const [seamAllowance, expected] of [[0.125, [5.5, 2.875]], [0.25, [6, 3.125]]]) {
+      const state = fx.state({ shapes: [shape], fabrics: [fabric], quilt: { seamAllowance },
+        pieces: [fx.piece(shape, { fabricId: 'A', rotation: 45 })] });
+      const guide = CP.build(state), [template] = CP.templates(guide, state);
+      const [{ rows: [row], amount }] = guide.fabrics;
+      assert.equal(template.grain.angle, 45);
+      const [long, short] = onGrain(template);
+      assert.near(long, seamAllowance === 0.25 ? 5.91885 : 5.43430, 1e-5);
+      assert.ok(row.recipe.cutW >= long && row.recipe.cutH >= short);
+      assert.deepEqual([row.recipe.cutW, row.recipe.cutH], expected);
+      assert.deepEqual([amount.unit, row.unitMiss], ['yd', true]);
+    }
+  });
+
+  test('templates: mirror hands on two fabrics share the same on-grain blank', () => {
+    const shape = slanted();
+    for (const flipX of [1, -1]) {
+      const pieces = [fx.piece(shape, { fabricId: 'B', rotation: 30, flipX }),
+        fx.piece(shape, { fabricId: 'A', rotation: 330, flipX: -flipX })];
+      const state = fx.state({ shapes: [shape], fabrics: [charm('A'), charm('B')], pieces });
+      const guide = CP.build(state), templates = CP.templates(guide, state), [t] = templates;
+      assert.deepEqual([templates.length, t.plain, t.turned], [1, [{ letter: 'B', count: 1 }], [{ letter: 'A', count: 1 }]]);
+      const [w, h] = onGrain(t);
+      for (const { rows: [{ recipe }], amount } of guide.fabrics) {
+        assert.near(recipe.exactW, w, 1e-8);
+        assert.near(recipe.exactH, h, 1e-8);
+        assert.equal(amount.unit, w > 5 ? 'yd' : 'charm');
+      }
+    }
+  });
+
+  test('templates: mixed angles use the printed frame and a directional print keeps its own axes', () => {
+    const shape = slanted(), pieces = [0, 45].map(rotation => fx.piece(shape, { fabricId: 'A', rotation }));
+    pieces.push(fx.piece(shape, { fabricId: 'B', rotation: 45, fill: { rotation: 90 } }));
+    const state = fx.state({ shapes: [shape], pieces, fabrics: [charm('A'), { ...charm('B'), kind: 'image', directional: true }] });
+    const guide = CP.build(state), [free, print] = CP.templates(guide, state);
+    assert.deepEqual(free.grain, { none: 'angles' });
+    assert.equal(CP.cutLine(state, [pieces[1]]), 'Cut with a template: patch 4⅞″ × 3½″ with seam allowance');
+    assert.deepEqual([print.grain.angle, print.grain.directional], [0, true]);
+    assert.deepEqual(guide.fabrics.map(({ rows: [{ recipe }], amount }) =>
+      [recipe.cutW, recipe.cutH, amount.unit]), [[4.875, 3.5, 'charm'], [3.5, 4.875, 'charm']]);
+  });
+
   test('templates: a reversed row is cut with the template turned over', () => { const qd = fx.shape('quarterDiamond', { side: 2 });
     const st = templateQuilt([qd], [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([flipX, flipY]) => fx.piece(qd, { fabricId: 'f1', flipX, flipY })));
     const list = templatesOf(st);
@@ -363,8 +420,8 @@
     assert.equal(await hiddenFor(templateQuilt([squares[3.5]], [fx.piece(squares[3.5], { fabricId: 'f1' })])), true, 'squares only');
     assert.equal(await hiddenFor(hexagons(3.375)), true, 'a hexagon too big for one page');
   });
-  // templates() works out every drawing and grain arrow, which only the printed pages need; a redraw follows every tick, so
-  // the button reads the guide's whys instead, the ones the template check reads.
+  // A redraw follows every tick. The button uses the guide's printability
+  // checks without rebuilding captions and SVG paths.
   test('guide: Print templates shows from the guide\'s whys, without working out the templates', async () => {
     const st = hexagons(2, 3.375), guide = CP.build(st);
     assert.deepEqual([...guide.templateWhys], CP.templates(guide, st).map((t) => [t.key, t.why]));

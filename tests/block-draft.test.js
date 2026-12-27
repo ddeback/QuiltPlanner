@@ -198,6 +198,66 @@
     assert.equal(change.tree.blocks, state.blocks);
   });
 
+  test('draft: linked edits and saved variations keep a 40⅛″ checkerboard at its trimmed size', () => {
+    const { uid } = Q.store, { preview } = Q.editCore;
+    const reopen = (s) => fx.viewFile(JSON.parse(Q.store.exportProjectFile(s)));
+    const row = (s) => preview(s, Q.blocks.changeBlocks(s, s.layout.centre.grids[0].id, { across: 20, down: 1 }, uid));
+    const base = stateOf(fx.sampleBlocks().find((b) => b.slug === 'nine-patch'));
+    const [primary, secondary] = base.fabrics.map((f) => f.id);
+    const bordered = preview(base, Q.piecedBorders.change(base,
+      { width: 2, style: 'checkerboard', fabricId: primary, accentId: secondary, cornerId: primary }, uid));
+    const ids = bordered.pieces.filter((p) => /^top:[01]:/.test(p.origin.slot)).map((p) => p.id);
+    const loose = preview(bordered, Q.borders.unlinkBorder(bordered, 0, uid));
+    const block = Q.blockLibrary.fromSelection(loose, ids, 'Checks');
+    const start = row(stateOf(block)), source = reopen(preview(start, Q.resizeDesign.resize(start, 40.125)));
+    const [definition] = source.blocks, original = read(definition, source.shapes);
+    const renamed = { ...original, name: 'Small checks', fabrics: source.fabrics };
+    const split = { ...renamed, cells: paint(original.cells, 2, 0, { ...half, primary, secondary }) };
+    const linked = (spec) => reopen(preview(source, Q.blockDraft.updateLinked(source, definition.id, spec, uid)));
+    const saved = (spec) => reopen(row(stateOf(fromFile(toFile(entry(spec, original)))[0])));
+
+    // 40 units finish at 1.003125″ each. The trim includes two ¼″ allowances.
+    const positions = (pieces) => pieces.map(({ x, y, rotation, fabricId }) => [x, y, rotation, fabricId]).sort();
+    function check(state, changed) {
+      assert.equal(state.pieces.length, changed ? 100 : 80);
+      assert.ok(state.pieces.every((p) => p.exactCut));
+      const squares = state.pieces.filter((p) => state.shapes.find((s) => s.id === p.shapeId).type === 'square');
+      assert.equal(squares.length, changed ? 60 : 80);
+      const kept = source.pieces.filter((p) => !changed || p.block.part !== definition.construction.units[0].partIds[0]);
+      assert.deepEqual(positions(squares), positions(kept));
+      const guide = Q.production.build(state);
+      assert.equal(guide.sewnSize.status, 'verified');
+      assert.equal(guide.sewnSize.measured.w, 40.125);
+      const rows = guide.fabrics.flatMap((f) => f.rows);
+      assert.equal(rows.length, changed ? 4 : 2);
+      for (const { recipe } of rows) {
+        assert.deepEqual(recipe.finished, [1.003125]);
+        if (recipe.kind === 'rect') assert.deepEqual([recipe.cutW, recipe.trimTo], [1.625, [1.503125]]);
+        else assert.deepEqual([recipe.shapeType, recipe.cutW, recipe.trim], ['hst', 2, true]);
+      }
+    }
+    check(source, false);
+    check(linked(renamed), false);
+    check(saved(renamed), false);
+    check(linked(split), true);
+    check(saved(split), true);
+  });
+
+  test('draft: exact cuts follow individual parts through a repaint and a neighbouring rebuild', () => {
+    const block = entry(draft({ across: 2, cells: [quarter, square, half, square] }));
+    const [source] = block.clipboard.blocks;
+    source.parts[1].exactCut = source.parts[6].exactCut = true;
+    source.parts.reverse();
+    const before = decoded(block);
+    const repainted = paint(before.cells, 2, 0, { ...quarter, rotation: 90 });
+    const cells = paint(repainted, 2, 1, half);
+    const saved = entry({ ...before, name: 'Two changes', cells, fabrics }, before);
+    const cuts = (b) => b.clipboard.blocks[0].parts.map((p) => !!p.exactCut);
+    assert.deepEqual(cuts(saved), [false, true, false, false, false, false, false, true, false]);
+    assert.deepEqual(cuts(entry({ ...before, name: 'New grid', across: 1, cells: [quarter], fabrics }, before)),
+      [false, false, false, false]);
+  });
+
   test('draft: editing a fabric uses the existing Ohio Star parts in both copies of the 48″ sampler', () => {
     const state = fx.framedSampler(true);
     const ohio = state.blocks.find((d) => d.name === 'Ohio Star');

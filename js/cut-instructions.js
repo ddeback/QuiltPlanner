@@ -9,7 +9,7 @@ import { sewingInstructions } from './sewing-instructions.js';
 import { templatePlan } from './template-plan.js';
 import { yardage } from './yardage.js';
 
-const { fabricWords, BINDING_GRAIN, UNIT_WORDS, isPrecutSquare, EPS, F, leansLeft, templateSize, plural, andList, sizes, targetSizes, offRuler, isBindingRow } = guideFields;
+const { fabricWords, BINDING_GRAIN, UNIT_WORDS, isPrecutSquare, EPS, F, stripLean, templateSize, plural, andList, sizes, targetSizes, offRuler, isBindingRow } = guideFields;
 const { geeseText, hourglassText, fabricsWords, withOn, trimmedSize, withArticle, prepareParts, preparedWords, baseShape, itOrEach } = sewingInstructions.words;
 const { isCuttingFirst } = cutPlan;
 
@@ -239,9 +239,9 @@ function angledText(row, settings) {
       + '° the other way; turn the strip around for the next one';
   }
   const slices = 'then cut slices ' + cutPlan.formatTarget(r.spacing) + ' wide, measured square to the angled edge';
-  if (r.name === 'diamond') return 'trim the strip end at ' + r.angle + '°, ' + slices;
-  if (r.name !== 'parallelogram') return '';
-  const lean = leansLeft(row) ? 'leaning left ( \\ )' : 'leaning right ( / )';
+  const direction = stripLean(row);
+  if (!direction) return r.name === 'diamond' ? 'trim the strip end at ' + r.angle + '°, ' + slices : '';
+  const lean = direction === 'left' ? 'leaning left ( \\ )' : 'leaning right ( / )';
   return 'open the strip flat, right side up, one layer; trim the end at ' + r.angle + '° ' + lean + ', ' + slices;
 }
 

@@ -177,10 +177,10 @@ function build(state) {
   };
   const amounts = purchases(planned, settings, state.quilt), names = fabricNames(amounts, quiltFabrics);
   const rowsOf = amounts.map((g) => takersAfterGivers(g.rows.map((row) => withTick({ ...placed(withPartnerNames(row, names)), sharesPrecuts: g.sharesPrecuts })), names.get(g.fabricId)));
-  // Read rows in page order so the checks, assembly and printed templates
-  // share the same drawing and print direction. Ordinary grain stays deferred.
+  // Page limits apply to the planned drawing. Assembly uses the direction
+  // cue only when that template can actually be printed.
   const templateRows = templateRowsByKey(rowsOf.flat());
-  const { templateWhys, printGrains } = printInfo(templateRows, state, settings.seam);
+  const { templateWhys, printGrains } = printInfo(templateRows);
   const allChecks = quiltChecks.run(state, settings, { advisories: true });
   const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
   const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));

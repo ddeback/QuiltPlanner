@@ -19,7 +19,7 @@ const {
   flipSign, isFlipped, fillRotationFor,
 } = cutMeasures;
 const { SEWN_WAYS, sewnCut } = cutTriangles;
-const { templateWire, templateLines } = cutTemplates;
+const { templateWire } = cutTemplates;
 const { recipeFor, directionalRecipeFor, outlineInPrint, MITRE_EXTRA, mitredBorderAllowance } = cutRecipes;
 
 const EIGHTHS = ['', '⅛', '¼', '⅜', '½', '⅝', '¾', '⅞'];
@@ -180,7 +180,7 @@ function handedness(piece, recipe, plainHands) {
 
 // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
 // only when a piece of it is asked for; the call goes through cutPlan so a test can count it.
-function recipeLookup(state, seam, drawings) {
+function recipeLookup(state, seam) {
   const shapes = new Map(state.shapes.map((s) => [s.id, s]));
   const recipes = new Map();
   const fabrics = new Map(state.fabrics.filter((f) => f.directional).map((f) => [f.id, f]));
@@ -202,20 +202,43 @@ function recipeLookup(state, seam, drawings) {
     const recipe = fabric
       ? directionalRecipeFor(shape, piece, fabric, seam, fixed)
       : cutPlan.recipeFor(shape, scale, seam, fixed);
-    const grouped = drawings && recipe?.kind === 'template'
-      ? cutTemplates.withStock(recipe, shape, scale, drawings) : recipe;
-    recipes.set(memo, grouped);
-    return grouped;
+    recipes.set(memo, recipe);
+    return recipe;
   };
 }
 
-// Each run groups its own drawings, including when only the selected
-// patches are being checked in the inspector.
+// A selection can omit the piece that sets the paper orientation or a
+// second angle that rules out sharing a grain arrow. Resolve those drawings
+// in project order so the inspector quotes the same blank as the guide.
+function selectedTemplates(state, templates, lookup) {
+  const keys = new Set(templates.filter(e => !e.recipe.directional).map(e => e.recipe.key));
+  if (!keys.size || !state.pieces.length) return templates;
+  const selected = new Map(templates.map(e => [e.piece.id, e]));
+  const group = [];
+  for (const piece of state.pieces) {
+    if (selected.has(piece.id)) {
+      group.push(selected.get(piece.id));
+      selected.delete(piece.id);
+    } else {
+      const recipe = lookup(piece);
+      if (keys.has(recipe?.key)) group.push({ piece, recipe });
+    }
+  }
+  return group.concat([...selected.values()]);
+}
+
 function recipesFor(state, seam, pieces, skip) {
-  const lookup = recipeLookup(state, seam, new Map());
-  const entries = [];
+  const lookup = recipeLookup(state, seam);
+  const entries = [], templates = [];
   for (const piece of pieces) {
-    if (!skip?.has(piece.id)) entries.push({ piece, recipe: lookup(piece) });
+    if (skip?.has(piece.id)) continue;
+    const entry = { piece, recipe: lookup(piece) };
+    entries.push(entry);
+    if (entry.recipe?.kind === 'template') templates.push(entry);
+  }
+  if (templates.length) {
+    const group = pieces === state.pieces ? templates : selectedTemplates(state, templates, lookup);
+    cutTemplates.planStock(group, state);
   }
   return entries;
 }
@@ -825,7 +848,7 @@ function sewnPieces(state, settings, sewing, ids) {
 export const cutPlan = {
   settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatTarget, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, isTick, cleanOutline,
   mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, recipesFor, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
-  templateWire, templateLines,
+  templateWire,
   sewnSets, sewnCut, sewnPieces, piecesOfSet, looseUnits,
   angleSlack: ANGLE_SLACK, maxAngleDrift: MAX_ANGLE_DRIFT, withinAngleAndDrift,
   bindingGrains: BINDING_GRAINS, bindingGrainOf,

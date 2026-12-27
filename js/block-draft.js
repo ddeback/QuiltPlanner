@@ -63,14 +63,20 @@ function build({ name, size, across, cells, fabrics }, existing) {
         name: label + ' ' + cutPlan.formatTarget(shapeSide) });
     }
     const row = Math.floor(index / across), col = index % across, partIds = [];
+    // Repainting replaces the brush colours and turn, but each surviving
+    // part keeps its own cut. A new unit in an exact cell must still span
+    // that cell. A fresh grid starts with ordinary ruler cuts.
+    const original = existing?.across === across ? existing.cells?.[index] : null;
+    const source = original || unit;
     for (const [i, patch] of patches(unit).entries()) {
       const id = 'p' + (parts.length + 1);
+      const exactCut = source.type === type ? source.exactCuts?.[i] : source.exactCuts?.some(Boolean);
       const { flipX = 1, flipY = 1, fill = {} } = unit.placements?.[i] || {};
       partIds.push(id);
       parts.push({
         id, shapeId: shapes.get(type).id, x: (col + patch.x) * side, y: (row + patch.y) * side,
         rotation: geo.normAngle(patch.rotation - flipTurn(type, { flipX, flipY })), flipX, flipY,
-        scale: side / shapeSide, fabricId: patch.fabricId, fill,
+        scale: side / shapeSide, fabricId: patch.fabricId, fill, ...(exactCut ? { exactCut: true } : {}),
       });
     }
     units.push({ type, partIds });

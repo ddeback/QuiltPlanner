@@ -654,6 +654,76 @@ test('border fit checks accumulated strip errors against each outer checkpoint',
 const print = { id: 'fabricPrint', name: 'Stripe', kind: 'image', imgW: 1, imgH: 1, widthIn: 6, directional: true,
   dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' };
 
+test('linked Nine Patch checks the whole seam when every small join is within tolerance', () => {
+  const base = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  for (const across of [true, false]) {
+    let state = { ...base, fabrics: [...base.fabrics, print] };
+    const outer = state.pieces.filter(p => (across ? p.y : p.x) !== 6).map(p => p.id);
+    state = apply(state, quiltEdits.assignFabric(state, outer, print.id));
+    state = apply(state, quiltEdits.setFill(state, outer, { rotation: 45 }));
+    state = apply(state, resizeDesign.resize(state, 1.5));
+    state = apply(state, blocks.changeBlocks(state, grid(state).id,
+      { across: across ? 100 : 1, down: across ? 1 : 100 }, nextId));
+    assert.equal(production.build(state).sewnSize.status, 'verified');
+    // The templates grow by 1/2400″ per patch. The middle squares still finish at ½″.
+    const changed = reopen(apply(state, resizeDesign.resize(state, across ? 150.125 : 1.50125)));
+    const { sewnSize } = production.build(changed);
+    assert.equal(sewnSize.status, 'mismatched');
+    assert.equal(sewnSize.measured, undefined);
+    assert.match(sewnSize.mismatch.text, /150⅝″ unfinished.*150½″.*⅛″ difference/);
+    assert.equal(sewnSize.mismatch.pieceIds.length, 600);
+    assert.equal(targetSize.find(changed, changed.quilt).choices.length, 0);
+  }
+});
+
+test('a drift must stay within one continuous seam even if offsets later cancel', () => {
+  const shape = { id: 's', type: 'square', params: { size: 1 }, points: [[0, 0], [1, 0], [1, 1], [0, 1]] };
+  function edges(gap, reversed) {
+    const pieces = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
+      const exact = reversed && i >= 2 ? j === 1 : j === 0;
+      const side = 1.0004;
+      pieces.push({ id: 'p' + i + j, shapeId: shape.id, scale: side, rotation: 0, flipX: 1, flipY: 1,
+        x: (i + 0.5) * side + i * gap, y: (j + 0.5) * side, exactCut: exact });
+    }
+    const state = { quilt: { width: 4.0016 + 3 * gap, height: 2.0008 }, shapes: [shape], pieces, fabrics: [] };
+    return productionCuts.analyze(state).sewnSize;
+  }
+  assert.equal(edges(0, true).mismatch.kind, 'edgeFit');
+  assert.equal(edges(0.125, false).status, 'unmeasured');
+});
+
+test('a 45° rhombus buys and trims the same strips regardless of how it was drawn', () => {
+  const sample = structuredClone(sampleQuiltFiles.files['patchwork-squares']);
+  sample.quilt.fabricWidth = 41;
+  const piece = sample.layout.centre.pieces[0], side = 4, rise = 2.8284;
+  for (const type of ['angleDiamond', 'parallelogram']) {
+    const params = type === 'angleDiamond' ? { side, angle: 45 } : { w: side, h: rise, slant: rise };
+    sample.shapes = [{ id: piece.shapeId, name: 'Diamond', type, params },
+      { id: 'corner', name: 'Corners', type: 'hst', params: { size: rise } }];
+    const pieces = [];
+    for (let row = 0; row < 2; row++) {
+      const y = (row + 0.5) * rise;
+      for (let i = 0; i < 8; i++) pieces.push({ ...piece, id: 'd' + row + i, x: rise / 2 + (i + 0.5) * side, y,
+        rotation: type === 'angleDiamond' ? 67.5 : 0 });
+      for (let k = 0; k < 2; k++) pieces.push({ ...piece, id: 'h' + row + k, x: rise / 2 + 32 * k, y,
+        rotation: k * 180, shapeId: 'corner', fabricId: sample.fabrics[1].id });
+    }
+    sample.layout.centre = { width: 32 + rise, height: rise * 2, grids: [], pieces };
+    sample.order = pieces.map(p => p.id);
+    const { opened, repairs } = projectFiles.readProjectFile(sample);
+    assert.ok(!recordChecks.wasRepaired(repairs));
+    const state = reopen({ ...opened, ...opened.tree, ...layout.view(opened.tree, opened.shapes) });
+    const guide = production.build(state), [fabric] = guide.fabrics, [row] = fabric.rows;
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.deepEqual([row.count, row.perStrip, row.strips, row.stripHeight, fabric.amount.value], [16, 8, 2, 3.375, 0.25]);
+    const trim = side / Math.SQRT2 + 0.5;
+    assert.ok(Math.abs(row.recipe.trimStrip - trim) < 1e-9);
+    assert.equal(row.recipe.spacing, row.recipe.trimStrip);
+    for (const page of pictureFreeGuide(state).pages) assert.match(page, /trim each strip to 3\.3284″.*cut slices 3\.3284″/);
+  }
+});
+
 function pictureFreeGuide(state) {
   const guide = production.build(state), refs = new Map();
   for (const { letter, rows } of guide.fabrics) for (const [index, row] of rows.entries()) {

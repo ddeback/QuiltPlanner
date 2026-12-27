@@ -43,12 +43,17 @@ const fillsRectangle = ({ w, h }, area) => w > JOIN_TOLERANCE && h > JOIN_TOLERA
 /** @param {number} a @param {number} b */
 const sameSide = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
+/** Allow only floating-point noise from scaling. For subtraction the
+ * original values can be much larger than the result.
+ * @param {number} a @param {number} b @param {number} [magnitude] */
+const sameCalculated = (a, b, magnitude = Math.max(Math.abs(a), Math.abs(b))) =>
+  Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 16 * Number.EPSILON * magnitude;
+
 /** Remove only arithmetic noise on returning to a half-step of the drawing grid.
- * For subtraction, the inputs can be much larger than the result.
  * @param {number} value @param {number} [magnitude] */
 function calculated(value, magnitude = Math.abs(value)) {
   const mark = Math.round(value * 100000) / 100000 + 0;
-  return Math.abs(value - mark) <= 16 * Number.EPSILON * magnitude ? mark : value;
+  return sameCalculated(value, mark, magnitude) ? mark : value;
 }
 
 /** Scale source dimensions and local coordinates before rounding the view. */
@@ -142,4 +147,4 @@ function sewnUnit(pieceIds, pressed, base) {
   return { pieceIds, width: target[0], height: target[1] };
 }
 
-export const measurements = { DesignScale, calculated, SAME_LENGTH, sameSide, sewnUnit, mitredStrip, borderTemplate, CANVAS_SIDE, EPS, POSITION_TOLERANCE, JOIN_TOLERANCE, sameJoin, fillsRectangle, stockSize, EIGHTH_INCH, roundUp, isMultiple, snapEighth, scaledSide, cutSize, unfinished, finished, size, rectangle };
+export const measurements = { DesignScale, calculated, sameCalculated, SAME_LENGTH, sameSide, sewnUnit, mitredStrip, borderTemplate, CANVAS_SIDE, EPS, POSITION_TOLERANCE, JOIN_TOLERANCE, sameJoin, fillsRectangle, stockSize, EIGHTH_INCH, roundUp, isMultiple, snapEighth, scaledSide, cutSize, unfinished, finished, size, rectangle };

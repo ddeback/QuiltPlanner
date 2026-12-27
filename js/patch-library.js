@@ -5,6 +5,7 @@
 import { blockMath } from './block-math.js';
 import { editCore } from './edit-core.js';
 import { layout } from './layout.js';
+import { measurements } from './measurements.js';
 import { sameValue } from './record-values.js';
 
 // The caller supplies its own colour test (exact sample hex or a Lab distance).
@@ -26,22 +27,35 @@ function solids(fabrics, uid) {
 
 const sameRecord = (a, b) => sameValue(a, { ...b, id: a.id });
 
+// Only the fields scaled by blockMath.scaledDefinitions can accumulate
+// resize noise. Keep part ids, drawing order, print placement, cutting
+// policy and construction exact, even when the local block id differs.
+const { sameCalculated } = measurements;
+function samePart({ x, y, scale, ...a }, { x: u, y: v, scale: factor, ...b }) {
+  return sameCalculated(x, u) && sameCalculated(y, v) && sameCalculated(scale, factor) && sameValue(a, b);
+}
+
+function sameBlock({ width, height, parts, ...a }, { width: w, height: h, parts: other, ...b }) {
+  return sameCalculated(width, w) && sameCalculated(height, h) && parts.length === other.length &&
+    sameRecord(a, b) && parts.every((part, i) => samePart(part, other[i]));
+}
+
 // A record's local id isn't its identity across projects. Prefer the original
 // id on a tie so duplicate, deliberately separate swatches stay separate.
-function resolveRecords(source, destination, prefix, uid) {
+function resolveRecords(source, destination, prefix, uid, matches = sameRecord) {
   const known = new Map(destination.map((entry) => [entry.id, entry])), ids = new Map(), made = [];
   // Reserve exact id matches first. Two identical prints can represent two
   // independent stocks, and two identical definitions can be edited separately.
   for (const record of source) {
-    if (sameValue(known.get(record.id), record)) {
+    const candidate = known.get(record.id);
+    if (candidate && matches(candidate, record)) {
       ids.set(record.id, record.id);
       known.delete(record.id);
     }
   }
   for (const record of source) {
     if (ids.has(record.id)) continue;
-    const target = destination.find((other) => known.has(other.id) &&
-      sameRecord(other, record));
+    const target = destination.find((other) => known.has(other.id) && matches(other, record));
     if (target) {
       known.delete(target.id);
       ids.set(record.id, target.id);
@@ -104,7 +118,7 @@ function resolve(state, source, uid) {
     fabricId: p.fabricId == null ? null : fabrics.ids.get(p.fabricId),
   });
   const definitions = source.blocks.map((b) => ({ ...b, parts: b.parts.map(remap) }));
-  const blocks = resolveRecords(definitions, state.blocks, 'blk', uid);
+  const blocks = resolveRecords(definitions, state.blocks, 'blk', uid, sameBlock);
   if (state.blocks.length + blocks.made.length > blockMath.LIMITS.definitions)
     return { ok: false, message: 'There is no room for another block definition in this quilt.' };
   const pieces = source.pieces.map((p) => {

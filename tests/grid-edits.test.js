@@ -133,6 +133,48 @@
     assert.deepEqual(cellLayers(grow(independent), id, 2), ['blue', 'red']);
   });
 
+  test.each('grid edits: reuse after resize and reopen keeps the linked Nine Patches and their ids',
+    [[10, 21], [11, 25], [13, 30], [14, 29], [16, 33], [17, 35]].map(([side, width]) =>
+      ({ label: side + '″ block via ' + width + '″', side, width })), ({ side, width }) => {
+      const resize = (s, w) => reopen(apply(s, Q.resizeDesign.resize(s, w)));
+      const single = resize(stateOf(fx.sampleBlocks().find((b) => b.slug === 'nine-patch')), side);
+      const [saved] = fromFile(toFile(fromSelection(single, single.order)));
+      const { id } = grid(single);
+      const pair = reopen(apply(single, Q.blocks.changeBlocks(single, id, { across: 2, down: 1 }, uid)));
+      assert.ok(place(pair, id, 0, saved, uid).unchanged);
+      const back = resize(resize(pair, width), 2 * side);
+      const change = place(back, id, 0, saved, uid);
+      assert.ok(change.unchanged);
+      const reused = reopen(apply(back, change));
+      assert.deepEqual(reused.order, pair.order);
+      assert.deepEqual(reused.blocks, back.blocks);
+      const first = reused.pieces[0], fabric = reused.fabrics.find((f) => f.id !== first.fabricId);
+      const edited = reopen(apply(reused, Q.quiltEdits.assignFabric(reused, [first.id], fabric.id)));
+      const copies = edited.pieces.filter((p) => p.block.part === first.block.part);
+      assert.deepEqual(copies.map((p) => p.fabricId), [fabric.id, fabric.id]);
+    });
+
+  test('grid edits: saved definitions still distinguish small edits, construction, print placement and stock', () => {
+    const entry = fx.sampleBlocks().find((b) => b.slug === 'nine-patch');
+    entry.clipboard.blocks[0].parts[0].fill = { zoom: 1 };
+    const pair = repeat(entry, 2, 1);
+    for (const edit of [
+      (d) => { d.parts[0].x += 1e-10; },
+      (d) => { d.parts[0].scale += 1e-10; },
+      (d) => { d.parts[0].fill.zoom += Number.EPSILON; },
+      (d) => { d.parts[0].exactCut = true; },
+      (d) => { delete d.construction; },
+      (d, fabrics) => { fabrics[0].boughtAs = 'fatQuarter'; },
+    ]) {
+      const changed = structuredClone(entry);
+      edit(changed.clipboard.blocks[0], changed.clipboard.fabrics);
+      const replaced = reopen(Q.editCore.preview(pair, place(pair, grid(pair).id, 0, changed, uid)));
+      assert.equal(replaced.blocks.length, 2);
+      assert.ok(design(replaced, 0) !== design(replaced, 1));
+      assert.deepEqual(ids(replaced, 1), ids(pair, 1));
+    }
+  });
+
   test.each('grid edits: reapply a saved block only in its original drawing slots', [
     { label: 'same pose' }, { label: 'new turn and mirror', copy: turn },
   ], async ({ copy }) => {

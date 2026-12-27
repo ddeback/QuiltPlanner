@@ -17,22 +17,36 @@ const { html } = markup;
 const { formatTarget: F } = cutPlan;
 const { plural, fabricWords } = guideFields;
 const side = 48;
-const shapes = Object.fromEntries(['square', 'hst', 'qst'].map((type) =>
-  [type, { points: geo.buildShape(type, { size: side }) }]));
 
-// Keep the symbols short enough for the smallest quarter triangles. Number
+// A fabric letter alone can identify a plain draft unit. Use individual
+// references for distinct cuts of the same shape and for asymmetric quarters.
+function needsKey(groups, labels) {
+  const references = new Map();
+  for (const group of groups) {
+    for (const [i, { part, type }] of group.entries()) {
+      const key = type + ':' + part.fabricId;
+      const { text } = labels.get(part.id);
+      if (references.has(key) && references.get(key) !== text) return true;
+      if (i >= 2 && labels.get(group[i - 2].part.id).text !== text) return true;
+      references.set(key, text);
+    }
+  }
+  return false;
+}
+
+// Keep symbols short enough for the smallest quarter triangles. Number
 // each distinct cut and direction in sewing order, independent of draw order.
-function chartKey(cells, units, labels) {
+function chartKey(groups, labels) {
   const key = new Map();
-  const marked = cells.map((cell, i) => {
-    const marks = units[i].partIds.map(id => {
-      const { text } = labels.get(id);
+  const cells = groups.map(patches => {
+    const marks = labels && patches.map(({ part }) => {
+      const { text } = labels.get(part.id);
       if (!key.has(text)) key.set(text, String(key.size + 1));
       return { text, symbol: key.get(text) };
     });
-    return { ...cell, marks };
+    return { type: patches[0].type, patches, marks };
   });
-  return { cells: marked, legend: Array.from(key, ([text, mark]) => mark + ' = ' + text).join(' · ') };
+  return { cells, legend: Array.from(key, ([text, mark]) => mark + ' = ' + text).join(' · ') };
 }
 
 // Opposite quarters can share a fabric but need different print angles.
@@ -43,20 +57,19 @@ function position({ type, rotation }, marked) {
   return rotation % 180 ? ' on both sides' : ' at top and bottom';
 }
 
-function diagram(cells, palette) {
+function diagram(cells, palette, shapes, scale, row) {
   const labels = [];
-  const units = cells.map((cell, i) => {
-    const patches = draftUnits.patches(cell);
-    const words = (cell.marks ? patches : patches.slice(0, 2)).map((p, j) =>
-      (cell.marks?.[j].text || palette.get(p.fabricId).letter) + position(p, cell.marks));
+  const units = cells.map(({ patches, marks }) => {
+    const words = (marks ? patches : patches.slice(0, 2)).map((p, j) =>
+      (marks?.[j].text || palette.get(p.part.fabricId).letter) + position(p, marks));
     labels.push(words.join(', '));
-    return patches.map((patch, j) => {
-      const fabric = palette.get(patch.fabricId);
-      const symbol = cell.marks?.[j].symbol || fabric.letter;
-      const piece = { x: (i + patch.x) * side, y: patch.y * side, rotation: patch.rotation };
-      const points = geo.pieceWorldPoints(piece, shapes[patch.type]);
+    return patches.map(({ part, type }, j) => {
+      const fabric = palette.get(part.fabricId);
+      const symbol = marks?.[j].symbol || fabric.letter;
+      const points = geo.pieceWorldPoints(part, shapes.get(part.shapeId))
+        .map(([x, y]) => [x * scale, y * scale - row * side]);
       const centre = (k) => Math.round(points.reduce((sum, p) => sum + p[k], 0) / points.length);
-      const font = symbol.length > 1 ? 9 : patch.type === 'qst' ? 13 : 16;
+      const font = symbol.length > 1 ? 9 : type === 'qst' ? 13 : 16;
       return html`<path fill="${fabric.color}" d="${geo.polygonPath(points)}"/>
           <text x="${centre(0)}" y="${centre(1)}" font-size="${font}">${symbol}</text>`;
     });
@@ -85,7 +98,7 @@ function instructions({ cells }, recipes, sizes) {
   const units = [squares && plural(squares, 'square'), halves && plural(halves, 'half-square triangle unit'),
     quarters && plural(quarters, 'hourglass', 'hourglasses')].filter(Boolean);
   const hst = recipes.find((r) => r.sewn?.set === 'triangleSquares');
-  const qst = recipes.find((r) => r.sewn?.set === 'hourglasses');
+  const qst = recipes.some((r) => ['hourglasses', 'threeFabricHourglasses'].includes(r.sewn?.set));
   const way = hst && cutPlan.sewingOptions('triangleSquares').find((o) => o.value === hst.sewn.way);
   const batches = [way && 'half-square triangles ' + way.label.toLowerCase(), qst && 'hourglasses two at a time'].filter(Boolean);
   const raw = sizes?.unit;
@@ -102,42 +115,51 @@ function instructions({ cells }, recipes, sizes) {
         Lay out each row from left to right. Sew the units right sides together.</p>`;
 }
 
-// A saved turn can belong to the core alone. Apply it before the first
-// strip and keep the placement of the finished block a separate step.
-function poseWords(pose) {
-  if (!pose) return '';
-  const { rotation, flipX, flipY } = pose;
-  const turn = (rotation + (flipX === -1 && flipY === -1 ? 180 : 0)) % 360;
-  const mirror = flipX === flipY ? '' : flipX === -1 ? 'left to right' : 'top to bottom';
+// Move the placement mirror ahead of the saved core turn. A quarter turn
+// swaps its axes. Combine with the saved flips before describing the chart,
+// leaving the final placement turn on the completed block in the quilt rows.
+function chartPose(cell, core, fabricAt) {
+  const placement = assemblyPlan.pose(cell, fabricAt);
+  const { rotation = 0, flipX = 1, flipY = 1 } = core || {};
+  // A non-directional double mirror already became a placement half turn.
+  const x = placement.mirror ? cell.copy.flipX : 1;
+  const y = placement.mirror ? cell.copy.flipY : 1;
+  const copy = { rotation, flipX: flipX * (rotation % 180 ? y : x), flipY: flipY * (rotation % 180 ? x : y) };
+  return { placement, chart: assemblyPlan.pose({ copy, ids: cell.ids }, fabricAt) };
+}
+
+function poseWords({ mirror, turn }, placement) {
+  const axis = mirror === 'both axes' ? 'left to right and top to bottom' : mirror;
   return [
-    mirror && 'Mirror this chart from ' + mirror + ' before piecing.',
+    axis ? 'Mirror this chart from ' + axis + ' before piecing, including each diagonal.' :
+      placement.mirror && 'Piece this chart as drawn.',
     turn && 'Turn the inner block ' + turn + '° clockwise before adding the frame strips.',
+    placement.mirror && 'These steps include the mirror marked in the layout. Do not mirror the pieced block again.',
   ].filter(Boolean).join(' ');
 }
 
-function blockHtml(block, palette) {
-  const { name, count, draft, recipes, mirrored, sizes } = block;
-  const { across } = draft;
-  const { cells, legend } = block.labels ? chartKey(draft.cells, block.construction.units, block.labels) : draft;
-  const used = new Set(cells.flatMap((c) => [c.primary, c.secondary]));
+function blockHtml(block, palette, shapes) {
+  const { name, count, draft, recipes, sizes, legend, directional } = block;
+  const { across, cells, size } = draft;
+  const used = new Set(cells.flatMap(c => c.patches.map(p => p.part.fabricId)));
   const fabrics = [...palette.values()].filter((f) => used.has(f.fabricId));
   const rows = Array.from({ length: across }, (_, i) => {
     const row = cells.slice(i * across, (i + 1) * across);
     return html`<li><span><strong>Row ${i + 1}</strong><br>Press ${i % 2 ? 'left ←' : 'right →'}</span>
-        ${diagram(row, palette)}</li>`;
+        ${diagram(row, palette, shapes, side * across / size, i)}</li>`;
   });
   return html`<section class="as-unit-plan">
       <h3>Piece ${name} · ${plural(count, block.core ? 'inner block' : 'block')}</h3>
-      ${legend && html`<p>Use these cuts for copies marked ${[...block.poses].join(' or ')}.</p>`}
-      ${instructions(draft, recipes, sizes)}
+      ${block.multiple && html`<p>Use this chart for copies marked ${[...block.poses].join(' or ')}.</p>`}
       ${block.pose && html`<p>${block.pose}</p>`}
-      ${mirrored && html`<p>For mirrored copies, reflect the entire chart, including each diagonal, as shown in the quilt rows. Turn the block after piecing.</p>`}
+      ${block.oversized ? html`<p class="as-note">Use this chart for placement only.
+        Resolve the oversized cuts for ${name} in the cutting list before piecing.</p>` : instructions(draft, recipes, sizes)}
       <p>${fabrics.map(fabricWords).join(' · ')}</p>
       ${legend && html`<p>Match each number to its cutting list reference before piecing.
-        Print angles run clockwise from upright in the completed quilt.<br>${legend}</p>`}
+        ${directional && 'Print angles run clockwise from upright in the completed quilt.'}<br>${legend}</p>`}
       <ol class="as-unit-rows${across > 6 && ' as-unit-wide'}" style="--units:${across}">${rows}</ol>
       <p>${sizes && html`Check each row at ${F(sizes.block)} × ${F(sizes.unit)} unfinished.`}
-        Nest the opposing seams, pin and sew the rows from top to bottom. Press the row seams open.
+        ${!block.oversized && 'Nest the opposing seams, pin and sew the rows from top to bottom. Press the row seams open.'}
         ${sizes && html`Check for <strong>${F(sizes.block)} square unfinished</strong>.`}</p>
     </section>`;
 }
@@ -157,26 +179,30 @@ function placements(state) {
 // copies. Report its final direction in quilt axes, after any frame or turn.
 function charts(core, cells, placed, cuts, centreMeasure, pose) {
   const groups = new Map();
-  for (const { ids, copy } of cells) {
+  const fabricAt = id => placed.get(id)?.fabric;
+  for (const cell of cells) {
+    const { ids } = cell;
     const labels = new Map();
+    let oversized = false;
     for (const part of core.parts) {
       const id = ids[part.id], cut = cuts.get(id), patch = placed.get(id);
-      if (!cut?.ref || cut.tooBig || !patch?.fabric || patch.fabric.id !== part.fabricId) return null;
+      if (!cut?.ref || !patch?.fabric || patch.fabric.id !== part.fabricId) return null;
+      if (cut.tooBig) oversized = true;
       const { ref, print } = cutAllocation.placement(patch.piece, patch.fabric, cut);
       const text = print == null ? ref : ref + ' (print ' + print + '°)';
       labels.set(part.id, { text, sewn: cut.sewn });
     }
-    const { turn, mirror } = assemblyPlan.pose({ copy, ids }, id => placed.get(id)?.fabric);
-    const turned = Math.round((turn + (pose?.rotation || 0)) / 90) % 2;
+    const { placement, chart } = chartPose(cell, pose, fabricAt);
+    const turned = Math.round((placement.turn + chart.turn) / 90) % 2;
     const measure = (w, h) => centreMeasure(w, h, turned);
     const size = measure(core.width, core.height);
-    const key = [F(size.unfinishedWidth), F(size.unfinishedHeight), ...[...labels.values()].map(l => l.text)].join('|');
-    const label = assemblyPlan.poseText({ mirror, turn });
-    if (!groups.has(key)) groups.set(key, { ids, labels, measure, count: 0, poses: new Set(), mirrored: false });
+    const key = [chart.mirror, chart.turn, F(size.unfinishedWidth), F(size.unfinishedHeight),
+      ...[...labels.values()].map(l => l.text)].join('|');
+    if (!groups.has(key)) groups.set(key, { ids, labels, measure, oversized,
+      count: 0, poses: new Set(), pose: poseWords(chart, placement) });
     const group = groups.get(key);
     group.count++;
-    group.poses.add(label || 'upright');
-    if (mirror) group.mirrored = true;
+    group.poses.add(assemblyPlan.poseText(placement) || 'upright');
   }
   return [...groups.values()];
 }
@@ -184,13 +210,13 @@ function charts(core, cells, placed, cuts, centreMeasure, pose) {
 function plans(state, guide, seam) {
   const names = blockMath.blockNames(state.blocks);
   const definitions = new Map(state.blocks.map(b => [b.id, b]));
+  const shapes = new Map(state.shapes.map(s => [s.id, s]));
   const blocks = [];
   for (const [id, copies] of placements(state)) {
     const definition = definitions.get(id), core = definition?.construction?.core;
-    const inner = core ? blockMath.frameOf(definition, state.shapes)?.core : definition;
-    const decoded = draftUnits.decode(inner, state.shapes);
-    if (!decoded || decoded.draft.across < 2) continue;
-    blocks.push({ name: names.get(id), copies, core, inner, ...decoded });
+    const inner = core ? blockMath.frameOf(definition, shapes)?.core : definition;
+    if (!inner?.construction?.across || inner.parts.length === 1) continue;
+    blocks.push({ name: names.get(id), copies, core, inner });
   }
   if (!blocks.length) return '';
   guide ||= production.build(state);
@@ -198,25 +224,27 @@ function plans(state, guide, seam) {
   const palette = new Map(guide.fabrics.map((f) => [f.fabricId, { ...f, color: fabrics.get(f.fabricId)?.color || '#ded8cc' }]));
   const recipes = new Map();
   for (const f of guide.fabrics) for (const row of f.rows) for (const id of row.pieceIds) recipes.set(id, row.recipe);
-  let placed, cuts;
-  return blocks.map(({ name, copies, core, inner, draft, ordered, construction }) => {
-    const directional = ordered.some(part => fabrics.get(part.fabricId)?.directional);
-    if (directional && !placed) {
-      placed = guideFields.placedPieces(state);
-      cuts = cutAllocation.cutsForPieces(guide.fabrics, placed);
-    }
-    const groups = directional
-      ? charts(inner, copies, placed, cuts, assemblyPlan.centreMeasure(state.layout.centre, guide.sewnSize, seam), core)
-      : [{ ids: copies[0].ids, count: copies.length, mirrored: copies.some(({ copy }) => copy.flipX !== copy.flipY) }];
-    if (!groups) return html`<p class="as-note">Check missing or oversized cuts for ${name} before piecing.
+  const placed = guideFields.placedPieces(state);
+  const cuts = cutAllocation.cutsForPieces(guide.fabrics, placed);
+  const measure = assemblyPlan.centreMeasure(state.layout.centre, guide.sewnSize, seam);
+  return blocks.map(({ name, copies, core, inner }) => {
+    const resolved = draftUnits.resolveRecorded(inner, shapes);
+    if (!resolved) return html`<p class="as-note">Cannot chart ${name}. Check the recorded units and their patch positions before piecing.</p>`;
+    const { construction, groups } = resolved;
+    const directional = inner.parts.some(part => fabrics.get(part.fabricId)?.directional);
+    const plans = charts(inner, copies, placed, cuts, measure, core);
+    if (!plans) return html`<p class="as-note">Check missing cuts or fabric assignments for ${name} before piecing.
         The cutting list cannot supply every unit in the row plan.</p>`;
-    return groups.map(group => {
-      const used = ordered.map(part => recipes.get(group.ids[part.id]));
-      if (used.some(r => !r) || ordered.some(part => !palette.has(part.fabricId))) return '';
+    return plans.map(plan => {
+      const multiple = plans.length > 1;
+      const marked = multiple || directional || needsKey(groups, plan.labels);
+      const { cells, legend } = chartKey(groups, marked ? plan.labels : null);
+      const draft = { cells, size: inner.width, across: construction.across };
+      const used = inner.parts.map(part => recipes.get(plan.ids[part.id]));
       const sizes = checkpoints(draft, used, seam, guide.asCut);
-      return blockHtml({ name, core, pose: poseWords(core), draft, construction, recipes: used, sizes, ...group }, palette);
+      return blockHtml({ name, core, draft, legend, directional, multiple, recipes: used, sizes, ...plan }, palette, shapes);
     });
   });
 }
 
-export const draftAssembly = { html: plans, poseWords, placements, charts };
+export const draftAssembly = { html: plans, placements, charts };

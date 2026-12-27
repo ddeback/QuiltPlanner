@@ -122,9 +122,13 @@ function bandsOf(row) {
   return bands;
 }
 
-// A parallelogram row whose first piece is flipped is cut leaning left: its words say so and its strip picture draws
-// it so. A rhombus included, though either lean cuts it.
-const leansLeft = (row) => row.recipe.name === 'parallelogram' && !!row.firstFlipped;
+// The slanted drawing supplies the lean in both the strip instructions
+// and the picture. On directional fabric this also distinguishes the cuts.
+function stripLean(row) {
+  if (row.recipe.shapeType !== 'parallelogram') return null;
+  return row.firstFlipped ? 'left' : 'right';
+}
+
 // Formatted cut size for a square or rectangle (longer side first unless directional, which keeps print-space order).
 function cutSizeText(name, cutW, cutH, directional) {
   if (name === 'square') return F(cutW);
@@ -141,7 +145,7 @@ const join = (parts) => parts.filter(Boolean).join(' · ');
 export const guideFields = {
   patches, join,
   BINDING_GRAIN,
-  leansLeft,
+  stripLean,
   cutSizeText,
   templateSize,
   NO_FABRIC_LETTER,

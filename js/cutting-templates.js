@@ -8,10 +8,6 @@ import { templatePlan } from './template-plan.js';
 const { esc } = markup;
 const { F } = guideFields;
 const {
-  NOT_PRINTED_REASONS,
-  drawnRow,
-  templateRowsByKey,
-  whysNotPrinted,
   stripGauges,
   templatePages,
   boxWidth,
@@ -19,8 +15,8 @@ const {
 } = templatePlan;
 
 // Public guide entries expose exact circular paths for curved templates.
-function templates(guide, state) {
-  return templatePlan.templates(guide, state).map((entry) => {
+function templates(guide) {
+  return templatePlan.templates(guide).map((entry) => {
     if (!entry.cutWire) return entry;
     const { sewWire, cutWire, ...drawing } = entry;
     return {
@@ -97,7 +93,7 @@ function templateHeadHtml(state, page, pages, kind, instructions) {
 
 // The print markup of the quilt's templates, one <section class="tpl-page"> a page; '' when none prints.
 function templatesHtml(guide, state) {
-  const list = templates(guide, state), gauges = stripGauges(guide);
+  const list = templates(guide), gauges = stripGauges(guide);
   const pieces = templatePages(list), pages = [...pieces, ...templatePages(gauges)];
   const hasDirectional = list.some((entry) => !entry.why && entry.directional);
   const byKey = new Map([...list, ...gauges].map((entry) => [entry.key, entry]));
@@ -111,10 +107,6 @@ function templatesHtml(guide, state) {
 }
 
 export const cuttingTemplates = {
-  NOT_PRINTED_REASONS,
-  drawnRow,
-  templateRowsByKey,
-  whysNotPrinted,
   templates,
   templatePages,
   templatesHtml,

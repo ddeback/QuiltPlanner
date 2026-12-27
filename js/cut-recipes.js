@@ -91,7 +91,7 @@ function equilateralRecipe(shape, a, seam) {
   });
 }
 
-// side: scaled, not yet read to the ruler; angle: one of the ruler's. The cut both diamond types share.
+// side: scaled, not yet read to the ruler; angle: one of the ruler's. All three rhombus representations share this cut.
 function sideDiamondRecipe(shape, side, angle, seam) {
   const L = side, sin = Math.sin(angle * DEG), exactH = measurements.unfinished(L * sin, seam), cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
@@ -120,13 +120,13 @@ function parallelogramRecipe(shape, rawW, rawH, rawSlant, seam) {
   const slopedSide = Math.hypot(rawH, rawSlant);
   const angle = rulerAngle(Math.atan2(rawH, rawSlant) / DEG, slopedSide);
   if (!angle) return null;
-  const rhombus = Math.abs(rawW - slopedSide) <= SAME_SIDE;
+  if (Math.abs(rawW - slopedSide) <= SAME_SIDE) return sideDiamondRecipe(shape, rawW, angle, seam);
   const w = snapEighth(rawW), h = snapEighth(rawH), sin = Math.sin(angle * DEG);
   const exactH = measurements.unfinished(h, seam), cutH = roundUp(exactH, EIGHTH_INCH);
   const exactSpacing = measurements.unfinished(snapEighth(w * sin), seam), spacing = roundUp(exactSpacing, EIGHTH_INCH);
   return stripRecipe(shape, {
     key: 'strip|par|' + cutH + '|' + spacing + '|' + angle + '|' + w + 'x' + h, name: 'parallelogram', finished: [w, h], angle,
-    cutH, exactH, spacing, exactSpacing, chiral: !rhombus,
+    cutH, exactH, spacing, exactSpacing, chiral: true,
   });
 }
 
