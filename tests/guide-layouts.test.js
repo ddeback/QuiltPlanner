@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const {
-    linkUid, CP, repeated, domOf, textOf, sewnFirst, sewSection, pageOf, NOTHING_SEWN,
+    linkUid, CP, repeated, domOf, textOf, sewnFirst, sewSection, pageOf,
   } = fx.guide;
 
   const unlinked = (st) => st.layout.centre.grids.reduce((freed, grid) => fx.applied(freed, Q.blocks.unlinkGrid(freed, grid.id, linkUid)), st);
@@ -97,8 +97,8 @@
     return fx.applied(start, Q.blocks.repeat(start, start.pieces.map((p) => p.id), { name: '', across, down, setting: 'onPoint', triangleFabricId }, linkUid)); };
   const tealRows = (st) => { const g = CP.build(st);
     return g.fabrics.find((f) => f.fabricId === 'teal').rows.map((row) => [row.key, row.count, CP.rowText(row, g.settings).main]); };
-  const SIDE_6 = '8 triangles from 2 squares 10″ (finish about 8½″ on the long side) — cut large and trim after sewing: the exact square is about 9¾″';
-  const CORNER_6 = '4 triangles from 2 squares 5¼″ (finish about 4¼″ on the short sides) — cut large and trim after sewing: the exact square is about 5⅛″';
+  const SIDE_6 = '8 triangles from 2 squares 10″ (finish 8.4853″ on the long side) — cut large and trim after sewing';
+  const CORNER_6 = '4 triangles from 2 squares 5¼″ (finish 4.2426″ on the short sides) — cut large and trim after sewing';
   const TEAL_6 = [['teal|square-cut|triangle||twice|10x10|8.485|plain|0.25', 8, SIDE_6], ['teal|square-cut|triangle||once|5.25x5.25|4.243|plain|0.25', 4, CORNER_6]];
 
   test('guide: 6″ on point cuts side squares 10″ and corner squares 5¼″', () => {
@@ -111,8 +111,8 @@
     const st = onPoint(fx.ninePatch(12), 3, 4);
     assert.equal(st.pieces.length, 176);
     assert.deepEqual(tealRows(st).map(([, , words]) => words), [
-      '10 triangles from 3 squares 18¼″ (finish about 17″ on the long side) — cut large and trim after sewing: the exact square is about 18⅛″',
-      '4 triangles from 2 squares 9½″ (finish about 8½″ on the short sides) — cut large and trim after sewing: the exact square is about 9⅜″']);
+      '10 triangles from 3 squares 18¼″ (finish 16.9706″ on the long side) — cut large and trim after sewing',
+      '4 triangles from 2 squares 9½″ (finish 8.4853″ on the short sides) — cut large and trim after sewing']);
   });
 
   // Pins of D1's rule as it meets on point (review of revision 12, M3 and M8): not guards, they need the on-point layout.
@@ -127,23 +127,21 @@
     }
   });
 
-  test('guide: on point with 3″ or 16″ blocks offers the Triangles list and sews nothing', () => {
-    const three = onPoint(fx.ninePatch(3), 3, 3);
-    const threeRows = ['8 triangles from 2 squares 5¾″ (finish about 4¼″ on the long side) — cut large and trim after sewing: the exact square is about 5½″',
-      '4 triangles from 2 squares 3″ (finish 2⅛″ on the short sides)'];
-    assert.equal(CP.build(three).sewing.offered, true, '3″: offered');
-    assert.deepEqual(sewSection(pageOf(sewnFirst(three))), { heading: 'Sew first', groups: [],
-      lines: [NOTHING_SEWN, '12 triangles are still cut from squares: 4 have no partner to sew first with, 8 are triangles to trim.'] });
-    for (const st of [three, sewnFirst(three), sewnFirst(three, { triangles: 'sewAndTrim' })]) {
-      assert.deepEqual(tealRows(st).map(([, , words]) => words), threeRows, '3″ rows');
-    }
-    const sixteen = onPoint(fx.ninePatch(16), 3, 3);
-    const sixteenRows = ['8 triangles from 2 squares 23⅞″ (finish 22⅝″ on the long side)',
-      '4 triangles from 2 squares 12¼″ (finish about 11⅜″ on the short sides) — cut large and trim after sewing: the exact square is about 12⅛″'];
-    assert.equal(CP.build(sixteen).sewing.offered, true, '16″: offered');
-    assert.equal(sewSection(pageOf(sewnFirst(sixteen))).lines[1], '12 triangles are still cut from squares: 8 have no partner to sew first with, 4 are triangles to trim.');
-    for (const st of [sixteen, sewnFirst(sixteen), sewnFirst(sixteen, { triangles: 'sewAndTrim' })]) {
-      assert.deepEqual(tealRows(st).map(([, , words]) => words), sixteenRows, '16″ rows');
+  test('guide: on-point settings keep the block diagonal even when close to a ruler mark', () => {
+    for (const [side, cuts] of [
+      [3, ['8 triangles from 2 squares 5¾″ (finish 4.2426″ on the long side)',
+        '4 triangles from 2 squares 3¼″ (finish 2.1213″ on the short sides)']],
+      [16, ['8 triangles from 2 squares 24″ (finish 22.6274″ on the long side)',
+        '4 triangles from 2 squares 12¼″ (finish 11.3137″ on the short sides)']],
+    ]) {
+      const linked = onPoint(fx.ninePatch(side), 3, 3);
+      const expected = cuts.map(text => text + ' — cut large and trim after sewing');
+      for (const state of [linked, unlinked(linked)]) {
+        assert.equal(CP.build(state).sewing.offered, false, side + '″: all settings need trimming');
+        for (const st of [state, sewnFirst(state), sewnFirst(state, { triangles: 'sewAndTrim' })]) {
+          assert.deepEqual(tealRows(st).map(([, , words]) => words), expected, side + '″ rows');
+        }
+      }
     }
   });
 

@@ -232,18 +232,21 @@ function fabricLabels(fabrics, guide) {
 
 function build(state, guide) {
   const layout = state.layout;
-  if (!layout || (!layout.centre.grids.length && !layout.borders.length)) return null;
+  if (!layout) return null;
   const settings = guide?.settings || cutPlan.settings(state.quilt), { seam } = settings;
+  const result = guide || productionCuts.stock(state, settings);
+  const { sewnSize } = result;
+  const checkpointOnly = !layout.centre.grids.length && !layout.borders.length;
+  if (checkpointOnly && !sewnSize.angled) return null;
   const fabric = fabricLabels(state.fabrics, guide);
   const combined = layout.centre.grids.length > 1 && mixedGrids.combine(state);
   // A temporary join can prune unused defaults. Keep the original design
   // numbers so duplicate names still agree with the cutting list.
   const names = blockMath.blockNames(state.blocks);
-  const result = guide || productionCuts.stock(state, settings);
-  const { sewnSize } = result;
   const measure = centreMeasure(layout.centre, sewnSize, seam);
   const stock = guide || { settings, fabrics: [{ rows: result.planned }] };
-  const { grid = null, sections, framed, note = '' } = blockRows(combined || state, fabric, measure, names, stock.fabrics);
+  const { grid = null, sections, framed, note = '' } = !layout.centre.grids.length && sewnSize.angled
+    ? {} : blockRows(combined || state, fabric, measure, names, stock.fabrics);
   const sizing = sewnSize.mismatch || edgeFit.sizing(result.checks);
   const centre = measure(layout.centre.width, layout.centre.height);
   const cuts = cutAllocation.borderCuts(layout, stock);
@@ -268,7 +271,7 @@ function build(state, guide) {
     return layer;
   });
   const changedSize = sewnSize.status === 'mismatched' && sewnSize.measured;
-  return { seam, sewnSize, centre, grid, borders, note, ...(changedSize && { asCut: true }), ...(sections && { sections }),
+  return { seam, sewnSize, centre, grid, borders, note, ...(checkpointOnly && { checkpointOnly }), ...(changedSize && { asCut: true }), ...(sections && { sections }),
     ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
 }
 

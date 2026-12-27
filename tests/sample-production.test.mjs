@@ -254,12 +254,14 @@ function checkPatch(row, item, seam, mode) {
     assert.equal(r.kind, 'strip');
     assert(['angleDiamond','equilateral','halfDiamond'].includes(shape.type), shape.type);
     const diamond = shape.type === 'angleDiamond', half = shape.type === 'halfDiamond';
-    const expectedHeight = diamond ? snap(area/first)+2*seam : half ?
+    const expectedHeight = diamond ? area/first+2*seam : half ?
       2*area/last + (1+2/Math.sqrt(3))*seam : 2*area/last + 3*seam;
     const height = up(expectedHeight);
     assert.equal(r.angle, half?30:60);
     assert.equal(r.cutH, height);
     assert.equal(r.spacing,height);
+    near(r.trimStrip ?? r.cutH, expectedHeight, 'strip trim compared with the drawn altitude', 0.0003);
+    assert((r.trimStrip ?? r.cutH) <= r.cutH, 'the strip must supply its trim target');
     const lead = height/Math.tan(r.angle*Math.PI/180);
     near(r.cutW, lead*(diamond?3:2), 'angled slice width');
     totals.angledStrips++;
@@ -449,10 +451,16 @@ function checkGuide(plan, pieces, seam, mode) {
 
 // Enumerate both panel orientations, allowing for the one-inch join overlap.
 // Evaluate bias yield at every eighth inch in order, without a binary search.
-function checkFinishing(plan,pieces,seam) {
+function checkFinishing(plan,pieces,seam,file,scale) {
   const {backing,batting,box,binding}=plan.finishing;
   const points = [[0,0],[s.quilt.width,s.quilt.height],...[...pieces.values()].flatMap(p=>p.points)];
-  const [w,h] = [0,1].map(i=>Math.max(...points.map(p=>p[i]))-Math.min(...points.map(p=>p[i])));
+  // The extreme tips of independently rounded vertices can sit beyond
+  // the pressed edge. Check these two tops from their joining pattern.
+  // Irish Chain spans three 10″ diagonals. The diamond quilt spans ten
+  // long diagonals and eighteen side lengths of a 2″ rhombus.
+  const [w,h] = file === 'samples/irish-chain-on-point.quilt' ? Array(2).fill(30 * Math.SQRT2 * scale) :
+    file === 'samples/tumbling-blocks.quilt' ? [20 * Math.sqrt(3) * scale, 36 * scale] :
+    [0,1].map(i=>Math.max(...points.map(p=>p[i]))-Math.min(...points.map(p=>p[i])));
   near(box.w,w,'finished width'); near(box.h,h,'finished height');
   const W=up(w+8), H=up(h+8);
   assert.deepEqual([backing.needW,backing.needH,batting.w,batting.h],[W,H,W,H]);
@@ -473,7 +481,7 @@ function checkFinishing(plan,pieces,seam) {
   const inches=2.5*strips+2;
   assert.deepEqual(binding,{strips,stripWidth:2.5,inches,yards:yardage(inches)},'straight binding');
   totals.finishing++;
-  const bias = yardagePlan.finishing({...s,quilt:{...s.quilt,bindingGrain:'bias'}},plan.settings).binding;
+  const bias = yardagePlan.finishing({...s,quilt:{...s.quilt,bindingGrain:'bias'}},plan.settings,plan.sewnSize.measured).binding;
   for (let n=1;n<=4;n++) {
     for (let k=1;k<=fabricWidth*8;k++) {
       const side=k/8, lanes=Math.floor((side-seam)/(2.5*Math.SQRT2));
@@ -493,8 +501,9 @@ function checkFinishing(plan,pieces,seam) {
 // a sampler stored as nine separate grids. Compare runs against assembly rows.
 function checkAssembly(pieces,seam,guide) {
   const a = guide.assembly;
-  if(!s.blocks.length && !s.layout.borders.length) return assert.equal(a,null);
-  assert(a?.grid || a?.sections,a?.note||'missing linked rows or sections');
+  const loose = !s.blocks.length && !s.layout.borders.length;
+  if(loose && !guide.sewnSize.angled) return assert.equal(a,null);
+  if(!loose) assert(a?.grid || a?.sections,a?.note||'missing linked rows or sections');
   assert.equal(a.seam,seam);
   const measure = (dim,w,h) => {
     near(dim.width,w,'finished width');
@@ -510,6 +519,10 @@ function checkAssembly(pieces,seam,guide) {
     for (const id of row.pieceIds) refs.set(id,f.letter+(index+1));
   }
   measure(centre,width,height);
+  if (loose) {
+    assert.equal(grid, null, 'a dimension check must not invent linked rows');
+    return;
+  }
   const blocks=new Map(), items=[];
   const names=[];
   let sash=0, stone=0, upright=0;
@@ -803,10 +816,15 @@ for (const file of designs) {
       try {
         const {items} = design;
         const guide=guideFor(design,seam,mode);
+        if (samples.includes(file) || examples.includes(file)) {
+          assert.equal(guide.sewnSize.status, 'verified', 'sewn top at the requested size');
+          near(guide.sewnSize.measured.w, s.quilt.width, 'pressed top width');
+          near(guide.sewnSize.measured.h, s.quilt.height, 'pressed top height');
+        }
         checkGuide(guide,items,seam,mode);
         checkAssembly(items,seam,guide);
         if (roundTrips.includes(file)) checkReference(file, scale, seam, mode, guide);
-        checkFinishing(guide,items,seam);
+        checkFinishing(guide,items,seam,file,scale);
         const {backing,binding}=guide.finishing;
         const top=sum(guide.fabrics,f=>f.amount.value);
         output.push([file,scale,seam,mode,s.quilt.width,s.quilt.height,s.pieces.length,sum(guide.fabrics,f=>f.rows.length),

@@ -340,7 +340,7 @@ function planHtml(state, guide, picture = '') {
   const { seam, grid, sections, centre, note, borders, sizing } = plan;
   const hasCentre = grid || sections, hasBorders = borders.length > 0;
   const renderer = (hasCentre || borders.some((b) => b.pattern)) && diagramRenderer(state, picture);
-  return String(html`<section class="as-plan">
+  return String(html`<section class="as-plan${plan.checkpointOnly ? ' as-checkpoint' : ''}">
       <h2>ASSEMBLY PLAN</h2>
       <p>For one quilt top with ${F(seam)} seams. Unfinished sizes include the seam allowance on each outer edge.</p>
       ${sizing && html`<p class="as-note"><strong>Check the size before cutting.</strong> ${sizing.text}
@@ -357,7 +357,10 @@ function planHtml(state, guide, picture = '') {
       ${sections && sectionHtml(state, sections, renderer.draw)}
       ${grid && rowsHtml(grid, diagramsHtml(state, grid, renderer))}
       ${note && html`<p class="as-note">${note}</p>`}
-      ${(hasCentre || hasBorders) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
+      ${plan.sewnSize.angled && html`<p>Follow the trim targets in the cutting list. Match the seam intersections.
+        ${plan.sewnSize.angled.triangles && 'For setting triangles, keep the straight grain on the outside and centre each bias edge on its block.'}
+        After sewing, square up the centre, leaving ${F(seam)} beyond the outer points.</p>`}
+      ${(hasCentre || hasBorders || plan.sewnSize.angled) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
       ${hasBorders && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}
       ${borders.map((layer) => layer.pattern ? piecedBorderHtml(layer, renderer.draw) : borderHtml(layer, seam))}
     </section>`);

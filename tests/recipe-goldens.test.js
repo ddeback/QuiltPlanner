@@ -91,14 +91,14 @@
       const r = lookup(fx.piece(shape, { fabricId: fabric.id, fill: { rotation }, flipX }));
       return [r.key, r.cutW, r.cutH];
     };
-    assert.deepEqual(cut(0), ['tpl|dir|0.000,0.000;3.125,0.000;0.000,3.125', 4.5, 4.5]);
-    assert.deepEqual(cut(90), ['tpl|dir|0.000,0.000;3.125,3.125;0.000,3.125', 4.5, 4.5]);
+    assert.deepEqual(cut(0), ['tpl|dir|0,0;3.125,0;0,3.125', 4.5, 4.5]);
+    assert.deepEqual(cut(90), ['tpl|dir|0,0;3.125,3.125;0,3.125', 4.5, 4.5]);
     assert.deepEqual(cut(90, -1), cut(0));
-    assert.deepEqual(cut(45), ['tpl|dir|0.000,2.210;2.210,0.000;2.210,4.419', 3.125, 6.25]);
+    assert.deepEqual(cut(45), ['tpl|dir|0,2.209708691;2.209708691,0;2.209708691,4.419417382', 3.125, 6.25]);
   });
 
   test('recipes: mirror templates keep one key and opposite hands at a ⅜″ seam', () => {
-    const key = 'tpl|3.000,126.87;4.000,90.00;5.000,143.13';
+    const key = 'tpl|3,126.869897646;4,90;5,143.130102354';
     const cut = (w, h) => {
       const r = CP.recipeFor(fx.shape('rightTriangle', { w, h }), 1, 0.375);
       return [r.key, r.ownReversed, r.cutW, r.cutH];

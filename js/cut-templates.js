@@ -45,8 +45,9 @@ function outlineWalk(pts) {
   return ccw.map((p, i) => [dist(p, ccw[(i + 1) % ccw.length]), turnDegrees(ccw, i)]);
 }
 
-// Adding 0 keeps -0 from printing as "-0.000".
-const fixed = (v, digits) => (Math.round(v * 10 ** digits) / 10 ** digits + 0).toFixed(digits);
+// The drawing key must distinguish sewing lines even when two templates
+// share a rounded blank. Reuse the same arithmetic precision as straight cuts.
+const coordinate = cutMeasures.keySide;
 
 // Changing which vertex comes first cannot change the cut.
 function smallestRotation(items) {
@@ -120,7 +121,7 @@ function templateMeasures(type, params, scale) {
 
 // A free template can turn over, with the plain and reversed hands counted separately.
 function outlineKey(pts) {
-  const keyOf = (walk) => smallestRotation(walk.map(([len, turn]) => fixed(len, 3) + ',' + fixed(turn, 2)));
+  const keyOf = (walk) => smallestRotation(walk.map(([len, turn]) => coordinate(len) + ',' + coordinate(turn)));
   const walk = outlineWalk(pts), mirrorWalk = outlineWalk(pts.map(([x, y]) => [-x, y]));
   const S = keyOf(walk), Sm = keyOf(mirrorWalk);
   const chiral = !sameWalkRotated(walk, mirrorWalk);
@@ -130,7 +131,7 @@ function outlineKey(pts) {
 // A print fixes both axes, so the actual vertex positions distinguish the cuts.
 function printOutlineKey(pts, box) {
   const ccw = geo.signedArea(pts) > 0 ? pts : pts.slice().reverse();
-  const items = ccw.map(([x, y]) => fixed(x - box.minX, 3) + ',' + fixed(y - box.minY, 3));
+  const items = ccw.map(([x, y]) => coordinate(x - box.minX) + ',' + coordinate(y - box.minY));
   return { key: 'tpl|dir|' + smallestRotation(items), chiral: false, ownReversed: false };
 }
 

@@ -26,12 +26,22 @@ The [production suite](tests/sample-production.test.mjs) passed all **1,476 case
 
 A separate calculation checked **348 plans** at original size, 106.25% and 137.5% across all four seam allowances, using individual cuts. It covered the 17 shipped designs and 3 × 3 repeats of the 12 reusable sample blocks. It used the placed outlines and the packet’s strip inventory. For triangles, offsetting the seam lines enlarges the inradius by the allowance, so each edge grows by the ratio of new to old inradius. This checks the required blank independently of the recipe formulas. It also checked rectangle allowances, angled strip heights, assignment of 61,392 patch uses, stock area, 912 purchase amounts, both backing orientations, binding coverage and 192 linked assembly grids. It did not independently optimize every strip layout. The [sample suite](tests/sample-production.test.mjs#L269-L343) also checks strip capacity, sharing and placement.
 
-- **308 verified, 24 unmeasured, 16 mismatched.** No independent assertion failed. The app withheld verification for the on-point Irish Chain and diamond Tumbling Blocks samples. Off-ruler Patchwork Squares repeats correctly reported different sewn dimensions. For example, an 8 × 10 layout drawn at 38¼″ × 47.8125″ with ¼″ seams uses 5⅜″ square cuts and finishes at 39″ × 48¾″. Finishing used the latter size. A passing check here can mean the app correctly warned the quilter.
+- **332 verified, 0 unmeasured, 16 mismatched.** No independent assertion failed. All 24 formerly unmeasured sample plans now verify. Off-ruler Patchwork Squares repeats correctly reported different sewn dimensions. For example, an 8 × 10 layout drawn at 38¼″ × 47.8125″ with ¼″ seams uses 5⅜″ square cuts and finishes at 39″ × 48¾″. Finishing used the latter size. A passing check here can mean the app correctly warned the quilter.
 - **Assembly coverage.** All 13 original samples are loose patches. Their seam coverage and cutting destinations were checked. They have no stored assembly sequence. All 12 library repeats produced grid rows. Nine also produced an internal piecing chart. Rail Fence, Log Cabin and Half Log Cabin require the quilter to plan the internal sequence. The original diamond Tumbling Blocks has no library repeat. The Tumbling Cubes example uses squares and half-square triangles in a separate linked design.
+
+#### Diagonal seams and printed guides
+
+The follow-up to [315e0b9](https://github.com/ddeback/QuiltPlanner/tree/315e0b990c98dc453881d4c69e1185c4034fcf7c) removes the two outstanding sample verification gaps. The original fit check required rectangular units. Both designs leave diagonal edges outside those units.
+
+- **Irish Chain on point.** Three 10″ block diagonals give 30√2″, or 42.4264″ square. At ¼″ seams the raw centre should measure 42.9264″ square. Tilted patches and setting triangles retain their trim targets. Rounding five 2.1213″ patches to 2⅛″ would lengthen a block edge by about 0.0184″. At a quilt width of 48.01″, snapping the three outside runs to 16″ would also lose 0.01″. The [setting chart](js/cutting-charts.js), linked layout, detached pieces and shipped file now preserve the diagonal.
+- **Tumbling Blocks with diamonds.** The finished centre is 20√3″ × 36″. At ¼″ seams the raw centre measures 35.141″ × 36½″. A 2¼″ stock strip used without trimming makes a 2.0207″ diamond side. For a 2″ side, trim the strip and cut the slices at √3 + ½″, or 2.2321″ perpendicular to each edge. Yardage covers the full stock. The other strip targets are 1.5387″ for half diamonds and 2.4821″ for equilateral triangles. The four corner pieces use a full-size template.
+- **Verification.** [Angled fit](js/angled-fit.js) checks cut and trim dimensions against the placed outline. [Edge fit](js/edge-fit.js) checks the complete opposing runs on every seam, including the four outer edges. A new [regression suite](tests/domain-model.test.mjs) exercises two border layers, gaps, repeated or shifted patches, divergent diagonal endpoints, short stock, incorrect trims and missing trim targets. Distinct sewing lines must stay distinct even when their stock blanks match. Changing the strip trim or template identity may leave a previously ticked row unchecked.
+- **Independent checks.** Across 25 widths from 24″ to 144″ and all four seam allowances, both designs passed all 200 size checks after file round trips. A verified edge does not imply that every patch fits the chosen fabric width. The regular matrix also checked cutting, assembly and purchases for both samples at 100%, 125% and 150% in all three triangle modes. The [finishing check](tests/sample-production.test.mjs) uses the design diagonals and side lengths because the extrema of four-decimal vertices can drift when scaled.
+- **Paper output.** A browser check exposed a second condition that hid the calculated assembly checkpoint on loose quilts. The guide now follows the production plan. In the original-size Letter PDFs, both guides include the quilt image, trim instructions and finished and unfinished checkpoints in three pages each. The two-page template PDF has a 1″ calibration square on both sheets. The measured gauge widths were 1.53857″, 2.23210″ and 2.48210″. A second run on A4 with ⅜″ seams produced the expected 43.1764″ square and 35.391″ × 36¾″ unfinished centres. All six gauge measurements across the two paper sizes were within 0.00011″ of their calculated widths. See [cutting directions](CUTTING_METHODS.md#on-point-blocks-and-60-diamonds).
 
 #### Purchase references for the shipped designs
 
-Original size, ¼″ seams, individual cuts, 40″ usable width, 10% waste. Top, binding and backing are separate yard amounts. Choose one backing width. For the two unmeasured designs these are estimates based on the layout.
+Original size, ¼″ seams, individual cuts, 40″ usable width, 10% waste. Top, binding and backing are separate yard amounts. Choose one backing width.
 
 | Quilt | Patches | Cutting rows | Top | Binding | Regular backing | 106″ backing |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -64,12 +74,14 @@ Original size, ¼″ seams, individual cuts, 40″ usable width, 10% waste. Top,
 
 Keep the definition, placement and derived-view model. The important architectural change is that precise source geometry, layer order, physical cut placement and structural checks have shared owners across operations. [The system map](ARCHITECTURE.md#system-map) and domain directory describe the boundaries.
 
-- **Dependencies.** 93 application modules, 548 direct imports and zero cycles. The 30-module production calculation has no path to the active store, editor or sample data. All 92 system map arrows match imports. Every application module is listed once by domain.
+- **Dependencies.** 94 application modules, 554 direct imports and zero cycles. The 31-module production calculation has no path to the active store, editor or sample data. All 93 system map arrows match imports. Every application module is listed once by domain.
 - **Duplication.** No identical named function bodies across files above 35 non-space characters in the syntax-tree scan. That check cannot establish behavioral equivalence. Comparing local and imported placement, flipped and rotated copies, edit and restore, and picture-free screen and paper output exposed the additional cases above.
-- **Branching.** Among 4,363 functions, the highest counts were 16 in [border instructions](js/assembly-views.js) and 15 each in [border setup](js/border-dialog.js), [sashing changes](js/borders.js) and [pieced border edits](js/pieced-borders.js). These count conditional branches, loops, cases and catches separately in each function. Keep explicit decisions for different physical joins. No dead path was demonstrated by those counts.
+- **Branching.** Among 4,401 functions, the highest counts were 16 in [border instructions](js/assembly-views.js) and 15 each in [cut details](js/cut-instructions.js), [border setup](js/border-dialog.js), [sashing changes](js/borders.js) and [pieced border edits](js/pieced-borders.js). These count conditional branches, loops, cases and catches separately in each function. Keep explicit decisions for different physical joins. No dead path was demonstrated by those counts.
 - **Bespoke code.** Seam geometry, strip sharing, setting triangles, draft order and frame recognition are domain rules. The [sample extraction conventions](js/block-library.js) stay outside production. Turning the records into mutable classes would leave the cross-operation invariants to solve.
 
 ### 4. Workflow stress and data integrity
+
+The table records the initial seven-fix review. The diagonal follow-up is recorded separately below.
 
 | Exercise | Result |
 | --- | --- |
@@ -86,11 +98,18 @@ Keep the definition, placement and derived-view model. The important architectur
 
 **Offline upgrade test.** The first desktop run failed four assertions in one release upgrade. The [test](tests/browser/sections/offline.py) had continued after a wait expired and counted the first worker taking control as an upgrade. Delaying one icon response by seven seconds reproduced all four failures. The page, entry script and nested cutting recipes still showed release A. The test now requires an activated controller for A and a distinct activated controller for B before taking the browser offline. With the same delayed response all four checks passed for B. No service worker or release code changed.
 
+#### Diagonal follow-up results
+
+- Static checks passed, including 27 sample generation tests, 101 cached files, type checking and the module graph. All **46 domain tests** and **2,136 Chromium module checks** passed.
+- Six desktop sections covered shapes, controls, blocks, the sample picker, guide output and printed instructions. The first run caught the obsolete half-diamond instruction. Replacing that assertion with the three trim widths and the centre checkpoint exposed the hidden checkpoint. The corrected sample section passed all 43 checks. Across the six sections, 229 checks passed with the corrected replay. These were targeted reruns. The earlier phone and full desktop results above are historical.
+- The unlink comparison repeated all 576 pairs with matching purchases and fit status. These include deliberately mismatched and unmeasured layouts. In the 348 independent production plans, the only size warnings were the 16 off-ruler Patchwork Squares cases described in section 2.
+- Elapsed seconds on the shared cloud runner were 128.4 for static checks, 58.9 for the domain tests, 137.5 for the final browser module run, 72.9 for the standard matrix, 29.5 / 22.5 / 28.5 for the focused matrices, 40.4 for the independent plans, 61.7 for the unlink comparison and 8.0 for the 200 size checks. These measurements track drift only.
+
 ### 5. Merge decision
 
 **Ready to merge to `main` for the reviewed Format 3 scope.** The three blocking failures no longer reproduce. The second review also confirmed that invalid feature spans and negative print zoom leave the original project intact. A valid 125% zoom and 180° rotation survived file and autosave restoration. No further merge blocker was identified. This assessment leaves the branches separate.
 
-**Production limits.** Keep finished-size warnings visible. The on-point and diamond estimates and the off-ruler discrepancies in section 2 still need a quilter’s judgment. A loose sample has no recorded piecing order. The PDF checks establish what Chromium sent to paper sizes Letter and A4. No fabric was cut or sewn, and no physical printer scale, pressing or fabric stretch was measured.
+**Production limits.** Keep finished-size warnings visible. Off-ruler mismatches in section 2 still need a quilter’s judgment. Unsupported seam angles, curves and incomplete coverage can still prevent verification. The strip gauges cover widths up to 7″. A loose sample has no recorded piecing order. The PDF checks establish what Chromium sent to paper sizes Letter and A4. No fabric was cut or sewn, and no physical printer scale, pressing or fabric stretch was measured.
 
 **Measurements for drift.** Node 24.22.3 and Chromium 156 ran on four shared cloud CPUs. Some runs overlapped. Durations were recorded without acceptance thresholds.
 

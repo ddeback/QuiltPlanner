@@ -329,7 +329,7 @@
     const area = after.pieces.reduce((sum, p) => sum + Q.geo.polygonArea(Q.geo.pieceWorldPoints(p, shapeById.get(p.shapeId))), 0);
     assert.near(area, 34.641 * 36, 0.05, 'the pieces add up to the quilt\'s area');
   });
-  const HALF_DIAMOND_ROW = '18 half diamonds (from a 60° diamond), finish 2″ on the short sides — cut a little large: match the wide corners; the extra is on the long edge';
+  const HALF_DIAMOND_ROW = '18 half diamonds (from a 60° diamond), finish 2″ on the short sides';
   test('sample quilts: Tumbling Blocks, the cutting guide has cuts and no warning', () => {
     const state = quiltOf(), after = next(state, lay(state)), g = Q.cuttingPage.build(after);
     assert.deepEqual(g.checks.map((k) => [k.kind, k.level]), [['template', 'info']]);
@@ -338,7 +338,7 @@
     const rust = g.fabrics.find((f) => f.name === 'Rust');
     assert.deepEqual(Q.cuttingPage.rowText(rust.rows[0], g.settings), {
       main: '120 diamonds (60°), finish 2″ on each side',
-      detail: '9 strips 2¼″ × width of fabric. 8 strips × 14 + last strip × 8 = 120 diamonds; trim the strip end at 60°, then cut slices 2¼″ wide, measured square to the angled edge',
+      detail: '9 strips 2¼″ × width of fabric. 8 strips × 14 + last strip × 8 = 120 diamonds; trim each strip to 2.2321″ using the gauge in Print templates before slicing; trim the strip end at 60°, then cut slices 2.2321″ wide, measured square to the angled edge',
     });
     const pine = mainsOf(g.fabrics.find((f) => f.name === 'Pine green'));
     assert.ok(pine.includes('10 triangles (60°), finish 2″ on each side'));

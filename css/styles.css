@@ -1100,6 +1100,7 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   .ca-table tr:first-child, .ca-total, .as-plan h2, .cg-allocation h2 { break-after: avoid; }
   .as-plan, .cg-allocation { overflow-wrap: anywhere; }
   .as-plan, .as-plan + .cg-allocation { break-before: page; }
+  .as-plan.as-checkpoint { break-before: auto; break-inside: avoid; margin-top: 1em; }
   .as-plan > h2 { margin: 0 0 .4em; }
   .as-plan h3 { margin: .55em 0 .18em; }
   .as-rows { margin: .4em 0; }
@@ -1226,12 +1227,14 @@ svg.cg-strip { grid-column: 2 / -1; display: block; width: min(calc(100% * var(-
   #print-area.templates .tpl-lines { position: absolute; left: 1.2in; right: 0; top: 0; }
   #print-area.templates .tpl-body { position: absolute; top: 1.25in; left: 0; width: 7.25in; height: 8.5in; }
   #print-area.templates .tpl { position: absolute; }
+  #print-area.templates .tpl-gauge,
   #print-area.templates .tpl-shape { overflow: visible; }
   #print-area.templates .tpl-lines span,
   #print-area.templates .tpl-caption span { display: block; height: 0.16in; white-space: nowrap; }
   #print-area.templates .tpl-lines span:first-child { display: flex; }
   #print-area.templates .tpl-lines b { overflow: hidden; text-overflow: ellipsis; }
   #print-area.templates .tpl-caption { padding-top: 0.08in; font-size: 8pt; }
+  #print-area.templates .tpl-gauge,
   #print-area.templates .tpl-cut { fill: none; stroke: #000; stroke-width: 0.01; }
   #print-area.templates .tpl-sew { fill: none; stroke: #555; stroke-width: 0.01; stroke-dasharray: 0.08 0.05; }
   #print-area.templates .tpl-grain,

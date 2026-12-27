@@ -79,8 +79,8 @@ LOG_CABIN, CHURN_DASH, TUMBLING = BY_FILE["log-cabin"], BY_FILE["churn-dash"], B
 
 RAIL_FENCE_ROW = "48 rectangles, cut 6½″ × 2½″"
 RUST_ROW = "120 diamonds (60°), finish 2″ on each side"
-HALF_DIAMOND_ROW = ("18 half diamonds (from a 60° diamond), finish 2″ on the short sides"
-                    " — cut a little large: match the wide corners; the extra is on the long edge")
+HALF_DIAMOND_ROW = "18 half diamonds (from a 60° diamond), finish 2″ on the short sides"
+STRIP_TRIMS = ("trim each strip to 2.2321″", "trim each strip to 1.5387″", "trim each strip to 2.4821″")
 TEMPLATE_LINE = "4 pieces need a template (Quarter diamond): print it at full size with Print templates"
 
 DIALOG_OPEN = "() => !!document.querySelector('#sample-dialog[open]')"
@@ -706,7 +706,8 @@ def every_sample(run):
     run.check("sample: Tumbling Blocks' cutting guide opens with no warning, the real sizes, its half diamonds cut from"
               " strips and its template note",
               guide["warnChecks"] == 0 and guide["warnMarks"] == 0 and RUST_ROW in guide["text"]
-              and HALF_DIAMOND_ROW in guide["text"] and TEMPLATE_LINE in guide["text"],
+              and HALF_DIAMOND_ROW in guide["text"] and TEMPLATE_LINE in guide["text"]
+              and all(trim in guide["text"] for trim in STRIP_TRIMS) and "Centre target" in guide["text"],
               warn_checks=guide["warnChecks"], warn_marks=guide["warnMarks"],
               info_checks=guide["infoChecks"], text=guide["text"][:600])
 

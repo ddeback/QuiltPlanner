@@ -341,7 +341,7 @@ function layGrid(grid, physical, definitions) {
     } else if (slot.ids.length) {
       const origin = { node, kind, slot: key };
       if (kind === PLAIN) origin.cell = index;
-      const { shown, shape } = slotView(slot, origin);
+      const { shown, shape } = slotView(slot, origin, kind === TRIANGLE);
       pieces.push(shown);
       slots.push({ piece: shown, shape });
     }

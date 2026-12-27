@@ -98,7 +98,7 @@ function geese(way, seam, trim) {
 
 function settingTriangles(seam) {
   const { CORNER_TRIANGLE, SIDE_TRIANGLE, settingTriangleSizes } = blockMath;
-  const square = (kind, size) => cutPlan.recipeFor(laying.layoutShape(kind.type, { size }), 1, seam);
+  const square = (kind, size) => cutPlan.recipeFor(laying.layoutShape(kind.type, { size }), 1, seam, true);
   return {
     batch: 'Measure the finished block along one side. Cut each corner square once diagonally for 2 triangles. Cut each side square on both diagonals for 4.',
     tip: 'Keep straight grain along the outer edges. Square up the assembled top, leaving the seam allowance beyond the points.',

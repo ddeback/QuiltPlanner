@@ -6,6 +6,7 @@ import { guideFields } from './guide-fields.js';
 import { measurements } from './measurements.js';
 import { productionCuts } from './production-cuts.js';
 import { sewingInstructions } from './sewing-instructions.js';
+import { templatePlan } from './template-plan.js';
 import { yardage } from './yardage.js';
 
 const { fabricWords, BINDING_GRAIN, UNIT_WORDS, isPrecutSquare, EPS, F, leansLeft, templateSize, plural, andList, sizes, targetSizes, offRuler, isBindingRow } = guideFields;
@@ -18,10 +19,10 @@ const { isCuttingFirst } = cutPlan;
 // Not for a template: its row words its size by templateSize, and its cut line gives none.
 function finishedText(r) {
   if (r.kind === 'rect' || r.name === 'parallelogram') return sizes(r.finished);
-  if (r.kind === 'square-cut') return F(r.finished[0]) + (r.diagonal === 'once' ? ' on the short sides' : ' on the long side');
-  if (r.name === 'half diamond') return F(r.finished[0]) + ' on the short sides';
+  if (r.kind === 'square-cut') return cutPlan.formatTarget(r.finished[0]) + (r.diagonal === 'once' ? ' on the short sides' : ' on the long side');
+  if (r.name === 'half diamond') return cutPlan.formatTarget(r.finished[0]) + ' on the short sides';
   if (r.name === 'half hexagon') return F(r.finished[0]) + ' on the short sides, ' + F(r.finished[1]) + ' on the long side';
-  return F(r.finished[0]) + ' on each side';
+  return cutPlan.formatTarget(r.finished[0]) + ' on each side';
 }
 
 // Between a strip's name and its finished size. A half diamond exists at 60° only, so the 60° is words; its recipe
@@ -128,7 +129,7 @@ const SECOND_MEASURE = { parallelogram: 'slice width', 'half hexagon': 'long sid
 
 // Angled strips name the measure that is off the ruler; lead + advance is never printed.
 function oddText(r) {
-  if (!r.odd || r.trimTo) return '';
+  if (!r.odd || r.trimTo || r.trimStrip) return '';
   if (r.kind === 'strip') {
     const second = SECOND_MEASURE[r.name], strip = offRuler(r.cutH, r.exactH), other = second && offRuler(r.spacing, r.exactSpacing);
     if (strip && other) return ' — odd size: the exact strip, ' + F(r.exactH) + ', and ' + second + ', ' + F(r.exactSpacing) + ', are not ruler sizes';
@@ -139,15 +140,10 @@ function oddText(r) {
   return ' — odd size: the exact cut, ' + exact + ', is not a ruler size';
 }
 
-// A half diamond's strip is rounded up to the ruler: the extra lies on the long edge only, so the short sides finish exact.
-function cutLargeText(r) {
-  return r.cutLarge ? ' — cut a little large: match the wide corners; the extra is on the long edge' : '';
-}
-
 // A triangle off the ruler has no exact cut: its square is cut a little large and trimmed after sewing.
 function trimText(r) {
   if (!r.trim) return '';
-  return ' — cut large and trim after sewing: the exact square is ' + F(r.exactW);
+  return ' — cut large and trim after sewing';
 }
 
 // Count only the pieces still needed from new strips. In particular, a square
@@ -234,7 +230,7 @@ function angledText(row, settings) {
   const r = row.recipe;
   if (r.name === 'triangle') {
     // Blunt-tip triangle rulers are made for a ¼″ seam.
-    const blunt = settings.seam === 0.25 ? ' With a blunt-tip 60° triangle ruler, cut the strip ¼″ narrower.' : '';
+    const blunt = settings.seam === 0.25 && !r.trimStrip ? ' With a blunt-tip 60° triangle ruler, cut the strip ¼″ narrower.' : '';
     return 'cut with the ' + r.angle + '° line of a straight ruler, turning the ruler after each cut.' + blunt;
   }
   if (r.name === 'half diamond') return 'cut with the ' + r.angle + '° line of a straight ruler (not the 60° line), turning the ruler after each cut';
@@ -242,11 +238,16 @@ function angledText(row, settings) {
     return 'trim the strip end at ' + r.angle + '°; from the sharp point measure ' + F(r.spacing) + ' along that edge and cut at ' + r.angle
       + '° the other way; turn the strip around for the next one';
   }
-  const slices = 'then cut slices ' + F(r.spacing) + ' wide, measured square to the angled edge';
+  const slices = 'then cut slices ' + cutPlan.formatTarget(r.trimStrip ?? r.spacing) + ' wide, measured square to the angled edge';
   if (r.name === 'diamond') return 'trim the strip end at ' + r.angle + '°, ' + slices;
   if (r.name !== 'parallelogram') return '';
   const lean = leansLeft(row) ? 'leaning left ( \\ )' : 'leaning right ( / )';
   return 'open the strip flat, right side up, one layer; trim the end at ' + r.angle + '° ' + lean + ', ' + slices;
+}
+
+function stripTrim(r) {
+  const gauge = templatePlan.fitsStripGauge(r.trimStrip) ? ' using the gauge in Print templates' : '';
+  return 'trim each strip to ' + cutPlan.formatTarget(r.trimStrip) + gauge + ' before slicing';
 }
 
 // ---------------------------------------------------------------- shared strips
@@ -315,6 +316,7 @@ function detailText(row, settings) {
       parts.push('if making a square, press and square up to ' + cutPlan.formatTarget(measurements.unfinished(r.finished[0], settings.seam)));
   }
   if (r.sewn) parts.push(sewnDetailText(r));
+  if (r.trimStrip) parts.push(stripTrim(r));
   const cutting = r.kind === 'strip' ? angledText(row, settings) : '';
   if (cutting) parts.push(cutting);
   if (r.kind === 'template') parts.push('each patch fits ' + F(r.cutW) + ' × ' + F(r.cutH) + ' including the ' + F(settings.seam) + ' seam allowance');
@@ -327,7 +329,7 @@ function detailText(row, settings) {
 function rowText(row, settings) {
   if (isBindingRow(row)) return bindingText(row, settings);
   const r = row.recipe;
-  return { main: (r.sewn ? sewnText(row) : cutText(row, settings)) + handText(row) + oddText(r) + cutLargeText(r) + trimText(r), detail: detailText(row, settings) };
+  return { main: (r.sewn ? sewnText(row) : cutText(row, settings)) + handText(row) + oddText(r) + trimText(r), detail: detailText(row, settings) };
 }
 
 const BIAS_BINDING_GRAIN = 'continuous 45° bias tube: bisect each square on the diagonal, offset by one strip width, sew into a tube and rotary-slice continuously';
@@ -382,8 +384,8 @@ function cutInstruction(r) {
 function finishInstruction(r, seam) {
   if (r.trimTo) return 'To match the design, ' + trimInstruction(r) + '.';
   const finished = finishedText(r), seams = F(seam) + ' seams';
+  if (r.trimStrip) return 'Trim the strip to ' + cutPlan.formatTarget(r.trimStrip) + ' before slicing. It finishes ' + finished + '.';
   if (r.odd) return 'Odd size: it is drawn ' + finished + ' and finishes a little larger than drawn.';
-  if (r.cutLarge) return 'Cut a little large: it finishes ' + finished + '; match the wide corners.';
   if (r.trim) return 'Cut large: each finishes ' + finished + '. After sewing, trim ' + F(seam) + ' outside the seam points.';
   if (r.kind === 'strip') return 'It finishes ' + finished + '; the strip includes the ' + seams + '.';
   if (r.mitredBorder) return 'It finishes ' + finished + ' once the ' + seams + ' and 45° corners are sewn.';
@@ -403,7 +405,9 @@ function stripLine(shape, state) {
   if (!r || r.kind !== 'strip') return '';
   const isOtherScale = (piece) => Math.abs(geo.pieceScale(piece) - 1) > cutPlan.tolerance;
   if (shape.id && state.pieces.some((piece) => piece.shapeId === shape.id && isOtherScale(piece))) return '';
-  return 'Cut from ' + F(r.cutH) + ' strips (' + F(seam) + ' seam allowance)' + (r.odd ? ' — an odd size: it finishes a little larger than drawn' : '');
+  if (r.trimStrip) return F(r.cutH) + ' strip · trim to ' + cutPlan.formatTarget(r.trimStrip) + ' (' + F(seam) + ' seams)';
+  const note = r.odd ? ' — an odd size: it finishes a little larger than drawn' : '';
+  return 'Cut from ' + F(r.cutH) + ' strips (' + F(seam) + ' seam allowance)' + note;
 }
 
 // Numbers the side panel says in words when it names what is sewn: "one of Navy", "four 3⅞″ squares".

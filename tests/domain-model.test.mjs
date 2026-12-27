@@ -14,10 +14,12 @@ import { blocks } from '../js/blocks.js';
 import { cuttingPage } from '../js/cutting-page.js';
 import { draftAssembly } from '../js/draft-assembly.js';
 import { editCore } from '../js/edit-core.js';
+import { edgeFit } from '../js/edge-fit.js';
 import { featureBlock } from '../js/feature-block.js';
 import { gridEdits } from '../js/grid-edits.js';
 import { layout } from '../js/layout.js';
 import { production } from '../js/production.js';
+import { productionCuts } from '../js/production-cuts.js';
 import { projectFiles } from '../js/project-files.js';
 import { quiltEdits } from '../js/quilt-edits.js';
 import { recordChecks } from '../js/record-checks.js';
@@ -413,6 +415,113 @@ test('a two-layer drawing rounds the outer dimension once', () => {
 
 const band = (state, width, endWidth = width) =>
   apply(state, borders.addBorder(state, { width, endWidth, fabricId: state.fabrics[0].id }, nextId));
+
+function looseSample(slug) {
+  const { opened } = projectFiles.readProjectFile(structuredClone(sampleQuiltFiles.files[slug]));
+  return reopen({ ...opened, ...opened.tree, ...layout.view(opened.tree, opened.shapes) });
+}
+
+for (const [slug, width, height] of [
+  ['irish-chain-on-point', 30 * Math.SQRT2, 30 * Math.SQRT2],
+  ['tumbling-blocks', 20 * Math.sqrt(3), 36],
+]) {
+  test(slug + ' checks all four pressed edges and carries them through two borders', () => {
+    const sample = looseSample(slug);
+    const guide = production.build(sample);
+    for (const print of [false, true]) {
+      const page = cuttingPage.guideHtml(guide, sample, () => '', { print });
+      assert.match(page, /Centre target/);
+      assert.match(page, /Match the seam intersections/);
+      assert.doesNotMatch(page, /CUTS BY BLOCK AND FABRIC/);
+      if (slug === 'irish-chain-on-point') assert.match(page, /straight grain on the outside/);
+      else {
+        assert.match(page, /trim each strip to 2\.2321″/);
+        for (const ref of ['A2', 'B1', 'C1']) assert.ok(page.includes(ref));
+      }
+    }
+    const top = production.build(reopen(band(band(sample, 2), 1.5)));
+    assert.equal(top.sewnSize.status, 'verified');
+    for (const [edge, size] of Object.entries({ top: width, bottom: width, left: height, right: height })) {
+      const run = top.sewnSize.edges[edge];
+      assert.equal(run.status, 'verified');
+      assert.ok(Math.abs(run.unfinished - (size + 0.5)) < 0.0001);
+    }
+    assert.ok(Math.abs(top.sewnSize.measured.w - (width + 7)) < 0.0001);
+    assert.ok(Math.abs(top.sewnSize.measured.h - (height + 7)) < 0.0001);
+    assert.equal(top.assembly.borders.length, 2);
+    assert.equal(top.assembly.centre.unfinishedWidth, top.sewnSize.edges.top.unfinished);
+  });
+
+  test(slug + ' refuses a hole, a duplicate and a shifted interior seam with an intact perimeter', () => {
+    const sample = looseSample(slug);
+    const { pieces } = sample;
+    const mid = pieces.find(p => Math.abs(p.x - width / 2) < 4 && Math.abs(p.y - height / 2) < 4);
+    assert.ok(mid);
+    for (const patches of [
+      pieces.filter(p => p !== mid),
+      [...pieces, { ...mid, id: nextId('extra') }],
+      pieces.map(p => p === mid ? { ...p, y: p.y + 1 / 64 } : p),
+    ]) {
+      const { sewnSize } = productionCuts.analyze({ ...sample, pieces: patches });
+      assert.equal(sewnSize.status, 'unmeasured');
+      assert.equal(sewnSize.measured, undefined);
+    }
+  });
+}
+
+test('on-point trim targets survive near-ruler sizes, unlinking, files and autosave', () => {
+  const slug = 'irish-chain-on-point';
+  const start = blockLibrary.stateOf(samples.find(s => s.slug === slug));
+  const linked = apply(start, blocks.changeBlocks(start, grid(start).id,
+    { across: 3, down: 3, setting: 'onPoint', triangleFabricId: start.fabrics[0].id }, nextId));
+  for (const src of [looseSample(slug), linked, apply(linked, blocks.unlinkGrid(linked, grid(linked).id, nextId))]) {
+    for (const width of [45, 48.01, 96]) {
+      const resized = reopen(apply(src, resizeDesign.resize(src, width)));
+      const { sewnSize, cut } = productionCuts.analyze(resized);
+      assert.equal(sewnSize.status, 'verified', String(width));
+      assert.equal(sewnSize.measured.w, width);
+      const settings = cut.rows.filter(r => r.recipe.kind === 'square-cut');
+      assert.equal(settings.length, 2);
+      for (const { recipe } of settings) {
+        const target = width / (recipe.diagonal === 'once' ? 6 : 3);
+        assert.ok(Math.abs(recipe.finished[0] - target) < 0.0002);
+      }
+    }
+  }
+});
+
+test('matching the midpoint cannot hide a gap at the end of a diagonal seam', () => {
+  // The lower left corner is shared. The upper right tips separate by
+  // 2√2 × d while each outer side stays close to the intended perimeter.
+  for (const [d, expected] of [[0.0001, 'verified'], [0.0003, 'unmeasured']]) {
+    const shapes = [
+      { id: 'a', type: 'custom', points: [[0, d], [4 - d, 0], [0, 4 + d]] },
+      { id: 'b', type: 'custom', points: [[4, 4 - d], [4 + d, 0], [0, 4 - d]] },
+    ];
+    const pieces = shapes.map(({ id }, i) => {
+      const centre = 2 + (i ? d : -d) / 2;
+      return { id, shapeId: id, x: centre, y: centre, scale: 1, rotation: 0, flipX: 1, flipY: 1 };
+    });
+    const state = { quilt: { width: 4, height: 4 }, pieces, shapes, fabrics: [] };
+    assert.equal(productionCuts.analyze(state).sewnSize.status, expected);
+  }
+});
+
+test('diamond verification needs the printed trim width on both perpendicular axes', () => {
+  const sample = looseSample('tumbling-blocks');
+  const { cut, settings } = productionCuts.analyze(sample);
+  const row = cut.rows.find(r => r.recipe.name === 'diamond');
+  const original = row.recipe;
+  assert.equal(original.cutH, 2.25);
+  assert.ok(Math.abs(original.trimStrip - (Math.sqrt(3) + 0.5)) < 1e-9);
+  const tick = production.rowKey(row, settings);
+  for (const change of [{ trimStrip: undefined }, { trimStrip: original.trimStrip + 0.0007 },
+    { spacing: 2.125 }, { cutH: 2.125 }]) {
+    row.recipe = { ...original, ...change };
+    if ('trimStrip' in change) assert.notEqual(production.rowKey(row, settings), tick);
+    assert.equal(edgeFit.analyze(sample, settings, cut).sewnSize.status, 'unmeasured');
+  }
+});
 
 test('plain borders use the pressed sides and ends for fit, assembly and backing', () => {
   const inner = repeat(samples.find(s => s.slug === 'nine-patch'), 2);

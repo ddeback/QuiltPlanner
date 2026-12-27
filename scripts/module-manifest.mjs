@@ -27,6 +27,7 @@ const groups = [
     'laying',
     'layout',
     'border-fit',
+    'angled-fit',
     'edge-fit',
     'production-cuts',
     'grid-cells',

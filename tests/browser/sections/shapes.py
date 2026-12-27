@@ -529,8 +529,8 @@ DESCRIBED_BY = """() => [...document.querySelectorAll('#param-form input, #param
 SET_FONT = """(value) => { const s = document.documentElement.style, prev = s.getPropertyValue('--font');
   if (value) s.setProperty('--font', value); else s.removeProperty('--font');
   return prev; }"""
-STRIP_SIDE_3 = "Cut from 2⅝″ strips (¼″ seam allowance)"
-STRIP_SIDE_2 = "Cut from 2″ strips (¼″ seam allowance) — an odd size: it finishes a little larger than drawn"
+STRIP_SIDE_3 = "2⅝″ strip · trim to 2.6213″ (¼″ seams)"
+STRIP_SIDE_2 = "2″ strip · trim to 1.9142″ (¼″ seams)"
 HALF_HEXAGON_ROW = "1 half hexagon (60°), finish 2″ on the short sides, 4″ on the long side"
 SCALE_ALL_PIECES = """() => { const edits = Q.quiltEdits;
   const result = edits.applyChange(edits.setScale(Q.store.state, Q.store.state.pieces.map((p) => p.id), 1.25));
@@ -706,8 +706,8 @@ def strip_line(run):
     square = dialog_reading(run)
     described_square = run.js(DESCRIBED_BY)
 
-    run.check("strip line: Diamond (side, angle) at 45° and Side 3 reads Cut from 2⅝″ strips (¼″ seam allowance); Side 2 reads "
-              "the line for 2″ strips ending in the odd-size words",
+    run.check("strip line: Diamond (side, angle) at 45° and Side 3 reads 2⅝″ strip · trim to 2.6213″ (¼″ seams); Side 2 reads "
+              "the corresponding trim target for 2″ strips",
               strip_text(side_3) == STRIP_SIDE_3 and strip_text(side_2) == STRIP_SIDE_2,
               side_3=strip_text(side_3), side_2=strip_text(side_2))
     run.check("strip line: a Square has none", strip_text(square) == "", square=strip_text(square))
@@ -839,9 +839,9 @@ def tumbling_blocks_edit(run):
     edit_shape(run, index)
     at_full_size = {"facts": run.js(DIALOG_FACTS), "strip": run.js(STRIP_LINE)}
     close_dialog(run)
-    run.check("strip line: Edit on Tumbling Blocks' 60° diamond opens Basic shape and reads Cut from 2¼″ strips (¼″ seam allowance)",
+    run.check("strip line: Edit on Tumbling Blocks' 60° diamond opens Basic shape and reads 2¼″ strip · trim to 2.2321″ (¼″ seams)",
               index >= 0 and at_full_size["facts"]["title"] == "Edit shape" and at_full_size["facts"]["tab"] == "basic"
-              and (at_full_size["strip"] or {}).get("text") == "Cut from 2¼″ strips (¼″ seam allowance)",
+              and (at_full_size["strip"] or {}).get("text") == "2¼″ strip · trim to 2.2321″ (¼″ seams)",
               index=index, opened=at_full_size)
 
     resized = run.js(SCALE_ALL_PIECES)
@@ -895,7 +895,7 @@ def drawn_edit_follows_the_seam(run):
     run.js("() => Q.store.setCuttingSettings({ seamAllowance: 0.5 })")
     strip = strip_line_of_drawn_basic_tab(run)
     run.check("strip line: Edit on a drawn shape then Basic shape reads the line for this visit's ½″ seam, not the last visit's",
-              (strip or {}).get("text") == "Cut from 2¾″ strips (½″ seam allowance)", strip=strip)
+              (strip or {}).get("text") == "2¾″ strip · trim to 2.7321″ (½″ seams)", strip=strip)
 
 
 def drawn_edit_follows_the_pieces(run):
@@ -929,10 +929,10 @@ def default_diamond_edit(run):
     close_dialog(run)
     side, angle = (form + [{}, {}])[:2]
     run.check("default library: Edit on the 60° diamond opens Basic shape with Side 2 and 60°, and the strip line reads "
-              "Cut from 2¼″ strips (¼″ seam allowance)",
+              "2¼″ strip · trim to 2.2321″ (¼″ seams)",
               index >= 0 and facts["title"] == "Edit shape" and facts["tab"] == "basic" and facts["tile"] == "angleDiamond"
               and len(form) == 2 and side.get("label") == "Side" and side.get("value") == "2" and angle.get("selected") == "60"
-              and (strip or {}).get("text") == "Cut from 2¼″ strips (¼″ seam allowance)",
+              and (strip or {}).get("text") == "2¼″ strip · trim to 2.2321″ (¼″ seams)",
               index=index, facts=facts, form=form, strip=strip)
 
 

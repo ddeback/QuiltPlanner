@@ -13,7 +13,7 @@ Read [Domain rules](DOMAIN.md) for ownership and invariants, [Project files](QUI
 
 Start with the [module directory by domain aspect](#modules-by-domain-aspect) to locate a change. Use the maps below to find its callers and dependencies. The [runtime diagram](#runtime-and-data-flow) follows a quilt through the application.
 
-**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 93 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
+**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 94 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
 
 ### Application, editing and storage
 
@@ -122,6 +122,7 @@ flowchart TD
     production_cuts --> cut_plan["cut-plan.js"]
     production_cuts --> yardage["yardage.js"]
     guide_materials --> yardage
+    edge_fit --> angled_fit["angled-fit.js"]
     edge_fit --> border_fit["border-fit.js"]
     cut_plan --> unit_geometry["unit-geometry.js"]
     edge_fit --> unit_membership["unit-membership.js"]
@@ -135,7 +136,7 @@ For example, a wrong strip count starts in `yardage.js`. A correct strip count s
 
 ## Modules by domain aspect
 
-Each module has one primary home below. **Bold module links** identify the 30 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
+Each module has one primary home below. **Bold module links** identify the 31 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
 
 [Quilt construction](#quilt-construction) · [Cutting, sewing and purchases](#cutting-sewing-and-purchases) · [Editing and project storage](#editing-and-project-storage) · [Application and example content](#application-and-example-content)
 
@@ -182,6 +183,7 @@ Each module has one primary home below. **Bold module links** identify the 30 mo
 |  | **[`production-cuts.js`](js/production-cuts.js)** | Share cut, fit and stock calculations with previews |
 |  | **[`unit-geometry.js`](js/unit-geometry.js)** | Recognize sewn triangle units using their placed outlines and common seams |
 |  | **[`border-fit.js`](js/border-fit.js)** | Check pressed side strips, ends, mitres and pieced layers against their inner top |
+|  | **[`angled-fit.js`](js/angled-fit.js)** | Recover pressed sides from angled cuts and project their outlines onto common seam lines |
 |  | **[`edge-fit.js`](js/edge-fit.js)** | Compare sewn lengths and report verified, mismatched or unmeasured dimensions |
 |  | **[`unit-membership.js`](js/unit-membership.js)** | Resolve each part of a sewing unit to one physical patch in one placement |
 | Cutting techniques | **[`cut-plan.js`](js/cut-plan.js)** | Group patch cuts and sewing units across the quilt |
@@ -335,7 +337,11 @@ Rectangles, mitred strips and templates all use `measurements.stockSize` to roun
 
 **Finished size** is the dimension after assembly. **Unfinished size** includes the two outer seam allowances. **Starting cut** may be larger to allow rounding or trimming. A 12″ finished block with a ¼″ seam should measure 12½″ before joining. With a ⅜″ seam it should measure 12¾″. Inside that block every join consumes two seam allowances.
 
-The [typed measurement rules](js/measurements.js) allow measurements within 0.005″ of a ruler eighth to snap to that mark where applicable. A rounded rectangle requiring an exact trim carries a target in its recipe. Pieced-border patches carry `exactCut` through unlinking, copying, saving and reuse in a block. The same library shape can still be rounded normally elsewhere. [Border sizes](js/laying.js) retain full intermediate dimensions for every layer so proportional scaling preserves whole repeats. [Edge fit](js/edge-fit.js) checks the accumulated length of adjoining runs. A uniform repeat can supply a size from untrimmed cuts. Other top measurements require consistent opposing runs and supporting units. [Border fit](js/border-fit.js) checks the two pressed sides against the inner height, both ends against the extended width, and every layer against the layer inside it. A difference between the measured strips and their design can change the checkpoints and backing estimate without rescaling the centre. A centre patch extending into a border prevents certification. An unresolved mismatch needs a visible warning. Preserve the distinction between the design target and the measured edge in the inspector, guide and assembly plan.
+The [typed measurement rules](js/measurements.js) allow measurements within 0.005″ of a ruler eighth to snap to that mark where applicable. A rounded rectangle requiring an exact trim carries a target in its recipe. On-point setting triangles and pieced-border patches carry `exactCut` through unlinking, copying, saving and reuse in a block. The same library shape can still be rounded normally elsewhere. [Border sizes](js/laying.js) retain full intermediate dimensions for every layer so proportional scaling preserves whole repeats. [Edge fit](js/edge-fit.js) checks the accumulated length of adjoining runs. A uniform repeat can supply a size from untrimmed cuts. Other top measurements require consistent opposing runs and supporting units. [Border fit](js/border-fit.js) checks the two pressed sides against the inner height, both ends against the extended width, and every layer against the layer inside it. A difference between the measured strips and their design can change the checkpoints and backing estimate without rescaling the centre. A centre patch extending into a border prevents certification. An unresolved mismatch needs a visible warning. Preserve the distinction between the design target and the measured edge in the inspector, guide and assembly plan.
+
+For tilted squares and rectangles, keep the placed dimensions when calculating trims. Setting triangles keep their block diagonal. For a 60° diamond of finished side `a` with seam `s`, the perpendicular cutting width on both axes is `a × √3 / 2 + 2s`. [Strip recipes](js/cut-recipes.js) round stock outward and retain the exact trim width. [Template planning](js/template-plan.js) groups printable gauges by trim width and references the affected rows. The gauge sets the ruler before the strip is sliced. Yardage still covers the full stock.
+
+When rectangular units leave patches unaccounted for, [angled fit](js/angled-fit.js) projects the pressed edges and the reversed centre boundary onto lines at multiples of 15°. It checks each cut against its placed outline. [Edge fit](js/edge-fit.js) compares opposing runs between common endpoints, including one long edge joined to several shorter ones. Every interior seam and all four outer runs must agree within the existing 0.0005″ join tolerance. The verified centre then enters the same layer checks as a rectangular grid. Unsupported directions, curves, gaps or ambiguous overlaps leave the centre uncertified. A loose layout gets a centre checkpoint without inferred block rows.
 
 For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares after snapping. A cut-first plan may have triangles interrupting every outer edge. In that case the app warns about the smaller patches without predicting a complete sewn size. Make a test block before cutting the rest.
 

@@ -2831,7 +2831,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0231",
@@ -2843,7 +2844,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0232",
@@ -2855,7 +2857,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0233",
@@ -2867,7 +2870,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0234",
@@ -2879,7 +2883,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0235",
@@ -2891,7 +2896,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0236",
@@ -2903,7 +2909,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0237",
@@ -2915,7 +2922,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0238",
@@ -2927,7 +2935,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0239",
@@ -2939,7 +2948,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0240",
@@ -2951,7 +2961,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     },
     {
      "id": "piece-0241",
@@ -2963,7 +2974,8 @@
      "flipY": 1,
      "scale": 1,
      "fabricId": "fabric-cream",
-     "fill": {}
+     "fill": {},
+     "exactCut": true
     }
    ],
    "grids": []

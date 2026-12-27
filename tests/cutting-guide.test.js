@@ -69,18 +69,18 @@
   });
   test('guide: a triangle cut large says to trim it, and is not an odd size', () => { const qst = fx.shape('qst', { size: 14.1421 });
     assert.equal(one(qst, 12).main,
-      '12 triangles from 3 squares 15½″ (finish about 14⅛″ on the long side) — cut large and trim after sewing: the exact square is about 15⅜″');
+      '12 triangles from 3 squares 15½″ (finish 14.1421″ on the long side) — cut large and trim after sewing');
     const g = CP.build(fx.state({ shapes: [qst], fabrics: [fx.fabric('Navy', 'A')], pieces: fx.many(12, () => fx.piece(qst, { fabricId: 'A' })) }));
     assert.equal(g.fabrics[0].rows[0].recipe.trim, true); assert.ok(!g.checks.some((c) => c.kind === 'odd'));
     assert.ok(!one(fx.shape('hst', { size: 3 }), 12).main.includes(' — cut large')); });
   test('guide: 60° triangles and diamonds', () => {
     assert.deepEqual(one(fx.shape('equilateral', { size: 4 }), 30), { main: '30 triangles (60°), finish 4″ on each side',
-      detail: '2 strips 4¼″ × width of fabric. 2 strips × 15 = 30 triangles; cut with the 60° line of a straight ruler, turning the ruler after each cut. With a blunt-tip 60° triangle ruler, cut the strip ¼″ narrower.' });
+      detail: '2 strips 4¼″ × width of fabric. 2 strips × 15 = 30 triangles; trim each strip to 4.2141″ using the gauge in Print templates before slicing; cut with the 60° line of a straight ruler, turning the ruler after each cut.' });
     assert.deepEqual(one(fx.shape('diamond', { w: 2, h: 3.4641 }), 28), { main: '28 diamonds (60°), finish 2″ on each side',
-      detail: '2 strips 2¼″ × width of fabric. 2 strips × 14 = 28 diamonds; trim the strip end at 60°, then cut slices 2¼″ wide, measured square to the angled edge' });
+      detail: '2 strips 2¼″ × width of fabric. 2 strips × 14 = 28 diamonds; trim each strip to 2.2321″ using the gauge in Print templates before slicing; trim the strip end at 60°, then cut slices 2.2321″ wide, measured square to the angled edge' });
     assert.ok(!one(fx.shape('equilateral', { size: 4 }), 30, {}, { seamAllowance: 0.5 }).detail.includes('blunt-tip')); });
   test('guide: odd sizes on angled strips name the strip or the slice width', () => {
-    assert.equal(one(fx.shape('diamond', { w: 1.53073, h: 3.69552 }), 1).main, '1 diamond (45°), finish 2″ on each side — odd size: the exact strip, about 1⅞″, is not a ruler size');
+    assert.equal(one(fx.shape('diamond', { w: 1.53073, h: 3.69552 }), 1).main, '1 diamond (45°), finish 2″ on each side');
     assert.equal(one(fx.shape('parallelogram', { w: 4.5, h: 2, slant: 2 }), 1).main, '1 parallelogram, finish 4½″ × 2″ — odd size: the exact slice width, about 3⅝″, is not a ruler size'); });
   // Plan fixture one(par, 7, { flipX: -1 }) changed for the T9 rule (only flipped parallelograms never say reversed); see the build log, Go back.
   test('guide: parallelograms, and reversed', () => { const par = fx.shape('parallelogram', { w: 4, h: 2, slant: 2 });
@@ -95,14 +95,13 @@
   const HD = fx.custom([[0, 0], [3.4641, 0], [1.7321, 1]], 'Half diamond');
   const HH = fx.custom([[1, 0], [3, 0], [4, 1.7321], [0, 1.7321]], 'Half hexagon');
   const SMALL_HH = fx.custom([[0.75, 0], [2.25, 0], [3, 1.299], [0, 1.299]], 'Half hexagon');
-  const CUT_A_LITTLE_LARGE = ' — cut a little large: match the wide corners; the extra is on the long edge';
   const HALF_DIAMOND_CUT = 'cut with the 30° line of a straight ruler (not the 60° line), turning the ruler after each cut';
   const HALF_HEXAGON_CUT = 'trim the strip end at 60°; from the sharp point measure 4⅞″ along that edge and cut at 60° the other way; turn the strip around for the next one';
   // The first row of the guide of n pieces of shape, with its words.
   const wordedRow = (shape, n, quilt) => { const g = guideOf(shape, n, {}, quilt), row = g.fabrics[0].rows[0]; return { row, text: CP.rowText(row, g.settings) }; };
-  test('guide: half diamonds are cut from strips, a little large with the extra on the long edge', () => {
-    assert.deepEqual(one(HD, 18), { main: '18 half diamonds (from a 60° diamond), finish 2″ on the short sides' + CUT_A_LITTLE_LARGE,
-      detail: '2 strips 1⅝″ × width of fabric. 1 strip × 13 + last strip × 5 = 18 half diamonds; ' + HALF_DIAMOND_CUT });
+  test('guide: half diamonds are trimmed before the angled cuts', () => {
+    assert.deepEqual(one(HD, 18), { main: '18 half diamonds (from a 60° diamond), finish 2″ on the short sides',
+      detail: '2 strips 1⅝″ × width of fabric. 1 strip × 13 + last strip × 5 = 18 half diamonds; trim each strip to 1.5387″ using the gauge in Print templates before slicing; ' + HALF_DIAMOND_CUT });
     assert.ok(!one(HD, 18).main.includes('odd size')); });
   test('guide: half hexagons are cut from strips, the long side measured along the trimmed end', () => {
     assert.deepEqual(one(HH, 10), { main: '10 half hexagons (60°), finish 2″ on the short sides, 4″ on the long side',
@@ -115,12 +114,12 @@
       + ' — odd size: the exact strip, ' + F(both.row.recipe.exactH) + ', and long side, ' + F(both.row.recipe.exactSpacing) + ', are not ruler sizes'); });
   test('guide: a strip the guide has no words for adds no cutting sentence and no stray "; "', () => {
     const g = guideOf(fx.shape('diamond', { w: 2, h: 3.4641 }), 28), row = g.fabrics[0].rows[0];
-    const detail = CP.rowText({ ...row, recipe: { ...row.recipe, name: 'kite strip' } }, g.settings).detail;
+    const detail = CP.rowText({ ...row, recipe: { ...row.recipe, name: 'kite strip', trimStrip: undefined } }, g.settings).detail;
     assert.equal(detail, '2 strips 2¼″ × width of fabric. 2 strips × 14 = 28 kite strips'); assert.ok(!detail.endsWith('; ')); });
   // GUARDS: these pass before the guide has its new words, and pin what must not change.
-  test('guide: a half diamond whose strip is within 1⁄16″ of the ruler has nothing to say about its size (guard)', () => {
+  test('guide: even a small excess on a half diamond gets a trim gauge', () => {
     const { row, text } = wordedRow(fx.custom([[0, 1.0625], [1.8403, 0], [3.6806, 1.0625]], 'Half diamond'), 18);
-    assert.equal(row.recipe.name, 'half diamond'); assert.ok(!text.main.includes(' — '), text.main); });
+    assert.equal(row.recipe.name, 'half diamond'); assert.ok(text.detail.includes('using the gauge in Print templates')); });
   test('guide: a half hexagon off the ruler on its strip only keeps the strip sentence (guard)', () => {
     const { row, text } = wordedRow(SMALL_HH, 10, { seamAllowance: 0.25 });
     assert.equal(row.recipe.name, 'half hexagon');
@@ -339,7 +338,7 @@
     assert.equal(line(fx.piece(re)), 'Cut 6½″ × 3½″. It finishes 6″ × 3″ once the ¼″ seams are sewn.');
     assert.equal(line(fx.piece(h)), 'Cut 3⅞″ square, once on the diagonal: 2 triangles. Each finishes 3″ on the short sides once the ¼″ seams are sewn.');
     assert.equal(line(fx.piece(q)), 'Cut 7¼″ square, twice on the diagonal: 4 triangles. Each finishes 6″ on the long side once the ¼″ seams are sewn.');
-    assert.equal(line(fx.piece(d)), 'Cut from a 2¼″ strip: see the cutting guide. It finishes 2″ on each side; the strip includes the ¼″ seams.');
+    assert.equal(line(fx.piece(d)), 'Cut from a 2¼″ strip: see the cutting guide. Trim the strip to 2.2321″ before slicing. It finishes 2″ on each side.');
     assert.equal(line(fx.piece(t)), 'Cut with a template: patch 6½″ × 2⅝″ with seam allowance');
     assert.equal(line(fx.piece(sq), fx.piece(re)), ''); assert.equal(line({ ...fx.piece(sq), shapeId: 'nope' }), ''); assert.equal(line(), ''); });
   test('guide: cutLine is empty for two hands of one template', () => {
@@ -383,26 +382,26 @@
       'Cut 7¼″ square, twice on the diagonal: 4 triangles. Each finishes 6″ on the long side once the ¼″ seams are sewn.'); });
   test('panel cut line: a triangle to trim says to trim outside the seam points', () => {
     assert.equal(lineOf(fx.shape('qst', { size: 16.97 })),
-      'Cut 18¼″ square, twice on the diagonal: 4 triangles. Cut large: each finishes about 17″ on the long side. After sewing, trim ¼″ outside the seam points.');
+      'Cut 18¼″ square, twice on the diagonal: 4 triangles. Cut large: each finishes 16.97″ on the long side. After sewing, trim ¼″ outside the seam points.');
     assert.equal(lineOf(fx.shape('hst', { size: 16.97 })),
-      'Cut 18″ square, once on the diagonal: 2 triangles. Cut large: each finishes about 17″ on the short sides. After sewing, trim ¼″ outside the seam points.'); });
+      'Cut 18″ square, once on the diagonal: 2 triangles. Cut large: each finishes 16.97″ on the short sides. After sewing, trim ¼″ outside the seam points.'); });
   test('panel cut line: a strip says what it finishes', () => {
-    assert.equal(lineOf(fx.shape('diamond', { w: 2, h: 3.4641 })), 'Cut from a 2¼″ strip: see the cutting guide. It finishes 2″ on each side; the strip includes the ¼″ seams.');
-    assert.equal(lineOf(fx.shape('equilateral', { size: 4 })), 'Cut from a 4¼″ strip: see the cutting guide. It finishes 4″ on each side; the strip includes the ¼″ seams.');
+    assert.equal(lineOf(fx.shape('diamond', { w: 2, h: 3.4641 })), 'Cut from a 2¼″ strip: see the cutting guide. Trim the strip to 2.2321″ before slicing. It finishes 2″ on each side.');
+    assert.equal(lineOf(fx.shape('equilateral', { size: 4 })), 'Cut from a 4¼″ strip: see the cutting guide. Trim the strip to 4.2141″ before slicing. It finishes 4″ on each side.');
     assert.equal(lineOf(fx.shape('parallelogram', { w: 4, h: 2, slant: 2 })), 'Cut from a 2½″ strip: see the cutting guide. It finishes 4″ × 2″; the strip includes the ¼″ seams.'); });
   test('panel cut line: a half hexagon gives both measures', () => {
     assert.equal(lineOf(HH), 'Cut from a 2¼″ strip: see the cutting guide. It finishes 2″ on the short sides, 4″ on the long side; the strip includes the ¼″ seams.'); });
   test('panel cut line: an odd strip', () => {
     assert.equal(lineOf(fx.shape('diamond', { w: 1.53073, h: 3.69552 })),
-      'Cut from a 2″ strip: see the cutting guide. Odd size: it is drawn 2″ on each side and finishes a little larger than drawn.'); });
+      'Cut from a 2″ strip: see the cutting guide. Trim the strip to 1.9142″ before slicing. It finishes 2″ on each side.'); });
   test('panel cut line: a half diamond cut a little large', () => {
-    assert.equal(lineOf(HD), 'Cut from a 1⅝″ strip: see the cutting guide. Cut a little large: it finishes 2″ on the short sides; match the wide corners.'); });
+    assert.equal(lineOf(HD), 'Cut from a 1⅝″ strip: see the cutting guide. Trim the strip to 1.5387″ before slicing. It finishes 2″ on the short sides.'); });
   test('panel cut line: the seam in the sentence follows the quilt\'s setting', () => {
     const seam = { seamAllowance: 0.375 };
     assert.equal(lineOf(fx.shape('square', { size: 3 }), seam), 'Cut 3¾″ square. It finishes 3″ once the ⅜″ seams are sewn.');
-    assert.equal(lineOf(fx.shape('diamond', { w: 2, h: 3.4641 }), seam), 'Cut from a 2½″ strip: see the cutting guide. It finishes 2″ on each side; the strip includes the ⅜″ seams.');
+    assert.equal(lineOf(fx.shape('diamond', { w: 2, h: 3.4641 }), seam), 'Cut from a 2½″ strip: see the cutting guide. Trim the strip to 2.4821″ before slicing. It finishes 2″ on each side.');
     assert.equal(lineOf(fx.shape('qst', { size: 16.97 }), seam),
-      'Cut 19″ square, twice on the diagonal: 4 triangles. Cut large: each finishes about 17″ on the long side. After sewing, trim ⅜″ outside the seam points.'); });
+      'Cut 19″ square, twice on the diagonal: 4 triangles. Cut large: each finishes 16.97″ on the long side. After sewing, trim ⅜″ outside the seam points.'); });
   // GUARD: this passes before the line has its new words, and pins what must not change.
   test('panel cut line: a template line is unchanged (guard)', () => {
     assert.equal(lineOf(fx.shape('isoTriangle', { w: 2, h: 6 })), 'Cut with a template: patch 6½″ × 2⅝″ with seam allowance');
@@ -416,17 +415,17 @@
     assert.equal(stripOf(fx.shape('square', { size: 3 })), ''); assert.equal(stripOf(fx.shape('quarterDiamond', { side: 2 })), '');
     assert.equal(stripOf(fx.custom([[0, 0], [1, 0]])), '', 'unreadable outline'); });
   test.each('guide: stripLine uses the cut width and quilt seam allowance', [
-    { label: 'equilateral triangle', type: 'equilateral', params: { size: 4 }, line: 'Cut from 4¼″ strips (¼″ seam allowance)' },
-    { label: '45° diamond', type: 'angleDiamond', params: { side: 3, angle: 45 }, line: 'Cut from 2⅝″ strips (¼″ seam allowance)' },
-    { label: 'half diamond', type: 'halfDiamond', params: { side: 2 }, line: 'Cut from 1⅝″ strips (¼″ seam allowance)' },
-    { label: '60° diamond', type: 'angleDiamond', params: { side: 2, angle: 60 }, line: 'Cut from 2¼″ strips (¼″ seam allowance)' },
-    { label: '60° diamond at ⅜″', type: 'angleDiamond', params: { side: 2, angle: 60 }, quilt: { seamAllowance: 0.375 }, line: 'Cut from 2½″ strips (⅜″ seam allowance)' },
-    { label: 'equilateral triangle at ½″', type: 'equilateral', params: { size: 4 }, quilt: { seamAllowance: 0.5 }, line: 'Cut from 5″ strips (½″ seam allowance)' },
+    { label: 'equilateral triangle', type: 'equilateral', params: { size: 4 }, line: '4¼″ strip · trim to 4.2141″ (¼″ seams)' },
+    { label: '45° diamond', type: 'angleDiamond', params: { side: 3, angle: 45 }, line: '2⅝″ strip · trim to 2.6213″ (¼″ seams)' },
+    { label: 'half diamond', type: 'halfDiamond', params: { side: 2 }, line: '1⅝″ strip · trim to 1.5387″ (¼″ seams)' },
+    { label: '60° diamond', type: 'angleDiamond', params: { side: 2, angle: 60 }, line: '2¼″ strip · trim to 2.2321″ (¼″ seams)' },
+    { label: '60° diamond at ⅜″', type: 'angleDiamond', params: { side: 2, angle: 60 }, quilt: { seamAllowance: 0.375 }, line: '2½″ strip · trim to 2.4821″ (⅜″ seams)' },
+    { label: 'equilateral triangle at ½″', type: 'equilateral', params: { size: 4 }, quilt: { seamAllowance: 0.5 }, line: '5″ strip · trim to 4.9641″ (½″ seams)' },
     { label: 'odd-size 45° diamond', type: 'angleDiamond', params: { side: 2, angle: 45 },
-      line: 'Cut from 2″ strips (¼″ seam allowance) — an odd size: it finishes a little larger than drawn' },
+      line: '2″ strip · trim to 1.9142″ (¼″ seams)' },
   ], ({ type, params, quilt, line }) => assert.equal(stripOf(fx.shape(type, params), quilt), line));
   test('guide: stripLine is empty when a placed piece of the shape is not at 100%', () => {
-    const d = fx.shape('angleDiamond', { side: 2, angle: 60 }), other = fx.shape('square', { size: 3 }), line = 'Cut from 2¼″ strips (¼″ seam allowance)';
+    const d = fx.shape('angleDiamond', { side: 2, angle: 60 }), other = fx.shape('square', { size: 3 }), line = '2¼″ strip · trim to 2.2321″ (¼″ seams)';
     const of = (...pieces) => CP.stripLine(d, fx.state({ shapes: [d, other], pieces }));
     assert.equal(of(fx.piece(d, { scale: 1.25 })), ''); assert.equal(of(fx.piece(d), fx.piece(d, { scale: 0.5 })), '', 'any one piece');
     assert.equal(of(fx.piece(d)), line); assert.equal(of(), line, 'no piece placed');
@@ -435,7 +434,7 @@
     assert.equal(CP.stripLine(bare, fx.state({ shapes: [d], pieces: [{ ...fx.piece(d, { scale: 2 }), shapeId: undefined }] })), line, 'a shape with no id is never matched'); });
   test('guide: stripLine still gives the line for a piece at 100% within rounding', () => {
     // Resize design there and back leaves a scale such as 0.9999999999999999.
-    const d = fx.shape('angleDiamond', { side: 2, angle: 60 }), line = 'Cut from 2¼″ strips (¼″ seam allowance)';
+    const d = fx.shape('angleDiamond', { side: 2, angle: 60 }), line = '2¼″ strip · trim to 2.2321″ (¼″ seams)';
     for (const scale of [0.9999999999999999, 1.0000000000000002]) assert.equal(CP.stripLine(d, fx.state({ shapes: [d], pieces: [fx.piece(d, { scale })] })), line, String(scale)); });
   test('guide: an accepted setting clears the refused one\'s message', () => { const box = document.createElement('div');
     box.innerHTML = '<div class="cg-setting"><label><input data-setting="fabricWidth"></label><small class="cg-setting-msg"></small></div>'

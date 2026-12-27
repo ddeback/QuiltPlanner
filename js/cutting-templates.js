@@ -12,6 +12,7 @@ const {
   drawnRow,
   templateRowsByKey,
   whysNotPrinted,
+  stripGauges,
   templatePages,
   boxWidth,
   arrowStrokes,
@@ -31,14 +32,17 @@ function templates(guide, state) {
 }
 
 // Inches to 4 places (0.0001″), as the template's SVG and its box's place give them; adding 0 keeps -0 from printing.
-const inches = (v) => String(Math.round(v * 1e4) / 1e4 + 0);
+const inches = (v) => String(geo.round(v) + 0);
 const strokeData = (points) => 'M' + points.map(([x, y]) => inches(x) + ' ' + inches(y)).join(' L');
 const pathData = (points) => strokeData(points) + ' Z';
 
 function templateCaptionHtml(entry, part) {
   const lines = part ? entry.caption.slice(part.start, part.end) : entry.caption;
-  if (part?.start) lines.unshift(`Template ${part.number}, continued`);
-  if (part?.more) lines.push(`Template ${part.number} continues on the next page.`);
+  if (part) {
+    const label = entry.gauge ? entry.caption[0] : `Template ${part.number}`;
+    if (part.start) lines.unshift(label + ', continued');
+    if (part.more) lines.push(label + ' continues on the next page.');
+  }
   return `<p class="tpl-caption">${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</p>`;
 }
 
@@ -51,6 +55,11 @@ function templateBoxHtml(entry, spot) {
   const caption = templateCaptionHtml(entry, spot.part);
   if (spot.part?.start) return box + caption + '</div>';
   const w = inches(entry.w), h = inches(entry.h);
+  if (entry.gauge) {
+    // Only the distance between the two end marks sets the ruler.
+    const d = `M0 0 V${h} M0 ${inches(entry.h / 2)} H${w} M${w} 0 V${h}`;
+    return box + `<svg class="tpl-gauge" width="${w}in" height="${h}in" viewBox="0 0 ${w} ${h}"><path d="${d}"/></svg>` + caption + '</div>';
+  }
   const cutD = entry.cutPath || pathData(entry.cuttingLine);
   const sewD = entry.sewPath || pathData(entry.outline);
   return box +
@@ -59,17 +68,28 @@ function templateBoxHtml(entry, spot) {
     caption + '</div>';
 }
 
-// On every page: the 1″ test square, and the words that say which page it is and how to print, measure and cut. Each
-// line is markup.
-function templateHeadHtml(state, seam, page, pages, hasDirectional = false) {
-  const lines = [`<b>${esc(state.name)}</b>: templates, page ${page} of ${pages}`,
-    'Print with Scale and Margins at Default, not Fit to printable area.',
-    'Measure the square before you cut: it must be 1″ on each side.',
+function templateInstructions(seam, hasDirectional) {
+  return [
     'Solid line: cut. Dashed line: sew. The ' + esc(F(seam)) + ' seam allowance is included.',
     'For English paper piecing, cut the papers on the dashed line.',
     hasDirectional
       ? 'Arrow: straight grain (single-headed arrow points to the top of a directional print).'
       : 'Arrow: the straight grain, along the selvedge or straight across it.'];
+}
+
+const GAUGE_INSTRUCTIONS = [
+  'Line up the cutting edge of your ruler with one end mark.',
+  'Place tape on the ruler with its edge at the other mark.',
+  'Align the tape with the fabric edge and trim the strip before cutting shapes.',
+];
+
+// Every page has the 1″ test square. Keep ruler settings on their own sheets
+// so the cutting and sewing instructions only appear beside actual templates.
+function templateHeadHtml(state, page, pages, kind, instructions) {
+  const lines = [`<b>${esc(state.name)}</b>: ${kind}, page ${page} of ${pages}`,
+    'Print with Scale and Margins at Default, not Fit to printable area.',
+    'Measure the square before you cut: it must be 1″ on each side.',
+    ...instructions];
   return `<header class="tpl-head">` +
     `<svg class="tpl-square" width="1in" height="1in" viewBox="0 0 1 1"><rect width="1" height="1"/><text x="0.5" y="0.5">1″</text></svg>` +
     `<p class="tpl-lines">${lines.map((line) => `<span>${line}</span>`).join('')}</p></header>`;
@@ -77,11 +97,17 @@ function templateHeadHtml(state, seam, page, pages, hasDirectional = false) {
 
 // The print markup of the quilt's templates, one <section class="tpl-page"> a page; '' when none prints.
 function templatesHtml(guide, state) {
-  const list = templates(guide, state), pages = templatePages(list);
+  const list = templates(guide, state), gauges = stripGauges(guide);
+  const pieces = templatePages(list), pages = [...pieces, ...templatePages(gauges)];
   const hasDirectional = list.some((entry) => !entry.why && entry.directional);
-  const byKey = new Map(list.map((entry) => [entry.key, entry]));
-  return pages.map((spots, i) => `<section class="tpl-page">${templateHeadHtml(state, guide.settings.seam, i + 1, pages.length, hasDirectional)}` +
-    `<div class="tpl-body">${spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot)).join('')}</div></section>`).join('');
+  const byKey = new Map([...list, ...gauges].map((entry) => [entry.key, entry]));
+  return pages.map((spots, i) => {
+    const header = i < pieces.length
+      ? templateHeadHtml(state, i + 1, pages.length, 'templates', templateInstructions(guide.settings.seam, hasDirectional))
+      : templateHeadHtml(state, i + 1, pages.length, 'strip width gauges', GAUGE_INSTRUCTIONS);
+    const body = spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot)).join('');
+    return `<section class="tpl-page">${header}<div class="tpl-body">${body}</div></section>`;
+  }).join('');
 }
 
 export const cuttingTemplates = {

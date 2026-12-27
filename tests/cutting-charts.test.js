@@ -67,7 +67,10 @@
         const { triangles } = Q.blockMath.onPointLaying({ w }, { across: 2, down: 2 });
         const cut = (type) => {
           const { size } = triangles.find((t) => t.kind.type === type);
-          return Q.cutPlan.recipeFor(fx.shape(type, { size }), 1, seam).cutW;
+          // Preserve the true diagonal, add the seam projection and allow
+          // at least 1/16″ to trim before rounding up to a quarter inch.
+          const extra = type === 'hst' ? 2 + Math.SQRT2 : 2 * (1 + Math.SQRT2);
+          return Math.ceil(4 * (size + extra * seam + 1 / 16)) / 4;
         };
         assert.deepEqual(row, [w, cut('hst'), cut('qst')].map(F));
       });

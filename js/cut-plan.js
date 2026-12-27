@@ -188,7 +188,10 @@ function recipeLookup(state, seam, drawings) {
     const shape = shapes.get(piece.shapeId);
     if (!shape) return null;
     const scale = geo.pieceScale(piece), fabric = fabrics.get(piece.fabricId);
-    const fixed = piece.exactCut === true;
+    // A tilted block edge can meet several shorter ones. Snapping each
+    // subpatch separately changes the diagonal before the setting pieces fit.
+    const tilted = (shape.type === 'square' || shape.type === 'rectangle') && (piece.rotation || 0) % 90 !== 0;
+    const fixed = piece.exactCut === true || tilted;
     let memo = piece.shapeId + '|' + scale + (fixed ? '|repeat' : '');
     if (fabric) {
       // Keep the same normalized angle as the recipe, including either side of a quarter-turn threshold.

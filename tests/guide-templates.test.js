@@ -8,6 +8,10 @@
 
   const hexQuilt = (quilt = {}, side = 2) => { const hex = fx.shape('hexagon', { side });
     return templateQuilt([hex], [fx.piece(hex, { fabricId: 'f1' }), fx.piece(hex, { fabricId: 'f1' }), fx.piece(hex, { fabricId: 'f2' })], quilt); };
+  const triangleQuilt = (size, quilt = {}) => {
+    const tri = fx.shape('equilateral', { size });
+    return templateQuilt([tri], ['f1', 'f2'].map((fabricId) => fx.piece(tri, { fabricId })), quilt);
+  };
   const templatesOf = (st) => CP.templates(CP.build(st), st);
   const templatesHtmlOf = (st) => CP.templatesHtml(CP.build(st), st);
   const pagesNear = (actual, expected) => {
@@ -108,6 +112,29 @@
   test('templates: none for a quilt cut only with a ruler', () => { const sq = fx.shape('square', { size: 3 });
     const st = templateQuilt([sq], fx.many(4, () => fx.piece(sq, { fabricId: 'f1' })));
     assert.deepEqual(templatesOf(st), []); assert.equal(templatesHtmlOf(st), '');
+  });
+  test('strip gauge: two fabrics share the width after trimming, with no cutting template or sewing instructions', () => {
+    const st = triangleQuilt(2, { copies: 3 });
+    const guide = CP.build(st), html = CP.templatesHtml(guide, st);
+    assert.deepEqual(CP.templates(guide, st), []);
+    assert.equal(guide.templateWhys.size, 0);
+    assert.equal(count(html, 'class="tpl-gauge"'), 1);
+    assert.ok(html.includes('width="2.4821in"'), '2 × √3 / 2 + three ¼″ seams');
+    assert.ok(html.includes('2.4821″ strip width') && html.includes('For triangles · A1 and B1'));
+    assert.ok(html.includes('Place tape on the ruler') && html.includes('class="tpl-square"'));
+    assert.ok(!html.includes('tpl-cut') && !html.includes('Dashed line'));
+    assert.ok(templatesHtmlOf(triangleQuilt(2, { seamAllowance: 0.375 })).includes('width="2.8571in"'));
+  });
+  test('strip gauge: widths over 7″ are omitted without scaling down the drawing', () => {
+    assert.ok(Q.templatePlan.fitsStripGauge(7));
+    assert.ok(!Q.templatePlan.fitsStripGauge(7.0001));
+    assert.equal(templatesHtmlOf(triangleQuilt(8)), '');
+  });
+  test('strip gauge: omit a diamond that cannot be cut across the fabric', () => {
+    const diamond = fx.shape('angleDiamond', { side: 11.125, angle: 30 });
+    const quilt = (fabricWidth) => templateQuilt([diamond], [fx.piece(diamond, { fabricId: 'f1' })], { fabricWidth });
+    assert.ok(templatesHtmlOf(quilt(40)).includes('6 1/16″ strip width'));
+    assert.equal(templatesHtmlOf(quilt(20)), '');
   });
 
   // ---- templates: turned over, the grain arrow and points cut flat
@@ -325,12 +352,14 @@
   });
   // The quilt changes between openings; each opening draws the page, which shows or hides the button. Hexagons first, so the
   // button the markup starts hidden has been shown before it is asked to hide.
-  test('guide: Print templates shows only when a template can be printed', async () => {
+  test('guide: Print templates shows only when a template or strip gauge can be printed', async () => {
     const hiddenFor = async (st) => {
       let hidden = null;
       await withPrintStubbed(st, ({ button }) => { hidden = button.hidden; });
       return hidden; };
     assert.equal(await hiddenFor(hexQuilt()), false, 'the hexagon quilt');
+    assert.equal(await hiddenFor(triangleQuilt(2)), false, 'strip gauge only');
+    assert.equal(await hiddenFor(triangleQuilt(8)), true, 'a strip gauge too wide for one page');
     assert.equal(await hiddenFor(templateQuilt([squares[3.5]], [fx.piece(squares[3.5], { fabricId: 'f1' })])), true, 'squares only');
     assert.equal(await hiddenFor(hexagons(3.375)), true, 'a hexagon too big for one page');
   });

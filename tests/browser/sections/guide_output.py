@@ -206,6 +206,8 @@ HEXAGON_QUILT = {"name": "Hexagon check", "shapes": [{"id": "hex", "name": "Hexa
                  "pieces": [["hex", 3, 3, "cream"], ["hex", 8, 3, "cream"], ["hex", 3, 8, "navy"]]}
 SQUARES_QUILT = {"name": "Squares check", "shapes": [{"id": "sq", "name": "Square", "type": "square", "params": {"size": 3}}],
                  "pieces": [["sq", 2, 2, "cream"], ["sq", 6, 2, "navy"]]}
+TRIANGLES_QUILT = {"name": "Gauge check", "shapes": [{"id": "tri", "name": "Triangle", "type": "equilateral", "params": {"size": 7}}],
+                   "pieces": [["tri", 5, 5, "cream"], ["tri", 15, 5, "navy"]]}
 # The starting library's five template shapes, one piece of each: two pages of templates (design §5's packing).
 FIVE_SHAPES_QUILT = {"name": "Five shapes check", "shapes": [
     {"id": "hex", "name": "Hexagon", "type": "hexagon", "params": {"side": 2}},
@@ -238,6 +240,10 @@ HEXAGON_CUT_PT = (329.57, 285.42)
 # heads 0.06″ to each side (0.12″ × 0.6″).
 QUARTER_DIAMOND_CUT_PT = (209.89, 121.18)
 QUARTER_DIAMOND_ARROW_PT = (8.64, 43.2)
+# Strip widths at a ¼″ seam, with ½″ end marks. Tumbling Blocks uses a half diamond
+# (1 + ¼ + ½/√3), a diamond (√3 + ½) and an equilateral triangle (√3 + ¾).
+TUMBLING_GAUGES_PT = [(110.78, 36), (160.71, 36), (178.71, 36)]
+TRIANGLE_GAUGE_PT = (490.48, 36)  # 7 × √3 / 2 + ¾ inches
 PT_TOLERANCE = 0.1
 STROKES = {"S", "s", "B", "B*", "b", "b*"}
 # A template's lines are 0.01″ wide and centred on their paths, so a cutting line prints whole when the clip it is painted
@@ -400,7 +406,8 @@ def tumbling_blocks_prints_its_quarter_diamond(run):
     run.page.click(BUTTON)
     run.wait_until(PRINTED, arg=1)
     captions = run.js(CAPTIONS)
-    painted = [p for page in pdf_paths(run.page.pdf(format="Letter")) for p in page]
+    pages = pdf_paths(run.page.pdf(format="Letter"))
+    painted = pages[0]
     run.check("guide_templates: Tumbling Blocks prints its quarter diamond, 2 in A cut face up and 2 turned over, with its "
               "cutting line 209.89 × 121.18 pt, its grain arrow 8.64 × 43.2 pt and the 72 pt test square",
               all(line in captions for line in QUARTER_DIAMOND_CAPTION) and stroked(painted, QUARTER_DIAMOND_CUT_PT)
@@ -408,6 +415,11 @@ def tumbling_blocks_prints_its_quarter_diamond(run):
               captions=captions, stroked=[p for p in painted if p["op"] in STROKES])
     whole, rooms = cutting_lines_whole(painted, [QUARTER_DIAMOND_CUT_PT])
     run.check("guide_templates: Tumbling Blocks' cutting line prints whole", whole, rooms=rooms)
+    gauges = pages[1] if len(pages) == 2 else []
+    whole, rooms = cutting_lines_whole(gauges, TUMBLING_GAUGES_PT)
+    run.check("guide_templates: Tumbling Blocks prints its three strip gauges whole on a separate calibrated sheet",
+              whole and stroked(gauges, SQUARE_PT) and "For diamonds · A2, B1 and C1" in captions,
+              pages=len(pages), captions=captions, rooms=rooms, gauges=[p for p in gauges if p["op"] in STROKES])
     close_guide(run)
 
 
@@ -417,6 +429,22 @@ def open_quilt(run, quilt):
     run.js(STUB_PRINT)
     load(run, quilt)
     open_guide(run)
+
+
+def strip_gauge_without_templates(run):
+    """Both fabrics use the same setting on the ruler. Neither needs a cutting template."""
+    open_quilt(run, TRIANGLES_QUILT)
+    fit = fit_under_print(run)
+    run.check("guide_templates: two triangle fabrics share one strip gauge with readable instructions",
+              fills_pages(fit, 1, 1), fit=fit)
+    for paper in ("Letter", "A4"):
+        print_templates(run)
+        pages = pdf_paths(run.page.pdf(format=paper))
+        whole, rooms = cutting_lines_whole(pages[0], [TRIANGLE_GAUGE_PT])
+        run.check(f"guide_templates: on {paper} the strip gauge measures 490.48 pt between marks beside the 72 pt test square",
+                  len(pages) == 1 and whole and stroked(pages[0], SQUARE_PT),
+                  rooms=rooms, stroked=[p for p in pages[0] if p["op"] in STROKES])
+    close_guide(run)
 
 
 def five_shapes_fit_two_pages(run):
@@ -508,6 +536,7 @@ def run_guide_templates(run):
     close_guide(run)
     tips_names_print_templates(run)
     tumbling_blocks_prints_its_quarter_diamond(run)
+    strip_gauge_without_templates(run)
     five_shapes_fit_two_pages(run)
     wide_template_prints_its_right_edge(run)
     curved_stage_paths_and_template_notches(run)

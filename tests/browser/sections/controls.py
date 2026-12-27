@@ -50,7 +50,7 @@ QUILTING_TERMS = [
     "Finished size", "Seam allowance", "Cut size", "Fabric width", "Strip", "Squaring", "Extra for waste", "Fat quarter",
     "Precut", "Charm pack", "Layer cake", "Jelly roll", "Backing", "Batting (wadding)", "Binding", "Butted corners",
     "Mitred corners", "Linked block", "On point", "Setting triangle", "cut with a template",
-    "cut large and trim after sewing", "cut a little large", "reversed", "odd size", "spare", "joined",
+    "cut large and trim after sewing", "Strip width gauge", "reversed", "odd size", "spare", "joined",
     "what is left of a strip", "Sew first", "triangle square", "hourglass square", "flying goose", "stitch and flip",
     "trim to size", "Check before you cut", "Value"]
 WORDS = """() => { const entries = [...document.querySelectorAll('#help-dialog dl.words > *')];

@@ -289,7 +289,7 @@ A piece the layout *lays* (a copy of a block, a plain block, sashing, a border, 
 | `flipX` | `-1 \| 1` | Yes | `1` | Horizontal mirror before rotation (`1` normal, `-1` mirrored). |
 | `flipY` | `-1 \| 1` | Yes | `1` | Vertical mirror before rotation (`1` normal, `-1` mirrored). |
 | `scale` | `number` (`> 0`, `<= 1000`) | Yes | `1` | Uniform size multiplier applied to the shape (the Size box takes `5%`–`100,000%`, that is `0.05`–`1000`). A value over `1000` in a file opens as `1`, with a notice. |
-| `exactCut` | `true` | No | Omitted | Preserve the finished dimensions of a pieced repeat before calculating cut and trim sizes. Patterned borders supply this flag when laid out. An unlinked or copied piece and a block part retain it. |
+| `exactCut` | `true` | No | Omitted | Preserve the placed dimensions before calculating stock and trim sizes. Patterned borders and on-point setting triangles supply this flag when laid out. An unlinked or copied piece and a block part retain it. |
 | `fill` | `object` | No | `{}` | Optional print-placement overrides (ignored for solid fabrics). |
 
 Keep `block` references on grids and linked cells. Unlinking a block replaces its linked cell with an independent cell containing loose `pieces`.

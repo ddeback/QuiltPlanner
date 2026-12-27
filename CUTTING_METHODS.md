@@ -24,6 +24,22 @@ exceed a planned 64½″ top. Check the size warning before buying fabric.
 For mixed blocks, follow the separate trim targets. Test the seams on a sample,
 then measure across the actual sewn centre before trimming borders.
 
+### On-point blocks and 60° diamonds
+
+For **Irish Chain on point**, use the listed corner and side squares, even when the
+finished triangle is close to a ruler mark. Centre the bias edges on the blocks.
+Keep straight grain on the outside. Square up the sewn centre with the seam allowance
+beyond the points. At the original size with ¼″ seams, the centre measures 42.9264″
+unfinished and 42.4264″ finished on each side.
+
+For **Tumbling Blocks**, cut the listed stock strips first. Under **Print templates**,
+print at actual size and check the 1″ square. Lay the ruler edge on one gauge mark
+and put tape on the ruler at the other mark. Use the tape to trim the strip, then
+use the same setting perpendicular to the 60° edge when slicing full diamonds.
+For 2″ diamonds and ¼″ seams, start at 2¼″ and trim to 2.2321″. The half diamonds
+and equilateral triangles have separate gauges. Use the full-size template for
+the quarter diamonds. Gauge widths above 7″ are listed numerically.
+
 ## Reading the fabric requirements
 
 Choose the quilt size and triangle method first. Check the seam allowance and usable width after removing the selvages. The swatch, letter and name identify one fabric throughout the guide. Its roles explain where it goes. A single purchase can supply blocks, sashing, borders and binding.

@@ -1,6 +1,7 @@
 /* Compare adjoining straight edges at their unfinished sizes, after the cuts have
  * been rounded. The resize preview and the cutting guide use the same calculation. */
 
+import { angledFit } from './angled-fit.js';
 import { borderFit } from './border-fit.js';
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
@@ -111,6 +112,30 @@ function compareRuns(a, b, seam, consider) {
   return complete && i === a.length && j === b.length;
 }
 
+// A complete seam has exactly one edge on each side at every point.
+// Straight units include allowances. Projected edges are already finished.
+function compareLines(edges, seam, required, consider) {
+  edges.sort((x, y) => x.at - y.at);
+  let complete = true;
+  for (let i = 0; i < edges.length;) {
+    const at = edges[i].at, before = [], after = [];
+    while (i < edges.length && near(at, edges[i].at)) {
+      const edge = edges[i++];
+      if (edge.farAt !== undefined && !near(at, edge.farAt)) complete = false;
+      (edge.before ? before : after).push(edge);
+    }
+    const inside = required(at);
+    if (!before.length || !after.length) {
+      if (inside) complete = false;
+      continue;
+    }
+    const left = unambiguousEdges(before), right = unambiguousEdges(after);
+    const matched = compareRuns(left, right, seam, (a, b) => consider(a, b, at));
+    if (inside && (!matched || left.length !== before.length || right.length !== after.length)) complete = false;
+  }
+  return complete;
+}
+
 // Keep one concrete example per direction, preferring the greatest difference.
 // Sorting both sets of edges bounds the work even on a large repeated grid.
 function worstFit(units, seam, across, from, to) {
@@ -121,28 +146,14 @@ function worstFit(units, seam, across, from, to) {
     edges.push({ ...span, unit, at: across ? minY : minX, before: false },
       { ...span, unit, at: across ? maxY : maxX, before: true });
   }
-  edges.sort((x, y) => x.at - y.at);
-  let worst = null, complete = true;
-  for (let i = 0; i < edges.length;) {
-    const at = edges[i].at, before = [], after = [];
-    while (i < edges.length && near(at, edges[i].at)) {
-      const edge = edges[i++];
-      (edge.before ? before : after).push(edge);
-    }
-    const inside = at > from + NEAR && at < to - NEAR;
-    if (!before.length || !after.length) {
-      if (inside) complete = false;
-      continue;
-    }
-    const left = unambiguousEdges(before), right = unambiguousEdges(after);
-    const matched = compareRuns(left, right, seam, (a, b) => {
-      const difference = Math.abs(a.length - b.length);
-      if (worst && difference <= worst.difference) return;
-      const [long, short] = a.length > b.length ? [a, b] : [b, a];
-      worst = { across, at, long, short, difference };
-    });
-    if (inside && (!matched || left.length !== before.length || right.length !== after.length)) complete = false;
-  }
+  let worst = null;
+  const inside = at => at > from + NEAR && at < to - NEAR;
+  const complete = compareLines(edges, seam, inside, (a, b, at) => {
+    const difference = Math.abs(a.length - b.length);
+    if (worst && difference <= worst.difference) return;
+    const [long, short] = a.length > b.length ? [a, b] : [b, a];
+    worst = { across, at, long, short, difference };
+  });
   return { worst, complete };
 }
 
@@ -240,11 +251,16 @@ function partialSizeCheck(units, pieces, seam) {
   return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
 }
 
-function centreRuns(state, units, seam) {
+function centreFrame(state) {
   const borders = state.layout?.borders || [];
   const left = layout.toQuilt(borders, 0), top = layout.toQuilt(borders, 0, 'y');
   const { width, height } = state.layout?.centre || state.quilt;
-  const centre = borders.length ? units.filter((u) => u.slot?.kind !== 'border') : units;
+  return { left, top, width, height };
+}
+
+function centreRuns(state, units, seam) {
+  const { left, top, width, height } = centreFrame(state);
+  const centre = units.filter((u) => u.slot?.kind !== 'border');
   const runs = {
     top: outsideRun(centre, true, top, false, left, width, seam),
     bottom: outsideRun(centre, true, top + height, true, left, width, seam),
@@ -252,6 +268,33 @@ function centreRuns(state, units, seam) {
     right: outsideRun(centre, false, left + width, true, top, height, seam),
   };
   return { centre, runs, left, top, width, height };
+}
+
+// A centre assembled on the diagonal can be treated as one rectangle
+// only after checking every inner join and both ends of every outer run.
+// Keep the border units separate for the usual layer-by-layer checks.
+function withAngledCentre(state, units, rows, pieces, seam) {
+  const covered = new Set(units.flatMap(u => u.ids));
+  if (covered.size === pieces.size) return units;
+  const slots = layout.slotsByPiece(state);
+  const remaining = [];
+  for (const { recipe, pieceIds } of rows) for (const id of pieceIds) {
+    if (!covered.has(id) && slots.get(id)?.kind !== 'border') remaining.push({ piece: pieces.get(id), recipe });
+  }
+  if (!remaining.length) return units;
+  const frame = centreFrame(state);
+  const centre = units.filter(u => u.slot?.kind !== 'border');
+  const projected = angledFit.projectCentre(frame, centre, remaining, new Map(state.shapes.map(s => [s.id, s])), seam);
+  if (!projected) return units;
+  let mismatch = false;
+  for (const edges of projected.lines) {
+    if (!compareLines(edges, 0, () => true, () => { mismatch = true; }) || mismatch) return units;
+  }
+  const ids = centre.flatMap(u => u.ids).concat(remaining.map(({ piece }) => piece.id));
+  const angled = { triangles: remaining.some(r => r.recipe.kind === 'square-cut') };
+  const block = { box: projected.box, ids, angled,
+    width: measurements.unfinished(frame.width, seam), height: measurements.unfinished(frame.height, seam) };
+  return [block, ...units.filter(u => u.slot?.kind === 'border')];
 }
 
 function sizeDrift(state, { centre, runs }, pieces, seam, afterTrim) {
@@ -391,6 +434,7 @@ function sewnResult(state, seam, units, result, rows, pieces) {
   else if (resolved && mismatch?.kind === 'sizeDrift' && !state.layout?.borders?.length)
     measured = pressedSize(size, runs, units, seam);
   const sewnSize = { status, edges, measured, asCut, mismatch };
+  if (resolved && units[0]?.angled) sewnSize.angled = units[0].angled;
   if (measured && border.layers) sewnSize.layers = border.layers;
   if (status === 'unmeasured') sewnSize.note =
     'The cutting list cannot verify every sewn edge. Check the layout and measure a test block first.';
@@ -404,9 +448,12 @@ function analyze(state, settings, cut) {
   const pieces = new Map(state.pieces.map((p) => [p.id, p]));
   const units = unitsOf(state, settings, cut, pieces);
   const finish = (pressed, result) => sewnResult(state, settings.seam, pressed, result, cut.rows, pieces);
-  const before = measureRuns(state, settings, units, pieces);
-  if (before.asCut || !units.some((u) => u.trim)) return finish(units, before);
-  const trimmed = units.map((u) => u.trim ? { ...u, ...u.trim, trim: null } : u);
+  const hasTrim = units.some(u => u.trim);
+  const combine = list => withAngledCentre(state, list, cut.rows, pieces, settings.seam);
+  const raw = hasTrim ? units : combine(units);
+  const before = measureRuns(state, settings, raw, pieces);
+  if (before.asCut || !hasTrim) return finish(raw, before);
+  const trimmed = combine(units.map((u) => u.trim ? { ...u, ...u.trim, trim: null } : u));
   const after = measureRuns(state, settings, trimmed, pieces, true);
   // Keep a separate pieced-border trim reminder when a centre join
   // still disagrees. The reminder carries the between-corners target.

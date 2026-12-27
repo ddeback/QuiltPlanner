@@ -912,10 +912,8 @@ ON_POINT_HINT = ("Set on point, the blocks are turned so their corners point up,
                  "after sewing.")
 # The two setting-triangle rows of a 6″ block set on point 3 by 3 (design section 1.8; tests/cutting-guide.test.js).
 SETTING_TRIANGLE_ROWS = [
-    "8 triangles from 2 squares 10″ (finish about 8½″ on the long side) — cut large and trim after sewing: "
-    "the exact square is about 9¾″",
-    "4 triangles from 2 squares 5¼″ (finish about 4¼″ on the short sides) — cut large and trim after sewing: "
-    "the exact square is about 5⅛″",
+    "8 triangles from 2 squares 10″ (finish 8.4853″ on the long side) — cut large and trim after sewing",
+    "4 triangles from 2 squares 5¼″ (finish 4.2426″ on the short sides) — cut large and trim after sewing",
 ]
 
 

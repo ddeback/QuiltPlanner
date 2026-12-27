@@ -6,6 +6,19 @@
   const R = (type, params, scale = 1, seam = 0.25) => CP.recipeFor(fx.shape(type, params), scale, seam);
   const C = (points, scale = 1, seam = 0.25) => CP.recipeFor(fx.custom(points), scale, seam);
 
+  test('cut-plan: round the stock up before trimming both 60° diamond widths', () => {
+    const cut = R('angleDiamond', { side: 2.31, angle: 60 });
+    assert.deepEqual([cut.cutH, cut.spacing], [2.625, 2.625]);
+    assert.ok(Math.abs(cut.trimStrip - (2.31 * Math.sqrt(3) / 2 + 0.5)) < 1e-9);
+  });
+
+  test('cut-plan: matching blanks with distinct sewing lines need separate templates', () => {
+    const a = C([[0, 0], [5.9998, 0], [0, 5.9996]]);
+    const b = C([[0, 0], [6.0002, 0], [0, 5.9996]]);
+    assert.deepEqual([a.kind, a.cutW, a.cutH], ['template', b.cutW, b.cutH]);
+    assert.ok(a.key !== b.key);
+  });
+
   // ---------------------------------------------------------------- settings
   test('cut-plan: settings from a file are repaired', () => assert.deepEqual(
     CP.settings({ seamAllowance: 0.3, fabricWidth: 0, wastePercent: '80', backingOverage: null, bindingStripWidth: 3, copies: 2.7 }),
@@ -289,7 +302,7 @@
   const tri = (w, h) => [[0, h], [w / 2, 0], [w, h]];
   const trap = (top, bottom, h) => [[(bottom - top) / 2, 0], [(bottom + top) / 2, 0], [bottom, h], [0, h]];
   const fromCorner = (pts, k) => pts.slice(k).concat(pts.slice(0, k));
-  const cut = (r) => [r.kind, r.name, r.key, r.cutH, r.spacing, r.angle, r.odd, r.cutLarge, r.finished, r.chiral];
+  const cut = (r) => [r.kind, r.name, r.key, r.cutH, r.spacing, r.angle, r.odd, !!r.trimStrip, r.finished, r.chiral];
 
   test('cut-plan: a half diamond is cut from a strip, whatever drew it', () => {
     const a = C(HALF_DIAMOND);
@@ -301,7 +314,7 @@
     assert.equal(C(fromCorner(HALF_DIAMOND.slice().reverse(), 1)).key, a.key);
     assert.deepEqual(cut(C(tri(3.5, 1))).slice(0, 4), ['strip', 'half diamond', 'strip|hdia|1.625|2.0156', 1.625]);   // drawn on the ¼″ grid
     assert.deepEqual([C(HALF_DIAMOND, 1.25).key, C(HALF_DIAMOND, 1.1547).key], ['strip|hdia|1.875|2.5', 'strip|hdia|1.75|2.3094']);
-    assert.equal(C(tri(3.6806, 1.0625)).cutLarge, false);                // side 2⅛″: the strip is under 1⁄16″ over
+    assert.ok(C(tri(3.6806, 1.0625)).trimStrip); // Even under 1⁄16″ over, trim before cutting.
   });
 
   test('cut-plan: a half hexagon is cut from a strip, whatever drew it', () => {

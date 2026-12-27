@@ -117,7 +117,7 @@ const takesClass = (row) => (row.takes ? ' class="cg-takes"' : '');
 // text, on screen and on paper alike.
 function rowItemsHtml(fabric, guide, outlineOf, medium, state) {
   const fabricIndex = guide.fabrics.indexOf(fabric), widest = widestBand(guide);
-  const showRefs = hasLayout(state) || fabric.rows.some((row) => row.gives);
+  const showRefs = guide.assembly || fabric.rows.some(row => row.gives || row.recipe?.trimStrip);
   return fabric.rows.map((row, rowIndex) => {
     const t = rowText(row, guide.settings), changed = changedCountText(row.tick);
     const detailId = changed ? medium.detailId(fabricIndex, rowIndex) : '';
@@ -155,8 +155,6 @@ function cutOrderHtml(fabric) {
   if (!fresh.length) return '<p>All strips fit on the fabric on hand. The purchase covers the extra allowance.</p>';
   return `<p>From the fabric on hand, cut ${andList(stock)}. From the new fabric, cut ${andList(fresh)}.</p>`;
 }
-
-const hasLayout = (state) => Boolean(state.layout && (state.layout.centre.grids.length || state.layout.borders.length));
 
 // On screen a fabric's rows are one list, so a screen reader announces them together.
 function sectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
@@ -267,9 +265,9 @@ function pictureHtml(guide, state, swatchStyle, picture, print = false, material
 }
 
 function layoutSections(state, guide, print, picture) {
-  if (!guide.fabrics.length || !hasLayout(state)) return '';
+  if (!guide.fabrics.length || !guide.assembly) return '';
   const assembly = assemblyViews.html(state, guide, picture);
-  const cuts = allocationViews.html(state, guide, joinText);
+  const cuts = guide.assembly.checkpointOnly ? '' : allocationViews.html(state, guide, joinText);
   if (print) return assembly + (cuts ? '<section class="cg-allocation"><h2>CUTS BY BLOCK AND FABRIC</h2>' + cuts + '</section>' : '');
   const section = (key, title, body) => body ? `<details class="cg-layout" data-section="${key}"><summary>${title}</summary>${body}</details>` : '';
   return section('assembly', 'Assembly plan', assembly) + section('allocation', 'Cuts by block and fabric', cuts);

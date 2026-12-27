@@ -4,6 +4,7 @@
 import { assemblyPlan } from './assembly-plan.js';
 import { cutAllocation } from './cut-allocation.js';
 import { cutPlan } from './cut-plan.js';
+import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { guideMaterials } from './guide-materials.js';
 import { productionCuts } from './production-cuts.js';
@@ -292,6 +293,7 @@ function rowKey(row, settings) {
     : row.bindingGrain === 'bias' ? ['binding', 'bias', keySize(row.squareSide), keySize(row.bindingStrip)]
     : ['binding', keySize(row.stripHeight), keySize(row.width)];
   if (row.recipe?.trimTo && !row.asCut) cut.push('trim', row.recipe.trimTo.map(keySize).join('x'));
+  if (row.recipe?.trimStrip) cut.push('strip-trim', String(geo.round(row.recipe.trimStrip)));
   // A directional rectangle fixes which side runs across the fabric. A
   // previously marked free-turn cut may have used the other strip axis.
   if (row.recipe?.kind === 'rect' && row.directional && row.recipe.cutW !== row.recipe.cutH) cut.push('directional');

@@ -332,14 +332,12 @@ function arrowStrokes({ angle, at, length, directional = false }) {
   return directional ? [tips, heads[1]] : [tips, ...heads];
 }
 
-// At 8pt the caption has 9 em per inch. Allow ¾ em per character in a
-// count run, including its prefix and separators. Never split a count from
-// its letter, and repeat the face on each line, even on a continuation page.
-function countLines(prefix, counts, width) {
+// At 8pt the caption has 9 em per inch. Allow ¾ em per character including
+// the prefix and separators. Keep each item whole and repeat the prefix.
+function listLines(prefix, items, width) {
   const lines = [], budget = Math.floor(width * 12);
   let run = [];
-  for (const { letter, count } of counts) {
-    const item = count + (letter === NO_FABRIC_LETTER ? ' with no fabric yet' : ' in ' + letter);
+  for (const item of items) {
     if (run.length && prefix.length + andList([...run, item]).length > budget) {
       lines.push(prefix + andList(run));
       run = [];
@@ -348,6 +346,40 @@ function countLines(prefix, counts, width) {
   }
   if (run.length) lines.push(prefix + andList(run));
   return lines;
+}
+
+function countLines(prefix, counts, width) {
+  const items = counts.map(({ letter, count }) => count + (letter === NO_FABRIC_LETTER ? ' with no fabric yet' : ' in ' + letter));
+  return listLines(prefix, items, width);
+}
+
+// Allow up to 7″ between the end marks. A patch that does not fit across
+// the fabric has no strip cutting instructions in the guide.
+const fitsStripGauge = (width) => Number.isFinite(width) && width > 0 && width <= 7;
+const hasStripGauge = (row) => !row.tooBig && fitsStripGauge(row.recipe?.trimStrip);
+
+// A single setting on the ruler serves all cuts with the same printed width.
+// Name the shape as well as the row so a loose gauge can be identified at the cutting table.
+function stripGauges(guide) {
+  const widths = new Map();
+  for (const fabric of guide.allocations.fabrics) {
+    for (const { ref, source } of fabric.rows) {
+      if (!hasStripGauge(source)) continue;
+      const { recipe } = source;
+      const w = geo.round(recipe.trimStrip);
+      if (!widths.has(w)) widths.set(w, new Map());
+      const shapes = widths.get(w);
+      if (!shapes.has(recipe.name)) shapes.set(recipe.name, []);
+      shapes.get(recipe.name).push(fabric.letter === NO_FABRIC_LETTER ? 'no fabric yet' : ref);
+    }
+  }
+  return [...widths].map(([w, shapes]) => {
+    const caption = [cutPlan.formatTarget(w) + ' strip width'];
+    for (const [name, refs] of shapes) {
+      caption.push(...listLines('For ' + name + 's · ', refs, boxWidth({ w })));
+    }
+    return { key: 'gauge|' + w, gauge: true, w, h: 0.5, caption, captionLines: caption.length };
+  });
 }
 
 // A custom name may be an unbroken string. Reserve extra space for wide
@@ -478,6 +510,9 @@ export const templatePlan = {
   templateRowsByKey,
   whysNotPrinted,
   printInfo,
+  fitsStripGauge,
+  hasStripGauge,
+  stripGauges,
   templates,
   templatePages,
   templateCaption,

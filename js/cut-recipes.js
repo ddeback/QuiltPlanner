@@ -62,8 +62,8 @@ const RULER_ANGLES = [30, 45, 60];
 const DEG = Math.PI / 180;
 const rulerAngle = (deg, span) => RULER_ANGLES.find((a) => withinAngleAndDrift(deg, a, span));
 
-// extraOnLongEdge: the strip's extra height lies on the long edge only, so the sewn piece stays exact and the cut is
-// never an odd size; cutLarge says the strip is cut more than 1⁄16″ over, which the guide tells the quilter.
+// Keep stock and ruler spacing for yardage. For single-width cuts trim the
+// strip before slicing. A diamond uses that width again across its slant.
 // alternates: the pieces lie one way up, then the other, along the strip, so every other cut runs the other way (the
 // guide's strip picture zigzags them); otherwise the cuts are parallel.
 function stripRecipe(shape, cut) {
@@ -71,27 +71,27 @@ function stripRecipe(shape, cut) {
   return {
     kind: 'strip', key: cut.key, shapeType: shape.type, name: cut.name, finished: cut.finished, measures: [],
     cutW, cutH: cut.cutH, exactW: cutW, exactH: cut.exactH, piecesPerCut: 1,
+    ...(cut.singleWidth && cut.cutH > cut.exactH + EPS && { trimStrip: cut.exactH }),
     odd: !extraOnLongEdge && (overCut(cut.cutH, cut.exactH) || overCut(cut.spacing, cut.exactSpacing)),
-    cutLarge: extraOnLongEdge && overCut(cut.cutH, cut.exactH),
     lead: cut.lead, advance: cut.advance, spacing: cut.spacing, exactSpacing: cut.exactSpacing, angle: cut.angle, chiral: cut.chiral,
     alternates: !!cut.alternates,
   };
 }
 
-// a: the snapped side. Triangles alternate point up and point down along the strip.
+// Triangles alternate point up and point down along the strip.
 function equilateralRecipe(shape, a, seam) {
   const exactH = (a * Math.sqrt(3)) / 2 + 3 * seam, cutH = roundUp(exactH, EIGHTH_INCH), step = cutH / Math.sqrt(3);
   return stripRecipe(shape, {
-    key: 'strip|eq|' + cutH + '|' + a, name: 'triangle', finished: [a], angle: 60,
+    key: 'strip|eq|' + cutH + '|' + a, name: 'triangle', finished: [a], angle: 60, singleWidth: true,
     cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: step, advance: step, chiral: false, alternates: true,
   });
 }
 
 // side: scaled, not yet read to the ruler; angle: one of the ruler's. The cut both diamond types share.
 function sideDiamondRecipe(shape, side, angle, seam) {
-  const L = snapEighth(side), sin = Math.sin(angle * DEG), exactH = measurements.unfinished(snapEighth(L * sin), seam), cutH = roundUp(exactH, EIGHTH_INCH);
+  const L = side, sin = Math.sin(angle * DEG), exactH = measurements.unfinished(L * sin, seam), cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
-    key: 'strip|dia|' + cutH + '|' + angle + '|' + L, name: 'diamond', finished: [L], angle,
+    key: 'strip|dia|' + cutH + '|' + angle + '|' + L, name: 'diamond', finished: [L], angle, singleWidth: true,
     cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: (cutH * Math.cos(angle * DEG)) / sin, advance: cutH / sin, chiral: false,
   });
 }
@@ -148,9 +148,9 @@ function halfDiamondRecipe(shape, clean, scale, seam) {
   const sideA = dist(clean[wide], clean[first]), sideB = dist(clean[wide], clean[second]);
   if (!withinAngleAndDrift(angles[first], 30, sideA * scale) || !withinAngleAndDrift(angles[second], 30, sideB * scale)) return null;
   if (Math.abs(sideA - sideB) > SAME_SIDE) return null;
-  const a = scaledSide((sideA + sideB) / 2, scale), exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
+  const a = geo.round((sideA + sideB) / 2) * scale, exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
-    key: 'strip|hdia|' + cutH + '|' + a, name: 'half diamond', finished: [a], angle: 30,
+    key: 'strip|hdia|' + cutH + '|' + a, name: 'half diamond', finished: [a], angle: 30, singleWidth: true,
     cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: cutH * Math.sqrt(3), advance: cutH * Math.sqrt(3), chiral: false, alternates: true, extraOnLongEdge: true,
   });
 }
@@ -186,7 +186,7 @@ const TYPED_RECIPES = {
   square: typedRectangle,
   rectangle: typedRectangle,
   ...cutTriangles.typedRecipes,
-  equilateral: (shape, p, scale, seam) => equilateralRecipe(shape, snapEighth(p.size * scale), seam),
+  equilateral: (shape, p, scale, seam) => equilateralRecipe(shape, p.size * scale, seam),
   diamond: (shape, p, scale, seam) => diamondRecipe(shape, p.w, p.h, scale, seam),
   angleDiamond: (shape, p, scale, seam) => sideDiamondRecipe(shape, p.side * scale, p.angle, seam),
   parallelogram: (shape, p, scale, seam) => parallelogramRecipe(shape, p.w * scale, p.h * scale, p.slant * scale, seam),

@@ -10,6 +10,7 @@ import { markup } from './markup.js';
 import { printArea } from './print-area.js';
 import { sameValue } from './record-values.js';
 import { store } from './store.js';
+import { templatePlan } from './template-plan.js';
 import { ui as uiApi } from './ui.js';
 
 const settingField = (field) => cutPlan.settingFields.find((f) => f.field === field);
@@ -151,13 +152,14 @@ function onSewingChange(e) {
   store.setGuideState({ sewing: { ...cutPlan.sewingOf(store.state.quilt), [list.dataset.sewing]: list.value } });
 }
 
-// Print templates shows while at least one template prints, as the guide's whys say: the ones its template check reads.
+// Show Print templates for a printable template or strip gauge, without building drawings on every tick.
 // It sits outside the page, so it keeps the focus, as the lists do; a button that has the focus as it is hidden hands
 // it to the page.
 function showTemplatesButton(guide) {
   const button = ui.templatesBtn;
   if (!button) return; // the test page's mock dialog has none until its helper adds it
-  const hidden = ![...guide.templateWhys.values()].some((why) => !why);
+  const hidden = ![...guide.templateWhys.values()].some((why) => !why) &&
+    !guide.fabrics.some((fabric) => fabric.rows.some(templatePlan.hasStripGauge));
   if (hidden && button === document.activeElement) focusInPage();
   button.hidden = hidden;
 }
