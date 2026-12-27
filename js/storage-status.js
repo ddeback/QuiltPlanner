@@ -28,10 +28,25 @@ function bannerText(status) {
   if (status.reason === 'blocked') {
     return 'Another tab is blocking a storage update. Autosave is paused here. Save a quilt file before closing the other Quilt Designer tabs and reloading this page.';
   }
+  if (status.reason === 'incomplete') {
+    return `${status.message} Autosave is paused until you confirm New or Open.`;
+  }
   if (status.reason === 'unread') {
     return "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again.";
   }
   return "Saving failed, so your latest changes aren't saved in this browser.";
+}
+
+// Both actions can release a hold on browser writes. Warn before either
+// replaces a saved quilt or the last surviving copy of its library.
+function replacementWarning(status, action) {
+  if (status.reason === 'incomplete') {
+    return `${status.message} ${action} replaces the saved data in this browser. Save a quilt file first to keep the recovered work.`;
+  }
+  if (status.reason === 'unread') {
+    return `Your saved quilt couldn't be read. ${action} saves over it, with its shapes and fabrics. To try reading it again, reload the page instead.`;
+  }
+  return '';
 }
 
 function renderBanner(el, status, onSave) {
@@ -147,4 +162,4 @@ function init({ save, container = document.body, store = storeApi, storage = nav
   });
 }
 
-export const storageStatus = { init, formatBytes, bannerText, renderBanner, makePersistAsker, storageLine, fillStorageLine };
+export const storageStatus = { init, formatBytes, bannerText, replacementWarning, renderBanner, makePersistAsker, storageLine, fillStorageLine };

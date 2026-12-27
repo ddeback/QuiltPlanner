@@ -3,7 +3,6 @@
 
 import { borderPattern } from './border-pattern.js';
 import { cutAllocation } from './cut-allocation.js';
-import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 import { layout } from './layout.js';
 
@@ -11,9 +10,9 @@ function placements(state, cuts) {
   const fabrics = new Map(state.fabrics.map(f => [f.id, f]));
   const layers = state.layout.borders.map(() => []);
   for (const { border, id, key, role, side, pose, entry, fabricId } of layout.borderSlots(state.layout)) {
-    const cloth = fabrics.get(fabricId), rotation = pose.rotation;
-    const print = cloth?.directional ? geo.normAngle(rotation + cutPlan.fillRotationFor(entry, cloth)) : null;
-    const patch = { id, key, fabricId, ref: cuts.get(id)?.ref, rotation, print };
+    const rotation = pose.rotation;
+    const patch = { id, key, fabricId, rotation,
+      ...cutAllocation.placement(entry, fabrics.get(fabricId), cuts.get(id), rotation) };
     if (role && side) {
       const [, unit, part] = key.split(':');
       layers[border].push({ ...patch, role, side, unit: Number(unit) + 1, part: Number(part) + 1 });

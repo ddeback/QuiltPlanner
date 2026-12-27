@@ -291,9 +291,13 @@ The recovery script in [index.html](index.html) imports [app.js](js/app.js) thro
 
 A block definition owns local parts and optional sewing units. Each unit references parts by ID. A definition with no recorded construction stays freeform when saved, opened or pasted. Drafting and grouping a new selection can create units. Editing a part that breaks the geometry invalidates its construction. A saved file claiming an impossible relationship is refused.
 
+[Group edits](js/quilt-edits.js) measure a linked selection from its source positions. [Part conversion](js/block-math.js) transforms only the displacement into local coordinates. Turning about a patch’s centre leaves the exact centre intact. Reflecting a complete hourglass reverses the clockwise order of its four triangles, preserving the first ID and checking the resulting geometry again.
+
 The [cell record](js/grid-cells.js) has the same four variants in memory, in a project file and in browser storage. Every linked instance owns its definition ID, pose and map of part IDs to physical patch IDs. The grid default supplies spacing and the design for new copies. Deleting the default promotes a compatible surviving placement. A plain patch, independent group or empty cell has no linked definition. A separate placement intent distinguishes local references from imported snapshots.
 
 [DesignScale](js/measurements.js) scales dimensions and local positions together. Derive the next ratio from the measured width across all layers. Round the displayed quilt size once. Stock rounding, trim targets and seam allowances belong to the production calculation.
+
+[New copies](js/edit-core.js) map part IDs to fresh physical IDs in drawing order. A saved block carries its own order. For a local design, use the first matching linked cell in the destination grid, then the first matching cell elsewhere in the quilt. The definition supplies the fallback if no copy survives. Replacing a cell retains its drawing positions relative to unrelated patches.
 
 A project holds shape and fabric libraries plus a construction tree made of `blocks`, `layout` and `order`. The centre contains loose pieces and grids. Border layers surround the centre. A linked cell connects a definition's local part IDs to the visible patch IDs for that copy. Plain cells and unlinked pieces can share the same grid. [Layout view](js/layout.js) derives the flat pieces, generated shapes and quilt dimensions used by the editor and production calculations.
 
@@ -305,7 +309,7 @@ A project holds shape and fabric libraries plus a construction tree made of `blo
 
 [Shape promotion](js/edit-core.js) reuses a generated shape only when its type, parameters and points all agree. This applies to sample and picture imports, frames, repeats and unlinking. A drawn outline can look like a triangle cut from a square while requiring a template. Only explicitly drawn shapes use outline matching. The `exactCut` flag controls measurement rounding independently.
 
-The [edit validator](js/edit-core.js) and [record reader](js/layout-checks.js) share grid membership, feature coverage, slot-key and drawing-order checks. A complete order cannot legitimize a patch assigned to an unknown strip location. The edit also compares the visible IDs with that order. An invalid structural record fails before the active project changes. Only safe defaults and disclosed repairs are applied on read.
+The [edit validator](js/edit-core.js) and [record reader](js/layout-checks.js) share [definition identities, part references and library checks](js/record-checks.js) as well as grid membership, feature coverage, slot keys and drawing order. A complete order cannot legitimize a patch assigned to an unknown strip location. The edit also compares the visible IDs with that order. Reject new invalid poses, print transforms and missing image dimensions before publishing a change. The reader can still recover damaged saved values.
 
 [Record comparisons](js/record-values.js) preserve the order of arrays and ignore the order of object properties. The layout lock compares positions, drawing order and referenced shapes while allowing fabric-only edits. Only reconciliation of detached records in [the patch library](js/patch-library.js) can disregard an incoming record ID when matching equivalent materials or shapes.
 
@@ -340,6 +344,8 @@ For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares
 [The production calculation](js/production.js) supplies each fabric's rows to [yardage](js/yardage.js). The planner accounts for usable width, directional fabric, precut dimensions, reusable strip ends and any required joins. Mitred joins need clearance at both ends after redistribution. A precut that cannot supply that length triggers a new estimate for the whole fabric by the yard. A free print can be turned down the bolt. An impossible directional cut carries a warning.
 
 The stock plan records whether a pieced strip needs trimming at one end or equally at both ends. [Cutting instructions](js/cut-instructions.js) render that decision in the guide and allocation table. The border editor and production recipes use [the same stock rounding](js/measurements.js). A mitred strip retains its full width before the seam allowance is added and the blank is rounded up.
+
+[Cut allocation](js/cut-allocation.js) supplies the physical cut reference and directional print angle for sashing, cornerstones, frames, compound units and pieced borders. Angles run clockwise from the top of the completed quilt. A double reflection can produce the same outline as a half turn with the print pointing the other way. Row labels and frame directions must distinguish those copies, even when the picture is omitted.
 
 For a top fabric bought by the yard, add the greater of 2″ or the configured waste percentage of the planned length. Divide by 36 and round up to the next ⅛ yd. Apply that calculation once per fabric. Precuts use whole-unit packing. A binding assigned to a top fabric joins that fabric's plan when the stock supports it. [Guide materials](js/guide-materials.js) separates requirements, matching stock, purchases and finishing supplies. Backing options and separate binding have their own allowances.
 
@@ -387,7 +393,7 @@ The persistence module writes the project and any changed fabrics in one Indexed
 
 The separate [My blocks database](js/saved-blocks.js) survives New and Open. Removal compares the selected key, name and file contents in the same transaction as the deletion. A key reused for another block causes a list refresh. Clearing browser site data can remove both databases. A project download includes the quilt's own blocks and fabrics, while separately saved library entries need their own backups.
 
-The [Format 3 reader](js/project-files.js) serves downloaded projects, saved library blocks and browser records. An unsupported version is refused. An unreadable browser save holds writes until explicit replacement. No migration runs in the browser. See [validation and repair](QUILT_FORMAT.md#validation-repair-and-compatibility).
+The [Format 3 reader](js/project-files.js) serves downloaded projects, saved library blocks and browser records. An unsupported version is refused. Only a database without a project, revision or fabrics is empty. A missing project with surviving records opens a blank quilt for recovering the library. A missing fabric listed in the project opens the surviving design with a warning. Incomplete and unreadable saves hold writes until the quilter confirms New or successfully opens a replacement. Revision checks still protect work saved in another tab. No migration runs in the browser. See [validation and repair](QUILT_FORMAT.md#validation-repair-and-compatibility).
 
 ## Worked designs and verification
 

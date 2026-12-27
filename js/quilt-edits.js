@@ -155,15 +155,16 @@ function boxOf(shapes, pieces, frames = []) {
   return points.length ? geo.bounds(points) : null;
 }
 
-// The pieces moved by (dx, dy), as new objects with their positions rounded.
-const movePieces = (pieces, dx, dy) => pieces.map((p) => ({ ...p, x: geo.round(p.x + dx), y: geo.round(p.y + dy) }));
+// Round for canvas gestures. A linked group still needs the unrounded
+// displacement of each member to write back to its source definition.
+const movePieces = (pieces, dx, dy, mark = geo.round) => pieces.map((p) => ({ ...p, x: mark(p.x + dx), y: mark(p.y + dy) }));
 
 // The pieces turned deg degrees about centre, as new objects with their positions rounded and their angles brought
 // into 0 up to 360. A piece from an old file with no rotation turns from 0.
-const rotatePieces = (pieces, centre, deg) =>
+const rotatePieces = (pieces, centre, deg, mark = geo.round) =>
   pieces.map((p) => {
     const [x, y] = geo.rotateAround([p.x, p.y], centre, deg);
-    return { ...p, x: geo.round(x), y: geo.round(y), rotation: geo.normAngle((p.rotation || 0) + deg) };
+    return { ...p, x: mark(x), y: mark(y), rotation: geo.normAngle((p.rotation || 0) + deg) };
   });
 
 const snapTo = (v, step) => Math.round(v / step) * step;
@@ -830,24 +831,35 @@ function editPieces(state, ids, edit, selectedIds) {
   return applyPiecesChange(state, changed, [], selectedIds ? () => selectedIds : () => given.map((p) => p.id));
 }
 
-// As editPieces, edit also given the box around the given pieces. Pieces with no box (the library holds none of
-// their shapes) are not drawn, so they change nothing.
+// Turning a sewing unit around the bounds of its rounded canvas marks
+// moves each triangle by a different rounding error. Measure the group
+// and the motion in the centre, then apply those deltas to the view.
 const editGroup = (state, ids, edit) =>
   editPieces(state, ids, (given) => {
-    const box = boxOf(state.shapes, given);
-    return box && edit(given, box);
+    // A generated slot cannot be transformed. Let the normal selection
+    // check report its owner before looking for editable source positions.
+    const linked = given.some(p => p.origin.kind === PART) && !given.some(isSlot);
+    const source = linked ? layoutApi.piecesInCentre(state, given) : given;
+    const box = boxOf(state.shapes, source);
+    if (!box) return null;
+    if (!linked) return edit(source, box, geo.round);
+    return edit(source, box, n => n).map((p, i) => ({
+      ...p,
+      x: given[i].x + measurements.calculated(p.x - source[i].x, Math.abs(p.x) + Math.abs(source[i].x)),
+      y: given[i].y + measurements.calculated(p.y - source[i].y, Math.abs(p.y) + Math.abs(source[i].y)),
+    }));
   });
 
 const middleOf = (box) => [box.minX + box.w / 2, box.minY + box.h / 2];
 
 // Each piece mirrored across the box's upright middle line ('h') or its level one ('v'): its place mirrored, its
 // hand turned over and its angle reversed. A piece from an old file with no flips or rotation counts them as 1 and 0.
-function mirrored(pieces, box, axis) {
+function mirrored(pieces, box, axis, mark) {
   const [mx, my] = middleOf(box);
   const placeOf =
     axis === 'h'
-      ? (p) => ({ x: geo.round(2 * mx - p.x), flipX: -(p.flipX || 1) })
-      : (p) => ({ y: geo.round(2 * my - p.y), flipY: -(p.flipY || 1) });
+      ? (p) => ({ x: mark(2 * mx - p.x), flipX: -(p.flipX || 1) })
+      : (p) => ({ y: mark(2 * my - p.y), flipY: -(p.flipY || 1) });
   return pieces.map((p) => ({ ...p, ...placeOf(p), rotation: geo.normAngle(-(p.rotation || 0)) }));
 }
 
@@ -913,7 +925,7 @@ function moveTo(state, ids, left, top) {
 }
 
 // Pure: the given pieces turned deg degrees about the middle of their box, the centre the rotate handle turns about.
-const rotate = (state, ids, deg) => editGroup(state, ids, (given, box) => rotatePieces(given, middleOf(box), deg));
+const rotate = (state, ids, deg) => editGroup(state, ids, (given, box, mark) => rotatePieces(given, middleOf(box), deg, mark));
 
 // Pure: each given piece turned to deg, brought into 0 up to 360, about its own middle.
 function setRotation(state, ids, deg) {
@@ -924,10 +936,10 @@ function setRotation(state, ids, deg) {
 // Pure: the given pieces mirrored across the middle of their box, left to right ('h') or top to bottom ('v'). The
 // group then goes back to its box's top left corner: rounding a turned piece's mirrored place can shift the box.
 const flip = (state, ids, axis) =>
-  editGroup(state, ids, (given, box) => {
-    const flipped = mirrored(given, box, axis);
+  editGroup(state, ids, (given, box, mark) => {
+    const flipped = mirrored(given, box, axis, mark);
     const after = boxOf(state.shapes, flipped);
-    return movePieces(flipped, box.minX - after.minX, box.minY - after.minY);
+    return movePieces(flipped, box.minX - after.minX, box.minY - after.minY, mark);
   });
 
 // A piece's scale runs from 5% to 100,000%, the range of the Size box.

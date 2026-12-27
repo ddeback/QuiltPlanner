@@ -3,9 +3,8 @@
 import json
 from pathlib import Path
 import re
-import subprocess
 
-from common import pdf_paths
+from common import pdf_paths, pdf_text
 from guide import open_guide
 from sections.guide_output import (QUARTER_DIAMOND_CUT_PT, SQUARE_PT, STUB_PRINT, fit_under_print,
                                    print_templates, stroked)
@@ -16,10 +15,6 @@ SAMPLE = Path(__file__).resolve().parents[3] / "samples" / "nine-patch.quilt"
 TITLE = ("NorthwoodGuild_2026_SpringFestival_BabyQuilt_NinePatch_ScrappyBlueandCream_"
          "36x48inch_GiftForSamuelandElizabeth_OriginalDesign_Revision03")
 PAPER = ("Letter", "A4")
-
-
-def pdf_text(pdf):
-    return subprocess.check_output(["pdftotext", "-layout", "-", "-"], input=pdf).decode("utf-8")
 
 
 def open_packet(run, quilt):

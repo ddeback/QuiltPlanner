@@ -204,6 +204,15 @@ function stripText(row) {
   return strips + length + perStripText(row);
 }
 
+// Stock can end between ruler marks. A piece capped at the bolt width
+// must use the whole strip, even if rounding down would look close.
+function joinCuts(j, width) {
+  if (j.endPiece === width) return 'sew ' + plural(j.pieces, 'full strip') + ' end to end';
+  return j.fullStrips
+    ? 'sew ' + plural(j.fullStrips, 'full strip') + ' and 1 piece ' + F(j.endPiece) + ' end to end'
+    : 'cut ' + j.pieces + ' pieces ' + F(j.endPiece) + ' and sew them end to end';
+}
+
 // The stock plan accounts for the join overlap and how to trim any excess.
 function joinText(row) {
   const j = row.join, cut = row.recipe.cutW, seams = j.pieces - 1;
@@ -213,9 +222,7 @@ function joinText(row) {
     return 'for each strip, cut two ends ' + F(j.endPiece) + ' each and ' + middle + ' for the middle. ' +
       'Sew end to end with ' + seamKind + ' seams to make ' + F(cut);
   }
-  const pieces = j.fullStrips
-    ? 'sew ' + plural(j.fullStrips, 'full strip') + ' and 1 piece ' + F(j.endPiece) + ' end to end'
-    : 'cut ' + j.pieces + ' pieces ' + F(j.endPiece) + ' and sew them end to end';
+  const pieces = joinCuts(j, row.width);
   const sewn = seams === 1 ? ' with a ' + seamKind + ' seam' : ' with ' + seamKind + ' seams';
   const trim = j.trim === 'both' ? ', then trim equally from both ends to ' : ', then trim to ';
   const ending = j.trim ? trim + F(cut) : ', ' + F(cut) + ' long when joined';

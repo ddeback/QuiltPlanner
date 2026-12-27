@@ -166,10 +166,12 @@
     let status;
     await withIndexedDB(empty, async () => {
       await store().load();
-      status = await store().saveNow();
+      status = await store().flushPending();
     });
     assert.deepEqual(status, { ok: true });
-    assert.ok((await stored(empty)).project, 'a project record is written');
+    const { project, fabrics } = await stored(empty);
+    assert.ok(fabrics.length > 0);
+    assert.deepEqual(project.fabricOrder, ids(fabrics), 'startup writes the project and its library');
   });
 
   // The saved record as v0.7.1 wrote it (file format 1): no version, the quilt's size in its quilt, its pieces in one list

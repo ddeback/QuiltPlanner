@@ -12,18 +12,16 @@ import { production } from './production.js';
 
 const { html } = markup;
 const { placedPieces, plural } = guideFields;
-const { edges } = assemblyPlan;
+const { edges, poseText } = assemblyPlan;
 const F = cutPlan.formatTarget;
 const dimensions = (w, h) => F(w) + ' × ' + F(h);
 const unfinished = (s) => dimensions(s.unfinishedWidth, s.unfinishedHeight);
 const checkpoint = (s) => unfinished(s) + ' unfinished (' + dimensions(s.width, s.height) + ' finished)';
 
 function itemLabel(item) {
-  if (item.kind === 'strip' || item.kind === 'cornerstone') return item.name + ' ' + item.kind;
-  const steps = [];
-  if (item.mirror) steps.push('mirror ' + item.mirror);
-  if (item.turn) steps.push('turn ' + item.turn + '° clockwise');
-  return item.name + (steps.length ? ' (' + steps.join(', then ') + ')' : '');
+  const label = item.kind === 'strip' || item.kind === 'cornerstone' ? item.name + ' ' + item.kind : item.name;
+  const detail = item.kind === 'block' ? poseText(item) : cutText(item);
+  return label + (detail ? ' (' + detail + ')' : '');
 }
 
 function rowText(items) {
@@ -118,13 +116,20 @@ function mapHtml({ width, height }, parts) {
 }
 
 function frameHtml(frame) {
-  const frameStep = (pair, edges) => pair && html`<p>Sew the ${edges} frame strips
+  const frameStep = (pair, edges) => pair && html`<p>Sew the ${edges.join(' and ')} frame strips
       (${pair.names[0] === pair.names[1] ? pair.names[0] : pair.names.join(' and ')}, ${unfinished(pair.strip)} each).
+      ${pair.placements.map(({ strips, poses }) => strips.some(s => s.ref || s.print != null) && html`<br>
+        ${pair.placements.length > 1 && html`For copies marked ${poses.map(p => poseText(p) || 'upright').join(' or ')} · `}
+        ${strips.map((strip, i) => placementText({ key: edges[i], ...strip })).join(' / ')}.`)}
       Check for ${unfinished(pair.after)} unfinished.</p>`;
   const layers = [...(frame.inner || []), frame];
+  const directional = layers.some(layer => [layer.sides, layer.ends].some(pair =>
+    pair && pair.placements.some(p => p.strips.some(s => s.print != null))));
   return html`<p>Piece the inner block to ${unfinished(layers[0].core)} unfinished.</p>
+      ${directional && html`<p>Strip positions refer to the upright block before mirroring or turning.
+        Measure print angles clockwise from the top edge of the completed quilt.</p>`}
       ${layers.map((layer) => {
-        const sides = frameStep(layer.sides, 'left and right'), ends = frameStep(layer.ends, 'top and bottom');
+        const sides = frameStep(layer.sides, ['left', 'right']), ends = frameStep(layer.ends, ['top', 'bottom']);
         return layer.endsFirst ? [ends, sides] : [sides, ends];
       })}`;
 }
@@ -204,10 +209,14 @@ function mitreAlignment(templates) {
   return templates < edges.length ? match + ' Centre the extra-long strips on the remaining edges.' : match;
 }
 
+function cutText({ ref, print }) {
+  return [ref, print != null && 'print ' + print + '° clockwise from upright'].filter(Boolean).join(' · ');
+}
+
 const locations = { topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right' };
 function placementText({ key, ref, print }) {
   const place = locations[key] || key[0].toUpperCase() + key.slice(1);
-  return [place, ref, print != null && 'print ' + print + '° clockwise from upright'].filter(Boolean).join(' · ');
+  return [place, cutText({ ref, print })].filter(Boolean).join(' · ');
 }
 
 function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, outer, fabricIds, sides, cuts, placements }, seam) {
@@ -341,7 +350,7 @@ function planHtml(state, guide, picture = '') {
       ${hasCentre && compoundAssembly.html(state, guide, seam)}
       ${plan.frames?.map(({ name, count, frame, mirrored }) => html`<section class="as-frame">
         <h3>Frame each block · ${count} × ${name}</h3>
-        ${mirrored && html`<p>For mirrored copies, mirror the frame fabrics with the inner block.</p>`}
+        ${mirrored > 0 && html`<p>For mirrored copies, mirror the frame fabrics with the inner block.</p>`}
         ${frameHtml(frame)}
         <p>Turn the completed block as shown in the layout.</p>
       </section>`)}

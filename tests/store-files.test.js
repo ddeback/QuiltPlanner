@@ -432,6 +432,10 @@
     for (const badUrl of [SVG_URL, 'javascript:alert(1)', 'data:image/png;base64,%%%', undefined, 7]) {
       assert.equal(throwsTypeError(() => store().addFabric({ name: 'BadImg', kind: 'image', widthIn: 8, dataUrl: badUrl, imgW: 1, imgH: 1 })), true, `addFabric rejects dataUrl ${String(badUrl)}`);
     }
+    const noDimensions = { kind: 'image', dataUrl: PNG };
+    assert.ok(throwsTypeError(() => store().addFabric(noDimensions)));
+    assert.ok(throwsTypeError(() => store().updateFabric(sanitized.id, noDimensions)));
+    assert.equal(sanitized.kind, 'color');
     assert.equal(S().fabrics.length, countBefore, 'rejected addFabric calls do not mutate state');
 
     // updateFabric: ignores id overwrite & prototype/unknown keys, sanitizes color, rejects bad dataUrl atomically

@@ -4,12 +4,48 @@
 
   const {
     store, S, storeTest, fresh, openQuilt, pieceById, removeFabric, imageFabric, pastedImage, db,
-    stored, zigzag, ids, recordEmits,
+    stored, zigzag, ids, recordEmits, applyTree,
   } = window.QTestStore;
 
   // ---------------------------------------------------------------- whole-quilt changes (Q.quiltEdits)
 
   const sizes = () => [S().quilt.width, S().quilt.height, S().pieces.length, S().shapes.length];
+
+  storeTest('edits: a repeated definition ID cannot replace an existing design or enter autosave', async () => {
+    const sq = fx.shape('square', { size: 3 });
+    const first = fx.at(sq, 0, 0), second = fx.at(sq, 3, 0);
+    await openQuilt({ width: 6, height: 3 }, [sq], [first, second]);
+    const uid = prefix => prefix === 'blk' ? 'blk_collision' : store().uid(prefix);
+    const repeat = id => Q.blocks.repeat(S(), [id], { name: id, across: 1, down: 1 }, uid);
+    assert.ok(Q.quiltEdits.applyChange(repeat(first.id)).applied);
+    store().importProjectFile(store().exportProjectFile());
+    const before = store().exportProjectFile();
+    assertRefused(repeat(second.id), { applied: false, reason: 'refused', message: 'Two blocks have the same definition ID.' });
+    await store().flushPending();
+    await store().load();
+    assert.deepEqual(JSON.parse(store().exportProjectFile()), JSON.parse(before));
+  });
+
+  storeTest('edits: malformed definitions, part poses and grid records cannot be published', async () => {
+    const sq = fx.shape('square', { size: 3 }), patch = fx.at(sq, 0, 0);
+    await openQuilt({ width: 3, height: 3 }, [sq], [patch]);
+    const change = Q.blocks.repeat(S(), [patch.id], { name: 'Test', across: 1, down: 1 }, store().uid);
+    assert.ok(Q.quiltEdits.applyChange(change).applied);
+    store().importProjectFile(store().exportProjectFile());
+    const before = store().exportProjectFile();
+    for (const edit of [
+      t => t.blocks.push(structuredClone(t.blocks[0])),
+      t => { t.blocks[0].name = ''; },
+      t => { t.layout.centre.grids[0].id = 'centre'; },
+      t => { t.layout.centre.grids[0].members = ['ghost']; },
+      ...[{ shapeId: 'missing' }, { id: 'bad id' }, { fabricId: 'bad id' }, { scale: -1 },
+        { rotation: 'test' }, { flipX: 0 }, { fill: { zoom: -1 } }].map(fields => t => Object.assign(t.blocks[0].parts[0], fields)),
+    ]) {
+      assert.equal(applyTree(edit).reason, 'refused', String(edit));
+      assert.equal(store().exportProjectFile(), before);
+    }
+    assert.equal(store().canUndo(), false);
+  });
 
   storeTest('cutting: a border is one undo step, and undo takes its shapes back out of the library', async () => {
     const sq = fx.shape('square', { size: 3 });

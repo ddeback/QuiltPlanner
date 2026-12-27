@@ -24,6 +24,15 @@ function openedProject(data, fabrics, level, repairs) {
 const UNKNOWN_RECORD = 'The saved quilt has a version Quilt Designer cannot read.';
 
 function storedState(project, fabrics) {
+  let incomplete;
+  if (project === undefined) {
+    // The database was not empty. Let the quilter view and download the
+    // surviving library through the same validation as a complete save.
+    const quilt = recordChecks.defaultQuilt();
+    project = { version: FORMAT, quilt, ...layout.emptyTree(quilt.width, quilt.height),
+      shapes: recordChecks.defaultShapes(), starterLevel: STARTER_LEVEL };
+    incomplete = 'The saved quilt is missing. A blank quilt shows any recovered fabrics.';
+  }
   if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
   if (!Object.hasOwn(project, 'version') || project.version !== FORMAT) throw new Error(UNKNOWN_RECORD);
   const repairs = { ...NO_REPAIRS };
@@ -31,14 +40,18 @@ function storedState(project, fabrics) {
   const opened = openedProject(project, fabrics, level, repairs);
   const byId = new Map(opened.fabrics.map((f) => [f.id, f]));
   const ordered = [];
-  for (const id of Array.isArray(project.fabricOrder) ? project.fabricOrder : []) {
+  const listed = new Set(Array.isArray(project.fabricOrder) ? project.fabricOrder : []);
+  for (const id of listed) {
     if (!byId.has(id)) continue;
     ordered.push(byId.get(id));
     byId.delete(id);
   }
+  const missing = listed.size - ordered.length;
+  if (missing) incomplete = `${missing} ${missing === 1 ? 'fabric is' : 'fabrics are'} missing from the saved library.`;
   for (const fabric of byId.values()) ordered.push(fabric);
   return {
     opened: { ...opened, name: nameOrUntitled(project.name), fabrics: ordered, locked: !!project.locked },
+    incomplete,
     repairs,
     shapesAdded: opened.added,
     isLevelBehind: level < STARTER_LEVEL,

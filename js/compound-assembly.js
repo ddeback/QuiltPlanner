@@ -6,7 +6,6 @@ import { compoundJoins } from './compound-joins.js';
 import { cutAllocation } from './cut-allocation.js';
 import { cutPlan } from './cut-plan.js';
 import { draftAssembly } from './draft-assembly.js';
-import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { markup } from './markup.js';
 import { measurements } from './measurements.js';
@@ -30,19 +29,15 @@ function charts(core, cells, placed, cuts, centreMeasure, pose) {
     for (const part of core.parts) {
       const id = ids[part.id], cut = cuts.get(id), patch = placed.get(id);
       if (!cut?.ref || cut.tooBig || !patch?.fabric || patch.fabric.id !== part.fabricId) return null;
-      const { fabric, piece } = patch;
-      let text = cut.ref;
-      if (fabric.directional) {
-        const angle = geo.normAngle((piece.rotation || 0) + cutPlan.fillRotationFor(piece, fabric));
-        text += ' (print ' + angle + '°)';
-      }
+      const { ref, print } = cutAllocation.placement(patch.piece, patch.fabric, cut);
+      const text = print == null ? ref : ref + ' (print ' + print + '°)';
       labels.set(part.id, { text, sewn: cut.sewn });
     }
-    const { turn, mirror } = assemblyPlan.pose(copy, copy.rotation);
+    const { turn, mirror } = assemblyPlan.pose({ copy, ids }, id => placed.get(id)?.fabric);
     const turned = Math.round((turn + (pose?.rotation || 0)) / 90) % 2;
     const measure = (w, h) => centreMeasure(w, h, turned);
     const key = dimensions(core, measure) + '|' + [...labels.values()].map(l => l.text).join('|');
-    const label = [mirror && 'mirror ' + mirror, turn && 'turn ' + turn + '° clockwise'].filter(Boolean).join(', then ');
+    const label = assemblyPlan.poseText({ mirror, turn });
     if (!groups.has(key)) groups.set(key, { labels, measure, count: 0, poses: new Set(), mirrored: false });
     const group = groups.get(key);
     group.count++;

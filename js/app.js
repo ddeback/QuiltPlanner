@@ -519,11 +519,8 @@ function initToolbar() {
   $('#btn-undo').addEventListener('click', undoStep);
   $('#btn-redo').addEventListener('click', redoStep);
   $('#btn-new').addEventListener('click', async () => {
-    // A saved quilt that could not be read left the default libraries in memory, so a new quilt replaces its own too.
-    const question =
-      store.saveStatus().reason === 'unread'
-        ? "Your saved quilt couldn't be read. Starting a new quilt saves over it, with its shapes and fabrics. To try reading it again, reload the page instead."
-        : 'Start a new quilt? The current design will be cleared (your shape and fabric libraries are kept). Save a file first if you want to keep it.';
+    const question = storageStatus.replacementWarning(store.saveStatus(), 'Starting a new quilt') ||
+      'Start a new quilt? The current design will be cleared (your shape and fabric libraries are kept). Save a file first if you want to keep it.';
     const ok = await ui.confirm(question, 'Start new', true);
     if (ok) store.newProject(true);
   });
@@ -538,12 +535,9 @@ function initToolbar() {
     e.target.value = '';
     const current = opens.start();
     if (!file) return;
-    // Opening a file lifts the store's hold on writes, so it saves over a saved quilt that could not be read.
-    if (store.saveStatus().reason === 'unread') {
-      const ok = await ui.confirm(
-        "Your saved quilt couldn't be read. Opening a file saves over it, with its shapes and fabrics. To try reading it again, reload the page instead.",
-        'Open file', true
-      );
+    const warning = storageStatus.replacementWarning(store.saveStatus(), 'Opening a file');
+    if (warning) {
+      const ok = await ui.confirm(warning, 'Open file', true);
       if (!ok || !current()) return;
     }
     try {

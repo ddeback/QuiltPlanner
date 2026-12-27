@@ -505,6 +505,10 @@ function checkAssembly(pieces,seam,guide) {
   const {centre,borders,grid}=a, {width,height}=s.layout.centre;
   const offset=sum(s.layout.borders,b=>b.width), top=sum(s.layout.borders,b=>b.endWidth ?? b.width);
   const fabric=byId(s.fabrics), defs=byId(s.blocks);
+  const refs=new Map();
+  for (const f of guide.fabrics) for (const [index,row] of f.rows.entries()) {
+    for (const id of row.pieceIds) refs.set(id,f.letter+(index+1));
+  }
   measure(centre,width,height);
   const blocks=new Map(), items=[];
   const names=[];
@@ -517,7 +521,9 @@ function checkAssembly(pieces,seam,guide) {
       blocks.get(id).push(item);
     } else if (p.origin.kind!=='border') {
       const kind=p.origin.kind;
-      items.push({...box, info:{kind,fabricId:p.fabricId,name:fabric.get(p.fabricId).name}});
+      const ref=refs.get(p.id);
+      assert(ref,'missing cut reference for '+p.id);
+      items.push({...box, info:{kind,fabricId:p.fabricId,name:fabric.get(p.fabricId).name,id:p.id,ref,print:null}});
       if(kind==='cornerstone')stone++;
       else if(box.h>box.w) upright++;
       else sash++;

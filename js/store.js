@@ -178,7 +178,7 @@ function putOpened({ name, quilt, shapes, fabrics, tree, locked, unavailable }) 
 }
 
 async function prepareRecord(stored) {
-  if (!stored.ok || stored.project === undefined) return stored;
+  if (!stored.ok || stored.empty) return stored;
   try {
     const record = storedState(stored.project, stored.fabrics);
     return { ok: true, ...await fabricAssets.checkPictures(record) };
@@ -200,7 +200,7 @@ function openBlankQuilt(keepLibrary) {
 const load = () => persistence.read(prepareRecord, openRecord);
 
 function openRecord(record) {
-  if (record.ok && !record.opened) return newProject(true);
+  if (record.empty) return newProject(true);
   try {
     if (!record.ok) throw record.error;
     putOpened(record.opened);
@@ -212,7 +212,7 @@ function openRecord(record) {
     holdWrites(error);
     openBlankQuilt(true);
   }
-  if (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen) {
+  if (!record.incomplete && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
     saveProject({ rewriteFabrics: wasRepaired(repairsAtOpen) });
   }
   resetHistory();

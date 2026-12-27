@@ -239,7 +239,8 @@ function repeat(state, ids, answers, uid) {
 function repeatedChange(state, { blockPieces, definition, laying, arrangement, across, down, fabrics }, uid) {
   const tree = { blocks: state.blocks, layout: state.layout, order: state.order };
   const newId = () => layoutApi.freshId(tree, uid), added = [];
-  const firstIds = Object.fromEntries(definition.parts.map((part, i) => [part.id, blockPieces[i].id]));
+  const order = definition.parts.map(part => part.id);
+  const firstIds = Object.fromEntries(order.map((part, i) => [part, blockPieces[i].id]));
   const cells = laying.cells.map((cell, i) => {
     if (!isPlacedBlock(cell)) {
       const plain = { id: newId() };
@@ -248,9 +249,9 @@ function repeatedChange(state, { blockPieces, definition, laying, arrangement, a
     }
     const copy = { rotation: cell.placement.rotation, flipX: 1, flipY: 1 };
     if (i === 0) return { kind: 'linked', block: definition.id, copy, ids: firstIds };
-    const cellIds = Object.fromEntries(definition.parts.map((part) => [part.id, newId()]));
-    added.push(...Object.values(cellIds));
-    return { kind: 'linked', block: definition.id, copy, ids: cellIds };
+    const fresh = editCore.freshCopyIds(state, order, uid);
+    added.push(...fresh.added);
+    return { kind: 'linked', block: definition.id, copy, ids: fresh.ids };
   });
   const grid = {
     id: freshGridId(state, uid), left: laying.left, top: laying.top, block: definition.id, arrangement, across, down, cells,
@@ -389,26 +390,29 @@ const isHandSet = (copy, laid) => !isSameCopy(copy, copyAt(laid.rotation));
 
 // Record each new slot or copy in laying order. A copy reserves all its parts at once, so even a rejected
 // grid of large blocks needs only one entry per cell. Only new objects are filled in by allocate().
-function idLedger(state, uid) {
+function idLedger(state, grid, definition, uid) {
   const pending = [], gone = [];
   let count = 0;
-  function reserve(entry, parts) {
-    pending.push({ entry, parts });
-    count += parts ? parts.length : 1;
+  function reserve(entry) {
+    pending.push(entry);
+    count += entry.copy ? definition.parts.length : 1;
     return entry;
   }
   const newSlot = () => reserve({});
-  const newCopy = (rotation, definition) => reserve({ kind: 'linked', block: definition.id, copy: copyAt(rotation) }, definition.parts);
+  const newCopy = (rotation) => reserve({ kind: 'linked', block: definition.id, copy: copyAt(rotation) });
   function allocate() {
     const added = [];
-    const newId = () => {
-      const id = layoutApi.freshId(state, uid);
-      added.push(id);
-      return id;
-    };
-    for (const { entry, parts } of pending) {
-      if (parts) entry.ids = Object.fromEntries(parts.map((part) => [part.id, newId()]));
-      else entry.id = newId();
+    let order;
+    for (const entry of pending) {
+      if (entry.copy) {
+        order ??= editCore.copyPartOrder(state, grid, definition);
+        const fresh = editCore.freshCopyIds(state, order, uid);
+        entry.ids = fresh.ids;
+        added.push(...fresh.added);
+      } else {
+        entry.id = layoutApi.freshId(state, uid);
+        added.push(entry.id);
+      }
     }
     return added;
   }
@@ -419,13 +423,13 @@ function idLedger(state, uid) {
 }
 
 // A cell as the arrangement lays it new: a copy at its turn, each part with a new id, or a plain block.
-function freshCell(definition, laid, ids) {
-  return laid.isPlain ? { kind: 'plain', plain: ids.newSlot() } : ids.newCopy(laid.rotation, definition);
+function freshCell(laid, ids) {
+  return laid.isPlain ? { kind: 'plain', plain: ids.newSlot() } : ids.newCopy(laid.rotation);
 }
 
 // A cell the Layout lays again (§9.3): a copy takes the new turn, its mirrors reset, unless a plain block goes there;
 // a copy and a plain block swap where the layout says, with new ids; a hole or a cell of loose pieces stays as it is.
-function relaidCell(cell, laid, definition, ids) {
+function relaidCell(cell, laid, ids) {
   if (cell.copy && !laid.isPlain) {
     const copy = copyAt(laid.rotation);
     return isSameCopy(cell.copy, copy) ? cell : { ...cell, copy };
@@ -433,7 +437,7 @@ function relaidCell(cell, laid, definition, ids) {
   const isSwapped = laid.isPlain ? Boolean(cell.copy) : Boolean(cell.plain);
   if (!isSwapped) return cell;
   ids.drop(laidIdsOf(cell));
-  return freshCell(definition, laid, ids);
+  return freshCell(laid, ids);
 }
 
 // What the line and the refusals need to know of the cells a change lays.
@@ -463,10 +467,10 @@ function cellsKeptByPlace({ grid, definition, next, counts }, ids) {
   let handSet = 0;
   const cells = after.map((place) => {
     const was = oldAt.get(placeKey(place)), old = was && grid.cells[was.index], laid = laidCell(next, place.row, place.col);
-    if (!old) return freshCell(definition, laid, ids);
+    if (!old) return freshCell(laid, ids);
     if (!isRelaid) return old;
     if (hasPieces(old) && laid.isPlain) intoPlain.push(old);
-    const cell = relaidCell(old, laid, definition, ids);
+    const cell = relaidCell(old, laid, ids);
     if (old.copy && cell.copy && cell !== old && isHandSet(old.copy, laidCell(grid.arrangement, was.row, was.col))) handSet += 1;
     return cell;
   });
@@ -482,7 +486,7 @@ function rebuiltCells({ grid, definition, next, counts }, ids) {
   const before = layoutApi.placesOf(grid, definition), after = layoutApi.placesOf({ ...grid, ...counts, arrangement: next }, definition);
   const cells = after.map((place) => {
     const old = grid.cells[place.index], laid = laidCell(next, place.row, place.col);
-    return old && old.copy && !laid.isPlain ? { ...old, copy: copyAt(laid.rotation) } : freshCell(definition, laid, ids);
+    return old && old.copy && !laid.isPlain ? { ...old, copy: copyAt(laid.rotation) } : freshCell(laid, ids);
   });
   grid.cells.forEach((cell, i) => {
     const isKept = cell.copy && cells[i] && cells[i].ids === cell.ids;
@@ -690,7 +694,7 @@ function changeBlocks(state, gridId, answers, uid) {
     ? settingRefusal(state, grid, definition, next === ON_POINT)
     : next !== grid.arrangement && blockShapeRefusal(next, { w: definition.width, h: definition.height });
   if (shapeRefused) return shapeRefused;
-  const counts = { across: answers.across, down: answers.down }, ids = idLedger(state, uid);
+  const counts = { across: answers.across, down: answers.down }, ids = idLedger(state, grid, definition, uid);
   const relaid = (isRebuilt ? rebuiltCells : cellsKeptByPlace)({ grid, definition, next, counts }, ids);
   const looseRefused = looseCellsRefusal(relaid);
   if (looseRefused) return looseRefused;

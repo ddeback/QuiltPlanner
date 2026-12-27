@@ -16,6 +16,13 @@
   });
   const border = (state, options = {}) => add(state, Q.borders.addBorder, { width: 4, fabricId: cloth(state, 'Navy'), ...options });
   const dimensions = (unit) => [unit.unfinishedWidth, unit.unfinishedHeight];
+  function refFor(guide, id) {
+    for (const { letter, rows } of guide.fabrics) {
+      const index = rows.findIndex(row => row.pieceIds.includes(id));
+      if (index !== -1) return letter + (index + 1);
+    }
+    throw new Error('No cut for ' + id);
+  }
   const drawings = (text) => [...text.matchAll(/<svg class="as-diagram" viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/g)]
     .map(([, box, content]) => ({ box, content, patches: (content.match(/Z/g) || []).length }));
 
@@ -557,10 +564,12 @@
     const state = fx.viewFile(file), guide = Q.cuttingPage.build(state);
     const plan = build(state, guide);
     assert.deepEqual(plan.borders[0].sides, ['E Navy', 'B Navy', 'B Navy', 'B Navy']);
+    const label = (key) => '(' + refFor(guide, own[key].id) + ')';
     for (const print of [false, true]) {
       const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
       for (const part of ['Left in E Navy · Right in B Navy · Top in B Navy · Bottom in B Navy',
-        'B Navy strip → Sawtooth Star → E Navy strip', 'E Navy cornerstone']) assert.ok(page.includes(part), part);
+        'B Navy strip ' + label('u:r0:c0') + ' → Sawtooth Star → E Navy strip ' + label('u:r0:c1'),
+        'E Navy cornerstone ' + label('k:r0:c0')]) assert.ok(page.includes(part), part);
     }
   });
 
@@ -574,7 +583,8 @@
       file.order = Q.layout.gridIds(grid);
     });
     const guide = Q.cuttingPage.build(state);
-    assert.ok(html(state, guide).includes('Plain block in A Navy → Plain block in C Navy'));
+    assert.ok(html(state, guide).includes('Plain block in A Navy (' + refFor(guide, 'plain1') +
+      ') → Plain block in C Navy (' + refFor(guide, 'plain2') + ')'));
     assert.ok(!html(state).includes('2 × Plain block in Navy'));
   });
 

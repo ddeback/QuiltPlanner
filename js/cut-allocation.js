@@ -87,6 +87,13 @@ const total = (items) => items.reduce((sum, item) => sum + item.count, 0);
 
 const reference = (fabric, index) => fabric.letter + (index + 1);
 
+// Identical cuts can point different ways. Read the print in the finished
+// quilt, using the placed patch's turn and the fabric's own rotation.
+function placement(piece, fabric, cut, rotation = piece.rotation || 0) {
+  const print = fabric?.directional ? geo.normAngle(rotation + cutPlan.fillRotationFor(piece, fabric)) : null;
+  return { ref: cut?.ref, print };
+}
+
 function borderAdvice(recipe, layer, uprights, crosswise) {
   if (recipe.kind === 'template') return 'Cut the border shape from the blank with the template before sewing.';
   if (layer.mitred) return 'Keep the extra length for the mitres.';
@@ -210,4 +217,4 @@ function build(state, guide) {
   return { fabrics, count: total(fabrics), copies, groups: guide.sewing.groups };
 }
 
-export const cutAllocation = { build, requirements, reference, borderLabel, borderCuts, cutsForPieces, patternUses };
+export const cutAllocation = { build, requirements, reference, placement, borderLabel, borderCuts, cutsForPieces, patternUses };

@@ -11,7 +11,10 @@ import { blockDraft } from '../js/block-draft.js';
 import { blockLayouts } from '../js/block-layouts.js';
 import { blockLibrary } from '../js/block-library.js';
 import { blocks } from '../js/blocks.js';
+import { cuttingPage } from '../js/cutting-page.js';
+import { draftAssembly } from '../js/draft-assembly.js';
 import { editCore } from '../js/edit-core.js';
+import { featureBlock } from '../js/feature-block.js';
 import { gridEdits } from '../js/grid-edits.js';
 import { layout } from '../js/layout.js';
 import { production } from '../js/production.js';
@@ -205,6 +208,81 @@ for (const sample of samples) {
     }
   });
 }
+
+function nineAt37(arrangement) {
+  const nine = blockLibrary.stateOf(samples.find(e => e.slug === 'nine-patch'));
+  const options = arrangement === 'onPoint' ? { setting: arrangement } : { layout: arrangement };
+  let state = apply(nine, blocks.changeBlocks(nine, grid(nine).id, { across: 3, down: 2, ...options }, nextId));
+  if (arrangement !== 'straight') {
+    const copy = Object.values(grid(state).cells[4].ids);
+    state = apply(state, quiltEdits.flip(state, copy, 'h'));
+  }
+  return reopen(apply(state, resizeDesign.resize(state, 37)));
+}
+
+test('turning a linked square in any copy keeps its centre, draft and piecing chart through resize', () => {
+  for (const arrangement of ['straight', 'turned', 'onPoint']) {
+    const start = nineAt37(arrangement), [block] = start.blocks, [corner] = block.parts;
+    if (arrangement === 'straight') assert.deepEqual([corner.x, corner.y], [37 / 18, 37 / 18]);
+    for (const { copy, ids } of grid(start).cells) {
+      const id = ids[corner.id], rotation = copy.flipX === copy.flipY ? 90 : 270;
+      const turned = reopen(apply(start, quiltEdits.rotate(start, [id], 90)));
+      assert.deepEqual(turned.blocks[0].parts[0], { ...corner, rotation });
+      const larger = reopen(apply(turned, resizeDesign.resize(turned, 50)));
+      for (const state of [turned, larger]) {
+        assert.deepEqual(state.blocks[0].construction, block.construction);
+        assert.ok(blockDraft.read(state.blocks[0], state.shapes));
+        assert.match(String(draftAssembly.html(state, production.build(state), 0.25)), /9 squares/);
+      }
+    }
+  }
+});
+
+test('turning or mirroring a complete Ohio Star quarter-square unit keeps the chart across copies', () => {
+  const star = blockLibrary.stateOf(samples.find(e => e.slug === 'ohio-star'));
+  const repeated = apply(star, blocks.changeBlocks(star, grid(star).id, { across: 3, down: 2 }, nextId));
+  const start = reopen(apply(repeated, resizeDesign.resize(repeated, 35)));
+  const { construction } = start.blocks[0], unit = construction.units[1];
+  assert.equal(unit.partIds.length, 4);
+  for (const cell of grid(start).cells) {
+    const ids = unit.partIds.map(id => cell.ids[id]);
+    for (const turn of [-90, 90, 180, 'h', 'v']) {
+      const edit = typeof turn === 'string' ? quiltEdits.flip : quiltEdits.rotate;
+      const next = reopen(apply(start, edit(start, ids, turn)));
+      const expected = structuredClone(construction);
+      if (typeof turn === 'string') {
+        const [top, right, bottom, left] = unit.partIds;
+        expected.units[1].partIds = [top, left, bottom, right];
+      }
+      assert.deepEqual(next.blocks[0].construction, expected);
+      assert.match(String(draftAssembly.html(next, production.build(next), 0.25)), /Ohio Star/);
+      const resized = reopen(apply(next, resizeDesign.resize(next, 50)));
+      assert.deepEqual(resized.blocks[0].construction, expected);
+    }
+  }
+});
+
+test('linked flips keep the centre and a real displacement follows the copy axes', () => {
+  const diagonal = 0.125 / Math.SQRT2;
+  for (const [arrangement, index, right, dx, dy] of [
+    ['straight', 2, 0.0001, 0.0001, 0],
+    ['turned', 1, 0.125, 0, -0.125],
+    ['onPoint', 0, 0.125, diagonal, -diagonal],
+    ['onPoint', 4, 0.125, -diagonal, diagonal],
+  ]) {
+    const start = nineAt37(arrangement), centre = start.blocks[0].parts[4];
+    const id = grid(start).cells[index].ids[centre.id];
+    const flipped = reopen(apply(start, quiltEdits.flip(start, [id], 'h')));
+    const mirror = flipped.blocks[0].parts[4];
+    assert.deepEqual([mirror.x, mirror.y, mirror.flipX], [centre.x, centre.y, -1]);
+    assert.ok(blockDraft.read(flipped.blocks[0], flipped.shapes));
+    const moved = reopen(apply(start, quiltEdits.moveBy(start, [id], right, 0)));
+    const part = moved.blocks[0].parts[4];
+    assert.ok(Math.abs(part.x - (centre.x + dx)) < 1e-12);
+    assert.ok(Math.abs(part.y - (centre.y + dy)) < 1e-12);
+    assert.equal(moved.blocks[0].construction, undefined);
+  }
+});
 
 test('paint keeps precise source coordinates, including detached cells and locked Undo', () => {
   const entry = samples.find(e => e.slug === 'nine-patch');
@@ -402,10 +480,80 @@ test('border fit checks accumulated strip errors against each outer checkpoint',
   }
 });
 
+const print = { id: 'fabricPrint', name: 'Stripe', kind: 'image', imgW: 1, imgH: 1, widthIn: 6, directional: true,
+  dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' };
+
+function pictureFreeGuide(state) {
+  const guide = production.build(state), refs = new Map();
+  for (const { letter, rows } of guide.fabrics) for (const [index, row] of rows.entries()) {
+    for (const id of row.pieceIds) refs.set(id, letter + (index + 1));
+  }
+  const pages = [false, true].map(print => cuttingPage.guideHtml(guide, state, () => '', { print, picture: '' })
+    .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+  return { pages, refs };
+}
+
+test('sashing directions identify one reversed print in each run on screen and paper', () => {
+  const base = sampler(), state = { ...base, fabrics: [...base.fabrics, print] };
+  const { own } = grid(state).sashing;
+  const all = apply(state, quiltEdits.assignFabric(state, Object.values(own).map(p => p.id), print.id));
+  const reversed = ['u:r0:c1', 'a:r0:c1', 'k:r0:c0'].map(key => own[key].id);
+  const edited = reopen(apply(all, quiltEdits.setFill(all, reversed, { rotation: 180 })));
+  const { pages, refs } = pictureFreeGuide(edited);
+  const label = (key, angle) => {
+    const kind = key.startsWith('k') ? 'cornerstone' : 'strip';
+    return 'Stripe ' + kind + ' (' + refs.get(own[key].id) + ' · print ' + angle + '° clockwise from upright)';
+  };
+  for (const page of pages) {
+    assert.ok(page.includes([label('u:r0:c0', 90), 'Sawtooth Star', label('u:r0:c1', 270)].join(' → ')));
+    assert.ok(page.includes([label('a:r0:c0', 0), label('k:r0:c0', 180), label('a:r0:c1', 180),
+      label('k:r0:c1', 0), label('a:r0:c2', 0)].join(' → ')));
+  }
+});
+
+test('nested frames use the actual cuts and final print angles of each turned and mirrored copy', () => {
+  const nine = samples.find(s => s.slug === 'nine-patch'), base = repeat(nine, 2);
+  const start = { ...base, fabrics: [...base.fabrics, print] };
+  const frame = entry => apply(start, featureBlock.change(start, {
+    index: 0, across: 2, down: 2, entry, inset: 1, frameFabricId: print.id,
+  }, nextId));
+  const save = s => blockLibrary.fromFile(blockLibrary.toFile(blockLibrary.fromSelection(s, s.order, 'Framed')))[0];
+  const first = frame(nine), left = grid(first).cells[0].ids.frame_left;
+  const reversed = apply(first, quiltEdits.setFill(first, [left], { rotation: 180 }));
+  const feature = reopen(frame(save(reversed)));
+  const copies = repeat(save(feature), 2), ids = Object.values(grid(copies).cells[2].ids);
+  const mirror = apply(copies, quiltEdits.flip(copies, ids, 'h'));
+  const single = apply(mirror, quiltEdits.rotate(mirror, ids, 90));
+  const other = Object.values(grid(single).cells[1].ids);
+  const horizontal = apply(single, quiltEdits.flip(single, other, 'h'));
+  const both = apply(horizontal, quiltEdits.flip(horizontal, other, 'v'));
+  const turned = reopen(apply(both, quiltEdits.rotate(both, other, 180)));
+  for (const state of [feature, turned]) {
+    const { pages, refs } = pictureFreeGuide(state), { cells } = grid(state);
+    const [inner, outer] = state.blocks.find(b => b.id === cells[0].block).construction.layers;
+    function sides(cell, layer, left, right) {
+      const ref = side => refs.get(cell.ids[layer[side]]);
+      return 'Left · ' + ref('left') + ' · print ' + left + '° clockwise from upright / Right · ' +
+        ref('right') + ' · print ' + right + '° clockwise from upright';
+    }
+    for (const page of pages) {
+      assert.ok(page.includes(sides(cells[0], inner, 270, 90)));
+      assert.ok(page.includes(sides(cells[0], outer, 90, 90)));
+      if (state === turned) {
+        const double = 'mirror both axes, then turn 180° clockwise';
+        assert.ok(page.includes('For copies marked upright · ' + sides(cells[0], inner, 270, 90)));
+        assert.ok(page.includes('For copies marked ' + double + ' · ' + sides(cells[1], inner, 90, 270)));
+        assert.ok(page.includes('Framed → Framed (' + double + ')'));
+        const pose = 'mirror left to right, then turn 90° clockwise · ';
+        assert.ok(page.includes(pose + sides(cells[2], inner, 180, 0)));
+        assert.ok(page.includes(pose + sides(cells[2], outer, 0, 0)));
+      }
+    }
+  }
+});
+
 test('a fixed mitre template must fit the pressed inner top even when a cut-to-fit strip would work', () => {
   const src = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
-  const print = { id: 'fabricPrint', name: 'Stripe', kind: 'image', imgW: 1, imgH: 1, widthIn: 6, directional: true,
-    dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' };
   const inner = band({ ...src, fabrics: [print, ...src.fabrics] }, 4.002);
   const outer = apply(inner, borders.addBorder(inner, { width: 2, mitred: true, fabricId: print.id }, nextId));
   assert.deepEqual(production.build(outer).sewnSize.measured, { w: 24, h: 24 });
@@ -442,12 +590,25 @@ test('sew-first batching cannot certify an hourglass whose seams miss despite eq
 
 test('the grid frame must be valid before edit, file and autosave restoration', () => {
   const src = blockLibrary.stateOf(samples.find(s => s.slug === 'pinwheel'));
-  for (const damage of [{ across: 0 }, { down: 101 }, { down: undefined }, { left: -100001 }, { top: 'bad' }]) {
+  for (const damage of [{ across: 0 }, { down: 101 }, { down: undefined }, { left: -100001 }, { top: 'bad' }, { span: null }]) {
     const mutate = s => { Object.assign(grid(s), damage); return s; };
     const bad = mutate(structuredClone(editCore.treeOf(src)));
     assert.equal(editCore.prepare(src, editCore.changeWith(src, { tree: bad })).ok, false);
     assert.throws(() => projectFiles.readProjectFile(mutate(fileOf(src))));
     assert.throws(() => projectFiles.storedState(mutate(structuredClone(projectFiles.storageRecord(src))), src.fabrics));
+  }
+});
+
+test('generated slots and linked patches reject print changes that a reader would discard', () => {
+  const base = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  const alternate = apply(base, blocks.changeBlocks(base, grid(base).id, { across: 2, down: 1, layout: 'alternate' }, nextId));
+  const framed = sampler();
+  for (const [state, id] of [[alternate, grid(alternate).cells[1].plain.id], [alternate, Object.values(grid(alternate).cells[0].ids)[0]],
+    [framed, grid(framed).sashing.own['u:r0:c0'].id], [framed, framed.layout.borders[0].own.left.id]]) {
+    const fill = zoom => quiltEdits.setFill(state, [id], { zoom });
+    assert.equal(editCore.prepare(state, fill(-1)).ok, false, id);
+    const edited = reopen(apply(state, fill(1.25)));
+    assert.equal(edited.pieces.find(p => p.id === id).fill.zoom, 1.25);
   }
 });
 

@@ -8,6 +8,7 @@ import { cuttingViews } from './cutting-views.js';
 import { exporter } from './export.js';
 import { markup } from './markup.js';
 import { printArea } from './print-area.js';
+import { sameValue } from './record-values.js';
 import { store } from './store.js';
 import { ui as uiApi } from './ui.js';
 
@@ -387,11 +388,16 @@ function saveHaveBox(box) {
     refuseHaveBox(box, change.message);
     return;
   }
+  // Removing a focused input during redraw can send change after beforeprint
+  // already saved it. A second cutting notice would discard the print packet.
+  const unchanged = sameValue(change.onHand, store.state.quilt.onHand || {});
+  if (unchanged && ui.redraws.drawing) return;
   ui.handledBox = box.dataset.have;
   ui.refusal = null;
   const line = haveMessageLine();
   if (line) line.textContent = '';
-  store.setGuideState({ onHand: change.onHand });
+  if (unchanged) askRedraw(); // Show the canonical fraction and clear any prior refusal.
+  else store.setGuideState({ onHand: change.onHand });
 }
 
 // The line already on the page says why, so a screen reader announces it; the box is marked as refused and shows the

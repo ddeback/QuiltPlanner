@@ -48,7 +48,7 @@ function headerHtml(guide, state, print) {
         <h1>${esc(state.name)} <small>${dimensions}${method ? ' · ' + esc(method) : ''}</small></h1>
         ${note && state.layout?.centre.grids.length ? `<p>${esc(note)}</p>` : ''}
         ${sewn ? `<p>Design size ${design}. ${guide.finishing ? 'Finishing supplies allow for the sewn size.' : ''}</p>` : ''}
-        <p>Cut sizes include a ${F(s.seam)} seam allowance. Amounts assume ${F(s.width)} of usable fabric width.</p>${isCountedIn(guide, 'fatQuarter') ? `
+        <p>Cut sizes include a ${F(s.seam)} seam allowance. Amounts assume ${cutPlan.formatTarget(s.width)} of usable fabric width.</p>${isCountedIn(guide, 'fatQuarter') ? `
         <p>Fat quarters are counted at ${F(fq.length)} × ${F(fq.width)} usable (they are sold as ${FAT_QUARTER_AS_SOLD}): measure yours before you cut.</p>` : ''}
         ${s.copies > 1 ? `<p>Amounts are for ${s.copies} copies of this design.</p>` : ''}
         <p>These are estimates: check them before you cut.</p>

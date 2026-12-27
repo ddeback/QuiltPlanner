@@ -62,7 +62,7 @@ function resolve(state, entries, uid) {
     if (kind === 'local') {
       const block = blockMath.definitionById(state.blocks, intent.block);
       if (!block) return refused('Choose a block that is still in this quilt.');
-      designs.push({ kind, block, order: block.parts.map((part) => part.id), copy: { rotation: 0, flipX: 1, flipY: 1 } });
+      designs.push({ kind, block, copy: { rotation: 0, flipX: 1, flipY: 1 } });
       continue;
     }
     const { entry } = intent;
@@ -138,7 +138,7 @@ function placementPlan(state, targets, designs, keepPoses) {
       edit = { index, copy };
     } else {
       const gone = cell.kind === 'linked' ? Object.values(cell.ids) : cell.kind === 'plain' ? [cell.plain.id] : [];
-      adding += order.length;
+      adding += block.parts.length;
       removing += gone.length;
       edit = { index, block, order, gone, copy: keepPoses && cell.kind === 'linked' ? cell.copy : copy };
     }
@@ -178,19 +178,21 @@ function replace(state, targets, entries, uid, keepPoses = false) {
   let baseOrder = state.order;
   const grids = centre.grids.map((grid) => {
     if (!edits.has(grid)) return grid;
-    const cells = grid.cells.slice(), filling = [];
+    const cells = grid.cells.slice(), filling = [], orders = new Map();
     for (const edit of edits.get(grid)) {
       const { index, block, copy } = edit;
       if (!block) {
         cells[index] = { ...cells[index], copy: { ...copy } };
         continue;
       }
-      const fresh = edit.order.map(() => layout.freshId(state, uid));
+      // A library snapshot supplies its own layers. Local designs take
+      // their layers once per destination grid, even in a batch edit.
+      if (!orders.has(block)) orders.set(block, edit.order ?? editCore.copyPartOrder(state, grid, block));
+      const { ids, added: fresh } = editCore.freshCopyIds(state, orders.get(block), uid);
       added.push(...fresh);
       if (edit.gone.length) assignLayers(layers, edit.gone, fresh);
       else filling.push(...fresh);
-      const parts = Object.fromEntries(edit.order.map((part, i) => [part, fresh[i]]));
-      cells[index] = { kind: 'linked', block: block.id, copy: { ...copy }, ids: parts };
+      cells[index] = { kind: 'linked', block: block.id, copy: { ...copy }, ids };
     }
     if (filling.length) baseOrder = gridOrderAfter(baseOrder, grid, { added: filling });
     return mixedGrids.withCells(grid, cells);
@@ -264,11 +266,11 @@ function rebuildLinked(state, source, targets, draft, uid) {
   if (design.construction) revised.construction = design.construction;
   const blocks = state.blocks.map((block) => block === source ? revised : block);
   const cellsByGrid = new Map(), layers = new Map(), added = [];
+  const partOrder = parts.map(part => part.id);
   for (const { grid, index } of targets) {
     if (!cellsByGrid.has(grid)) cellsByGrid.set(grid, grid.cells.slice());
-    const cell = grid.cells[index], fresh = parts.map(() => layout.freshId(state, uid));
+    const cell = grid.cells[index], { ids, added: fresh } = editCore.freshCopyIds(state, partOrder, uid);
     added.push(...fresh);
-    const ids = Object.fromEntries(parts.map((part, i) => [part.id, fresh[i]]));
     cellsByGrid.get(grid)[index] = { ...cell, ids };
     assignLayers(layers, Object.values(cell.ids), fresh);
   }

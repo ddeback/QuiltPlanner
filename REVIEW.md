@@ -1,5 +1,113 @@
 # QuiltPlanner development review
 
+## Independent acceptance review of Format 3
+
+**All seven reported findings are addressed.** The three merge blockers were R1, R2 and R5. The [merge assessment](#5-merge-decision) includes the limits of what a production packet can verify.
+
+Reviewed the changes on `development` starting from [2e80e85](https://github.com/ddeback/QuiltPlanner/tree/2e80e85a199cc0699fb77673c42ad21689675d48), with [70b398f](https://github.com/ddeback/QuiltPlanner/tree/70b398fd135ba34395a7a9590f09fac45515937a) as the merge base on `main`. Separate reviewers tried to reproduce the failures and find counterexamples in the corrected code. The second pass extended coverage to complete sewing units, placement across grids, double reflections, backing widths and generated patches.
+
+### 1. Findings and resolutions
+
+| Finding | Change | Verification |
+| --- | --- | --- |
+| R1 · Resolved · A turn erased linked construction | [Group edits](js/quilt-edits.js) use the source selection to measure movement. [Part conversion](js/block-math.js) transforms that displacement into the copy’s local axes. [Construction checks](js/block-construction.js) preserve the clockwise order of a reflected hourglass and still reject broken geometry. | A 3 × 2 Nine Patch resized to 37″ retains its exact 37/18″ corner centre, chart and ability to resize to 50″. Lost charts fell from 97 to 0 in 600 Nine Patch turns and from 78 to 0 in an overlapping 252-turn sweep of seven designs. The additional 256 turns across straight and on-point grids all survived resize to 66″. All 30 Ohio Star rotations and reflections of four triangles survived reopening and resizing. |
+| R2 · Resolved · Growing a grid hid a foreground patch | [Copy allocation](js/edit-core.js) assigns fresh IDs in drawing order. A library snapshot carries its own order. A local block uses the first matching linked cell in its destination grid, then another grid, then definition order if none remains. [Placement](js/grid-edits.js) preserves occupied drawing positions. | A saved red square over blue stayed visible in all three copies after growth and reopen. Local and library placement into a second grid now agree. Checked 384 edits across 2,224 linked cells, including numeric part IDs, interleaved patches and local overrides. |
+| R5 · Resolved · Startup could overwrite surviving photos | [Persistence](js/project-persistence.js) distinguishes first use from a lost project. [Restore](js/project-files.js) detects missing manifest entries. The browser holds writes and offers a download until confirmed New or successful Open. A stale revision still blocks replacement. | 27 checks in real Chromium included healthy first use and reload, missing project, missing photo, unused missing fabric, no fabric rows, revision only and library only. Edits, canceled dialogs, invalid Open and downloads left surviving records intact. Confirmed replacement reopened cleanly. |
+| R3 · Resolved · Print direction disappeared without the picture | [Cut allocation](js/cut-allocation.js) supplies physical references and angles for frames, sashing, cornerstones, plain blocks, compound charts and borders. [Assembly labels](js/assembly-plan.js) distinguish two reflections from a geometrically equivalent turn when the print differs. | A reversed upright now identifies the cut and 270° instead of 90°. Checked horizontal strips, cornerstones, nested frames, 16 frame poses and a near-upright imported copy. Letter and A4 PDFs retained the references and angles without a picture. |
+| R4 · Resolved · Fractional bolt widths could produce short joins | [Join instructions](js/cut-instructions.js) identify full-width strips. The [header](js/cutting-views.js), [backing directions and shopping list](js/purchase-views.js) retain the usable width. | With 20.05″ usable and ¼″ seams, five full strips less four ½″ joins give 98¼″. Five backing panels less four 1″ joins give 96¼″. An independent sweep reconstructed 445,341 joins, including 16,070 full-strip cases. |
+| R6 · Resolved · Accepted edits could fail to reopen | [Shared checks](js/record-checks.js) verify definition IDs, names, parts and referenced shapes. [Edit preparation](js/edit-core.js) validates poses and print placement before publication. Grids reject reserved or duplicate IDs, stale membership and invalid spans. New image records require dimensions. | The original nine malformed proposals were all refused, up from three. An injected ID collision left both original colours unchanged and both saves readable. Additional checks cover null spans, invalid zoom on generated slots and incomplete image edits. All 138 valid edit cases survived both readers. |
+| R7 · Resolved · The print check could read an empty packet | [HAVE handling](js/cutting-guide.js) avoids publishing a duplicate save on redraw. The [browser test](tests/browser/sections/guide_buy.py) reads the synchronous packet, checks it after redraw and extracts the focused amount from an actual PDF. | Four formerly failing synthetic runs passed. A second review checked 20 print events and 12 Chromium PDFs with focused amounts. No blank physical printout was established in the original review. |
+
+Permanent regression coverage includes [domain edits and production packets](tests/domain-model.test.mjs), [grid reuse](tests/grid-edits.test.js), [partial storage recovery](tests/store.test.js), [edit publication](tests/store-edits.test.js), [image records](tests/store-files.test.js) and [join text](tests/cutting-guide.test.js). The larger independent sweeps used disposable probes outside the application.
+
+### 2. Cutting, assembly and purchases
+
+The [production suite](tests/sample-production.test.mjs) passed all **1,476 cases**. The standard matrix ran the 13 samples, four downloadable examples and nine edited layouts at 100%, 125% and 150%, all four allowances from ⅛″ through ½″, and all three triangle methods. The focused matrix added 540 cases at 20″ with 25% waste, 36″ with 0% and 42″ with 15%. It exercised the 48″ sampler plus loose and linked Sawtooth Star and Pinwheel. All four exported CSVs matched the pre-fix baseline byte for byte. The combined checks covered 282,924 patch uses, 20,184 cutting rows, 3,132 assembly rows and 4,140 fabric purchases.
+
+A separate calculation checked **348 plans** at original size, 106.25% and 137.5% across all four seam allowances, using individual cuts. It covered the 17 shipped designs and 3 × 3 repeats of the 12 reusable sample blocks. It used the placed outlines and the packet’s strip inventory. For triangles, offsetting the seam lines enlarges the inradius by the allowance, so each edge grows by the ratio of new to old inradius. This checks the required blank independently of the recipe formulas. It also checked rectangle allowances, angled strip heights, assignment of 61,392 patch uses, stock area, 912 purchase amounts, both backing orientations, binding coverage and 192 linked assembly grids. It did not independently optimize every strip layout. The [sample suite](tests/sample-production.test.mjs#L269-L343) also checks strip capacity, sharing and placement.
+
+- **308 verified, 24 unmeasured, 16 mismatched.** No independent assertion failed. The app withheld verification for the on-point Irish Chain and diamond Tumbling Blocks samples. Off-ruler Patchwork Squares repeats correctly reported different sewn dimensions. For example, an 8 × 10 layout drawn at 38¼″ × 47.8125″ with ¼″ seams uses 5⅜″ square cuts and finishes at 39″ × 48¾″. Finishing used the latter size. A passing check here can mean the app correctly warned the quilter.
+- **Assembly coverage.** All 13 original samples are loose patches. Their seam coverage and cutting destinations were checked. They have no stored assembly sequence. All 12 library repeats produced grid rows. Nine also produced an internal piecing chart. Rail Fence, Log Cabin and Half Log Cabin require the quilter to plan the internal sequence. The original diamond Tumbling Blocks has no library repeat. The Tumbling Cubes example uses squares and half-square triangles in a separate linked design.
+
+#### Purchase references for the shipped designs
+
+Original size, ¼″ seams, individual cuts, 40″ usable width, 10% waste. Top, binding and backing are separate yard amounts. Choose one backing width. For the two unmeasured designs these are estimates based on the layout.
+
+| Quilt | Patches | Cutting rows | Top | Binding | Regular backing | 106″ backing |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Card Trick](samples/card-trick.quilt) | 384 | 8 | 3½ | ½ | 3¼ | 1¾ |
+| [Churn Dash](samples/churn-dash.quilt) | 153 | 5 | 1¾ | ½ | 2½ | 1¼ |
+| [Half Log Cabin](samples/half-log-cabin.quilt) | 144 | 9 | 1⅞ | ½ | 2¾ | 1½ |
+| [Hunter’s Star](samples/hunters-star.quilt) | 384 | 4 | 3 | ½ | 3¼ | 1¾ |
+| [Irish Chain on point](samples/irish-chain-on-point.quilt) | 241 | 5 | 2¼ | ½ | 3 | 1½ |
+| [Log Cabin](samples/log-cabin.quilt) | 108 | 9 | 2⅛ | ½ | 2½ | 1¼ |
+| [Nine Patch](samples/nine-patch.quilt) | 60 | 3 | 1⅞ | ½ | 2½ | 1¼ |
+| [Ohio Star](samples/ohio-star.quilt) | 189 | 4 | 1¾ | ½ | 2½ | 1¼ |
+| [Patchwork Squares](samples/patchwork-squares.quilt) | 80 | 2 | 1¾ | ½ | 2½ | 1¼ |
+| [Pinwheel](samples/pinwheel.quilt) | 128 | 2 | 2¼ | ½ | 2¾ | 1½ |
+| [Rail Fence](samples/rail-fence.quilt) | 144 | 3 | 1⅞ | ½ | 2½ | 1¼ |
+| [Sawtooth Star](samples/sawtooth-star.quilt) | 153 | 4 | 1¾ | ½ | 2½ | 1¼ |
+| [Tumbling Blocks (diamonds)](samples/tumbling-blocks.quilt) | 377 | 7 | 2⅛ | ½ | 2½ | 1¼ |
+| [Mixed sampler 44″](examples/Mixed-sampler-44.quilt) | 163 | 28 | 3 | ½ | 3 | 1½ |
+| [Mixed sampler 48″](examples/Mixed-sampler-48.quilt) | 179 | 30 | 3½ | ½ | 3¼ | 1¾ |
+| [Mixed sampler 36″](examples/Mixed-sampler.quilt) | 159 | 26 | 2⅜ | ½ | 2½ | 1¼ |
+| [Tumbling Cubes (HST)](examples/Tumbling-HST.quilt) | 540 | 5 | 2⅜ | ½ | 2½ | 1¼ |
+
+#### Four checks by hand
+
+- **48″ sampler.** Three 12″ blocks and two 2″ sashes span 40″. Two 4″ borders bring it to 48″. The nine blocks, 12 strips, four cornerstones and four border pieces account for 159 + 12 + 4 + 4 = 179 patches. At ¼″ the unfinished block, centre and top are 12½″, 40½″ and 48½″. Cream, Navy, Terracotta and Mustard use 39⅛″, 57¼″, 5¼″ and 5¼″ of strips. Applying the greater of 2″ or 10% per fabric and rounding up to eighth yards gives 1¼ + 1¾ + ¼ + ¼ = 3½ yd.
+- **Sawtooth Star.** Nine stars need 36 geese. Nine 7¼″ Cream squares cut twice supply 36 goose triangles. Thirty-six 3⅞″ Navy squares cut once supply 72 wings. Add 36 Cream corners and nine Navy centres. After sharing strip ends, 25″ Cream and 28½″ Navy each round to ⅞ yd with waste.
+- **Pinwheel.** Sixteen blocks need 64 triangle squares. Each colour supplies 32 starting squares at 5⅞″. Six fit across 40″, so six strips use 35¼″ per colour. With waste that rounds to 1⅛ yd each.
+- **Snowball.** The separate fixture has a 10″ Snowball beside a triangle square, repeated eight times. At ¼″, stitch-and-flip needs eight 10½″ bases and 32 corner squares at 3″, plus four 10⅞″ starts per colour for the adjacent units. Sharing ends uses 42¾″ Cream and 21¾″ Navy, giving 1⅜ yd and ¾ yd. Individual cuts use 1¾ yd Cream. Across widths 20″, 30″ and 40″, four seams and three methods, all 108 loose, linked and detached packets agreed within each setting.
+
+### 3. Architecture, duplication and complexity
+
+Keep the definition, placement and derived-view model. The important architectural change is that precise source geometry, layer order, physical cut placement and structural checks have shared owners across operations. [The system map](ARCHITECTURE.md#system-map) and domain directory describe the boundaries.
+
+- **Dependencies.** 93 application modules, 548 direct imports and zero cycles. The 30-module production calculation has no path to the active store, editor or sample data. All 92 system map arrows match imports. Every application module is listed once by domain.
+- **Duplication.** No identical named function bodies across files above 35 non-space characters in the syntax-tree scan. That check cannot establish behavioral equivalence. Comparing local and imported placement, flipped and rotated copies, edit and restore, and picture-free screen and paper output exposed the additional cases above.
+- **Branching.** Among 4,363 functions, the highest counts were 16 in [border instructions](js/assembly-views.js) and 15 each in [border setup](js/border-dialog.js), [sashing changes](js/borders.js) and [pieced border edits](js/pieced-borders.js). These count conditional branches, loops, cases and catches separately in each function. Keep explicit decisions for different physical joins. No dead path was demonstrated by those counts.
+- **Bespoke code.** Seam geometry, strip sharing, setting triangles, draft order and frame recognition are domain rules. The [sample extraction conventions](js/block-library.js) stay outside production. Turning the records into mutable classes would leave the cross-operation invariants to solve.
+
+### 4. Workflow stress and data integrity
+
+| Exercise | Result |
+| --- | --- |
+| Compound editing | 48 paths with 468 operations covering sashing where supported, borders, resizing, turning, flipping, fabric placement, detaching and reopening. No failures in these paths. |
+| Reuse and deletion | 42 ordered pairs of the seven 12″ designs, 504 mixed-grid edits, 126 expected refusals over independent cells and 116 shape deletion cases passed. |
+| Whole-grid unlinking | 576 paired comparisons over 12 blocks, eight widths, two allowances and three methods. Purchases, stock cuts, fitting status and finishing agreed. This tests consistency, including cases where both states warned. |
+| Frames and layers | 96 nested frame cases passed. Twenty four-layer plans covered five pieced styles and four seams, 160 joins, 3,104 placements and 1,056 directional angles. Hand dimensions and cut references agreed. The app verified 16 and left four unmeasured. |
+| Files | 51 checked-in projects, 13 block downloads and two documentation examples passed both the schema and project reader. All 17 shipped quilts passed a normal file and simulated IndexedDB round trip. |
+| Static and model checks | The 27 sample generation checks, module graph, headless invariants, 100-file offline cache check, release checks and targeted type checking passed. All 39 domain tests passed, including 35 repeated resizes on each of four designs. |
+| Application modules | 2,131 passed in Chromium. Geometry 229, design 473, cutting 854, editor 254 and storage 321. An earlier run caught an exception when a mixed selection included a patch that could not move. The edit now refuses the entire selection without changing the quilt. |
+| Phone | All 399 applicable checks passed at 390 px with no unexpected console messages or expired waits. The other 13 sections run at desktop width. |
+| Desktop | The full 1280 px run on an integration build passed 850 of 854 checks. Only the offline section failed. Its corrected replay passed all 19 checks, with zero unexpected console messages or expired waits. All 24 sections passed across the runs. |
+| Desktop follow-up | All 199 checks passed on the revised source at 1280 px across editing, mixed grids, the block library, plan, production packet and printed instructions. These overlap the full desktop suite. |
+
+**Offline upgrade test.** The first desktop run failed four assertions in one release upgrade. The [test](tests/browser/sections/offline.py) had continued after a wait expired and counted the first worker taking control as an upgrade. Delaying one icon response by seven seconds reproduced all four failures. The page, entry script and nested cutting recipes still showed release A. The test now requires an activated controller for A and a distinct activated controller for B before taking the browser offline. With the same delayed response all four checks passed for B. No service worker or release code changed.
+
+### 5. Merge decision
+
+**Ready to merge to `main` for the reviewed Format 3 scope.** The three blocking failures no longer reproduce. The second review also confirmed that invalid feature spans and negative print zoom leave the original project intact. A valid 125% zoom and 180° rotation survived file and autosave restoration. No further merge blocker was identified. This assessment leaves the branches separate.
+
+**Production limits.** Keep finished-size warnings visible. The on-point and diamond estimates and the off-ruler discrepancies in section 2 still need a quilter’s judgment. A loose sample has no recorded piecing order. The PDF checks establish what Chromium sent to paper sizes Letter and A4. No fabric was cut or sewn, and no physical printer scale, pressing or fabric stretch was measured.
+
+**Measurements for drift.** Node 24.22.3 and Chromium 156 ran on four shared cloud CPUs. Some runs overlapped. Durations were recorded without acceptance thresholds.
+
+| Run | Elapsed seconds |
+| --- | ---: |
+| Static checks / domain / browser modules | 284.0 / 98.9 / 491.2 |
+| 936 standard cases / focused 20″, 36″ and 42″ | 200.8 / 69.6 / 55.4 / 82.3 |
+| Independent geometry and purchases / unlink comparisons | 24.9 / 46.4 |
+| Desktop integration / phone / six revised desktop sections | 2,278.4 / 918.2 / 487.6 |
+| Delayed worker before and after the harness change / final offline section | 56.5 / 76.8 / 175.2 |
+
+---
+
+## Previous Format 3 follow-up
+
+The results below record the previous implementation review. The independent acceptance decision above supersedes it.
+
 **Format 3 follow-up on `development`** · Compared with `96b7b05` · [Architecture and system map](ARCHITECTURE.md) · [Domain model](DOMAIN.md) · [File format](QUILT_FORMAT.md)
 
 The eight findings from the sample review and the seven earlier concerns are addressed below. This is a forward-only change. An older project cannot be opened or converted in this build. A refused browser record stays untouched until the user replaces it. No merge to `main` is part of this work.

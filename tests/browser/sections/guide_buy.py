@@ -3,6 +3,7 @@ HAVE boxes with BUY and To buy, and a page that survives its own redraw.
 
 Lays Churn Dash (Cream is A, Navy B) on the default library and works the guide's Binding fabric list, then its HAVE boxes."""
 
+from common import pdf_text
 from guide import BINDING_LIST, GUIDE_CLOSED, GUIDE_OPEN, GUIDE_SETTLED, ROW_WORDS, close_guide
 from sections.editing import press
 from sections.sample import CHURN_DASH, lay
@@ -498,12 +499,19 @@ def print_saves_a_focused_box(run):
     ids = [b["id"] for b in fresh_guide(run)["boxes"]]
     type_into(run, 0, "3")
     try:
-        run.js("() => window.dispatchEvent(new Event('beforeprint'))")
-        printed = run.js(PRINTED_ROWS)
+        printed = run.js("() => { window.dispatchEvent(new Event('beforeprint')); return (" + PRINTED_ROWS + ")(); }")
+        settle(run)
+        settled = run.js(PRINTED_ROWS)
     finally:
         run.js("() => window.dispatchEvent(new Event('afterprint'))")
     run.check("guide_buy: Ctrl+P saves a HAVE box being typed in, and prints its amount",
-              run.js(SAVED_AMOUNT, [ids[0], 3]) and printed[:1] and printed[0][1] == "3 yd", printed=printed)
+              run.js(SAVED_AMOUNT, [ids[0], 3]) and printed[:1] and printed[0][1] == "3 yd"
+              and settled == printed, printed=printed, settled=settled)
+    fresh_guide(run)
+    type_into(run, 0, "3")
+    text = " ".join(pdf_text(run.page.pdf(format="Letter")).split())
+    run.check("guide_buy: a Letter PDF includes the focused amount against Cream",
+              "A Cream 29⅛″ 1 yd 3 yd" in text and run.js(SAVED_AMOUNT, [ids[0], 3]), text=text)
     close_guide(run)
 
 

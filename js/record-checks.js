@@ -319,6 +319,7 @@ function normalizedFabric(fields, original) {
   if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
   if (fields.directional !== true) delete fields.directional;
   if (fields.kind === 'color') return { ...fields, color: colourOr(fields.color, FALLBACK_FABRIC_COLOUR) };
+  if (!hasImageSize(fields)) throw new TypeError('Missing fabric image dimensions.');
   // A name, grain or stock change can keep an already validated picture.
   const reuse = original?.kind === 'image' && fields.dataUrl === original.dataUrl;
   const dataUrl = reuse ? original.dataUrl : normalizedDataUrl(fields.dataUrl);
@@ -338,7 +339,7 @@ function fallbackFabric(fabric) {
 function repairFabric(fabric) {
   if (!fabric || !Object.hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
   const fields = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]);
-  if (fabric.kind === 'image' && !isReadableDataUrl(fields.dataUrl)) {
+  if (fabric.kind === 'image' && !isReadableImage(fields)) {
     return fallbackFabric(fields);
   }
   return normalizedFabric(fields);
@@ -377,7 +378,6 @@ function fabricsAfter({ fabrics = [], removedFabricIds = [] }, current) {
   for (const fabric of fabrics) {
     const f = newFabric(fabric, fabric?.id);
     if (taken.has(f.id)) throw new TypeError('Fabric id must be unique.');
-    if (f.kind === 'image' && (!isSize(f.imgW) || !isSize(f.imgH))) throw new TypeError('Missing fabric image dimensions.');
     taken.add(f.id);
     kept.push(f);
   }
@@ -387,6 +387,41 @@ function fabricsAfter({ fabrics = [], removedFabricIds = [] }, current) {
 const isIdOrNone = (id) => id === null || id === undefined || isOwnId(id);
 const isReadablePiece = (p) => isPlainObject(p) && isOwnId(p.id) && isIdOrNone(p.shapeId) && isIdOrNone(p.fabricId);
 const UNREADABLE_ID = 'This file holds a piece, shape or fabric that cannot be read.';
+
+const hasStoredFill = fill => fill === undefined || (isPlainObject(fill) && !hasPrototypeKey(fill) &&
+  FILL_FIELDS.every(key => !Object.hasOwn(fill, key) || isFillValue(key, fill[key])));
+
+// Files may need scalar repairs. Edits must already carry the values
+// the reader would keep, including parts of currently unplaced blocks.
+function hasStoredTransform(p) {
+  const flip = n => n === 1 || n === -1;
+  return Number.isFinite(p.rotation) && Number.isFinite(p.scale) && p.scale > 0 &&
+    flip(p.flipX) && flip(p.flipY);
+}
+
+function validParts(parts, shapeIds) {
+  if (!Array.isArray(parts) || !parts.length || parts.length > blockMath.LIMITS.parts) return false;
+  const ids = new Set();
+  for (const p of parts) {
+    if (!isReadablePiece(p) || ids.has(p.id) || !shapeIds.has(p.shapeId)) return false;
+    ids.add(p.id);
+  }
+  return true;
+}
+
+// A definition is an identity shared by every placement. Check IDs before
+// indexing the definitions, which would silently pick the last duplicate.
+function definitionRefusal(blocks, shapeIds, invalid = 'Check the block name, its parts and their shapes before applying this edit.') {
+  if (blocks.length > blockMath.LIMITS.definitions) return invalid;
+  const ids = new Set();
+  for (const block of blocks) {
+    if (!isPlainObject(block) || !isOwnId(block.id) || !blockMath.isBlockName(block.name) ||
+        !validParts(block.parts, shapeIds)) return invalid;
+    if (ids.has(block.id)) return 'Two blocks have the same definition ID.';
+    ids.add(block.id);
+  }
+  return null;
+}
 
 const MIN_OUTLINE_POINTS = 3;
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every((n) => geo.isCoordinate(n));
@@ -406,7 +441,8 @@ function isReadableDataUrl(dataUrl) {
     throw err;
   }
 }
-const isReadableImage = (f) => isSize(f.imgW) && isSize(f.imgH) && isReadableDataUrl(f.dataUrl);
+const hasImageSize = (f) => isSize(f.imgW) && isSize(f.imgH);
+const isReadableImage = (f) => hasImageSize(f) && isReadableDataUrl(f.dataUrl);
 const isShowable = (f) => f.kind === 'color' || (f.kind === 'image' && isReadableImage(f));
 
 const NO_REPAIRS = Object.freeze({
@@ -547,6 +583,9 @@ export const recordChecks = {
   wasRepaired,
   UNREADABLE_ID,
   isReadablePiece,
+  hasStoredFill,
+  hasStoredTransform,
+  definitionRefusal,
   isReadableLibrary,
   pieceAsStored,
   repairPiece,

@@ -54,7 +54,7 @@ function fitted(state, library, size, inset, frameFabricId, uid) {
   const pose = bake ? { ...design.copy, rotation: blockMath.coveringTurn('straight', block, design.copy.rotation) } : upright;
   const copy = bake ? upright : { ...design.copy };
   const [core] = blockMath.scaledDefinitions([block], scale);
-  const order = design.order.slice();
+  const order = design.order?.slice() ?? editCore.copyPartOrder(state, state.layout.centre.grids[0], block);
   const parts = core.parts.map(p => bake
     ? { ...p, ...blockMath.placedPart(core, p, { ...pose, x: width / 2, y: height / 2 }) }
     : { ...p, x: p.x + x, y: p.y + y });

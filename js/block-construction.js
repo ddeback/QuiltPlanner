@@ -67,4 +67,25 @@ function checked(block, shapes) {
   return freeform;
 }
 
-export const blockConstruction = { create, checked, valid };
+// A reflection reverses clockwise order in an hourglass. Keep the same
+// first triangle and the same four IDs. Never infer new membership when
+// moving a part, or repair an invalid plan supplied by a file or a paste.
+function afterReflection(block, previous, shapes) {
+  const { construction } = block, { core } = construction;
+  const plan = core ? core.construction : construction;
+  if (!plan?.across) return null;
+  const hand = p => p.flipX * p.flipY;
+  const before = new Map(previous.parts.map(p => [p.id, hand(p)]));
+  const reflected = new Set(block.parts.filter(p => hand(p) === -before.get(p.id)).map(p => p.id));
+  if (reflected.size < 4) return null;
+  const units = plan.units.map(unit => {
+    if (unit.type !== 'qst' || !unit.partIds.every(id => reflected.has(id))) return unit;
+    const [first, ...rest] = unit.partIds;
+    return { ...unit, partIds: [first, ...rest.reverse()] };
+  });
+  const draft = { ...plan, units };
+  const next = { ...block, construction: core ? { ...construction, core: { ...core, construction: draft } } : draft };
+  return valid(next, shapes) ? next : null;
+}
+
+export const blockConstruction = { create, checked, valid, afterReflection };

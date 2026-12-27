@@ -11,15 +11,28 @@ const near = measurements.sameJoin;
 
 // The same verified layer roles determine both local core dimensions and
 // frame instructions, even when a previously saved frame was turned.
-function frameOf(shapes, definition, measure, fabric) {
+function frameOf(shapes, definition, measure, fabric, copies, placement) {
   const frame = blockMath.frameOf(definition, shapes);
   if (!frame) return null;
+  // A saved frame may have several orientations in the quilt. Share
+  // directions only when both physical cuts and both print angles agree.
+  function pair(first, second) {
+    const groups = new Map();
+    for (const { ids, mirror, turn } of copies) {
+      const strips = [placement(ids[first.id]), placement(ids[second.id])];
+      const key = strips.map(s => s.ref + ':' + s.print).join('|');
+      if (!groups.has(key)) groups.set(key, { strips, poses: [] });
+      const { poses } = groups.get(key);
+      if (!poses.some(p => p.mirror === mirror && p.turn === turn)) poses.push({ mirror, turn });
+    }
+    return { names: [fabric(first.fabricId), fabric(second.fabricId)], placements: [...groups.values()] };
+  }
   const layers = frame.layers.map(({ parts, inside, width, height, x, y, endsFirst, sideHeight, endWidth }) => ({
     core: measure(inside.width, inside.height),
     sides: x > 0 && { strip: measure(x, sideHeight), after: measure(width, sideHeight),
-      names: [fabric(parts.left.fabricId), fabric(parts.right.fabricId)] },
+      ...pair(parts.left, parts.right) },
     ends: y > 0 && { strip: measure(endWidth, y), after: measure(endWidth, height),
-      names: [fabric(parts.top.fabricId), fabric(parts.bottom.fabricId)] },
+      ...pair(parts.top, parts.bottom) },
     ...(endsFirst && { endsFirst }),
   }));
   const outer = layers.pop();

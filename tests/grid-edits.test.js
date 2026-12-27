@@ -35,13 +35,103 @@
     return apply(state, Q.blocks.changeBlocks(state, grid(state).id, { across, down, ...options }, uid));
   }
 
-  function layeredBlock() {
+  function layeredBlock({ redFirst = false } = {}) {
     const shapes = [12, 6].map((size) => fx.shape('square', { size }));
     const fabrics = [fx.fabric('Blue', 'blue'), { ...fx.fabric('Red', 'red'), color: '#ff0000' }];
     const pieces = shapes.map((shape, i) => fx.piece(shape, { x: 6, y: 6, fabricId: fabrics[i].id }));
+    if (redFirst) pieces.reverse();
     const state = fx.design(fx.state({ shapes, fabrics, pieces }));
     return fromFile(toFile(fromSelection(state, state.order, 'Layered squares')))[0];
   }
+
+  function redOnBlue() {
+    const hidden = stateOf(layeredBlock({ redFirst: true }));
+    const visible = apply(hidden, Q.quiltEdits.reorder(hidden, [hidden.order[0]], 'front'));
+    return fromFile(toFile(fromSelection(visible, visible.order)))[0];
+  }
+
+  test('grid growth: a red square brought to the front stays visible after library import, paste and reopening', () => {
+    const saved = redOnBlue();
+    const blank = fx.design(fx.state({ quilt: { width: 12, height: 12 } }));
+    const pasted = reopen(apply(blank, Q.quiltEdits.paste(blank, saved.clipboard, { corner: [0, 0] }, uid)));
+    const name = p => pasted.fabrics.find(f => f.id === p.fabricId).name;
+    assert.deepEqual(pasted.blocks[0].parts.map(name), ['Red', 'Blue']);
+    assert.deepEqual(pasted.pieces.map(name), ['Blue', 'Red']);
+    const { id } = grid(pasted), edit = Q.blocks.changeBlocks(pasted, id, { across: 3, down: 1 }, uid);
+    const row = reopen(Q.editCore.preview(pasted, edit));
+    for (const i of [0, 1, 2]) {
+      assert.deepEqual(row.pieces.filter(p => p.origin.cell === i).map(name), ['Blue', 'Red']);
+      assert.ok(place(row, id, i, saved, uid).unchanged);
+    }
+    assert.deepEqual(row.blocks, pasted.blocks);
+    assert.deepEqual(row.order, pasted.order.concat(edit.added));
+  });
+
+  const cellLayers = (state, gridId, index) => state.pieces
+    .filter(p => p.origin.node === gridId && p.origin.cell === index).map(p => p.fabricId);
+
+  test('grid growth: placing a local design in another grid carries its layers into the new copies', () => {
+    const saved = redOnBlue(), source = stateOf(saved);
+    const other = fx.sampleBlocks().find(b => b.slug === 'nine-patch');
+    const two = reopen(apply(source, Q.quiltEdits.paste(source, other.clipboard, { corner: [30, 0] }, uid)));
+    const { id } = two.layout.centre.grids[1];
+    const local = reopen(Q.editCore.preview(two, place(two, id, 0, grid(two).block, uid)));
+    assert.deepEqual(cellLayers(local, id, 0), ['blue', 'red']);
+    assert.ok(place(local, id, 0, saved, uid).unchanged);
+    const row = reopen(Q.editCore.preview(local, Q.blocks.changeBlocks(local, id, { across: 3, down: 1 }, uid)));
+    for (const i of [0, 1, 2]) assert.deepEqual(cellLayers(row, id, i), ['blue', 'red']);
+  });
+
+  test('grid growth: replacing linked blocks uses the local layers of each destination grid', () => {
+    const saved = redOnBlue(), pair = repeat(saved, 2, 1);
+    const pasted = apply(pair, Q.quiltEdits.paste(pair, saved.clipboard, { corner: [30, 0] }, uid));
+    const [left, right] = pasted.layout.centre.grids;
+    const both = apply(pasted, Q.blocks.changeBlocks(pasted, right.id, { across: 2, down: 1 }, uid));
+    const green = solid('Green');
+    const one = apply(both, place(both, left.id, 1, green, uid));
+    const mixed = apply(one, place(one, right.id, 1, green, uid));
+    const blue = mixed.pieces.find(p => p.origin.node === right.id && p.fabricId === 'blue');
+    const start = apply(mixed, Q.quiltEdits.reorder(mixed, [blue.id], 'front'));
+    const change = replaceLinked(start, design(start, 1), left.block, uid);
+    assert.equal(change.count, 2);
+    const row = reopen(Q.editCore.preview(start, change));
+    for (const i of [0, 1]) {
+      assert.deepEqual(cellLayers(row, left.id, i), ['blue', 'red']);
+      assert.deepEqual(cellLayers(row, right.id, i), ['red', 'blue']);
+    }
+  });
+
+  test('grid growth: a local layer override and loose patches keep their drawing slots', () => {
+    const pair = repeat(layeredBlock(), 2, 1), { id } = grid(pair);
+    const [blue, red, otherBlue, otherRed] = pair.order;
+    const loose = apply(pair, Q.quiltEdits.addPiece(pair, pair.shapes[0].id, { at: [6, 6] }, uid));
+    const top = apply(loose, Q.quiltEdits.addPiece(loose, pair.shapes[1].id, { at: [18, 6] }, uid));
+    const [between, overlay] = top.order.slice(-2);
+    // The second copy draws first, but the first cell supplies the layers
+    // for new copies. The loose overlay above the grid stays above it.
+    const start = reopen({ ...top, order: [otherBlue, red, between, otherRed, blue, overlay] });
+    const edit = Q.blocks.changeBlocks(start, id, { across: 3, down: 1 }, uid);
+    const row = reopen(Q.editCore.preview(start, edit));
+    assert.deepEqual(row.order, [otherBlue, red, between, otherRed, blue, ...edit.added, overlay]);
+    assert.deepEqual(grid(row).cells.slice(0, 2), grid(start).cells);
+    assert.deepEqual(row.layout.centre.pieces, start.layout.centre.pieces);
+    assert.deepEqual(cellLayers(row, id, 2), ['red', 'blue']);
+  });
+
+  test('grid growth: new cells and local fills share the layers of the first matching design', () => {
+    const pair = repeat(layeredBlock(), 2, 1), { id, block } = grid(pair);
+    const mixed = apply(pair, place(pair, id, 0, solid('Green'), uid));
+    const source = apply(mixed, Q.quiltEdits.reorder(mixed, [ids(mixed, 1)[0]], 'front'));
+    const grow = s => reopen(Q.editCore.preview(s, Q.blocks.changeBlocks(s, id, { across: 3, down: 1 }, uid)));
+    const row = grow(source);
+    assert.deepEqual(cellLayers(row, id, 2), ['red', 'blue']);
+    const hole = apply(row, Q.quiltEdits.removePieces(row, ids(row, 2)));
+    const filled = reopen(Q.editCore.preview(hole, fillEmpty(hole, id, block, uid)));
+    assert.deepEqual(cellLayers(filled, id, 2), ['red', 'blue']);
+    // With no linked copies left, the definition supplies the layers.
+    const independent = apply(source, Q.blocks.unlink(source, ids(source, 1)));
+    assert.deepEqual(cellLayers(grow(independent), id, 2), ['blue', 'red']);
+  });
 
   test.each('grid edits: reapply a saved block only in its original drawing slots', [
     { label: 'same pose' }, { label: 'new turn and mirror', copy: turn },

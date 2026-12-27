@@ -82,6 +82,17 @@
     assert.equal(el.hidden, true);
   });
 
+  test('incomplete saves explain the loss and warn before New or Open replaces the saved data', () => {
+    const status = { ok: false, reason: 'incomplete', message: '1 fabric is missing from the saved library.' };
+    const banner = S().bannerText(status);
+    assert.ok(banner.includes(status.message) && /autosave is paused/i.test(banner));
+    for (const action of ['Starting a new quilt', 'Opening a file']) {
+      const warning = S().replacementWarning(status, action);
+      assert.ok(warning.includes(status.message) && warning.includes(action) && warning.includes('replaces the saved data'));
+      assert.equal(S().replacementWarning({ ok: true }, action), '');
+    }
+  });
+
   test('persist asker ignores image fabrics that were there at start', async () => {
     const storage = fakeStorage();
     const ask = S().makePersistAsker({ storage, memory: fakeMemory(), initialFabrics: [img('sample1'), solid('s')] });

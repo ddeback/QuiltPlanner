@@ -30,7 +30,6 @@ def open_release(run, context, url):
 
 
 CONTROLLED = "() => !!navigator.serviceWorker.controller"
-CHANGED = "() => window.__controllerChanged === true"
 WHICH = """() => {
   const imports = name => performance.getEntriesByType('resource')
     .map(r => new URL(r.name)).filter(url => url.pathname.endsWith('/js/' + name + '.js'))
@@ -114,16 +113,26 @@ def served(server, path):
     return [f"{e['release']} {e['status']} {e['path']}" for e in server.entries if e["path"].split("?")[0] == path]
 
 
+def active_controller(run, previous=None):
+    """Require a completed install before switching releases or going offline.
+
+    A late first claim is not an upgrade. Stop the scenario if the prerequisite
+    fails instead of running the next release's checks against the old cache.
+    """
+    return run.page.wait_for_function("""(previous) => {
+        const worker = navigator.serviceWorker.controller;
+        return worker && worker !== previous && worker.state === 'activated' && worker;
+    }""", arg=previous)
+
+
 def no_mixed_releases(run, context, server):
     """A visit to A installs A's worker; B is deployed while A's files are still fresh in the HTTP cache, and B's
     worker installs. Offline, a new tab must get B's page and B's script."""
     page = open_release(run, context, server.url)
-    run.wait_until(CONTROLLED)
+    first = active_controller(run)
     server.release = "B"
-    run.js("""() => { window.__controllerChanged = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => { window.__controllerChanged = true; });
-      return navigator.serviceWorker.getRegistration().then((r) => r.update()); }""")
-    run.wait_until(CHANGED, 15000)  # B's worker installed, activated (old caches gone) and claimed this page
+    run.js("async () => { const registration = await navigator.serviceWorker.ready; await registration.update(); }")
+    active_controller(run, previous=first)
     sw_after = run.js("""async () => {
         const {swStatus} = await import('./js/ui.js');
         return {status: swStatus.get(), toast: document.querySelector('#toast').textContent,
@@ -184,7 +193,7 @@ def install_worker(run, server):
     """Visit once in a clean context and close the first tab after the worker takes control."""
     context = run.new_context(service_workers="allow")
     page = open_release(run, context, server.url)
-    run.wait_until(CONTROLLED)
+    active_controller(run)
     page.close()
     return context
 
@@ -292,7 +301,7 @@ def unreadable_cache_online(run, server):
     try:
         context = run.new_context(service_workers="allow")
         page = open_release(run, context, server.url)
-        run.wait_until(CONTROLLED)
+        active_controller(run)
         page.close()
         booted = boots(run, context, server.url)
         seen = releases_seen(run)
@@ -310,7 +319,7 @@ def deleted_cache_stays_deleted(run, server):
     server.release, server.worker_release = "B", None
     context = run.new_context(service_workers="allow")
     open_release(run, context, server.url)
-    run.wait_until(CONTROLLED)
+    active_controller(run)
     version = RELEASES["B"][0]
     cache = f"quilt-planner-{version}"
     result = run.js(DELETE_THEN_FETCH, {"cache": cache, "url": f"js/app.js?v={version}"})
@@ -330,7 +339,7 @@ def refuses_other_releases_page(run, server):
     server.release, server.worker_release = "B", None
     open_release(run, context, server.url)
     installed = run.js(INSTALL_OUTCOME)
-    run.wait_until(CONTROLLED)
+    active_controller(run)
     run.page.close()
     context.set_offline(True)
     booted = boots(run, context, server.url)
@@ -346,7 +355,7 @@ def refuses_stale_script(run, server):
     server.release, server.worker_release = "A", None
     context = run.new_context(service_workers="allow")
     open_release(run, context, server.url)
-    run.wait_until(CONTROLLED)
+    active_controller(run)
     server.release = "stale"
     # Deliver the bad response last, so aborting the batch needn't cancel other requests.
     path = "/js/shape-labels.js"

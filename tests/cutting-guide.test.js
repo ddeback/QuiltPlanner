@@ -134,6 +134,27 @@
     const fits = { 'half diamond': [HD, { charm: false, jellyRoll: true, fatQuarter: true }], 'half hexagon': [HH, { charm: true, jellyRoll: true, fatQuarter: true }] };
     for (const [name, [shape, units]] of Object.entries(fits)) for (const [unit, fit] of Object.entries(units))
       assert.deepEqual(bought(shape, unit), fit ? { unit, miss: false } : { unit: 'yd', miss: true }, name + ' as ' + unit); });
+  test('guide: a fractional bolt width used in full must not lose length in the join instructions', () => {
+    const fabricWidth = 20.05, seamAllowance = 0.25;
+    const strip = (w) => one(fx.shape('rectangle', { w, h: 0.875 }), 2, {}, { fabricWidth, seamAllowance }).detail;
+    const detail = strip(97.75);
+    const count = Number(detail.match(/sew (\d+) full strips end to end/)?.[1]);
+    assert.equal(count * fabricWidth - (count - 1) * 2 * seamAllowance, 98.25, detail);
+    assert.ok(detail.includes('98¼″ long when joined'), detail);
+    assert.ok(strip(96).includes('4 full strips and 1 piece 18⅜″ end to end with straight seams, then trim to 96½″'));
+    const state = fx.oneShape(fx.shape('rectangle', { w: 97.75, h: 0.875 }), 2, {}, { fabricWidth, seamAllowance });
+    for (const print of [false, true]) {
+      const page = CP.guideHtml(CP.build(state), state, realSwatch, { print });
+      assert.ok(page.includes('20.05″ of usable fabric width'));
+      assert.ok(page.includes('sew 5 full strips end to end'));
+    }
+    const backing = fx.oneShape(fx.shape('square', { size: 3 }), 1, { x: 1.5, y: 1.5 }, {
+      width: 88.25, height: 88.25, fabricWidth, seamAllowance, onHand: { A: { unit: 'yard', amount: 3 } },
+    });
+    const printed = CP.guideHtml(CP.build(backing), backing, realSwatch, { print: true });
+    assert.ok(printed.includes('5 lengths of 96¼″, 20.05″ wide'));
+    assert.ok(printed.includes(' at 20.05″ wide'));
+  });
   test('guide: joins, too big and odd sizes', () => {
     assert.deepEqual(one(fx.shape('rectangle', { w: 55, h: 3 }), 5), { main: '5 rectangles, cut 55½″ × 3½″ (finish 55″ × 3″), joined',
       detail: '8 strips 3½″ × width of fabric; for each piece, sew 1 full strip and 1 piece 16″ end to end with a straight seam, 55½″ long when joined' });

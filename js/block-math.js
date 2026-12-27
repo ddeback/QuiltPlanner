@@ -389,14 +389,21 @@ const hasNewPose = (after, before) =>
   flipOf(after.flipX) !== flipOf(before.flipX) || flipOf(after.flipY) !== flipOf(before.flipY) ||
   geo.pieceScale(after) !== geo.pieceScale(before);
 
-function partFromPiece(definition, part, piece, { x, y, rotation, flipX, flipY }) {
+// Only the displacement between canvas marks belongs to the edit. Undo
+// the copy's turn and flips on that vector, leaving the precise local
+// centre intact when a patch turns or flips in place.
+function partFromPiece(definition, part, piece, placement) {
+  const { rotation, flipX, flipY } = placement;
   const fx = flipOf(flipX), fy = flipOf(flipY);
-  const [dx, dy] = geo.rotateAround([piece.x - x, piece.y - y], [0, 0], -rotation);
+  const before = lay(definition, part, placement);
+  const move = [piece.x - before.x, piece.y - before.y];
+  const [dx, dy] = geo.rotateAround(move, [0, 0], -rotation);
+  const magnitude = Math.max(Math.abs(piece.x) + Math.abs(before.x), Math.abs(piece.y) + Math.abs(before.y));
   const next = {
     ...part,
     shapeId: piece.shapeId,
-    x: geo.round(dx * fx + definition.width / 2),
-    y: geo.round(dy * fy + definition.height / 2),
+    x: part.x + fx * measurements.calculated(dx, magnitude),
+    y: part.y + fy * measurements.calculated(dy, magnitude),
     rotation: geo.normAngle(fx * fy * (angleOf(piece) - rotation)),
     flipX: flipOf(piece.flipX) * fx,
     flipY: flipOf(piece.flipY) * fy,

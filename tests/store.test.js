@@ -5,7 +5,7 @@
   const {
     store, S, storeTest, fresh, projectFile, addPiece, options, db, memoryIndexedDB, resetDatabase,
     withIndexedDB, stored, writesDuring, putRecord, saveQuilt, PNG, NO_REPAIRS, colourFabric,
-    APPLIED, ids, recordEmits,
+    APPLIED, ids, pastedImage, recordEmits,
   } = window.QTestStore;
 
   // An indexedDB stand-in. Transactions whose store names match failOn abort with the given error,
@@ -323,6 +323,104 @@
     }
   }
 
+  // Damage one half of a committed save, then open it in a tab with no cached library.
+  async function photoProject() {
+    await fresh();
+    const file = JSON.parse(projectFile({}, [{ id: 'piece', shapeId: 'square', fabricId: pastedImage.id,
+      x: 2, y: 2, rotation: 0, flipX: 1, flipY: 1, scale: 1 }]));
+    file.shapes.push({ id: 'square', name: 'Square', type: 'square', params: { size: 4 } });
+    file.fabrics.push(pastedImage, colourFabric());
+    store().importProjectFile(JSON.stringify(file));
+    assert.deepEqual(await store().flushPending(), { ok: true });
+    return file;
+  }
+
+  function removeRows(keys, fabricIds = []) {
+    return new Promise((resolve) => {
+      const opening = db().open(options.dbName);
+      opening.onsuccess = () => {
+        const t = opening.result.transaction(['kv', 'fabrics'], 'readwrite');
+        for (const key of keys) t.objectStore('kv').delete(key);
+        for (const id of fabricIds) t.objectStore('fabrics').delete(id);
+        t.oncomplete = resolve;
+      };
+    });
+  }
+
+  async function checkHeld(tab, before, message) {
+    const status = tab.saveStatus();
+    assert.equal(status.ok, false);
+    assert.equal(status.reason, 'incomplete');
+    assert.ok(message.test(status.message), status.message);
+    assert.deepEqual(JSON.parse(tab.exportProjectFile()).fabrics, before.fabrics, 'surviving fabrics can be downloaded');
+    tab.rename('An ordinary edit');
+    assert.deepEqual(await tab.flushPending(), status);
+    tab.addFabric({ name: 'New', kind: 'color', color: '#ff00ff' });
+    tab.setLocked(true);
+    assert.deepEqual(await tab.saveNow(), status);
+    assert.deepEqual(await stored(), before, 'the original rows remain intact');
+  }
+
+  storeTest('store: a healthy reload preserves the photograph, assignment and fabric order', async () => {
+    const file = await photoProject();
+    const { transactions } = await writesDuring(() => withOtherTab(async (tab) => {
+      assert.deepEqual(tab.saveStatus(), { ok: true });
+      assert.deepEqual(tab.state.fabrics, file.fabrics);
+      assert.equal(tab.state.pieces[0].fabricId, pastedImage.id);
+    }));
+    assert.deepEqual(transactions, []);
+  });
+
+  storeTest.each('store: a missing project protects the remnants until starting a new quilt', [
+    { label: 'revision and fabrics' }, { label: 'fabrics alone', noRevision: true }, { label: 'revision alone', noFabrics: true },
+  ], async ({ noRevision, noFabrics }) => {
+    const file = await photoProject();
+    await removeRows(noRevision ? ['project', 'revision'] : ['project'], noFabrics ? ids(file.fabrics) : []);
+    const before = await stored(), count = db().transactions.length;
+    await withOtherTab(async (tab) => {
+      assert.equal(tab.state.pieces.length, 0);
+      await checkHeld(tab, before, /missing.*quilt|quilt.*missing/i);
+      assert.equal(db().transactions.length, count, 'no startup or edit writes');
+      await tab.load();
+      tab.newProject(true);
+      assert.deepEqual(await tab.flushPending(), { ok: true });
+      const { project, fabrics } = await stored();
+      assert.equal(project.name, 'Untitled quilt');
+      if (!noFabrics) assert.deepEqual(fabrics, file.fabrics, 'New retains the recovered photos');
+    });
+  });
+
+  storeTest('store: a missing photo protects the manifest and quilt until a file replaces them', async () => {
+    const file = await photoProject();
+    await removeRows([], [pastedImage.id]);
+    const before = await stored(), count = db().transactions.length;
+    await withOtherTab(async (tab) => {
+      assert.equal(tab.state.pieces[0].fabricId, pastedImage.id);
+      await checkHeld(tab, before, /missing.*fabric|fabric.*missing/i);
+      const input = { text: async () => JSON.stringify(file) };
+      assert.equal(await tab.openBrowserFile(input, () => true, () => false), false);
+      assert.equal(db().transactions.length, count, 'cancel keeps writes on hold');
+      assert.equal(await tab.openBrowserFile(input, () => true, () => true), true);
+      assert.deepEqual(await tab.flushPending(), { ok: true });
+      const { project, fabrics } = await stored();
+      assert.deepEqual([project.fabricOrder, fabrics], [ids(file.fabrics), file.fabrics]);
+    });
+  });
+
+  storeTest('store: a confirmed replacement cannot overwrite another tab’s later recovery', async () => {
+    await photoProject();
+    await removeRows(['project']);
+    await withOtherTab(async (tab) => {
+      assert.equal(tab.saveStatus().reason, 'incomplete');
+      store().newProject(true);
+      assert.deepEqual(await store().flushPending(), { ok: true });
+      const recovered = await stored();
+      tab.importProjectFile(projectFile());
+      assert.equal((await tab.flushPending()).reason, 'conflict');
+      assert.deepEqual(await stored(), recovered);
+    });
+  });
+
   storeTest('store: reconnecting after a failed open still honours the other tab’s revision', async () => {
     await fresh();
     browserCloses(db().connections[0]);
@@ -534,7 +632,7 @@
     const { project, fabrics } = await saveQuilt();
     const [first, second, ...rest] = ids(fabrics);
     const ordered = [second, first, ...rest];
-    await putRecord({ ...project, fabricOrder: [second, 'missing', second, first, first] });
+    await putRecord({ ...project, fabricOrder: [second, second, first, first] });
     await store().load();
     assert.deepEqual(ids(S().fabrics), ordered);
     assert.deepEqual(ids(JSON.parse(store().exportProjectFile()).fabrics), ordered);
@@ -542,6 +640,24 @@
     assert.deepEqual((await stored()).project.fabricOrder, ordered);
     await store().load();
     assert.deepEqual(ids(S().fabrics), ordered, 'the corrected order survives a second restore');
+  });
+
+  storeTest('store: an unassigned missing fabric also blocks automatic repairs and library upgrades', async () => {
+    const { project, fabrics } = await saveQuilt();
+    const [first, second, ...rest] = ids(fabrics);
+    await putRecord({ ...project, starterLevel: 0, shapes: [...project.shapes, project.shapes[0]],
+      fabricOrder: [second, 'missing', second, first, first] });
+    const before = await stored();
+    try {
+      const { written, transactions } = await writesDuring(() => store().load());
+      assert.equal(store().saveStatus().reason, 'incomplete');
+      assert.equal(store().lastRepairs().shapesRemoved, 1);
+      assert.deepEqual(ids(S().fabrics), [second, first, ...rest]);
+      assert.deepEqual(transactions, []);
+      assert.deepEqual(written, before);
+    } finally {
+      await fresh();
+    }
   });
 
   storeTest('store: non-array project.fabricOrder in IndexedDB recovers cleanly on load', async () => {

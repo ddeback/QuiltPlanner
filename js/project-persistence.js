@@ -140,7 +140,7 @@ function create(storeOptions, snapshot, onStatus) {
   }
 
   function setSaveStatus(next) {
-    const changed = next.ok !== status.ok || next.reason !== status.reason;
+    const changed = next.ok !== status.ok || next.reason !== status.reason || next.message !== status.message;
     status = next;
     if (changed) onStatus();
   }
@@ -157,13 +157,13 @@ function create(storeOptions, snapshot, onStatus) {
     setSaveStatus({ ok: false, reason, message: errorText(err) });
   }
 
-  function holdWrites(err) {
+  function holdWrites(err, reason = 'unread') {
     writesHeld = true;
-    reportFailure(err, 'unread');
+    reportFailure(err, reason);
   }
 
   function resumeWrites() {
-    // New/Open can replace an unreadable quilt. After a conflict or blocked
+    // New/Open can replace an unreadable or incomplete quilt. After a conflict or blocked
     // upgrade, read the other tab's version before allowing any replacement.
     if (!needsReload(status.reason)) writesHeld = false;
   }
@@ -203,7 +203,9 @@ function create(storeOptions, snapshot, onStatus) {
         project = kv.get('project');
         fabrics = t.objectStore('fabrics').getAll();
       });
-      return { ok: true, revision, project: project.result, fabrics: fabrics.result };
+      // Either a revision or a surviving fabric distinguishes a lost project from first use.
+      const empty = project.result === undefined && revision === undefined && fabrics.result.length === 0;
+      return { ok: true, empty, revision, project: project.result, fabrics: fabrics.result };
     } catch (error) {
       return { ok: false, error };
     }
@@ -301,8 +303,13 @@ function create(storeOptions, snapshot, onStatus) {
       dirtyFabrics.clear();
       rewriteLibrary = false;
       persisted = generation;
-      writesHeld = false;
-      setSaveStatus({ ok: true });
+      // Keep the revision for a confirmed replacement, but never announce a
+      // successful load or allow a subscriber to write a partial snapshot.
+      if (record.incomplete) holdWrites(record.incomplete, 'incomplete');
+      else if (record.ok) {
+        writesHeld = false;
+        setSaveStatus({ ok: true });
+      }
     }
     if (!superseded()) accept(record);
   }

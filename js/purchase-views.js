@@ -115,7 +115,7 @@ function finishingRowsHtml(s, materials) {
   const { backing, batting, wideSaves } = materials;
   if (!backing) return '';
   const { standard: std, wide } = backing;
-  const backingNote = plural(std.panels, 'length') + ' of ' + F(std.panelLength) + ', ' + F(s.width) + ' wide' + fewerBackingText(backing.fewer) +
+  const backingNote = plural(std.panels, 'length') + ' of ' + F(std.panelLength) + ', ' + cutPlan.formatTarget(s.width) + ' wide' + fewerBackingText(backing.fewer) +
     (wideSaves ? '; or ' + yards(wide.yards) + ' of ' + WIDE_BACKING_LABEL : '');
   return supplyRowHtml('cg-finishing', 'Backing (' + F(s.backingExtra) + ' extra each side)', backingNote + '. Round up in ¼ yd steps.',
     usedAndNeededCellsHtml(F(std.inches), yards(std.yards)) + BOX_CELLS_HTML) +
@@ -182,7 +182,7 @@ function fabricBuyLine(f) {
 function finishingBuyLines(settings, { backing, wideSaves, separateBinding, batting }) {
   if (!backing) return [];
   const binding = separateBinding ? ['Binding: ' + yards(separateBinding.yards)] : [];
-  const standard = yards(backing.standard.yards) + ' at ' + F(settings.width) + ' wide' +
+  const standard = yards(backing.standard.yards) + ' at ' + cutPlan.formatTarget(settings.width) + ' wide' +
     (wideSaves ? ' or ' + yards(backing.wide.yards) + ' of ' + WIDE_BACKING_LABEL : '');
   return ['Backing: ' + standard, ...binding, 'Batting: ' + battingNeeded(batting)];
 }

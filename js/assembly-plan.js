@@ -26,11 +26,20 @@ function fillsBlock(definition, shapes) {
   return minimumGap <= cutPlan.tolerance && !hasOverlap && !outside && !uncertain;
 }
 
-// Flips are local to a block, before its clockwise turn. Two flips are a half turn.
-function pose(copy, turn) {
+// Two flips are a half turn for the outline, but not for the print.
+// Keep those rows distinct when the cutter needs a directional placement.
+function pose({ copy, ids }, fabricAt) {
+  const turn = geo.normAngle(copy.rotation);
   const x = copy.flipX === -1, y = copy.flipY === -1;
+  if (x && y && Object.values(ids).some(id => fabricAt(id)?.directional))
+    return { mirror: 'both axes', turn };
   if (x && y) return { mirror: '', turn: (turn + 180) % 360 };
   return { mirror: x ? 'left to right' : y ? 'top to bottom' : '', turn };
+}
+
+// Frame and compound instructions use the same words as the quilt rows.
+function poseText({ mirror, turn }) {
+  return [mirror && 'mirror ' + mirror, turn && 'turn ' + turn + '° clockwise'].filter(Boolean).join(', then ');
 }
 
 // Uniform cuts are counted in whole repeats. For a mix of pressed units
@@ -69,19 +78,24 @@ function blockItem({ blockId, box, ids, index }, plan) {
   const turn = blockMath.coveringTurn(grid.arrangement, block, cell.copy.rotation);
   if (turn === null) return null;
   if (turn % 180) turned.add(blockId);
-  return { kind: 'block', name: names.get(blockId), ...pose(cell.copy, turn) };
+  const orientation = pose(cell, plan.fabricAt);
+  if (block.construction?.layers) {
+    if (!plan.copies.has(blockId)) plan.copies.set(blockId, []);
+    plan.copies.get(blockId).push({ ids: cell.ids, ...orientation });
+  }
+  return { kind: 'block', name: names.get(blockId), ...orientation };
 }
 
 function slotItem(slot, plan) {
   const { kind, role, fabricId } = slot;
   if (kind === 'block') return blockItem(slot, plan);
-  if (kind === 'plain') return { kind, fabricId, name: 'Plain block in ' + plan.fabric(fabricId) };
-  if (kind !== 'strip' && kind !== 'cornerstone') return null;
-  if (role === 'upright') plan.bands.uprights++;
-  else if (role === 'across') plan.bands.strips++;
-  else if (role === 'cornerstone') plan.bands.cornerstones++;
+  let name = plan.fabric(fabricId);
+  if (kind === 'plain') name = 'Plain block in ' + name;
+  else if (kind === 'strip' && role === 'upright') plan.bands.uprights++;
+  else if (kind === 'strip' && role === 'across') plan.bands.strips++;
+  else if (kind === 'cornerstone') plan.bands.cornerstones++;
   else return null;
-  return { kind, fabricId, name: plan.fabric(fabricId) };
+  return { kind, fabricId, name, id: slot.id, ...plan.placement(slot.id) };
 }
 
 function countBlock(counts, slot, item) {
@@ -94,13 +108,24 @@ function countBlock(counts, slot, item) {
 }
 
 // Consume every visible centre patch exactly once, for rows and sections alike.
-function centreItems(state, layout, fabric, names) {
+function centreItems(state, layout, fabric, names, fabrics) {
   const patches = state.pieces.filter(p => p.origin?.kind !== 'border');
   const remaining = new Set(patches.map(p => p.id));
   if (remaining.size !== patches.length) return incomplete;
-  const items = [], counts = new Map(), turned = new Set();
+  const items = [], counts = new Map(), turned = new Set(), copies = new Map();
+  const cuts = cutAllocation.cutsForPieces(fabrics, remaining);
+  let placed;
+  function patchAt(id) {
+    placed ??= guideFields.placedPieces(state);
+    return placed.get(id);
+  }
+  function placement(id) {
+    const patch = patchAt(id);
+    return cutAllocation.placement(patch.piece, patch.fabric, cuts.get(id));
+  }
   const bands = { uprights: 0, strips: 0, cornerstones: 0 };
-  const plan = { ...layout, fabric, names, shapes: state.shapes, counts, turned, bands };
+  const plan = { ...layout, fabric, names, shapes: state.shapes, counts, turned, bands, copies, placement,
+    fabricAt: id => patchAt(id)?.fabric };
   const bounds = { w: 0, h: 0 };
   for (const slot of layout.slots) {
     const { ids, box: { left, top, w, h } } = slot;
@@ -115,25 +140,26 @@ function centreItems(state, layout, fabric, names) {
   if (remaining.size) return incomplete;
   if (!layoutApi.fillsCentre(layout.centre, layout.grid, bounds))
     return { note: 'These blocks leave space or extend beyond the centre. Check the layout before joining rows.' };
-  return { items, counts, turned, bands };
+  return { items, counts, turned, bands, copies, placement, cuts };
 }
 
-function framedBlocks(state, definitions, { counts, turned }, sectionSize, fabric) {
+function framedBlocks(state, definitions, { counts, turned, copies, placement }, sectionSize, fabric) {
   // A saved feature keeps its frame when used as an ordinary block. Measure
   // each design once after verifying its coverage and every linked copy.
   const framed = new Map(), shapes = new Map(state.shapes.map(s => [s.id, s]));
-  for (const [id, count] of counts) {
+  for (const [id, cells] of copies) {
     const definition = definitions.get(id);
-    const frame = definition && sectionAssembly.frameOf(shapes, definition, (w, h) => sectionSize(w, h, turned.has(id)), fabric);
-    if (frame) framed.set(id, { ...count, frame });
+    const measure = (w, h) => sectionSize(w, h, turned.has(id));
+    const frame = sectionAssembly.frameOf(shapes, definition, measure, fabric, cells, placement);
+    if (frame) framed.set(id, { ...counts.get(id), frame });
   }
   return framed;
 }
 
-function blockRows(state, fabric, measure, names) {
+function blockRows(state, fabric, measure, names, fabrics) {
   const layout = rowLayout(state);
   if (layout.note) return layout;
-  const content = centreItems(state, layout, fabric, names);
+  const content = centreItems(state, layout, fabric, names, fabrics);
   if (content.note) return content;
   const { grid, base, slots, definitions } = layout;
   const { items, bands } = content;
@@ -152,7 +178,7 @@ function blockRows(state, fabric, measure, names) {
   return straightRows(layout, content, measure, block, framed);
 }
 
-function straightRows({ centre, grid, base }, { items, counts, bands }, measure, block, framed) {
+function straightRows({ centre, grid, base }, { items, counts, bands, cuts }, measure, block, framed) {
   const { across, down, sashing } = grid;
   const { width, height } = base, gap = sashing?.width || 0;
   // Read rows from the same physical boxes as the diagrams. Keep the
@@ -169,7 +195,8 @@ function straightRows({ centre, grid, base }, { items, counts, bands }, measure,
     rows.push({ label, items: line.items.map(({ ids, left, top, w, h, ...item }) => item) });
     diagrams.push({ top: line.top, height: line.items[0].h, units: line.items.map((item) => item.ids), frames });
   }
-  return { continuous, framed, grid: {
+  if (continuous.size) bands.joins = sashingJoins(continuous, cuts);
+  return { framed, grid: {
     across, down, block, row: measure(centre.width, height),
     counts: [...counts.values()], rows, drawing: { width, gap, diagrams },
     sashing: sashing && { width: measure(gap, height).width, band: measure(centre.width, gap), ...bands },
@@ -178,8 +205,8 @@ function straightRows({ centre, grid, base }, { items, counts, bands }, measure,
 
 // Keep one instruction per distinct joined cut, naming the affected rows
 // when different prints or precuts are used between block rows.
-function sashingJoins(continuous, fabrics) {
-  const cuts = cutAllocation.cutsForPieces(fabrics, continuous), joins = new Map();
+function sashingJoins(continuous, cuts) {
+  const joins = new Map();
   for (const [id, label] of continuous) {
     const cut = cuts.get(id);
     if (!cut?.joinWidth) continue;
@@ -215,14 +242,11 @@ function build(state, guide) {
   const result = guide || productionCuts.stock(state, settings);
   const { sewnSize } = result;
   const measure = centreMeasure(layout.centre, sewnSize, seam);
-  const { grid = null, sections, continuous, framed, note = '' } = blockRows(combined || state, fabric, measure, names);
-  if (continuous?.size) {
-    const fabrics = guide ? guide.fabrics : [{ rows: result.planned }];
-    grid.sashing.joins = sashingJoins(continuous, fabrics);
-  }
+  const stock = guide || { settings, fabrics: [{ rows: result.planned }] };
+  const { grid = null, sections, framed, note = '' } = blockRows(combined || state, fabric, measure, names, stock.fabrics);
   const sizing = sewnSize.mismatch || edgeFit.sizing(result.checks);
   const centre = measure(layout.centre.width, layout.centre.height);
-  const cuts = cutAllocation.borderCuts(layout, guide || { settings, fabrics: [{ rows: result.planned }] });
+  const cuts = cutAllocation.borderCuts(layout, stock);
   const placements = borderAssembly.placements(state, cuts);
   const sizes = laying.borderSizes({ centre, borders: layout.borders });
   let inner = centre;
@@ -248,4 +272,4 @@ function build(state, guide) {
     ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
 }
 
-export const assemblyPlan = { build, edges, pose, centreMeasure };
+export const assemblyPlan = { build, edges, pose, poseText, centreMeasure };

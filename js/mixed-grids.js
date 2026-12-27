@@ -71,6 +71,9 @@ function validTurns(grids, blocks) {
     grid.cells.every((cell) => cell && (!cell.copy || validPose(grid.arrangement, byId.get(cell.block), cell.copy))));
 }
 
+const availableGridId = (id, used) => recordChecks.isOwnId(id) && id !== layoutApi.CENTRE && !used.has(id);
+const usesCells = grid => Array.isArray(grid.cells) && !Object.hasOwn(grid, 'members');
+
 function validGridFrame(grid) {
   return geo.isCoordinate(grid.left) && geo.isCoordinate(grid.top) &&
     blockMath.isBlockCount(grid.across) && blockMath.isBlockCount(grid.down);
@@ -79,6 +82,7 @@ function validGridFrame(grid) {
 // A copy must bind precisely the parts of its own definition, once each.
 // The span anchor's dimensions are measured against its rectangle in validSpan.
 function validMembers(grids, blocks) {
+  const gridIds = new Set();
   const byId = new Map(blocks.map((b) => [b.id, b])), used = new Set();
   function claim(id) {
     if (!recordChecks.isOwnId(id) || used.has(id)) return false;
@@ -86,6 +90,8 @@ function validMembers(grids, blocks) {
     return true;
   }
   return grids.every((grid) => {
+    if (!availableGridId(grid.id, gridIds) || !usesCells(grid)) return false;
+    gridIds.add(grid.id);
     const size = byId.get(grid.block);
     if (!fitsSetting(grid, size) || !validGridFrame(grid) ||
         grid.cells.length !== layoutApi.placesCount(grid.across, grid.down, grid.arrangement)) return false;
@@ -111,7 +117,7 @@ function validMembers(grids, blocks) {
 // The parent always names the original cell size, even if every remaining
 // copy is a member. A stale span must never hide another block or strip.
 function validSpan(grid, blocks) {
-  if (!grid.span) return true;
+  if (!Object.hasOwn(grid, 'span')) return true;
   if (!laying.spanFits(grid) || !['straight', 'turned'].includes(grid.arrangement) ||
       grid.cells.length !== grid.across * grid.down || grid.triangles || (grid.sashing && !grid.sashing.cornerstones)) return false;
   const anchor = grid.cells[grid.span.index], size = blockMath.definitionById(blocks, grid.block);
@@ -156,4 +162,4 @@ function combine(state) {
   return { ...state, blocks, layout, pieces: view.pieces, shapes: view.shapes };
 }
 
-export const mixedGrids = { survivingBase, cellOf, combine, definitionsInUse, withCells, mixed, sameSize, validGridFrame, validMembers, validPose, validSpan, validTurns };
+export const mixedGrids = { survivingBase, cellOf, combine, definitionsInUse, withCells, mixed, sameSize, availableGridId, usesCells, validGridFrame, validMembers, validPose, validSpan, validTurns };

@@ -44,10 +44,13 @@ const withCentre = (state, centre, order = state.order) => ({ blocks: state.bloc
 const isPieceFar = (p) => !(geo.isCoordinate(p.x) && geo.isCoordinate(p.y));
 const isPieceBig = (p) => p.scale > geo.MAX_PIECE_SCALE;
 
-function pieceRefusal(pieces) {
+function pieceRefusal(pieces, stored = false) {
   let big = false;
   for (const piece of pieces) {
     if (isPieceFar(piece)) return 'That would put a piece too far from the canvas.';
+    if (!recordChecks.hasStoredFill(piece.fill)) return 'That print has an invalid scale or placement.';
+    if (stored && (!recordChecks.isReadablePiece(piece) || !recordChecks.hasStoredTransform(piece)))
+      return 'That piece has an invalid identifier, scale or placement.';
     big = big || isPieceBig(piece);
   }
   return big ? 'That would make a piece too big.' : null;
@@ -216,6 +219,32 @@ function freshGridId(state, uid) {
   return id;
 }
 
+// Each copy can have its own layers. Prefer the first matching cell in
+// the destination grid, then the first matching copy elsewhere in the
+// quilt. An unplaced definition only has its part order.
+function copyPartOrder(state, grid, definition) {
+  const matches = cell => cell.block === definition.id;
+  let source = grid.cells.find(matches);
+  if (!source) {
+    for (const other of state.layout.centre.grids) {
+      if (other === grid) continue;
+      source = other.cells.find(matches);
+      if (source) break;
+    }
+  }
+  if (!source) return definition.parts.map(part => part.id);
+  const partById = new Map(definition.parts.map(({ id }) => [source.ids[id], id]));
+  return state.order.filter(id => partById.has(id)).map(id => partById.get(id));
+}
+
+// Allocate physical ids back to front. Keep that sequence explicitly,
+// since numeric part keys can enumerate in a different order.
+function freshCopyIds(state, order, uid) {
+  const added = order.map(() => layoutApi.freshId(state, uid));
+  const ids = Object.fromEntries(order.map((part, i) => [part, added[i]]));
+  return { ids, added };
+}
+
 function gridOrderAfter(order, grid, { added, gone }) {
   const goneIds = gone instanceof Set ? gone : new Set(gone);
   if (!added.length && !goneIds.size) return order;
@@ -282,11 +311,11 @@ function reachRefusal(change, tree, seen, state) {
   // A valid canvas position can still have an unrepresentable local
   // coordinate when the origin of a cell or a bordered centre is offset.
   if (tree.layout.centre !== state.layout.centre) {
-    const local = pieceRefusal(tree.layout.centre.pieces);
+    const local = pieceRefusal(tree.layout.centre.pieces, true);
     if (local) return local;
     for (const grid of tree.layout.centre.grids) for (const cell of grid.cells) {
       if (cell.kind !== 'independent') continue;
-      const message = pieceRefusal(cell.pieces);
+      const message = pieceRefusal(cell.pieces, true);
       if (message) return message;
     }
   }
@@ -294,7 +323,7 @@ function reachRefusal(change, tree, seen, state) {
   // removed. The file reader still checks each part in its local frame.
   if (tree.blocks !== state.blocks) {
     for (const { parts } of tree.blocks) {
-      const message = pieceRefusal(parts);
+      const message = pieceRefusal(parts, true);
       if (message) return message;
     }
   }
@@ -373,7 +402,7 @@ function treeRefusal(tree) {
     return refused('That would make a border too narrow to save. Choose a larger width.');
   if (!layoutApi.validBorders(tree.layout))
     return refused('The plain or pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
-  if (tree.layout.centre.grids.some((g) => g.span && !mixedGrids.validSpan(g, tree.blocks)))
+  if (tree.layout.centre.grids.some((g) => !mixedGrids.validSpan(g, tree.blocks)))
     return refused('That change would break a feature block. Unlink the grid first.');
   if (tree.layout.centre.grids.some(grid => !geo.isCoordinate(grid.left) || !geo.isCoordinate(grid.top)))
     return refused('That would put a piece too far from the canvas.');
@@ -399,9 +428,10 @@ function checkedConstruction(blocks, library, previous, oldLibrary, preserve) {
     if (checked === block) continue;
     // Only an edit to existing parts or shapes can invalidate a plan.
     // An invalid new plan, or any loss on resize, fails the whole edit.
-    if (preserve || !previous.some(prior => prior.id === block.id && prior.construction === block.construction)) return null;
+    const prior = previous.find(p => p.id === block.id && p.construction === block.construction);
+    if (preserve || !prior) return null;
     if (result === blocks) result = blocks.slice();
-    result[i] = checked;
+    result[i] = blockConstruction.afterReflection(block, prior, byId) || checked;
   }
   return result;
 }
@@ -411,13 +441,17 @@ function checkedConstruction(blocks, library, previous, oldLibrary, preserve) {
 function prepare(state, change) {
   if (!change.ok) return refused(change.message);
   const tree = change.tree || treeOf(state);
-  const invalid = treeRefusal(tree);
-  if (invalid) return invalid;
   // The state's shapes are the view's: its library, then the layout shapes its pieces are cut from.
   const stateLibrary = layoutApi.libraryOf(state.shapes);
   const shapeError = shapeChangeRefusal(stateLibrary, change);
   if (shapeError) return refused(shapeError);
   const library = libraryAfter(stateLibrary, change);
+  if (tree.blocks !== state.blocks || library !== stateLibrary) {
+    const error = recordChecks.definitionRefusal(tree.blocks, new Set(library.map(shape => shape.id)));
+    if (error) return refused(error);
+  }
+  const invalid = treeRefusal(tree);
+  if (invalid) return invalid;
   if (change.tree && !layoutApi.validOrder(tree))
     return refused('This edit would lose a patch or duplicate its place in the drawing order.');
   const seen = layoutApi.view(tree, library);
@@ -501,6 +535,8 @@ export const editCore = {
   hasLoosePiecePast,
   centreSizeAfter,
   freshGridId,
+  copyPartOrder,
+  freshCopyIds,
   gridOrderAfter,
   hasOwnFabric,
   isOverridden,

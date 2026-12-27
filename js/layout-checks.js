@@ -68,7 +68,7 @@ function refusalOf(raw, libraryShapes) {
   const { centre, borders } = recordOf(raw.layout);
   if (!isPlainObject(centre) || ![centre.grids, centre.pieces, borders, raw.blocks, raw.order].every(Array.isArray))
     return 'This quilt is missing part of its layout.';
-  if (recordsOf(centre.grids).some(g => Object.hasOwn(g, 'members') ||
+  if (recordsOf(centre.grids).some(g => !mixedGrids.usesCells(g) ||
       (Object.hasOwn(g, 'span') && (!isPlainObject(g.span) || !laying.spanFits(g))))) return INVALID_GRID;
   if (layoutApi.unbackedCount(raw) > layoutApi.MAX_LAID_PIECES) return TOO_MANY;
   return null;
@@ -115,18 +115,6 @@ function readLibrary(raw, libraryShapes, repairs) {
 }
 
 // ---------------------------------------------------------------- rows 3 and 4: definitions
-// Fail at the first unusable part. Reassigning its ID or dropping the part
-// would change every placement and could invalidate the sewing sequence.
-function readParts(definition, shapeIds, repairs) {
-  const ids = new Set(), parts = [];
-  for (const part of definition.parts) {
-    if (!recordChecks.isReadablePiece(part) || ids.has(part.id) || !shapeIds.has(part.shapeId)) return null;
-    ids.add(part.id);
-    parts.push(storedPiece(part, repairs));
-  }
-  return parts;
-}
-
 // A definition's side, read through Number(): one that can be cut (recordChecks.isCuttable) and at most LIMITS.side, else
 // null. A thinner side lays its parts on a block of no size.
 function sideOf(value) {
@@ -134,15 +122,12 @@ function sideOf(value) {
   return recordChecks.isStoredCellSide(side) ? side : null;
 }
 
-function readDefinitions(given, byId, repairs) {
-  if (given.length > blockMath.LIMITS.definitions) return null;
+function readDefinitions(given, repairs) {
   const definitions = [];
   for (const d of given) {
-    if (!isPlainObject(d) || !isOwnId(d.id) || !blockMath.isBlockName(d.name)) return null;
     const width = sideOf(d.width), height = sideOf(d.height);
-    if (!width || !height || !Array.isArray(d.parts) || !d.parts.length || d.parts.length > blockMath.LIMITS.parts) return null;
-    const parts = readParts(d, byId, repairs);
-    if (!parts) return null;
+    if (!width || !height) return null;
+    const parts = d.parts.map(part => storedPiece(part, repairs));
     definitions.push({ ...fieldsOf(d, recordChecks.recordFields.definition), width, height, parts });
   }
   return definitions;
@@ -253,7 +238,7 @@ function readGrids(given, context) {
     const definition = isPlainObject(grid) ? context.definitionOf(grid) : null;
     if (!isUsableGrid(grid, definition)) return { error: new Error(INVALID_BLOCK) };
     let id = grid.id;
-    if (!isOwnId(id) || id === layoutApi.CENTRE || used.has(id)) {
+    if (!mixedGrids.availableGridId(id, used)) {
       do id = recordChecks.uid(GRID_ID_PREFIX); while (taken.has(id) || used.has(id));
     }
     used.add(id);
@@ -382,10 +367,10 @@ function readRows(raw, libraryShapes, repairs) {
   if (!library) return null;
   const { shapes, fabrics } = library;
   const byId = new Map(shapes.map(s => [s.id, s]));
-  const definitions = readDefinitions(raw.blocks, byId, repairs);
+  const invalid = recordChecks.definitionRefusal(raw.blocks, byId, INVALID_BLOCK);
+  if (invalid) return { error: new Error(invalid) };
+  const definitions = readDefinitions(raw.blocks, repairs);
   if (!definitions) return { error: new Error(INVALID_BLOCK) };
-  if (new Set(definitions.map(block => block.id)).size !== definitions.length)
-    return { error: new Error('Two blocks have the same definition ID.') };
   if (definitions.some(block => Object.hasOwn(block, 'construction') && !blockConstruction.valid(block, byId)))
     return { error: new Error('This quilt has a sewing unit that does not match its block parts.') };
   const layout = recordOf(raw.layout);

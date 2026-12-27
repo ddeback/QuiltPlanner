@@ -7,6 +7,7 @@ recorded as expected instead of failing the run, and an expected line that never
 """
 import re
 import struct
+import subprocess
 import zlib
 
 from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, expect
@@ -175,6 +176,10 @@ def _painted_paths(stream):
             path, clipping = [], False
         numbers = []
     return paths
+
+
+def pdf_text(pdf_bytes):
+    return subprocess.check_output(["pdftotext", "-layout", "-", "-"], input=pdf_bytes).decode("utf-8")
 
 
 def pdf_paths(pdf_bytes):
