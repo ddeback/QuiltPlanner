@@ -7,7 +7,7 @@ import { quiltEdits } from './quilt-edits.js';
 import { store } from './store.js';
 import { ui } from './ui.js';
 
-const NS = 'http://www.w3.org/2000/svg';
+const { svgElement: el } = ui;
 const $ = (sel, root = document) => root.querySelector(sel);
 
 let dlg, tab = 'basic';
@@ -16,13 +16,6 @@ let nameTouched = false;
 
 const basic = { type: 'square', params: {} };
 const draw = { pts: [], closed: false, cursor: null, board: 12, snap: 0.25, dragIdx: -1 };
-
-function el(tag, attrs, parent) {
-  const n = document.createElementNS(NS, tag);
-  for (const k in attrs) n.setAttribute(k, attrs[k]);
-  if (parent) parent.appendChild(n);
-  return n;
-}
 
 const fmtIn = (v) => `${+v.toFixed(2)}″`;
 const coarse = () => matchMedia('(pointer: coarse)').matches;
@@ -109,8 +102,6 @@ function init() {
   });
 }
 
-const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(geo.SHAPE_TYPES, type);
-
 function open(shape) {
   editing = shape || null;
   nameTouched = !!shape;
@@ -118,7 +109,7 @@ function open(shape) {
   $('#shape-save').textContent = shape ? 'Save changes' : 'Add to library';
   $('#shape-name').value = shape ? shape.name : '';
   // A typed shape's outline is always the one its sizes build (§7.2), so it opens on those sizes.
-  if (shape && isBuiltInType(shape.type)) {
+  if (shape && geo.isBuiltInType(shape.type)) {
     basic.params = geo.shapeParams(shape.type, shape.params);
     selectType(shape.type, true);
     // The board holds the shape's own outline, so Draw point to point starts from it and never from an earlier drawing.

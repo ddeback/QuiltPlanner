@@ -5,6 +5,7 @@ import { blockLayouts } from './block-layouts.js';
 import { blockLibrary } from './block-library.js';
 import { cutPlan } from './cut-plan.js';
 import { cuttingPage } from './cutting-page.js';
+import { edgeFit } from './edge-fit.js';
 import { guideMaterials } from './guide-materials.js';
 import { editCore } from './edit-core.js';
 import { editor } from './editor.js';
@@ -29,7 +30,8 @@ const stateOf = (entry) => entry.state || blockLibrary.stateOf(entry);
 // Only browser imports need to decode the detached project's pictures.
 const readBlocks = (text) => blockLibrary.fromBrowserFile(text, store.readBrowserFile);
 const narrow = () => window.matchMedia('(max-width: 760px)').matches;
-let dialog, source, items, selected, afterPlace, generation = 0;
+let dialog, source, items, selected, afterPlace;
+const requests = ui.latestRequest();
 
 // The same fabric id can mean a different print in each file. Keep the
 // thumbnail's image and pattern names local, outside the editor asset cache.
@@ -79,7 +81,7 @@ function sewingInfo(entry) {
   const guide = cuttingPage.build(preview);
   const { fabrics, settings } = guide;
   const { seam, width } = settings;
-  const sizing = guide.checks.filter((c) => c.kind === 'sizeDrift' || c.kind === 'edgeFit');
+  const sizing = guide.checks.filter(edgeFit.isSizing);
   const download = cutPlan.settings(state.quilt);
   const swatches = fabrics.map(({ fabricId, amount }) => {
     const f = state.fabrics.find((fabric) => fabric.id === fabricId);
@@ -164,10 +166,17 @@ function browse(mode, entries, about, index = 0) {
   if (entries.length) show(entries[index]);
 }
 
-function samples() {
-  generation++;
+// Each dialog gets its own list. Only the library offers the entire sampler
+// and puts the cube examples first. Grid and feature tools need single blocks.
+function sampleBlocks({ withSampler = false } = {}) {
   const entries = blockLibrary.samples(sampleQuiltFiles);
-  browse('samples', [blockLayouts.sampler(entries, sampleQuiltFiles), ...squareCubes.blocks(), ...entries],
+  const cubes = squareCubes.blocks();
+  return withSampler ? [blockLayouts.sampler(entries, sampleQuiltFiles), ...cubes, ...entries] : [...entries, ...cubes];
+}
+
+function samples() {
+  requests.cancel();
+  browse('samples', sampleBlocks({ withSampler: true }),
     'Select a design to see its cuts and fabric needs. Sizes are finished.');
 }
 
@@ -183,10 +192,19 @@ async function savedEntries() {
   return { entries, failed };
 }
 
-async function saved(focusId, notice = '') {
-  const request = ++generation;
+// A late error belongs to the same choice as a late result. A save or
+// removal and its list refresh share one check until the view changes.
+async function choose(work) {
+  const current = requests.start();
+  try { await work(current); }
+  catch (error) { if (current()) throw error; }
+}
+
+const saved = (focusId) => choose((current) => showSaved(current, focusId));
+
+async function showSaved(current, focusId, notice = '') {
   const { entries, failed } = await savedEntries();
-  if (request !== generation) return;
+  if (!current()) return;
   browse('saved', entries, entries.length ? 'Saved in this browser. Download a .quilt file to keep a backup.' :
     'Select the pieces of a block on the quilt and choose Save as block. You can also save a sample or import from a .quilt file.',
   Math.max(0, entries.findIndex((e) => e.id === focusId)));
@@ -194,21 +212,14 @@ async function saved(focusId, notice = '') {
   if (notice || warning) status([notice, warning].filter(Boolean).join(' '), true);
 }
 
-async function importFile() {
+async function importFile(current) {
   const input = $('bl-file'), file = input.files[0];
   input.value = '';
   if (!file) return;
-  const request = ++generation;
-  let entries;
-  try {
-    const text = await file.text();
-    if (request !== generation) return;
-    entries = await readBlocks(text);
-  } catch (error) {
-    if (request !== generation) return;
-    throw error;
-  }
-  if (request !== generation) return;
+  const text = await file.text();
+  if (!current()) return;
+  const entries = await readBlocks(text);
+  if (!current()) return;
   const description = entries[0].fromLoose ? 'Loose pieces grouped into one block.' : 'One copy per linked design.';
   browse('import', entries, file.name + ' · ' + description + ' Your open quilt is unchanged.');
 }
@@ -219,26 +230,24 @@ function snapshot() {
   return { name, text };
 }
 
-async function save() {
+async function save(current) {
   const { name, text } = snapshot();
-  const request = ++generation;
   $('bl-save').disabled = true;
   try {
     const id = await savedBlocks.add(name, text);
-    if (request !== generation) return;
-    await saved(id);
-    if (dialog.open && selected?.id === id) status('Saved “' + name + '” in My blocks.');
+    if (!current()) return;
+    await showSaved(current, id);
+    if (current() && dialog.open && selected?.id === id) status('Saved “' + name + '” in My blocks.');
   } finally { $('bl-save').disabled = false; }
 }
 
-async function remove() {
-  const entry = selected, shown = generation;
+async function remove(current) {
+  const entry = selected;
   if (!entry?.savedRow) return;
   if (!await ui.confirm('Remove “' + entry.name + '” from My blocks? Blocks already in quilts will stay there.', 'Remove', true)) return;
-  if (!dialog.open || shown !== generation || selected !== entry) return;
-  const request = ++generation;
+  if (!dialog.open || !current() || selected !== entry) return;
   const removed = await savedBlocks.remove(entry.savedRow);
-  if (request === generation) await saved(undefined, removed ? '' :
+  if (current()) await showSaved(current, undefined, removed ? '' :
     'My blocks changed. Nothing was removed. The list has been refreshed.');
 }
 
@@ -257,6 +266,7 @@ function place() {
 function saveSelection(ids) {
   try {
     const entry = blockLibrary.fromSelection(store.state, ids);
+    requests.cancel();
     dialog.showModal();
     browse('selection', [entry], '');
   } catch (err) { ui.toast(err.message); }
@@ -276,10 +286,13 @@ function init(options) {
   action('bl-samples', samples);
   action('bl-saved', () => saved());
   action('bl-import', () => $('bl-file').click());
-  action('bl-file', importFile, 'change');
+  action('bl-file', () => choose(importFile), 'change');
   action('bl-cards', (e) => {
     const button = e.target.closest('[data-index]');
-    if (button) show(items[button.dataset.index], true);
+    if (button) {
+      requests.cancel();
+      show(items[button.dataset.index], true);
+    }
   });
   action('bl-back', () => {
     dialog.classList.remove('bl-show-detail');
@@ -287,12 +300,9 @@ function init(options) {
   });
   action('bl-place', place);
   action('bl-arrange', () => options.arrange(selected, null, () => { dialog.close(); afterPlace(); editor.fit(); }));
-  action('bl-save', save);
-  action('bl-remove', remove);
-  function download({ name, text }) {
-    exporter.download(new Blob([text], { type: 'application/json' }), exporter.safeFilename(name) + '.quilt');
-  }
-  action('bl-download', () => download(snapshot()));
+  action('bl-save', () => choose(save));
+  action('bl-remove', () => choose(remove));
+  action('bl-download', () => exporter.downloadQuilt(snapshot()));
   for (const frame of blockLayouts.samplerFrames) {
     const button = document.createElement('button');
     button.id = 'bl-' + frame.side;
@@ -302,17 +312,17 @@ function init(options) {
     $('bl-framed').append(button);
     action(button.id, () => {
       const state = blockLayouts.framedSampler(selected.state, frame, sampleQuiltFiles);
-      download({ name: state.name, text: store.exportProjectFile(state) });
+      exporter.downloadQuilt({ name: state.name, text: store.exportProjectFile(state) });
     });
   }
   action('bl-example', () => {
     if (!selected?.example) return;
     const state = blockLibrary.repeatExample(selected);
-    download({ name: selected.example.title, text: store.exportProjectFile(state) });
+    exporter.downloadQuilt({ name: selected.example.title, text: store.exportProjectFile(state) });
   });
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
-    generation++;
+    requests.cancel();
     selected = null;
     items = [];
     $('bl-cards').replaceChildren();
@@ -320,4 +330,4 @@ function init(options) {
   });
 }
 
-export const blockPicker = { init, saveSelection, picture, saved, savedEntries };
+export const blockPicker = { init, saveSelection, picture, sampleBlocks, saved, savedEntries };

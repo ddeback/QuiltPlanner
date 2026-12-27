@@ -335,5 +335,6 @@ function analyze(state, settings, cut) {
 }
 
 const checks = (state, settings, cut) => analyze(state, settings, cut).checks;
-const sizing = (checks) => checks.find((c) => c.kind === 'sizeDrift' || c.kind === 'edgeFit');
-export const edgeFit = { analyze, checks, sizing };
+const isSizing = (check) => check.kind === 'sizeDrift' || check.kind === 'edgeFit';
+const sizing = (checks) => checks.find(isSizing);
+export const edgeFit = { analyze, checks, isSizing, sizing };

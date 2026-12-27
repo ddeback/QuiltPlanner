@@ -1,7 +1,6 @@
 /* Width and length are finished targets. Counts may change only by opt-in. */
 
 import { cutPlan } from './cut-plan.js';
-import { editCore } from './edit-core.js';
 import { layoutDialog } from './layout-dialog.js';
 import { markup } from './markup.js';
 import { quiltTools } from './quilt-tools.js';
@@ -32,32 +31,24 @@ function open() {
       ${layoutDialog.fabricField(state, 'target-sash', 'New sashing')}
       ${layoutDialog.fabricField(state, 'target-border', 'New border')}
       <p class="hint" id="target-summary"></p>`;
-  const { set, view } = layoutDialog.open('Find a finished size', controls, 'Apply size');
+  const { preview, unavailable } = layoutDialog.openComparison(state, 'Find a finished size', controls, 'Apply size');
   const fit = $('fit'), sash = $('sash'), border = $('border');
-  const compare = layoutDialog.compare(state);
   let choices, message;
   function show() {
     const p = choices[fit.selectedIndex];
     sash.parentElement.hidden = !p?.gap || !!grid.sashing;
     border.parentElement.hidden = !p?.width || !!outer;
     $('summary').textContent = '';
-    view.replaceChildren();
-    if (!p) return set(null, message || 'No exact fit. Try a different size or allow rows and columns to change.', true);
+    if (!p) return unavailable(message || 'No exact fit. Try a different size or allow rows and columns to change.');
     const change = targetSize.change(state, p, {
       borderFabricId: outer ? undefined : border.value || null, sashFabricId: grid.sashing ? undefined : sash.value || null,
     }, store.uid);
-    if (!change.ok) return set(change);
-    const prepared = editCore.prepare(state, change);
-    if (!prepared.ok) {
-      view.innerHTML = layoutDialog.picture(state);
-      return set(prepared);
-    }
-    const next = prepared.project;
-    view.innerHTML = compare(next);
-    $('summary').textContent = [description(p), p.removed && `Remove ${p.removed} blocks from the right or bottom.`,
-      p.added && `Make ${p.added} more blocks.`, p.butted && 'Switch to butted corners.'].filter(Boolean).join(' ');
-    set(change, change.unchanged ? 'This is your current layout.' :
-      `Design target ${cutPlan.formatTarget(next.quilt.width)} × ${cutPlan.formatTarget(next.quilt.height)}. Measure a sewn block to confirm the fit.`);
+    preview(change, (next) => {
+      $('summary').textContent = [description(p), p.removed && `Remove ${p.removed} blocks from the right or bottom.`,
+        p.added && `Make ${p.added} more blocks.`, p.butted && 'Switch to butted corners.'].filter(Boolean).join(' ');
+      return change.unchanged ? 'This is your current layout.' :
+        `Design target ${cutPlan.formatTarget(next.quilt.width)} × ${cutPlan.formatTarget(next.quilt.height)}. Measure a sewn block to confirm the fit.`;
+    });
   }
   function refresh() {
     const read = (name) => quiltTools.parseInches($(name).value);

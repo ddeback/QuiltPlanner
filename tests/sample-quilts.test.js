@@ -179,7 +179,7 @@
     assert.deepEqual([hst.type, hst.params, hst.points], ['hst', { size: 4 }, [[0, 0], [4, 0], [0, 4]]]);
   });
 
-  test('sample quilts: a library shape of the same outline is reused, and one with damaged points passed over', () => {
+  test('sample quilts: a matching typed shape is reused, and one with damaged points passed over', () => {
     const state = defaultLibrary(), diamond = state.shapes.find((s) => s.name === '60° diamond');
     const reused = lay(state);
     assert.ok(!reused.shapes.some((s) => s.name === '60° diamond'), 'the library\'s diamond is not added again');
@@ -188,6 +188,19 @@
     const passedOver = lay(quiltOf({ shapes: [damaged] }));
     assert.ok(passedOver.shapes.some((s) => s.name === '60° diamond'));
     assert.ok(piecesOf(passedOver).every((p) => p.shapeId !== 'damaged'));
+  });
+
+  test('sample quilts: an unused drawn triangle cannot change the Pinwheel cuts or purchases', () => {
+    const drawn = fx.custom([[0, 0], [5, 0], [0, 5]]);
+    const state = quiltOf({ shapes: [drawn] });
+    const laid = next(state, changeFrom(state, fileOf('pinwheel')));
+    const guide = Q.production.build(laid);
+    assert.deepEqual(guide.fabrics.map(({ rows: [row], amount }) =>
+      [row.recipe.kind, row.cuts, row.strips, amount.value]), [
+      ['square-cut', 32, 6, 1.125], ['square-cut', 32, 6, 1.125],
+    ]);
+    assert.ok(laid.shapes.includes(drawn));
+    assert.deepEqual(changeFrom(cleared(laid), fileOf('pinwheel')).shapes, []);
   });
 
   test('sample quilts: a custom file shape is added as a custom shape', () => {
@@ -345,7 +358,7 @@
       '2 Quarter diamond pieces (diamond side 2″): cut with a template, reversed: turn the template over',
     ]);
   });
-  test('sample quilts: Tumbling Blocks, a library holding the v0.3.0 sample\'s shapes gains none (guard)', () => {
+  test('sample quilts: Tumbling Blocks keeps legacy shapes and adds missing typed diamonds only once', () => {
     const state = quiltOf({ shapes: [
       fx.shape('diamond', { w: 2, h: 3.4641 }),
       fx.shape('equilateral', { size: 2 }),
@@ -353,13 +366,13 @@
       fx.custom([[0, 0], [1.7321, 0], [0, 1]], 'Quarter diamond'),
     ] });
     const c = lay(state), after = next(state, c);
-    assert.deepEqual(c.shapes, []);
+    assert.deepEqual(c.shapes.map(s => s.type), ['angleDiamond', 'halfDiamond', 'quarterDiamond']);
+    assert.ok(state.shapes.every(shape => after.shapes.includes(shape)));
+    assert.deepEqual(lay(cleared(after)).shapes, []);
     assert.deepEqual(checkLines(after), [TUMBLING_BLOCKS_CHECK]);
     assert.ok(pineRows(after).includes(HALF_DIAMOND_ROW));
-    assert.deepEqual(quarterRows(after), [
-      '2 Quarter diamond pieces (finished size about 1¾″ × 1″): cut with a template',
-      '2 Quarter diamond pieces (finished size about 1¾″ × 1″): cut with a template, reversed: turn the template over',
-    ]);
+    const fresh = quiltOf();
+    assert.deepEqual(quarterRows(after), quarterRows(next(fresh, lay(fresh))));
   });
   test('sample quilts: Tumbling Blocks, the default library\'s 60° diamond, half diamond and quarter diamond are reused', () => {
     const state = quiltOf({ shapes: Q.store.defaultShapes() });
@@ -392,7 +405,7 @@
     assert.deepEqual(printed.fabrics.map((f) => f.name), ['Pine green', 'Rust', 'Ink navy'], 'an image fabric is never matched');
   });
   test('sample quilts: Tumbling Blocks, a changed library still gets a quilt that tiles', () => {
-    const diamond = fx.shape('diamond', { w: 2, h: 3.4641 });
+    const diamond = fx.shape('angleDiamond', { angle: 60, side: 2 });
     const withDiamond = quiltOf({ shapes: [diamond] }), c = lay(withDiamond);
     assert.equal(c.shapes.length, 3);
     assert.equal(piecesOf(c).filter((p) => p.shapeId === diamond.id).length, 345);

@@ -15,7 +15,7 @@ import { quiltChecks } from './quilt-checks.js';
 
 const MIN_WIDTH = 0.5, MAX_WIDTH = 24;
 const SNAP_STEPS = [1, 0.5, 0.25, 0.125];   // the "Snap every" choices a width can drop the step to, largest first
-const { MAX_BLOCKS } = blockMath;
+const { MAX_BLOCKS, isBlockCount } = blockMath;
 const {
   MAX_NEW_PIECES, plural, takesText, sentences, unchangedChange, freshGridId, gridOrderAfter, hasOwnFabric,
   isOverridden, newPiecesRefusal, tooBig, quiltTooBig, piecesBox, knownFabric, fillsCentre, looseOn,
@@ -27,10 +27,7 @@ const BORDER_WIDTH_REFUSAL = 'Border width: ½″ to 24″';
 const END_WIDTH_REFUSAL = 'Top and bottom widths must be between ½″ and 24″.';
 const MITRE_REFUSAL = 'Use equal side and end widths for 45° mitred corners.';
 
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-
 const isWidth = (width) => Number.isFinite(width) && width >= MIN_WIDTH && width <= MAX_WIDTH;
-const isBlockCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BLOCKS;
 
 // A border's width as the tree stores it: rounded to geo.round's 0.0001″, as Resize stores one. The view rounds a
 // place once per border (layout.toQuilt) and the centre's frame takes the widths' sum away (layout.toCentre);
@@ -114,24 +111,20 @@ function addBorder(state, answers, uid) {
   });
 }
 
-const newSashingCount = (cols, rows, cornerstones) =>
-  rows * (cols - 1) + (cornerstones ? (rows - 1) * cols + (rows - 1) * (cols - 1) : rows - 1);
-
 // Refusals that need only the dialog's answers, in the order the quilter is told them.
 function sashingAnswersRefusal({ cols, rows, width, cornerstones }) {
   if (!isWidth(width)) return { ok: false, message: SASHING_WIDTH_REFUSAL };
-  if (!isBlockCount(cols) || !isBlockCount(rows)) return { ok: false, message: 'Blocks across and down: whole numbers from 1 to 100' };
+  if (!isBlockCount(cols) || !isBlockCount(rows)) return { ok: false, message: `Blocks across and down: whole numbers from 1 to ${MAX_BLOCKS}` };
   if (cols === 1 && rows === 1)
     return { ok: false, message: 'One block across and one down is the whole quilt: there is nothing to put sashing between' };
-  return newPiecesRefusal(newSashingCount(cols, rows, cornerstones));
+  return newPiecesRefusal(laying.sashingCount(cols, rows, cornerstones));
 }
 
 // ---------------------------------------------------------------- Add sashing (design §9.2)
 // The one refusal whose words depend on how the quilt is divided, so the dialog's line puts the division before it.
 const CROSSING = 'crossing';
-const PIECED = 'pieced', ON_POINT = 'onPoint';
-
-const definitionOf = (state, grid) => state.blocks.find((definition) => definition.id === grid.block);
+const PIECED = 'pieced';
+const { ON_POINT } = blockMath;
 
 // True when Add sashing goes on loose pieces, so the quilter types how many blocks across and down; on a grid it goes
 // between the grid's own blocks.
@@ -144,13 +137,13 @@ function sashingCells(state, { cols, rows }) {
   state = mixedGrids.combine(state) || state;
   const { centre } = state.layout, [grid] = centre.grids;
   if (!grid) return { across: cols, down: rows, w: centre.width / cols, h: centre.height / rows };
-  const [place] = layoutApi.placesOf({ ...grid, span: null }, definitionOf(state, grid));
+  const [place] = layoutApi.placesOf({ ...grid, span: null }, blockMath.definitionById(state.blocks, grid.block));
   return { across: grid.across, down: grid.down, w: place.w, h: place.h };
 }
 
 // The size a grid of these cells lays with sashing this wide between them.
 const sashedSize = ({ across, down, w, h }, width) =>
-  ({ w: geo.round(across * w + (across - 1) * width), h: geo.round(down * h + (down - 1) * width) });
+  ({ w: laying.gridSpan(across, w, width), h: laying.gridSpan(down, h, width) });
 
 // The refusal of a centre whose grids Add sashing cannot go on, or null (design §9.2). The Add sashing dialog opens
 // Change sashing on a grid with sashing instead, so only a caller of the model meets that refusal.
@@ -273,7 +266,7 @@ const NO_SASHING = 'These blocks have no sashing: to put some between them, clic
 // takes them; else { refusal } saying why not.
 function sashedGridOf(state, gridId) {
   const grid = state.layout.centre.grids.find((g) => g.id === gridId);
-  const [place] = grid ? layoutApi.placesOf({ ...grid, span: null }, definitionOf(state, grid)) : [];
+  const [place] = grid ? layoutApi.placesOf({ ...grid, span: null }, blockMath.definitionById(state.blocks, grid.block)) : [];
   if (!place) return { refusal: { ok: false, message: GRID_GONE } };
   if (!grid.sashing) return { refusal: { ok: false, message: NO_SASHING } };
   return { grid, cells: { across: grid.across, down: grid.down, w: place.w, h: place.h } };
@@ -301,7 +294,7 @@ function ownAfter(state, was, laid, answered, uid) {
       added.push(own[key].id);
     }
   }
-  const gone = Object.keys(was.own).filter((key) => !hasOwn(own, key)).map((key) => was.own[key].id);
+  const gone = Object.keys(was.own).filter((key) => !Object.hasOwn(own, key)).map((key) => was.own[key].id);
   const isSame = !added.length && !gone.length && laid.every(({ key }) => own[key] === was.own[key]);
   return { own: isSame ? was.own : own, added, gone };
 }
@@ -315,7 +308,7 @@ const overriddenCount = (was, laid, kind, fabric) => laid.filter(({ key, kind: l
 // their own, which goes with them; null when none did. The cornerstones an untick takes go with the box unticked.
 function lostStripsNote(grid, cells, own) {
   const was = grid.sashing.own, lost = laying.sashing(grid, cells.w, cells.h).filter(({ key, kind }) =>
-    kind === STRIP && !hasOwn(own, key) && was[key] && hasOwnFabric(was[key])).length;
+    kind === STRIP && !Object.hasOwn(own, key) && was[key] && hasOwnFabric(was[key])).length;
   return lost ? plural(lost, '1 sashing strip with its own fabric will lose it', 'N sashing strips with their own fabric will lose it') : null;
 }
 
@@ -520,7 +513,7 @@ function unlinkBorderLine(index, count) {
 // Unlink of a border (design §9.3) takes it and every border inside it: the centre grows to take them in, everything
 // it held moves in by their widths, and their strips become loose pieces of the centre, keeping their ids, places in
 // the drawing order, fabrics and print placements, so nothing moves on the quilt. A strip cut from a layout shape is
-// cut from the library's shape of that outline, else from a new one with the layout shape's name, made for the change.
+// cut from a library shape of the same type and dimensions, creating one with the layout shape's name if needed.
 // The borders outside stay. Each place moves in as the inner borders lay it (layout.toQuilt), so the borders outside
 // put every piece back where it was. The change's line names the borders it takes.
 function unlinkBorder(state, index, uid) {
@@ -570,7 +563,7 @@ function gapsClosed(state, centre) {
   const keptIds = new Set(centre.pieces.map((piece) => piece.id)), dissolved = new Set(), loosed = [];
   let { width, height } = centre;
   for (const grid of closed) {
-    const was = sashedBefore.get(grid.id), places = layoutApi.placesOf(grid, definitionOf(state, grid));
+    const was = sashedBefore.get(grid.id), places = layoutApi.placesOf(grid, blockMath.definitionById(state.blocks, grid.block));
     const cells = { across: grid.across, down: grid.down, w: places[0].w, h: places[0].h }, size = sashedSize(cells, 0);
     if (fillsCentre(before, was, sashedSize(cells, was.sashing.width)) && !hasLoosePiecePast(state, keptIds, size.w, size.h)) {
       width = size.w;
@@ -586,6 +579,7 @@ function gapsClosed(state, centre) {
 }
 
 const bordersApi = {
+  MIN_WIDTH, MAX_WIDTH, isWidth,
   prepareBorder,
   addBorder,
   changeBorder,

@@ -5,15 +5,12 @@ import { cutPlan } from './cut-plan.js';
 import { guideFields } from './guide-fields.js';
 import { yardage } from './yardage.js';
 
-const { EPS, fileUnit, isBindingRow, unitCount, yards } = guideFields;
-const EIGHTH_YARD = 1 / 8;
+const { fileUnit, isBindingRow, unitCount, yards } = guideFields;
+const { yardsDown, yardsUp } = yardage;
 const quantity = (value, unit) => (unit === 'yd' ? yards(value) : unitCount(value, unit));
 // An amount to get, with "at least" when the amount needed is a minimum.
 const figure = (value, amount) => (amount.atLeast ? 'at least ' : '') + quantity(value, amount.unit);
 const needed = (amount) => figure(amount.value, amount);
-
-// An amount by the yard counts to the ⅛ yd below it, so the HAVE box shows what BUY counts (⅓ yd is ¼ yd).
-const yardsDown = (x) => Math.floor(x / EIGHTH_YARD + EPS) * EIGHTH_YARD;
 
 // What the quilt holds on hand of a fabric, in the unit the guide counts it in now, or null: an amount in another unit
 // does not count. quilt.onHand is as store's repair leaves it, or missing.
@@ -31,7 +28,7 @@ function onHandOf(quilt, fabricId, unit) {
 function buyText(amount, onHand, rows, settings) {
   if (onHand === null) return { text: '', toBuy: amount.value };
   const byYard = amount.unit === 'yd', have = byYard ? yardsDown(onHand) : onHand;
-  const short = byYard ? cutPlan.roundUp(amount.value - have, EIGHTH_YARD) : amount.value - have;
+  const short = byYard ? yardsUp(amount.value - have) : amount.value - have;
   if (byYard && have > 0 && short > 0 && rows) {
     const purchase = yardage.yardPurchase(rows, settings, have, short);
     return { ...purchase, text: figure(purchase.toBuy, amount) };

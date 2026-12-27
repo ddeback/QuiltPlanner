@@ -197,11 +197,18 @@
     const black = c.fabrics[0].id;
     assert.deepEqual(pieces[5], { id: pieces[5].id, shapeId: sq3.id, x: 4.5, y: 4.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: black, fill: {} });
     assert.deepEqual(quiltAfter(importOf(quilt({ gridSize: 2 }), grid(4, 3), 3, 'replace')), { width: 12, height: 9, gridSize: 3 });
-    // each kind of unit piece is found by outline or made once, named by its size as before
+    // Each typed unit is found or made once, named by its size as before.
     const mixed = { ...grid(1, 1), pieces: ['hst', 'hst', 'rect', 'quad', 'square'].map((kind) => ({ kind, cx: 0.5, cy: 0.5, rotation: 0, colour: 0 })) };
     const m = importOf(state, mixed, 3, 'replace');
     assert.deepEqual(m.shapes.map((s) => s.name), ['Half-square triangle 3×3', 'Rectangle 3×1.5', 'Square 1.5×1.5']);
     assert.deepEqual(piecesOf(m).map((p) => p.shapeId), [m.shapes[0].id, m.shapes[0].id, m.shapes[1].id, m.shapes[2].id, sq3.id]);
+  });
+  test('import: a photo HST keeps its cutting method even with an identical drawn triangle', () => {
+    const state = quiltOf({ shapes: [fx.custom([[0, 0], [3, 0], [0, 3]])] });
+    const pair = { ...grid(1, 1), pieces: [0, 180].map(rotation => ({ kind: 'hst', cx: 0.5, cy: 0.5, rotation, colour: 0 })) };
+    const c = importOf(state, pair, 3, 'replace');
+    assert.deepEqual(c.shapes.map(s => [s.type, s.params]), [['hst', { size: 3 }]]);
+    assert.ok(piecesOf(c).every(p => p.shapeId === c.shapes[0].id));
   });
   test('import: replacing the quilt clears its blocks, grids and borders, and its centre takes the picture\'s size', () => {
     const state = quilt({ gridSize: 1 }), definition = { id: 'blk_1', name: 'Block A', width: 12, height: 12, parts: [] };

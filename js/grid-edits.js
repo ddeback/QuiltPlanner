@@ -4,7 +4,7 @@
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
-import { geo } from './geometry.js';
+import { laying } from './laying.js';
 import { layout } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
 import { patchLibrary } from './patch-library.js';
@@ -15,14 +15,11 @@ const refused = (message) => ({ ok: false, message });
 const unchanged = (state, blockId) => changeWith(state, { unchanged: true, count: 0, blockId });
 const editable = (grid) => Boolean(grid?.block && !grid.span && blockMath.LAYOUTS.includes(grid.arrangement));
 const gridOf = (state, id) => state.layout.centre.grids.find((g) => g.id === id && editable(g));
-const definitionOf = (state, id) => state.blocks.find((d) => d.id === id);
 const validIndex = (grid, i) => grid && Number.isInteger(i) && i >= 0 && i < grid.cells.length;
 const empty = (cell) => !cell.copy && !cell.plain && !cell.pieces;
 const linkedTo = (grid, cell, id) => cell.copy && (cell.block || grid.block) === id;
 const chooseCell = 'Choose a cell in a straight or turned block grid.';
 const unlinked = 'This cell has unlinked pieces. Move or remove those pieces first.';
-
-const span = (n, size, gap) => geo.round(n * size + (n - 1) * gap);
 
 // The same complete centre can be offered by tools with different framing
 // rules. Joining detached grids here only constructs a candidate.
@@ -31,10 +28,8 @@ function completeGrid(original) {
   const { centre } = state.layout, [grid] = centre.grids;
   if (centre.pieces.length || centre.grids.length !== 1 || !editable(grid) ||
       grid.cells.length !== grid.across * grid.down || grid.cells.some((cell) => !cell.copy && !cell.plain)) return null;
-  const block = definitionOf(state, grid.block), gap = grid.sashing?.width || 0;
-  if (!block || !editCore.fillsCentre(centre, grid, {
-    w: span(grid.across, block.width, gap), h: span(grid.down, block.height, gap),
-  })) return null;
+  const block = blockMath.definitionById(state.blocks, grid.block), gap = grid.sashing?.width || 0;
+  if (!block || !editCore.fillsCentre(centre, grid, laying.gridSize(grid, block))) return null;
   return { state, grid, block, gap };
 }
 
@@ -61,7 +56,7 @@ function resolve(state, entries, uid) {
   let blocks = state.blocks;
   for (const entry of entries) {
     if (typeof entry === 'string') {
-      const block = definitionOf(state, entry);
+      const block = blockMath.definitionById(state.blocks, entry);
       if (!block) return refused('Choose a block that is still in this quilt.');
       designs.push({ block, order: block.parts.map((part) => part.id), copy: { rotation: 0, flipX: 1, flipY: 1 } });
       continue;
@@ -81,7 +76,7 @@ function resolve(state, entries, uid) {
     fabrics.push(...incoming.fabrics);
     if (incoming.blocks.length) blocks = blocks.concat(incoming.blocks);
     const id = incoming.pieces[0].block.id;
-    designs.push({ block: blocks.find((d) => d.id === id), order: incoming.pieces.map((p) => p.block.part), copy });
+    designs.push({ block: blockMath.definitionById(blocks, id), order: incoming.pieces.map((p) => p.block.part), copy });
   }
   if (designs.length === 2 && designs[0].block === designs[1].block)
     return refused('Choose two different designs for a checkerboard.');
@@ -120,7 +115,7 @@ function planLinkedCopy(cell, design, keepPose, layers) {
 function placementPlan(state, targets, entries, designs, keepPoses) {
   const defaults = new Set(targets.map(({ grid }) => grid.block));
   for (const id of defaults) {
-    const size = definitionOf(state, id);
+    const size = blockMath.definitionById(state.blocks, id);
     if (designs.every(({ block }) => mixedGrids.sameSize(size, block))) continue;
     const f = cutPlan.formatInches;
     return refused('Choose a block that finishes at ' + f(size.width) + ' × ' + f(size.height) + ' to fit this grid.');
@@ -276,4 +271,4 @@ function rebuildLinked(state, source, targets, draft, uid) {
   return changeWith(state, { tree, added, shapes: shapes.made, count, blockId: source.id });
 }
 
-export const gridEdits = { completeGrid, span, editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked, rebuildLinked };
+export const gridEdits = { completeGrid, editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked, rebuildLinked };

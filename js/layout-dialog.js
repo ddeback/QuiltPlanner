@@ -4,6 +4,7 @@
 import { blockPicker } from './block-picker.js';
 import { cuttingPage } from './cutting-page.js';
 import { edgeFit } from './edge-fit.js';
+import { editCore } from './edit-core.js';
 import { editor } from './editor.js';
 import { guideMaterials } from './guide-materials.js';
 import { markup } from './markup.js';
@@ -20,13 +21,13 @@ function picture(state, buttons = '') {
 
 function compare(state) {
   const before = guideMaterials.requirements(cuttingPage.build(state));
-  return (next, buttons) => {
+  return (next) => {
     const guide = cuttingPage.build(next), after = guideMaterials.requirements(guide);
     const rows = [...new Set([...before.keys(), ...after.keys()])].map((id) => {
       const a = before.get(id), b = after.get(id);
       return a?.[1] !== b?.[1] && html`<tr><th scope="row">${(b || a)[0]}</th><td>${a?.[1] || '—'}</td><td>${b?.[1] || '—'}</td></tr>`;
     }).filter(Boolean);
-    return html`${picture(next, buttons)}
+    return html`${picture(next)}
         ${edgeFit.sizing(guide.checks) && html`<p class="plan-error">Cuts round to the ruler. Check the measured size in the cutting guide before sewing.</p>`}
         ${rows.length ? html`<table class="plan-amounts"><thead><tr><th>Fabric needed</th><th>Now</th><th>Proposed</th></tr></thead>
           <tbody>${rows}</tbody></table>` : html`<p class="hint">Fabric amounts stay the same.</p>`}`;
@@ -81,6 +82,27 @@ function open(title, controls, action, done = afterChange) {
   return { set, view, dialog };
 }
 
+// The three size and construction tools compare the same prepared project
+// with the original. Arrange blocks draws interactive cells instead.
+function openComparison(state, title, controls, action) {
+  const { set, view, dialog } = open(title, controls, action);
+  const render = compare(state);
+  function unavailable(message) {
+    view.replaceChildren();
+    set(null, message, true);
+  }
+  function preview(change, describe) {
+    const prepared = editCore.prepare(state, change);
+    if (!prepared.ok) {
+      view.innerHTML = picture(state);
+      return set(prepared);
+    }
+    view.innerHTML = render(prepared.project);
+    set(change, describe(prepared.project));
+  }
+  return { dialog, preview, unavailable };
+}
+
 // Arrow keys move through a grid without dozens of Tab stops.
 function arrows(container, across) {
   container.onkeydown = (e) => {
@@ -96,4 +118,4 @@ function arrows(container, across) {
     }
   };
 }
-export const layoutDialog = { init, open, picture, arrows, compare, fabricField };
+export const layoutDialog = { init, open, openComparison, picture, arrows, fabricField };

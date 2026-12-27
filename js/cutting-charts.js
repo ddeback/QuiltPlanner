@@ -38,7 +38,7 @@ function quiltSizes(state) {
   const setting = new Set();
   for (const grid of state.layout.centre.grids) {
     if (grid.arrangement !== blockMath.ON_POINT || !grid.triangles) continue;
-    const block = state.blocks.find((b) => b.id === grid.block);
+    const block = blockMath.definitionById(state.blocks, grid.block);
     if (block) setting.add(block.width);
   }
   return {

@@ -24,12 +24,9 @@ import { store } from './store.js';
 import { ui, swStatus } from './ui.js';
 import { yardage } from './yardage.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const { html } = markup;
 const S = () => store.state;
-const fmt = (v) => +(+v).toFixed(2);
-const icon = (name) => html`<svg><use href="#i-${name}"/></svg>`;
+const { $, $$, fmt, icon } = ui;
 const releaseTag = $('meta[name="release"]');
 const release = releaseTag ? releaseTag.content : 'dev';
 
@@ -491,11 +488,11 @@ function redoStep() {
 
 // ---------------------------------------------------------------- toolbar & files
 function initToolbar() {
-  let fileGeneration = 0;
+  const opens = ui.latestRequest();
   store.subscribe((reason) => {
     if (reason === 'load') {
       projectGeneration++;
-      fileGeneration++;
+      opens.cancel();
       // A file can finish opening underneath a tool or its confirmation.
       // Dismiss the old project's dialogs before accepting another action.
       for (const dialog of $$('dialog[open]').reverse()) dialog.close('no');
@@ -513,16 +510,15 @@ function initToolbar() {
     if (ok) store.newProject(true);
   });
   $('#btn-save').addEventListener('click', () => {
-    const blob = new Blob([store.exportProjectFile()], { type: 'application/json' });
-    exporter.download(blob, `${exporter.safeFilename(S().name)}.quilt`);
+    exporter.downloadQuilt({ name: S().name, text: store.exportProjectFile() });
     ui.toast('Quilt file saved to your downloads');
   });
   $('#btn-open').addEventListener('click', () => $('#open-input').click());
-  $('#open-input').addEventListener('cancel', () => fileGeneration++);
+  $('#open-input').addEventListener('cancel', opens.cancel);
   $('#open-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
-    const request = ++fileGeneration;
+    const current = opens.start();
     if (!file) return;
     // Opening a file lifts the store's hold on writes, so it saves over a saved quilt that could not be read.
     if (store.saveStatus().reason === 'unread') {
@@ -530,7 +526,7 @@ function initToolbar() {
         "Your saved quilt couldn't be read. Opening a file saves over it, with its shapes and fabrics. To try reading it again, reload the page instead.",
         'Open file', true
       );
-      if (!ok || request !== fileGeneration) return;
+      if (!ok || !current()) return;
     }
     try {
       const approveReplacement = (changed) => {
@@ -545,12 +541,12 @@ function initToolbar() {
         const discard = drafting ? ' and discard the block draft' : '';
         return ui.confirm(warning + `Replace this quilt${discard} with “${file.name}”? This cannot be undone.`, 'Open file', true);
       };
-      if (!await store.openBrowserFile(file, () => request === fileGeneration, approveReplacement)) return;
+      if (!await store.openBrowserFile(file, current, approveReplacement)) return;
       const repaired = ui.repairNotice(store.lastRepairs());
       if (repaired) noticeAfterOpen(repaired);
       else ui.toast(`Opened “${S().name}”`);
     } catch (err) {
-      if (request !== fileGeneration) return;
+      if (!current()) return;
       ui.toast(err.message || 'Could not open that file');
     }
   });

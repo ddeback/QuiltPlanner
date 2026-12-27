@@ -4,8 +4,9 @@
 import { blockMath } from './block-math.js';
 import { geo, M } from './geometry.js';
 import { store } from './store.js';
+import { ui } from './ui.js';
 
-const NS = 'http://www.w3.org/2000/svg';
+const { svgElement: el } = ui;
 const EMPTY_FILL = '#e4ded3';
 const ROTATE_HANDLE_PX = 28;
 const SEL_BOX_PAD_PX = 4;
@@ -13,13 +14,6 @@ const FRAME_MARGIN_PX = 32;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 400;
 const fmt = (v) => +v.toFixed(2);
-
-function el(tag, attrs, parent) {
-  const n = document.createElementNS(NS, tag);
-  for (const k in attrs) n.setAttribute(k, attrs[k]);
-  if (parent) parent.appendChild(n);
-  return n;
-}
 
 function addValueFilter(viewDefs) {
   const filter = el('filter', { id: 'value-grey', 'color-interpolation-filters': 'sRGB' }, viewDefs);

@@ -57,14 +57,17 @@ function scaledSide(length, scale, exactCut) {
   return exactCut ? placed : snapEighth(placed);
 }
 
-/** @param {number} length @param {number} seam */
-const cutSize = (length, seam) => roundUp(unfinished(snapEighth(length), seam), EIGHTH_INCH);
-
 // Stock must contain the exact blank. Only callers with a finished
 // dimension decide whether to snap it or add seam allowances.
+/** @param {number} exact */
+const stockSide = (exact) => roundUp(exact, EIGHTH_INCH);
+
+/** @param {number} length @param {number} seam @param {boolean} [exactCut] */
+const cutSize = (length, seam, exactCut = false) => stockSide(unfinished(scaledSide(length, 1, exactCut), seam));
+
 /** @param {number} exactW @param {number} exactH */
 function stockSize(exactW, exactH) {
-  return { exactW, exactH, cutW: roundUp(exactW, EIGHTH_INCH), cutH: roundUp(exactH, EIGHTH_INCH) };
+  return { exactW, exactH, cutW: stockSide(exactW), cutH: stockSide(exactH) };
 }
 
 /** The caller has selected the finished dimensions and grain. Never snap

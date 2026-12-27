@@ -8,7 +8,7 @@ import { productionCuts } from './production-cuts.js';
 import { sewingInstructions } from './sewing-instructions.js';
 import { yardage } from './yardage.js';
 
-const { fabricWords, BINDING_GRAIN, UNIT_WORDS, isPrecutSquare, EPS, F, leansLeft, templateSize, plural, andList, sizes, offRuler, isBindingRow } = guideFields;
+const { fabricWords, BINDING_GRAIN, UNIT_WORDS, isPrecutSquare, EPS, F, leansLeft, templateSize, plural, andList, sizes, targetSizes, offRuler, isBindingRow } = guideFields;
 const { geeseText, hourglassText, fabricsWords, withOn, trimmedSize, withArticle, prepareParts, preparedWords, baseShape, itOrEach } = sewingInstructions.words;
 const { isCuttingFirst } = cutPlan;
 
@@ -34,7 +34,6 @@ function stripAngleText(r) {
 
 // A square's cut is one size; a rectangle's both.
 const rectCutText = (r) => (r.name === 'square' ? F(r.cutW) : F(r.cutW) + ' × ' + F(r.cutH));
-const targetSizes = (lengths) => lengths.map(cutPlan.formatTarget).join(' × ');
 const trimInstruction = (r, join) => (join ? 'join first, then ' : '') + 'trim to ' + targetSizes(r.trimTo) +
   (join ? ' before attaching' : ' before sewing') +
   (r.mitredBorder ? ', keeping the full length for the mitres' : '');
@@ -205,24 +204,21 @@ function stripText(row) {
   return strips + length + perStripText(row);
 }
 
-// Pieces sewn end to end lose two seam allowances a join; pieces that join longer than the cut are trimmed. A full
-// strip is as long as the width the row is planned at: a fat quarter's or a jelly roll strip's, not the fabric width setting.
-function joinText(row, settings) {
+// The stock plan accounts for the join overlap and how to trim any excess.
+function joinText(row) {
   const j = row.join, cut = row.recipe.cutW, seams = j.pieces - 1;
   const seamKind = j.diagonal ? 'diagonal' : 'straight';
-  const loss = j.diagonal ? row.stripHeight : 2 * settings.seam;
   if (j.middle) {
     const middle = andList(j.middle.map((m) => plural(m.count, 'piece') + ' ' + F(m.length)));
     return 'for each strip, cut two ends ' + F(j.endPiece) + ' each and ' + middle + ' for the middle. ' +
       'Sew end to end with ' + seamKind + ' seams to make ' + F(cut);
   }
-  const joined = j.fullStrips * row.width + (j.pieces - j.fullStrips) * j.endPiece - seams * loss;
   const pieces = j.fullStrips
     ? 'sew ' + plural(j.fullStrips, 'full strip') + ' and 1 piece ' + F(j.endPiece) + ' end to end'
     : 'cut ' + j.pieces + ' pieces ' + F(j.endPiece) + ' and sew them end to end';
   const sewn = seams === 1 ? ' with a ' + seamKind + ' seam' : ' with ' + seamKind + ' seams';
-  const trim = row.recipe.mitredBorder && !j.fullStrips ? ', then trim equally from both ends to ' : ', then trim to ';
-  const ending = joined > cut + EPS ? trim + F(cut) : ', ' + F(cut) + ' long when joined';
+  const trim = j.trim === 'both' ? ', then trim equally from both ends to ' : ', then trim to ';
+  const ending = j.trim ? trim + F(cut) : ', ' + F(cut) + ' long when joined';
   return 'for each piece, ' + pieces + sewn + ending;
 }
 
@@ -303,7 +299,7 @@ function detailText(row, settings) {
     ' at both ends for the mitres. Choose wider fabric or change the join before cutting.';
   if (row.tooBig) return 'Too big for the fabric width: work this one out by hand. The amount allows ' + F(row.lengthUsed) + ' of length.';
   const parts = [row.takes ? takenText(row) : stripText(row)];
-  if (row.join) parts.push(joinText(row, settings));
+  if (row.join) parts.push(joinText(row));
   if (row.minimumEnd) parts.push('cut lengthwise in one piece to keep joins clear of the mitres');
   if (r.mitredBorder) parts.push('includes extra length to mitre the 45° corners');
   if (r.kind === 'square-cut') {

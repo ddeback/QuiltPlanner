@@ -30,7 +30,8 @@ function frameLayer(shapes, parts, bounds) {
     if (!box || !near(box.minX, left + strip.x - strip.w / 2) || !near(box.minY, top + strip.y - strip.h / 2) ||
         !near(box.w, strip.w) || !near(box.h, strip.h)) return null;
   }
-  return { x, y, endsFirst };
+  return { x, y, endsFirst, sideHeight: strips.find((s) => s.side === 'left')?.h,
+    endWidth: strips.find((s) => s.side === 'top')?.w };
 }
 
 // Check from the outside inward, stopping at the first unverified layer.
@@ -41,8 +42,7 @@ function frameOf(shapes, definition, measure, fabric) {
   for (const parts of blockMath.frameLayers(definition.parts)) {
     const layer = frameLayer(shapes, parts, bounds);
     if (!layer) break;
-    const { x, y, endsFirst } = layer, { left, top, width, height } = bounds;
-    const sideHeight = endsFirst ? height : height - 2 * y, endWidth = endsFirst ? width - 2 * x : width;
+    const { x, y, endsFirst, sideHeight, endWidth } = layer, { left, top, width, height } = bounds;
     bounds = { left: left + x, top: top + y, width: width - 2 * x, height: height - 2 * y };
     layers.push({
       core: measure(bounds.width, bounds.height),

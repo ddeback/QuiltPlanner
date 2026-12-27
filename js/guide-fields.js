@@ -48,6 +48,8 @@ const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const andList = (items) => (items.length === 1 ? items[0] : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]);
 const unitCount = (n, unit) => plural(n, UNIT_WORDS[unit].one, UNIT_WORDS[unit].many);
 const sizes = (list) => list.map(F).join(' × ');
+// Trim targets and sewn checkpoints can fall between eighth-inch ruler marks.
+const targetSizes = (list) => list.map(cutPlan.formatTarget).join(' × ');
 const yards = (x) => cutPlan.formatYards(x);
 const isFlipped = (piece) => cutPlan.isFlipped(piece);
 // The plan's odd-size rule, for naming which strip measure is off the ruler.
@@ -156,6 +158,7 @@ export const guideFields = {
   andList,
   unitCount,
   sizes,
+  targetSizes,
   yards,
   isFlipped,
   offRuler,

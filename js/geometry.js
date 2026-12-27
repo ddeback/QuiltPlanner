@@ -593,10 +593,12 @@ function listedChoice(prm, raw) {
   return prm.choices.includes(v) ? v : prm.def;
 }
 
+const isBuiltInType = (type) => Object.hasOwn(SHAPE_TYPES, type);
+
 // The params buildShape draws from: each one a positive number, else its default. A count param is also a whole
 // number from MIN_SHAPE_COUNT to MAX_SHAPE_COUNT; a size with choices is one of them, else its default.
 function shapeParams(type, params) {
-  const def = Object.prototype.hasOwnProperty.call(SHAPE_TYPES, type) ? SHAPE_TYPES[type] : null;
+  const def = isBuiltInType(type) ? SHAPE_TYPES[type] : null;
   if (!def || !isPlainObject(params)) return null;
   const p = {};
   for (const prm of def.params) {
@@ -685,7 +687,6 @@ function fabricMatrix(piece, shape) {
     M.translate(f.offsetX || 0, f.offsetY || 0)
   );
 }
-
 
 // ---- DXF bulge curved wires: b = tan(Δθ / 4) ----
 const BULGE_90 = Math.SQRT2 - 1;
@@ -1018,6 +1019,7 @@ export const geo = {
   tessellateBulgeWire,
   offsetBulgeWire,
   SHAPE_TYPES,
+  isBuiltInType,
   MIN_SHAPE_COUNT,
   MAX_SHAPE_COUNT,
   MAX_COORDINATE,

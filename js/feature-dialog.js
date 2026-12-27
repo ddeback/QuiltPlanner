@@ -1,15 +1,12 @@
 /* One linked design replaces a rectangle of cells. The position refers to
  * the top left of that rectangle even when the feature needs a frame. */
 
-import { blockLibrary } from './block-library.js';
 import { blockPicker } from './block-picker.js';
 import { cutPlan } from './cut-plan.js';
-import { editCore } from './edit-core.js';
 import { featureBlock } from './feature-block.js';
 import { layoutDialog } from './layout-dialog.js';
 import { markup } from './markup.js';
-import { sampleQuiltFiles } from './sample-quilt-files.js';
-import { squareCubes } from './square-cubes.js';
+import { quiltTools } from './quilt-tools.js';
 import { store } from './store.js';
 
 const { html } = markup;
@@ -24,7 +21,7 @@ function field(id, name, count, value) {
 function open() {
   const state = store.state, grid = featureBlock.grid(state);
   if (!grid || state.locked) return;
-  const designs = [...blockLibrary.samples(sampleQuiltFiles), ...squareCubes.blocks()];
+  const designs = blockPicker.sampleBlocks();
   const group = (label, entries, offset = 0) => html`<optgroup label="${label}">${entries.map((b, i) =>
     html`<option value="${i + offset}">${b.name}</option>`)}</optgroup>`;
   const controls = html`<label class="field"><span>Design to enlarge</span>
@@ -35,8 +32,8 @@ function open() {
       ${layoutDialog.fabricField(state, 'feature-fabric', 'Frame fabric', grid.sashing?.fabric)}
       <p class="hint">The new block fills the selected spaces and the sashing between them. A frame fills any extra width or length.</p>
       <p id="feature-details" class="hint"></p>`;
-  const { set, view, dialog } = layoutDialog.open('Add a feature block', controls, 'Replace blocks');
-  const compare = layoutDialog.compare(state), pick = $('design');
+  const { preview, dialog } = layoutDialog.openComparison(state, 'Add a feature block', controls, 'Replace blocks');
+  const pick = $('design');
   pick.value = String(Math.max(0, designs.findIndex((b) => b.featureDefault)));
   const number = (name) => Number($(name).value);
   function show() {
@@ -44,23 +41,18 @@ function open() {
     const opts = {
       index: (number('row') - 1) * grid.across + number('column') - 1,
       across: number('across'), down: number('down'), entry: designs[pick.value],
-      inset: inset ? cutPlan.readNumber(inset) : 0, frameFabricId: $('fabric').value || null,
+      inset: quiltTools.parseInches(inset || '0', { allowZero: true }), frameFabricId: $('fabric').value || null,
     };
-    const change = opts.inset === null || opts.inset < 0 ? { ok: false, message: 'Enter a frame width of zero or more.' } :
-      featureBlock.change(state, opts, store.uid);
+    const change = featureBlock.change(state, opts, store.uid);
     $('details').textContent = '';
     $('fabric').parentElement.hidden = !change.frame;
-    const prepared = editCore.prepare(state, change);
-    if (!prepared.ok) {
-      view.innerHTML = layoutDialog.picture(state);
-      return set(prepared);
-    }
-    const { width, height, frame, displaced } = change;
-    $('details').textContent = 'Replaces ' + displaced.join(', ') + '.' +
-      (frame ? ' Frame each side ' + F(frame.x) + ', top and bottom ' + F(frame.y) + '.' : '') +
-      (grid.sashing && !grid.sashing.cornerstones ? ' Continuous strips become short strips and matching cornerstones.' : '');
-    view.innerHTML = compare(prepared.project);
-    set(change, `${F(width)} × ${F(height)} finished · ${displaced.length} blocks replaced.`);
+    preview(change, () => {
+      const { width, height, frame, displaced } = change;
+      $('details').textContent = 'Replaces ' + displaced.join(', ') + '.' +
+        (frame ? ' Frame each side ' + F(frame.x) + ', top and bottom ' + F(frame.y) + '.' : '') +
+        (grid.sashing && !grid.sashing.cornerstones ? ' Continuous strips become short strips and matching cornerstones.' : '');
+      return `${F(width)} × ${F(height)} finished · ${displaced.length} blocks replaced.`;
+    });
   }
   for (const name of ['design', 'row', 'column', 'across', 'down', 'fabric']) $(name).onchange = show;
   $('inset').oninput = show;

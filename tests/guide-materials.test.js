@@ -52,4 +52,19 @@
     assert.equal(summary(guide).total, null);
     assert.equal(summary(guide).toBuy.length, 2);
   });
+
+  test('materials: allocations preserve minimum yardage, usable stock and whole precut counts', () => {
+    const large = fx.shape('hst', { size: 42 }), small = fx.shape('square', { size: 3 });
+    const state = fx.state({
+      quilt: { width: 60, height: 60, onHand: { A: { unit: 'yard', amount: 1 / 3 }, B: { unit: 'charm', amount: 2 } } },
+      shapes: [large, small], fabrics: [fx.fabric('Blue', 'A'), { ...fx.fabric('Sand', 'B'), boughtAs: 'charm' }],
+      pieces: [fx.at(large, 0, 0, { fabricId: 'A' }), fx.at(small, 50, 50, { fabricId: 'B' })],
+    });
+    const guide = Q.cuttingPage.build(state), list = requirements(guide);
+    const allocations = Q.allocationViews.html(state, guide);
+    assert.equal(list.get('fabric:A')[1], 'at least 2⅝ yd');
+    assert.equal(list.get('fabric:B')[1], '1 charm square');
+    assert.ok(allocations.includes('Need at least 2⅝ yd · ¼ yd on hand'));
+    assert.ok(allocations.includes('Need 1 charm square · 2 charm squares on hand'));
+  });
 })();

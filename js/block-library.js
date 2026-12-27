@@ -58,7 +58,7 @@ function entryOf(state, definition, pieces, pose, value) {
 
 function linked(state, pieces, name) {
   const first = pieces[0], link = first.block;
-  const definition = state.blocks.find((block) => block.id === link.id);
+  const definition = blockMath.definitionById(state.blocks, link.id);
   if (!definition || !pieces.every((p) => p.block?.placed === link.placed) || !blockMath.isIntact(definition, pieces))
     throw new Error(invalidSelection);
   const grid = state.layout.centre.grids.find((g) => g.id === first.origin.node);

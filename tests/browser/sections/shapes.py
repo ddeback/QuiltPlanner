@@ -190,10 +190,48 @@ def set_cell(run, inches):
     return run.js(IMPORT_LINE)
 
 
+def replacement_picture(run):
+    # Hold real decodes until we explicitly deliver their callbacks out of order.
+    result = run.js("""async (data) => {
+      const file = new File([await (await fetch(data)).blob()], 'pattern.png', {type: 'image/png'});
+      const NativeImage = window.Image, pending = [], revoked = [];
+      const release = URL.revokeObjectURL;
+      URL.revokeObjectURL = url => { revoked.push(url); release.call(URL, url); };
+      window.Image = function() {
+        const img = new NativeImage();
+        Object.defineProperty(img, 'onload', {set(done) { pending.push({img, done}); }});
+        return img;
+      };
+      async function choose() {
+        const files = new DataTransfer(), input = document.querySelector('#import-input');
+        files.items.add(file);
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+        const job = pending.at(-1);
+        await job.img.decode();
+        return job;
+      }
+      try {
+        const first = await choose();
+        const disabled = document.querySelector('#import-go').disabled;
+        const next = await choose();
+        next.done();
+        first.done();
+        const url = document.querySelector('#import-svg image').getAttribute('href');
+        return {disabled, latest: url === next.img.src, released: revoked.includes(first.img.src),
+                kept: !revoked.includes(next.img.src)};
+      } finally { window.Image = NativeImage; URL.revokeObjectURL = release; }
+    }""", run.js(PICTURE))
+    run.wait_until(IMPORT_READY)
+    run.check("import: replacement disables the old result and only the latest picture survives a delayed load",
+              all(result.values()), result=result)
+
+
 def import_refused(run):
     open_shapes_project(run)
     before = run.state()
     first = open_import_with_picture(run)
+    replacement_picture(run)
     cols, rows = first["cols"], first["rows"]
     big = -(-401 // cols)  # the smallest whole cell size that makes the quilt wider than 400″
     refusal = "This picture would make a quilt wider than 400″. Use a smaller cell size."

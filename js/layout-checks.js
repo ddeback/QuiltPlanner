@@ -13,25 +13,23 @@ import { layout as layoutApi } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
 import { recordChecks } from './record-checks.js';
 
-const { isIdentifier, isPrototypeName, isPlainObject, isCoordinate } = geo;
+const { isPrototypeName, isPlainObject, isCoordinate } = geo;
 
 const VERSION = 2;
 const NEWER = 'This quilt was saved by a newer version of Quilt Designer: reload the page to get the newest version';
 const TOO_MANY = 'This quilt has more pieces than Quilt Designer can lay out';
 const DRAWN_TYPE = 'custom';
-const STRAIGHT = 'straight', ON_POINT = 'onPoint', PIECED = 'pieced';
-const BLOCK_ARRANGEMENTS = [STRAIGHT, 'turned', 'alternate', ON_POINT];
+const { STRAIGHT, ON_POINT } = blockMath;
+const PIECED = 'pieced';
+const BLOCK_ARRANGEMENTS = [...blockMath.LAYOUTS, ON_POINT];
 const CELL_KINDS = ['copy', 'plain', 'pieces'];
 const GRID_ID_PREFIX = 'grd', PIECE_ID_PREFIX = 'pc';
 // Laying rounds and settles a copy by far less than this, so a grid whose box, widened by its pieces' reach and this,
 // stays in range lays every piece in range, and is not laid piece by piece.
 const REACH_SLACK = 1;
 
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-const listOf = (value) => (Array.isArray(value) ? value : []);
 const recordOf = (value) => (isPlainObject(value) ? value : {});
-const recordsOf = (value) => listOf(value).filter(isPlainObject);
-const isOwnId = (id) => isIdentifier(id) && !isPrototypeName(id);
+const { isOwnId, listOf, recordsOf } = recordChecks;
 const fabricOr = (id) => (isOwnId(id) ? id : null);
 const flipOf = (value) => (Number(value) < 0 ? -1 : 1);
 const keyOf = (laid) => laid.key;
@@ -88,9 +86,9 @@ function isUnknownSize(param, value) {
 // A typed shape whose type, or one of whose listed sizes, this build does not know (§7.2).
 function isNewerShape(shape) {
   if (!isPlainObject(shape) || typeof shape.type !== 'string' || shape.type === DRAWN_TYPE) return false;
-  if (!hasOwn(geo.SHAPE_TYPES, shape.type)) return true;
+  if (!geo.isBuiltInType(shape.type)) return true;
   const { params } = shape;
-  return isPlainObject(params) && geo.SHAPE_TYPES[shape.type].params.some((param) => hasOwn(params, param.key) && isUnknownSize(param, params[param.key]));
+  return isPlainObject(params) && geo.SHAPE_TYPES[shape.type].params.some((param) => Object.hasOwn(params, param.key) && isUnknownSize(param, params[param.key]));
 }
 
 // The message §11.1 refuses the file with, or null. The pieces are counted from counts and part totals: nothing is
@@ -119,8 +117,8 @@ function shapesToRead(libraryShapes, repairs) {
 function builtFromSizes(shape) {
   if (!isPlainObject(shape)) return shape;
   if (typeof shape.type !== 'string') return { ...shape, type: DRAWN_TYPE, params: null };
-  if (shape.type === DRAWN_TYPE) return hasOwn(shape, 'params') && shape.params !== null ? { ...shape, params: null } : shape;
-  if (!hasOwn(geo.SHAPE_TYPES, shape.type)) return shape;
+  if (shape.type === DRAWN_TYPE) return Object.hasOwn(shape, 'params') && shape.params !== null ? { ...shape, params: null } : shape;
+  if (!geo.isBuiltInType(shape.type)) return shape;
   if (!isPlainObject(shape.params)) return { ...shape, points: null };
   const { type, params } = shape;
   return { ...shape, params: geo.shapeParams(type, params), points: geo.buildShape(type, params) };
@@ -191,15 +189,15 @@ function readDefinitions(definitions) {
 function readBorders(given, repairs) {
   function isBorder(border) {
     if (!isPlainObject(border) || !recordChecks.isCuttable(Number(border.width))) return false;
-    if (!hasOwn(border, 'endWidth')) return true;
+    if (!Object.hasOwn(border, 'endWidth')) return true;
     const endWidth = Number(border.endWidth);
     return recordChecks.isCuttable(endWidth) && (border.mitred !== true || endWidth === Number(border.width));
   }
   const borders = listOf(given).filter(isBorder).slice(0, layoutApi.MAX_BORDERS)
     .map((border) => ({
       width: Number(border.width),
-      ...(hasOwn(border, 'endWidth') && Number(border.endWidth) !== Number(border.width) ? { endWidth: Number(border.endWidth) } : {}),
-      ...(hasOwn(border, 'pattern') ? { pattern: fieldsOf(recordOf(border.pattern), ['style', 'direction']) } : {}),
+      ...(Object.hasOwn(border, 'endWidth') && Number(border.endWidth) !== Number(border.width) ? { endWidth: Number(border.endWidth) } : {}),
+      ...(Object.hasOwn(border, 'pattern') ? { pattern: fieldsOf(recordOf(border.pattern), ['style', 'direction']) } : {}),
       fabric: fabricOr(border.fabric),
       ...(border.mitred === true ? { mitred: true } : {}),
       ...(border.diagonalJoin === true ? { diagonalJoin: true } : {}),
@@ -259,12 +257,12 @@ function gridContext(blocks, definitions, repairs) {
   }
   return {
     repairs,
-    definitionOf: (grid) => (hasOwn(grid, 'block') ? kept.get(grid.block) : null),
-    nameOf: (grid) => (hasOwn(grid, 'block') && names.has(grid.block) ? names.get(grid.block) : null),
+    definitionOf: (grid) => (Object.hasOwn(grid, 'block') ? kept.get(grid.block) : null),
+    nameOf: (grid) => (Object.hasOwn(grid, 'block') && names.has(grid.block) ? names.get(grid.block) : null),
   };
 }
 
-const holdsSomething = (cell) => isPlainObject(cell) && CELL_KINDS.some((kind) => hasOwn(cell, kind));
+const holdsSomething = (cell) => isPlainObject(cell) && CELL_KINDS.some((kind) => Object.hasOwn(cell, kind));
 
 // A grid removed, counted by its block's name with the blocks its cells hold.
 function countGridRemoved(context, grid) {
@@ -279,16 +277,14 @@ function coordinateOf(value) {
 
 function blockCountOf(value) {
   const n = Number(value);
-  return Number.isInteger(n) && n >= 1 && n <= blockMath.MAX_BLOCKS ? n : 1;
+  return blockMath.isBlockCount(n) ? n : 1;
 }
-
-const isSquare = (definition) => Math.abs(definition.width - definition.height) <= blockMath.NEAR;
 
 function arrangementOf(grid, definition) {
   if (!definition) return PIECED;
   const { arrangement } = grid;
   if (!BLOCK_ARRANGEMENTS.includes(arrangement)) return STRAIGHT;
-  return arrangement === ON_POINT && !isSquare(definition) ? STRAIGHT : arrangement;
+  return arrangement === ON_POINT && !blockMath.isSquareBlock(definition) ? STRAIGHT : arrangement;
 }
 
 // A sashing is kept when its width can be cut and is no wider than a quilt's longest side.
@@ -336,7 +332,7 @@ function readGridFields(grid, definition, id) {
 // A block grid naming a definition kept at row 4, or a pieced grid with both cell sides.
 function isUsableGrid(grid, definition) {
   if (!isPlainObject(grid)) return false;
-  if (hasOwn(grid, 'block')) return Boolean(definition);
+  if (Object.hasOwn(grid, 'block')) return Boolean(definition);
   const { cellWidth, cellHeight } = cellSidesOf(grid);
   return Boolean(cellWidth && cellHeight);
 }
@@ -370,7 +366,7 @@ function cellSizeOf(grid, definition) {
 // fabric is, so the slot has none of its own (a print placement is an object).
 function slotEntry(entry) {
   const { fabricId, fill, ...fields } = fieldsOf(entry, SLOT_FIELDS);
-  const isOwnFabric = hasOwn(entry, 'fabricId') && (fabricId === null || isOwnId(fabricId));
+  const isOwnFabric = Object.hasOwn(entry, 'fabricId') && (fabricId === null || isOwnId(fabricId));
   return { ...fields, ...(isOwnFabric ? { fabricId } : {}), ...(isPlainObject(fill) ? { fill: recordChecks.repairFill(fill) } : {}) };
 }
 
@@ -394,7 +390,7 @@ const CELL_READERS = {
 // An empty cell is {}: a field it holds would be read as a kind's by a later reader (a copy's ids).
 function readCell(cell, grid, definition, repairs) {
   if (!isPlainObject(cell)) return null;
-  const kinds = CELL_KINDS.filter((kind) => hasOwn(cell, kind));
+  const kinds = CELL_KINDS.filter((kind) => Object.hasOwn(cell, kind));
   if (!kinds.length) return {};
   return kinds.length === 1 ? CELL_READERS[kinds[0]](cell, grid, definition, repairs) : null;
 }
@@ -404,7 +400,7 @@ function readCell(cell, grid, definition, repairs) {
 function readCells(grid, definition, repairs) {
   const { w, h } = cellSizeOf(grid, definition), count = laying.cellPlaces(grid, w, h).length;
   const given = listOf(grid.cells), cells = [];
-  const heldCopy = (cell) => isPlainObject(cell) && hasOwn(cell, 'copy');
+  const heldCopy = (cell) => isPlainObject(cell) && Object.hasOwn(cell, 'copy');
   for (let i = 0; i < count; i++) {
     const read = i < given.length ? readCell(given[i], grid, definition, repairs) : {};
     if (!read && heldCopy(given[i])) repairs.blocksRemoved += 1;
@@ -416,10 +412,7 @@ function readCells(grid, definition, repairs) {
 
 // The box a grid's cells, sashing and triangles lie in, from its counts and sizes.
 function gridBox(grid, { w, h }) {
-  const { left, top, across, down } = grid;
-  if (grid.arrangement === ON_POINT) return { left, top, w: across * w * Math.SQRT2, h: down * w * Math.SQRT2 };
-  const gap = grid.sashing ? grid.sashing.width : 0;
-  return { left, top, w: across * w + (across - 1) * gap, h: down * h + (down - 1) * gap };
+  return { left: grid.left, top: grid.top, ...laying.gridExtent(grid, w, h) };
 }
 
 // How far past its cell's box a piece of the grid may lie: a part's distance from its block's centre, turned any
@@ -443,7 +436,7 @@ function laidPlaces(grid, definition) {
   const { w, h } = cellSizeOf(grid, definition), places = laying.cellPlaces(grid, w, h);
   const ofCell = (place) => {
     const cell = grid.cells[place.index];
-    if (hasOwn(cell, 'copy')) {
+    if (Object.hasOwn(cell, 'copy')) {
       const placement = laying.copyPose(definition, place, cell);
       return definition.parts.map((part) => blockMath.lay(definition, part, placement));
     }
@@ -488,8 +481,8 @@ function idsHeld(centre, borders) {
   centre.pieces.forEach((piece) => hold(piece.id));
   for (const grid of centre.grids) {
     for (const cell of grid.cells) {
-      if (hasOwn(cell, 'copy')) valuesOf(cell.ids).forEach(hold);
-      if (hasOwn(cell, 'plain')) hold(cell.plain.id);
+      if (Object.hasOwn(cell, 'copy')) valuesOf(cell.ids).forEach(hold);
+      if (Object.hasOwn(cell, 'plain')) hold(cell.plain.id);
       listOf(cell.pieces).forEach((piece) => hold(piece.id));
     }
     if (grid.triangles) holdOwn(grid.triangles.own);
@@ -521,7 +514,7 @@ const withId = (entry, id) => (entry.id === id ? entry : { ...entry, id });
 function ownOfSlots(own, keys) {
   const kept = {};
   for (const key of keys) {
-    if (hasOwn(own, key) && isPlainObject(own[key])) kept[key] = slotEntry(own[key]);
+    if (Object.hasOwn(own, key) && isPlainObject(own[key])) kept[key] = slotEntry(own[key]);
   }
   return kept;
 }
@@ -535,13 +528,13 @@ function ownWithIds(own, keys, claim) {
 
 // Row 10 for a cell: a copy's ids rebuilt in its definition's part order, so a key naming no part goes.
 function cellWithIds(cell, definition, claim) {
-  if (hasOwn(cell, 'copy')) {
+  if (Object.hasOwn(cell, 'copy')) {
     const ids = {};
-    for (const part of definition.parts) ids[part.id] = claim(hasOwn(cell.ids, part.id) ? cell.ids[part.id] : null);
+    for (const part of definition.parts) ids[part.id] = claim(Object.hasOwn(cell.ids, part.id) ? cell.ids[part.id] : null);
     return { ...cell, ids };
   }
-  if (hasOwn(cell, 'plain')) return { ...cell, plain: withId(cell.plain, claim(cell.plain.id)) };
-  if (hasOwn(cell, 'pieces')) return { ...cell, pieces: cell.pieces.map((piece) => withId(piece, claim(piece.id))) };
+  if (Object.hasOwn(cell, 'plain')) return { ...cell, plain: withId(cell.plain, claim(cell.plain.id)) };
+  if (Object.hasOwn(cell, 'pieces')) return { ...cell, pieces: cell.pieces.map((piece) => withId(piece, claim(piece.id))) };
   return cell;
 }
 

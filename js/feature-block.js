@@ -21,7 +21,7 @@ function addFrame(parts, order, size, frame, fabricId, maker) {
   for (const { side, x, y, w, h } of blockMath.frameStrips(size, frame)) {
     const params = { w: Math.max(w, h), h: Math.min(w, h) };
     const shape = maker.shapeFor('rectangle', params, () =>
-      'Frame ' + cutPlan.formatTarget(params.w) + ' × ' + cutPlan.formatTarget(params.h), true);
+      'Frame ' + cutPlan.formatTarget(params.w) + ' × ' + cutPlan.formatTarget(params.h));
     const id = blockMath.frameId(side);
     parts.push({ id, shapeId: shape.id, x: geo.round(x), y: geo.round(y), rotation: h > w ? 90 : 0,
       flipX: 1, flipY: 1, scale: 1, fabricId });

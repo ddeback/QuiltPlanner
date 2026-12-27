@@ -17,21 +17,16 @@ import { patchLibrary } from './patch-library.js';
 import { store } from './store.js';
 
 const {
-  MIN_CENTRE_SIDE, figureText, bordersTakeText, treeOf, changeWith, withCentre,
+  MIN_CENTRE_SIDE, isCanvasSide, isLaidId, ownSlotIds, figureText, bordersTakeText, treeOf, changeWith, withCentre,
   pieceRefusal, pieceCountRefusal, countRefusal, shapeMaker, libraryShapes, withoutEmptyNodes,
 } = editCore;
-
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-const isLaidId = (id) => typeof id === 'string';
 
 // The store enforces revision and lock rules before publishing a validated proposal.
 const applyChange = (change) => store.applyDesign(change, editCore.prepare);
 
-const isSide = (side) => Number.isFinite(side) && side >= editCore.CANVAS_SIDE.min && side <= editCore.CANVAS_SIDE.max;
-
 // A side that is not given stays as it is, so it is not checked: an old file's 500″ height still lets the width change.
 function sideRefusal(label, side) {
-  if (side === undefined || isSide(side)) return null;
+  if (side === undefined || isCanvasSide(side)) return null;
   return { ok: false, message: `${label}: ${editCore.CANVAS_SIDE.min}″ to ${editCore.CANVAS_SIDE.max}″` };
 }
 
@@ -82,7 +77,7 @@ function removeShape(state, shapeId) {
     if (!cell.copy || !cut || !cut.size) return cell;
     const ids = { ...cell.ids };
     for (const partId of cut) {
-      if (hasOwn(ids, partId)) gone.add(ids[partId]);
+      if (Object.hasOwn(ids, partId)) gone.add(ids[partId]);
       delete ids[partId];
     }
     return { ...cell, ids };
@@ -565,7 +560,6 @@ function slotRefusal(state, { edited, removed, beforeOf, givenIds }) {
 }
 
 const plainIds = (grid) => grid.cells.filter((cell) => cell.plain).map((cell) => cell.plain.id).filter(isLaidId);
-const ownSlotIds = (node) => Object.values(node.own).map((entry) => entry.id).filter(isLaidId);
 
 // The ids of the slots that go together with one of this kind laid by `node` (a grid id, or a border's node), or none
 // of them go: a border's strips, the grid's plain blocks, its setting triangles, or its sashing strips and
@@ -788,7 +782,7 @@ function isUnchanged(edited, given) {
   }
   const keys = Object.keys(edited);
   return (
-    keys.every((k) => hasOwn(given, k) && edited[k] === given[k]) &&
+    keys.every((k) => Object.hasOwn(given, k) && edited[k] === given[k]) &&
     keys.length === Object.keys(given).length
   );
 }

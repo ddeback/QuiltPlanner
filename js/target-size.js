@@ -7,17 +7,16 @@ import { borders as bordersApi } from './borders.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
 import { gridEdits } from './grid-edits.js';
+import { laying } from './laying.js';
 import { layout } from './layout.js';
 import { productionCuts } from './production-cuts.js';
 import { recordChecks } from './record-checks.js';
 
-const { CANVAS_SIDE, MAX_NEW_PIECES, prepare, changeWith, unchangedChange } = editCore;
-const { MAX_BLOCKS } = blockMath;
-const fits = (n) => Number.isFinite(n) && n >= CANVAS_SIDE.min && n <= CANVAS_SIDE.max;
-const isCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BLOCKS;
-const stripWidth = (n) => n >= 0.5 && n <= 24 && Number.isInteger(n * 8);
+const { isCanvasSide, MAX_NEW_PIECES, prepare, changeWith, unchangedChange } = editCore;
+const { MAX_BLOCKS, isBlockCount } = blockMath;
+const { MIN_WIDTH, MAX_WIDTH, isWidth } = bordersApi;
+const stripWidth = (n) => isWidth(n) && Number.isInteger(n * 8);
 const close = (a, b) => Math.abs(a - b) < 1e-9;
-const { span } = gridEdits;
 const refused = (message) => ({ ok: false, message });
 const stale = 'The grid has changed. Choose a new size option.';
 
@@ -41,7 +40,7 @@ function capacity({ state, grid, block, inside, outer }) {
       kept[y][x] = kept[y - 1][x] + row;
     }
   }
-  const strips = (x, y) => (x - 1) * y + (y - 1) * (grid.sashing?.cornerstones ? 2 * x - 1 : 1);
+  const strips = (x, y) => laying.sashingCount(x, y, grid.sashing?.cornerstones);
   return ({ across, down, gap, width }) => {
     const x = Math.min(across, grid.across), y = Math.min(down, grid.down);
     const count = across * down, retained = x * y;
@@ -60,7 +59,7 @@ function axis(current, target, gap, key, keepBlocks) {
   const original = key === 'width' ? current.grid.across : current.grid.down;
   const answers = [], limit = keepBlocks ? original : MAX_BLOCKS;
   for (let n = keepBlocks ? original : 1; n <= limit; n++) {
-    const inner = n === original && gap === current.gap ? current.state.layout.centre[key] : span(n, current.block[key], gap);
+    const inner = n === original && gap === current.gap ? current.state.layout.centre[key] : laying.gridSpan(n, current.block[key], gap);
     const length = layout.quiltSize({ centre: { width: inner, height: inner }, borders: current.inside })[key];
     if (length > target + 1e-9) break;
     const width = Math.round((target - length) * 4) / 8;
@@ -78,7 +77,7 @@ function ranked(current, { width: targetWidth, height: targetHeight, keepBlocks 
   const { grid, outer } = current;
   const allowed = capacity(current), results = [];
   // Prioritise familiar strips, then include every width the sash editor accepts on the ruler.
-  const eighths = Array.from({ length: 24 * 8 - 3 }, (_, i) => (i + 4) / 8);
+  const eighths = Array.from({ length: (MAX_WIDTH - MIN_WIDTH) * 8 + 1 }, (_, i) => MIN_WIDTH + i / 8);
   const gaps = [...new Set([current.gap, 0, 2, 1.5, 1, 2.5, 3, 0.5, 3.5, 4, ...eighths])];
   const rank = new Map(gaps.map((gap, i) => [gap, i]));
   for (const gap of gaps) {
@@ -118,7 +117,7 @@ function sizeProblem(project) {
 
 function find(state, target) {
   const current = source(state);
-  if (!current || !fits(target.width) || !fits(target.height)) return { choices: [] };
+  if (!current || !isCanvasSide(target.width) || !isCanvasSide(target.height)) return { choices: [] };
   const problem = sizeProblem(current.state);
   if (problem) return { choices: [], message: problem };
 
@@ -148,7 +147,7 @@ function change(state, spec, fabrics, uid) {
   const { across, down, gap, width, endWidth = width } = spec || {};
   const validGap = gap === 0 || ((across !== 1 || down !== 1) && (gap === current.gap || stripWidth(gap)));
   const validBorder = (width === 0 && endWidth === 0) || (stripWidth(width) && stripWidth(endWidth));
-  if (!isCount(across) || !isCount(down) || !validGap || !validBorder)
+  if (!isBlockCount(across) || !isBlockCount(down) || !validGap || !validBorder)
     return refused('Choose a size option with valid block counts, sashing and border widths.');
   const { added, removed } = blockChanges(current.grid, across, down);
   if ((spec.added !== undefined && spec.added !== added) || (spec.removed !== undefined && spec.removed !== removed))

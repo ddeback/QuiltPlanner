@@ -87,7 +87,7 @@ const entry = (input) => asEntry(build(input));
 function updateLinked(state, blockId, input, uid) {
   const copies = gridEdits.linkedCopies(state, blockId);
   if (!copies.ok) return copies;
-  const source = state.blocks.find((b) => b.id === blockId);
+  const source = blockMath.definitionById(state.blocks, blockId);
   const decoded = decode(source, state.shapes);
   if (!decoded) return { ok: false, message: 'Choose an editable linked block.' };
   const { draft: before, ordered } = decoded;

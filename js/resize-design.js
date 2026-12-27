@@ -11,11 +11,6 @@ import { productionCuts } from './production-cuts.js';
 // A typed width that matches the current one to this ratio is no resize at all.
 const SAME_WIDTH = 1e-9;
 
-// quiltEdits keeps the side range and loads after this file, so the range is read when a resize is worked out.
-function isSide(v) {
-  const { min, max } = editCore.CANVAS_SIDE;
-  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
-}
 function sideRange() {
   const { min, max } = editCore.CANVAS_SIDE;
   return min + '″ to ' + max + '″';
@@ -123,10 +118,10 @@ function centreRefusal(state, layout) {
 // refused, and so are a definition past the side the open keeps a linked block to and a resize that would put a piece
 // out of reach, in Apply's words (editCore.applyChange), so the dialog's line never promises any of them.
 function propose(state, newWidth) {
-  if (!isSide(newWidth)) return refusal('New width: ' + sideRange());
+  if (!editCore.isCanvasSide(newWidth)) return refusal('New width: ' + sideRange());
   const target = targetSize(state, newWidth), { factor, height } = target;
   if (Math.abs(factor - 1) <= SAME_WIDTH) return refusal('The quilt is already that wide');
-  if (!isSide(height)) return refusal('That would make the quilt ' + sizeText(newWidth, height) + ': each side must be ' + sideRange());
+  if (!editCore.isCanvasSide(height)) return refusal('That would make the quilt ' + sizeText(newWidth, height) + ': each side must be ' + sideRange());
   const layout = { ...state.layout, ...resizedLayout(state.layout, target) };
   const tooSmall = centreRefusal(state, layout);
   if (tooSmall) return tooSmall;

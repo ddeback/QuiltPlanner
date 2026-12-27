@@ -7,9 +7,10 @@ import { geo } from './geometry.js';
 
 const uid = (prefix) => prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 const { isIdentifier, isPrototypeName, isPlainObject } = geo;
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const listOf = (value) => (Array.isArray(value) ? value : []);
+const recordsOf = (value) => listOf(value).filter(isPlainObject);
 const isOwnId = (id) => isIdentifier(id) && !isPrototypeName(id);
-const hasPrototypeKey = (obj) => hasOwn(obj, '__proto__') || hasOwn(obj, 'constructor') || hasOwn(obj, 'prototype');
+const hasPrototypeKey = (obj) => Object.hasOwn(obj, '__proto__') || Object.hasOwn(obj, 'constructor') || Object.hasOwn(obj, 'prototype');
 const withoutPrototypeKeys = (obj) =>
   hasPrototypeKey(obj) ? Object.fromEntries(Object.entries(obj).filter(([key]) => !isPrototypeName(key))) : { ...obj };
 
@@ -151,8 +152,8 @@ function quiltFieldsOf(quilt) {
 const QUILT_TOGGLES = ['showGrid', 'snapGrid', 'snapPieces', 'seams'];
 function fileQuiltOf(quilt) {
   const fields = quiltFieldsOf(quilt), used = cutPlan.settings(fields);
-  for (const { field, key } of cutPlan.settingFields) if (hasOwn(fields, field)) fields[field] = used[key];
-  for (const toggle of QUILT_TOGGLES) if (hasOwn(fields, toggle)) fields[toggle] = Boolean(fields[toggle]);
+  for (const { field, key } of cutPlan.settingFields) if (Object.hasOwn(fields, field)) fields[field] = used[key];
+  for (const toggle of QUILT_TOGGLES) if (Object.hasOwn(fields, toggle)) fields[toggle] = Boolean(fields[toggle]);
   return fields;
 }
 
@@ -209,16 +210,16 @@ function repairPiece(piece, repairs) {
 }
 
 const isStoredPiece = (piece) =>
-  hasOwn(piece, 'shapeId') &&
-  hasOwn(piece, 'fabricId') &&
-  (!hasOwn(piece, 'exactCut') || piece.exactCut === true) &&
-  (!hasOwn(piece, 'fill') || isPlainObject(piece.fill)) &&
+  Object.hasOwn(piece, 'shapeId') &&
+  Object.hasOwn(piece, 'fabricId') &&
+  (!Object.hasOwn(piece, 'exactCut') || piece.exactCut === true) &&
+  (!Object.hasOwn(piece, 'fill') || isPlainObject(piece.fill)) &&
   Object.keys(piece).every((key) => PIECE_FIELDS.includes(key));
 
 function pieceAsStored(piece) {
   if (isStoredPiece(piece)) return piece;
   const stored = knownFieldsOf(piece, PIECE_FIELDS);
-  for (const key of ['shapeId', 'fabricId']) if (!hasOwn(stored, key)) stored[key] = null;
+  for (const key of ['shapeId', 'fabricId']) if (!Object.hasOwn(stored, key)) stored[key] = null;
   if (!isPlainObject(stored.fill)) delete stored.fill;
   if (stored.exactCut !== true) delete stored.exactCut;
   return stored;
@@ -271,7 +272,7 @@ function cleanedMap(map, max, isKept, entryOf) {
 }
 
 function isOnHandEntry(entry) {
-  if (!isPlainObject(entry) || !hasOwn(entry, 'amount') || !hasOwn(entry, 'unit')) return false;
+  if (!isPlainObject(entry) || !Object.hasOwn(entry, 'amount') || !Object.hasOwn(entry, 'unit')) return false;
   const { amount, unit } = entry, rules = cutPlan.onHandRules;
   return rules.units.includes(unit) && typeof amount === 'number' && amount >= 0 && amount <= rules.maxAmount &&
     (unit === 'yard' || Number.isInteger(amount));
@@ -288,7 +289,7 @@ const cleanedCutDone = (map) => cleanedMap(map, cutPlan.tickRules.maxRows, cutPl
 function cleanedSewing(sewing) {
   if (!isPlainObject(sewing)) return undefined;
   const chosen = Object.entries(cutPlan.sewingRules).filter(
-    ([kind, [, ...others]]) => hasOwn(sewing, kind) && others.includes(sewing[kind])
+    ([kind, [, ...others]]) => Object.hasOwn(sewing, kind) && others.includes(sewing[kind])
   );
   return Object.fromEntries(chosen.map(([kind]) => [kind, sewing[kind]]));
 }
@@ -323,7 +324,7 @@ function repairQuilt(quilt, repairs) {
   for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
   for (const key of ['background', 'seamColor']) repaired[key] = colourOr(repaired[key], fallback[key]);
   for (const [key, repair] of Object.entries(GUIDE_STATE_REPAIRS)) {
-    if (hasOwn(repaired, key)) putGuideField(repaired, key, repair(repaired[key]));
+    if (Object.hasOwn(repaired, key)) putGuideField(repaired, key, repair(repaired[key]));
   }
   return repaired;
 }
@@ -356,7 +357,7 @@ function fallbackFabric(fabric) {
 // A damaged saved photo can open as grey. A new photo with invalid data
 // must reject the edit before any changes reach the active project.
 function repairFabric(fabric) {
-  if (!fabric || !hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
+  if (!fabric || !Object.hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
   const fields = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]);
   if (fabric.kind === 'image' && !isReadableDataUrl(fields.dataUrl)) {
     return fallbackFabric(fields);
@@ -367,7 +368,7 @@ function repairFabric(fabric) {
 function newFabric(fabric, id) {
   if (!isPlainObject(fabric)) throw new TypeError('Fabric must be an object.');
   const kind = fabric.kind;
-  if (!hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
+  if (!Object.hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
   if (!isOwnId(id)) throw new TypeError('Invalid fabric identifier.');
   const { id: originalId, ...fields } = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[kind]);
   return normalizedFabric({ id, ...fields, kind });
@@ -376,8 +377,8 @@ function newFabric(fabric, id) {
 // Edits use the same allowed fields and defaults as new fabrics. A blank
 // optional field clears it. Invalid names and image sizes keep their value.
 function editedFabric(original, changes) {
-  const kind = hasOwn(changes, 'kind') && changes.kind !== undefined ? changes.kind : original.kind;
-  if (!hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
+  const kind = Object.hasOwn(changes, 'kind') && changes.kind !== undefined ? changes.kind : original.kind;
+  if (!Object.hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
   const allowed = FABRIC_RECORD_FIELDS[kind];
   const patch = knownFieldsOf(changes, allowed);
   delete patch.id;
@@ -415,7 +416,6 @@ const isOutline = (points) =>
   points.length >= MIN_OUTLINE_POINTS &&
   points.length <= geo.MAX_OUTLINE_POINTS &&
   points.every(isPoint);
-const isBuiltInType = (type) => Object.prototype.hasOwnProperty.call(geo.SHAPE_TYPES, type);
 
 const isSize = (n) => Number.isFinite(n) && n >= 0;
 function isReadableDataUrl(dataUrl) {
@@ -457,7 +457,7 @@ const SHAPE_FIELDS = Object.freeze(['id', 'name', 'type', 'params', 'points']);
 function repairShape(shape, repairs) {
   const fields = { ...knownFieldsOf(shape, SHAPE_FIELDS), name: nameOr(shape.name, UNNAMED_SHAPE) };
   if (isOutline(fields.points)) return fields;
-  if (isBuiltInType(fields.type) && isPlainObject(fields.params)) {
+  if (geo.isBuiltInType(fields.type) && isPlainObject(fields.params)) {
     const points = geo.buildShape(fields.type, fields.params);
     if (isOutline(points)) {
       repairs.shapesRebuilt += 1;
@@ -553,6 +553,8 @@ export const recordChecks = {
   colourOr,
   FALLBACK_FABRIC_COLOUR,
   DEFAULT_PICTURE_WIDTH,
+  listOf,
+  recordsOf,
   isOwnId,
   isSize,
   RASTER_IMAGE_MIMES,

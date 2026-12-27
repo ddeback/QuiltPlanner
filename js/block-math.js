@@ -9,6 +9,7 @@ const NEAR = 0.01;
 const NEAR_ANGLE = 0.01;
 const NEAR_SCALE = 0.001;
 const MAX_BLOCKS = 100;
+const isBlockCount = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BLOCKS;
 const LAYOUT_PREFIX = 'lay:';
 
 const PART_KIND = 'part', LOOSE_KIND = 'loose', CELL_KIND = 'cell';
@@ -102,6 +103,8 @@ const liesAs = (piece, laid) =>
   Math.abs(geo.pieceScale(piece) - laid.scale) <= NEAR_SCALE;
 
 const definitionsOf = (holder) => holder.blocks || [];
+// Only a local ID links copies. Detached designs are matched by patch-library.
+const definitionById = (blocks, id) => blocks.find((block) => block.id === id);
 const groupKey = (link) => link.id + '|' + link.placed;
 const partIndex = (definition) => new Map(definition.parts.map((part, i) => [part.id, i]));
 const partsById = (definition) => new Map(definition.parts.map((part) => [part.id, part]));
@@ -355,6 +358,7 @@ export const blockMath = {
   NEAR,
   NEAR_ANGLE,
   MAX_BLOCKS,
+  isBlockCount,
   LAYOUT_PREFIX,
   PART_KIND,
   LOOSE_KIND,
@@ -378,6 +382,7 @@ export const blockMath = {
   frameStrips,
   areAnglesNear,
   definitionsOf,
+  definitionById,
   definitionFrom,
   lay,
   placementOf,

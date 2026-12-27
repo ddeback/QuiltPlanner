@@ -120,9 +120,9 @@
   test('yardage: a sliver end piece becomes equal pieces', () => {
     assert.deepEqual(Y.planRow(row({ cutW: 40.25, cutH: 3.5 }, 4), S()).join, { fullStrips: 0, endPiece: 20.375, pieces: 2 });
     assert.equal(Y.planRow(row({ cutW: 40.25, cutH: 3.5 }, 4), S()).strips, 8);
-    const p = Y.planRow(row({ cutW: 79.5, cutH: 2.5 }, 1), S({ seam: 0.5 })); assert.deepEqual(p.join, { fullStrips: 0, endPiece: 27.25, pieces: 3 }); assert.equal(p.strips, 3); });
+    const p = Y.planRow(row({ cutW: 79.5, cutH: 2.5 }, 1), S({ seam: 0.5 })); assert.deepEqual(p.join, { fullStrips: 0, endPiece: 27.25, pieces: 3, trim: 'end' }); assert.equal(p.strips, 3); });
   test('yardage: an odd fabric width never leaves an end piece short', () =>
-    assert.deepEqual(Y.planRow(row({ cutW: 55.5, cutH: 3.5 }, 1), S({ width: 42.1 })).join, { fullStrips: 1, endPiece: 14, pieces: 2 }));   // 13.9 rounded up
+    assert.deepEqual(Y.planRow(row({ cutW: 55.5, cutH: 3.5 }, 1), S({ width: 42.1 })).join, { fullStrips: 1, endPiece: 14, pieces: 2, trim: 'end' }));   // 13.9 rounded up
   test('yardage: both sides wider than the fabric', () => { const p = Y.planRow(row({ cutW: 45.5, cutH: 45.5 }, 1), S());
     assert.deepEqual(p.join, { fullStrips: 1, endPiece: 6, pieces: 2 }); assert.equal(p.strips, 2); assert.equal(p.lengthUsed, 91); });
   test('yardage: a 43″ square to be cut on the diagonal is too big', () => {
@@ -762,7 +762,7 @@
     const s40 = { width: 40, seam: 0.25 };
     // 81.25″ × 4.5″ mitred border on 40″ WOF: greedy stub is 2.25″ (< 4.5 + 2 + 0.5 = 7″) -> redistributed to 3 × 27.5″.
     const mitred81 = Y.joinLayout(81.25, 4.5, 2, s40, { mitred: true });
-    assert.deepEqual(mitred81.join, { fullStrips: 0, endPiece: 27.5, pieces: 3 });
+    assert.deepEqual(mitred81.join, { fullStrips: 0, endPiece: 27.5, pieces: 3, trim: 'both' });
     assert.equal(mitred81.strips, 6);
 
     // Non-mitred 81.25″ × 4.5″ border keeps greedy 2 full strips + 2.25″ stub (since 2.25″ >= 1.5″).
@@ -780,7 +780,20 @@
     // 45° diagonal border join loses stripHeight (4.5″) per seam instead of 2·seam (0.5″):
     // 81.25 + 2 * 4.5 = 90.25″ across 3 equal pieces -> 30.125″ (30⅛″) each.
     const diagMitred81 = Y.joinLayout(81.25, 4.5, 2, s40, { mitred: true, diagonal: true });
-    assert.deepEqual(diagMitred81.join, { fullStrips: 0, endPiece: 30.125, pieces: 3, diagonal: true });
+    assert.deepEqual(diagMitred81.join, { fullStrips: 0, endPiece: 30.125, pieces: 3, trim: 'both', diagonal: true });
+  });
+
+  test('yardage: trim a joined mitred strip equally only when its cuts exceed the required length', () => {
+    const strip = row({ name: 'mitred border strip', finished: [78.25, 4], cutW: 81.25, cutH: 4.5, mitredBorder: true }, 1);
+    for (const seam of fx.seams) {
+      const settings = S({ seam }), planned = Y.planRow(strip, settings);
+      const { pieces, endPiece, trim } = planned.join;
+      const sewn = pieces * endPiece - (pieces - 1) * 2 * seam;
+      const excess = sewn > 81.25;
+      assert.equal(trim, excess ? 'both' : undefined);
+      const instruction = excess ? 'trim equally from both ends to 81¼″' : '81¼″ long when joined';
+      assert.ok(Q.cuttingPage.rowText(planned, settings).detail.includes(instruction), instruction);
+    }
   });
 
   test('yardage: diagonal joins keep both mitres clear after redistributing the pieces', () => {

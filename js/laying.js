@@ -9,7 +9,7 @@ import { blockMath } from './block-math.js';
 import { borderPattern } from './border-pattern.js';
 import { geo } from './geometry.js';
 
-const ON_POINT = 'onPoint';
+const { ON_POINT } = blockMath;
 // What a layout shape's name starts with: the word for what it lays (§7.6).
 const PLAIN_WORD = 'Plain', SASHING_WORD = 'Sashing', CORNERSTONE_WORD = 'Cornerstone', BORDER_WORD = 'Border', MITRED_BORDER_WORD = 'Mitred border';
 
@@ -29,6 +29,26 @@ const laidSquare = (word, box) => ({ shape: { type: 'square', params: { size: bo
 // ---------------------------------------------------------------- cells
 const sashingWidth = (grid) => (grid.sashing ? grid.sashing.width : 0);
 
+// Recovery checks the exact extent. Edits round only the whole span when
+// setting the size of the centre, never the individual cells.
+const axisSpan = (n, size, gap) => n * size + (n - 1) * gap;
+const gridSpan = (n, size, gap) => geo.round(axisSpan(n, size, gap));
+
+function gridExtent(grid, w, h) {
+  const { across, down } = grid;
+  if (grid.arrangement === ON_POINT) {
+    const { side } = blockMath.settingTriangleSizes(w);
+    return { w: across * side, h: down * side };
+  }
+  const gap = sashingWidth(grid);
+  return { w: axisSpan(across, w, gap), h: axisSpan(down, h, gap) };
+}
+
+function gridSize(grid, definition) {
+  const { w, h } = gridExtent(grid, definition.width, definition.height);
+  return { w: geo.round(w), h: geo.round(h) };
+}
+
 // One linked block may occupy a rectangle starting at its top-left cell.
 // Cells retain their original indexes for saved member ids and selections.
 function spanFits(grid) {
@@ -40,8 +60,8 @@ function spanFits(grid) {
 }
 
 function spanSize(grid, cellW, cellH) {
-  const gap = sashingWidth(grid), { across, down } = grid.span;
-  return { w: cellW * across + gap * (across - 1), h: cellH * down + gap * (down - 1) };
+  const { across, down } = grid.span, gap = sashingWidth(grid);
+  return { w: axisSpan(across, cellW, gap), h: axisSpan(down, cellH, gap) };
 }
 
 function inSpan(grid, row, col) {
@@ -152,6 +172,12 @@ function triangles(grid, d) {
 }
 
 // ---------------------------------------------------------------- sashing
+// The strips and cornerstones laying.sashing lays between `across` × `down` blocks.
+function sashingCount(across, down, cornerstones) {
+  const gapsAcross = across - 1, gapsDown = down - 1;
+  return down * gapsAcross + (cornerstones ? gapsDown * across + gapsDown * gapsAcross : gapsDown);
+}
+
 const sashingStrip = (key, role, box) => ({ key, kind: 'strip', role, box, ...laidRectangle(SASHING_WORD, box) });
 const cornerstone = (key, box) => ({ key, kind: 'cornerstone', role: 'cornerstone', box, ...laidSquare(CORNERSTONE_WORD, box) });
 
@@ -174,7 +200,7 @@ function sashingPlaces(grid, cellW, cellH) {
     }
   }
   if (!cornerstones) {
-    const fullWidth = geo.round(across * cellW + (across - 1) * width);
+    const fullWidth = gridSpan(across, cellW, width);
     for (let r = 1; r < down; r++) {
       slots.push(sashingStrip(`a:r${r - 1}`, 'across', { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
     }
@@ -303,5 +329,5 @@ function layoutShape(type, params, word = geo.SHAPE_TYPES[type].label, options =
   };
 }
 
-export const laying = { cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlock, plainBlocks,
+export const laying = { gridSpan, gridExtent, gridSize, sashingCount, cellPlaces, cellOfBox, EDGE_SLACK, spanFits, spanSize, coveredBySpan, copyPose, plainBlock, plainBlocks,
   triangleKeys, triangles, sashingPlaces, sashing, borderWidth, inBorders, borderSizes, borderPlaces, borderStrips, layoutShape, exactShapeId };

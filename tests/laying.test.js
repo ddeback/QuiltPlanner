@@ -90,6 +90,25 @@
   const UPRIGHT = [[12, 0], [26, 0], [12, 14], [26, 14], [12, 28], [26, 28]].map(([left, top]) => strip(left, top, 2, 12));
   const UPRIGHT_KEYS = ['u:r0:c0', 'u:r0:c1', 'u:r1:c0', 'u:r1:c1', 'u:r2:c0', 'u:r2:c1'];
 
+  test('laying: preflight counts agree with placed strips and cornerstones, including a spanning feature', () => {
+    for (const across of [1, 2, 5]) for (const down of [1, 3, 4]) for (const corners of [false, true]) {
+      const base = sashed(corners, { across, down });
+      const count = L().sashingCount(across, down, corners);
+      assert.equal(count, L().sashingPlaces(base, 10, 8).length);
+      if (!corners || across < 2 || down < 3) continue;
+      const span = { index: across * (down - 2), across: 2, down: 2 };
+      assert.equal(count - 5, L().sashingPlaces({ ...base, span }, 10, 8).length);
+    }
+  });
+
+  test('laying: preserve fractional cell spans until setting the drawn centre size', () => {
+    const g = grid({ sashing: { width: 1.125 }, across: 3, down: 2 });
+    const w = 10 / 3, h = 4 / 3;
+    assert.deepEqual(L().gridExtent(g, w, h), { w: 12.25, h: 8 / 3 + 1.125 });
+    assert.deepEqual(L().gridSize(g, { width: w, height: h }), { w: 12.25, h: 3.7917 });
+    assert.deepEqual(L().gridSize(onPoint(), { width: 6, height: 6 }), { w: 25.4558, h: 16.9706 });
+  });
+
   test('laying: sashing keys without cornerstones', () => {
     const laid = L().sashing(sashed(false), 12, 12);
     assert.deepEqual(laid.map((s) => s.key), [...UPRIGHT_KEYS, 'a:r0', 'a:r1']);

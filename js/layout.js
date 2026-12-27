@@ -262,7 +262,7 @@ function cellSlot(grid, place) {
   }
   if (cell?.pieces) return { ...common, kind: CELL, ids: cell.pieces.map((p) => p.id), place, box };
   if (cell?.plain) {
-    const fabricId = hasOwn(cell.plain, 'fabricId') ? cell.plain.fabricId : grid.plainFabric;
+    const fabricId = Object.hasOwn(cell.plain, 'fabricId') ? cell.plain.fabricId : grid.plainFabric;
     return { ...common, kind: PLAIN, ...patchSlot(layingApi.plainBlock(place), cell.plain, fabricId, box) };
   }
   return { ...common, kind: 'empty', ids: [], box };
@@ -602,11 +602,11 @@ const CORNERSTONE_PREFIX = 'k:';
 // A laid slot's fabric: its own entry's when that entry has a fabricId key, null included; else the node's field.
 function slotFabric(node, field, slotKey) {
   const entry = node.own?.[slotKey];
-  return entry && hasOwn(entry, 'fabricId') ? entry.fabricId : node[field];
+  return entry && Object.hasOwn(entry, 'fabricId') ? entry.fabricId : node[field];
 }
 
 const withoutFabric = (entry) => {
-  if (!hasOwn(entry, 'fabricId')) return entry;
+  if (!Object.hasOwn(entry, 'fabricId')) return entry;
   const { fabricId, ...rest } = entry;
   return rest;
 };
@@ -623,7 +623,7 @@ function promoted(node, field) {
   const isCornerstoneField = field === CORNER_FABRIC;
   const keys = Object.keys(node.own).filter((key) => key.startsWith(CORNERSTONE_PREFIX) === isCornerstoneField);
   const fabric = sharedFabric(keys.map((key) => slotFabric(node, field, key)));
-  if (fabric === undefined || !keys.some((key) => hasOwn(node.own[key], 'fabricId'))) return node;
+  if (fabric === undefined || !keys.some((key) => Object.hasOwn(node.own[key], 'fabricId'))) return node;
   const own = { ...node.own };
   for (const key of keys) own[key] = withoutFabric(own[key]);
   return { ...node, [field]: fabric, own };
@@ -631,9 +631,9 @@ function promoted(node, field) {
 
 function promotedPlain(grid) {
   const plains = grid.cells.filter((cell) => cell.plain).map((cell) => cell.plain);
-  const fabric = sharedFabric(plains.map((plain) => (hasOwn(plain, 'fabricId') ? plain.fabricId : grid.plainFabric)));
-  if (fabric === undefined || !plains.some((plain) => hasOwn(plain, 'fabricId'))) return grid;
-  const cells = grid.cells.map((cell) => (cell.plain && hasOwn(cell.plain, 'fabricId') ? { ...cell, plain: withoutFabric(cell.plain) } : cell));
+  const fabric = sharedFabric(plains.map((plain) => (Object.hasOwn(plain, 'fabricId') ? plain.fabricId : grid.plainFabric)));
+  if (fabric === undefined || !plains.some((plain) => Object.hasOwn(plain, 'fabricId'))) return grid;
+  const cells = grid.cells.map((cell) => (cell.plain && Object.hasOwn(cell.plain, 'fabricId') ? { ...cell, plain: withoutFabric(cell.plain) } : cell));
   return { ...grid, [PLAIN_FABRIC]: fabric, cells };
 }
 
@@ -647,21 +647,13 @@ function promotedPlain(grid) {
 // as long in the file as an id it stores. A repaired tree counts exactly.
 const { isPlainObject, isIdentifier, isPrototypeName } = geo;
 const BORDER_STRIPS = 4;
-const ON_POINT = 'onPoint';
+const { ON_POINT } = blockMath;
 
-const listOf = (value) => (Array.isArray(value) ? value : []);
-const recordsOf = (value) => listOf(value).filter(isPlainObject);
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const { listOf, recordsOf } = recordChecks;
 const countOf = (value) => {
   const n = Number(value);
   return Number.isInteger(n) && n >= 1 ? n : 1;
 };
-
-// The strips and cornerstones laying.sashing lays between `across` × `down` blocks.
-function sashingCount(across, down, cornerstones) {
-  const gapsAcross = across - 1, gapsDown = down - 1;
-  return down * gapsAcross + (cornerstones ? gapsDown * across + gapsDown * gapsAcross : gapsDown);
-}
 
 // The setting triangles blocks.onPointLaying lays round `across` × `down` blocks on point.
 const trianglesCount = (across, down) => 2 * (across - 1) + 2 * (down - 1) + 4;
@@ -699,8 +691,8 @@ const unbackedSlots = (slots, node) => Math.max(0, slots - storedOwnIds(node));
 
 function unbackedInCell(cell, definition) {
   let count = 0;
-  if (hasOwn(cell, 'plain') && isPlainObject(cell.plain) && !isIdentifier(cell.plain.id)) count += 1;
-  if (hasOwn(cell, 'copy') && definition) count += definition.count - storedPartIds(cell.ids, definition.partIds);
+  if (Object.hasOwn(cell, 'plain') && isPlainObject(cell.plain) && !isIdentifier(cell.plain.id)) count += 1;
+  if (Object.hasOwn(cell, 'copy') && definition) count += definition.count - storedPartIds(cell.ids, definition.partIds);
   return count;
 }
 
@@ -715,12 +707,12 @@ function unbackedInGrid(grid, definitions, stored) {
   }
   if (isPlainObject(grid.triangles)) count += unbackedSlots(trianglesCount(across, down), grid.triangles);
   if (isPlainObject(grid.sashing)) {
-    let slots = sashingCount(across, down, Boolean(grid.sashing.cornerstones));
+    let slots = layingApi.sashingCount(across, down, Boolean(grid.sashing.cornerstones));
     // A stored span is provisional. Check the actual slots again after
     // restoring its member, before creating ids for any missing strips.
     if (grid.sashing.cornerstones === true && grid.span && across <= blockMath.MAX_BLOCKS && down <= blockMath.MAX_BLOCKS &&
         layingApi.spanFits(grid) && (!stored || isPlainObject(grid.members) && isIdentifier(grid.members[grid.span.index]))) {
-      slots -= sashingCount(grid.span.across, grid.span.down, true);
+      slots -= layingApi.sashingCount(grid.span.across, grid.span.down, true);
     }
     count += unbackedSlots(slots, grid.sashing);
   }

@@ -9,6 +9,29 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const { html } = markup;
 
+const fmt = (v) => +(+v).toFixed(2);
+const icon = (name) => html`<svg><use href="#i-${name}"/></svg>`;
+
+function svgElement(tag, attrs, parent) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+// A single-choice file or library view may have several reads in flight.
+// Capture a check for the current choice before awaiting a read or confirmation.
+function latestRequest() {
+  let generation = 0;
+  function current() {
+    const id = generation;
+    return () => generation === id;
+  }
+  function cancel() { generation++; }
+  function start() { cancel(); return current(); }
+  return { start, current, cancel };
+}
+
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
@@ -373,6 +396,7 @@ function initServiceWorker(options) {
 }
 
 export const ui = {
+  $, $$, fmt, icon, svgElement, safeHex, latestRequest,
   toast,
   showPill,
   notice,

@@ -6,6 +6,72 @@ Base merge decisions on production correctness, preservation of work, usable wor
 
 The former five-second cache check inferred a cache hit from a six-second server delay. The replacement withholds the response and checks the actual editor state, service worker and release versions. See S6 for recovery when a partially deployed module prevents startup.
 
+## Functional duplication and merge assessment
+
+**Recommendation — ready to merge.** All six steps are complete. See the [merge assessment](#6-merge-assessment) for verification scope and remaining custom code.
+
+Reviewed against [development at dc2e9bf](https://github.com/ddeback/QuiltPlanner/tree/dc2e9bf05a82494830766a54325cdb886ebbc1ae). Include functional duplication in every application review. Trace a quilter's action through preview, Apply, save and reopen, then compare the cutting guide, assembly plan, printed instructions and shopping list. Check for different implementations deciding the same thing even when their names and code look different.
+
+### 1. Application audit
+
+Covered all 86 JavaScript modules, the inline startup module and service worker. The audit followed measurements and identity through sample loading, shape and block design, layout, storage, production and export. It also compared browser controls that expose the same operation.
+
+A separate source scan found ten groups of identical named function bodies across files before consolidation and none afterwards. It compared bodies longer than 35 non-whitespace characters after stripping whitespace. That scan misses rules written with different formulas. Comparing actual workflows exposed the defects below.
+
+### 2. Conflicting decisions
+
+| Reproduction | Previous result | Verified result |
+| --- | --- | --- |
+| [Load Pinwheel](tests/sample-quilts.test.js) with an unused, drawn 5″ right triangle in the library | 64 templates and 2 yd per fabric | 32 squares and 1⅛ yd per fabric. The custom triangle stays in the library. |
+| [Unlink an on-point Pinwheel](tests/blocks.test.js) with a drawn outline matching a side setting triangle | Cream increased to 2 yd and the triangles became templates | The two 15½″ squares and the 1½ yd purchase survive unlinking. |
+| [Add or change a mitred border](tests/quilt-tools.test.js) on the 48″ sampler at 2.004″ with a ¼″ seam | The dialog called for 2½″ strips, too narrow to trim to 2.504″ | The dialog and cutting guide both require 2⅝″ blanks. Ordinary strips still take 2½″. |
+| [Replace a picture](tests/browser/sections/shapes.py) while a previous image is decoding | The old result could be imported, or an older image could overwrite a newer one | Import waits for the new picture. Only the latest image controls the preview. |
+| [Switch from My blocks to Samples](tests/browser/sections/block_library.py) before storage reports an error | A delayed storage error appeared over Samples | Only a failure for the current choice is shown. The regression test reproduced the old error before the fix. |
+
+### 3. Shared rules and editing operations
+
+| Decision | Authority and boundaries |
+| --- | --- |
+| Block identity | [Block math](js/block-math.js) looks up local IDs. [Patch import](js/patch-library.js) reconciles detached designs. [Generated shapes](js/edit-core.js) require matching type, parameters and points. A [legacy diamond library](tests/sample-quilts.test.js) keeps existing shapes and gains the three missing typed diamonds once. |
+| Geometry and validation | [Laying](js/laying.js) owns grid extents and sashing counts. [Block math](js/block-math.js) checks block counts and square eligibility. [Edit validation](js/edit-core.js) checks canvas bounds and gathers slot IDs. [Borders](js/borders.js) supplies the strip range to [finished-size search](js/target-size.js). Restore still checks unrounded extents and handles damaged records separately. |
+| Cutting and assembly | [Measurements](js/measurements.js) rounds stock. [Edge fit](js/edge-fit.js) identifies size warnings. [Frame assembly](js/section-assembly.js) uses the verified strips. [Guide fields](js/guide-fields.js) formats the same trim targets for cutting and sewing. |
+| Purchases | [Yardage](js/yardage.js) owns join loss, trim placement, and purchase rounding. Top and binding purchases round up to eighth yards, available fabric rounds down and backing uses quarter yards. [Materials](js/guide-materials.js) supplies the same quantity and minimum wording to the guide and allocation table. |
+| Browser operations | [Layout previews](js/layout-dialog.js) validate proposed changes and disable Apply when invalid. [UI helpers](js/ui.js) handle the latest choice in each file picker, SVG creation and common controls. [Export](js/export.js) writes both project and block downloads. |
+
+### 4. Overlapping workflows
+
+- **Resize and Find a finished size** serve different sewing decisions. Resize scales the design. Find a finished size preserves block dimensions, adjusts sashing and borders, and changes counts only on request.
+- **Samples, library, Repeat and Arrange** let the quilter start a quilt, reuse a design, create linked copies or move individual cells. The [shared sample list](js/block-picker.js) omits whole-quilt choices in tools requiring a single block. Arrange retains its interactive cell map.
+- **Sashing, borders and feature frames** occupy different parts of the quilt. Frame widths now accept the same inch fractions as other tools. Zero removes an optional frame. Continuous sashing and short strips with cornerstones keep their distinct assembly steps.
+- **Save, My blocks and autosave** protect different work. Keep project history, detached block snapshots and browser recovery separate. The cutting packet and shopping list share purchases while retaining different detail.
+
+### 5. Production evidence
+
+[Production checks](tests/sample-production.test.mjs) passed 1,476 cases. The 936 primary cases covered 13 samples, four examples and nine edited layouts. They checked 202,896 patches, 15,000 cut rows, 1,836 assembly rows and 2,844 fabric purchases. Another 540 cases varied usable fabric width and waste.
+
+The 720 reference cases below are included in that total. Each ran cut first, sew first and sew then trim at ⅛″, ¼″, ⅜″ and ½″ seams. The fabric settings were 40″ with 10% waste, 20″ with 25%, 36″ with 0% and 42″ with 15%.
+
+| Reference quilt | Finished sizes | Cases | Assembly evidence |
+| --- | --- | ---: | --- |
+| [48″ mixed sampler](examples/Mixed-sampler-48.quilt) | 48″, 60″, 72″ | 144 | Nine blocks, three rows, sashing, cornerstones and borders |
+| [Sawtooth Star](samples/sawtooth-star.quilt) | 36″, 45″, 54″ | 288 | Loose and linked cuts and fabric totals agree. Linked copies form three rows. |
+| [Pinwheel](samples/pinwheel.quilt) | 40″, 50″, 60″ | 288 | Loose and linked cuts and fabric totals agree. Linked copies form four rows. |
+
+Each reference case compared preview, applied design and reopened project. Loose samples have unit sewing guidance. Row-by-row assembly requires the linked layout. The five CSV reports matched the baseline byte for byte. The full guide comparison checked 276 joined-strip instructions before excluding the new internal `join.trim` field. All other guide data and all 15 resized project snapshots matched. A separate check of the picker against file loading passed 324 comparisons and 432 round trips with fresh and modified libraries.
+
+The sashing calculation agreed with both former formulas across 20,000 count combinations, with 450 laid grids and with 2,695 placements of spanning features. Independent checks of expected seams, strip capacity and yardage remain in the tests so that an application mistake cannot change its own expected answer.
+
+### 6. Merge assessment
+
+**Ready to merge into `main` based on the local checks.** No outstanding cutting, assembly, yardage or project-integrity defect was reproduced in the reviewed changes. The review compared the application with [main at 70b398f](https://github.com/ddeback/QuiltPlanner/tree/70b398fd135ba34395a7a9590f09fac45515937a) with specific regression checks for this consolidation.
+
+- **Structure.** [The system map](ARCHITECTURE.md#system-map) lists each module once by domain. All 77 arrows match direct imports. The full graph has 503 direct imports and no cycles. The calculation still reaches 26 modules and remains independent of the active editor, sample catalogue, storage and presentation.
+- **Local checks.** Syntax, generated samples, module linking, type checks, project conversion, offline cache and release stamping passed. Chromium passed 2,066 module tests. The full desktop run passed 829 checks. The final desktop design and image-import run passed 275 checks, including the new stale-error case. The phone run passed 393 checks at 390 px. Counts from overlapping runs are reported separately. Durations are recorded for drift only.
+- **Packaged app.** A local Pages build with no test hooks opened over HTTP and then reopened offline under its service worker. All three reference files showed the expected cut rows and top purchases at four seams. The sampler showed three block rows and two sashing rows with the correct unfinished size. All three downloads preserved patch counts and the selected seam.
+- **Remaining custom code.** Keep distinct policies for directional stock, setting triangles, spanning features, specialised sample geometry and file recovery. The two IndexedDB stores have similar upgrade handlers. Sharing their blocked-open cleanup can wait until a storage change warrants it. Retain separate project revision checks and block snapshot semantics.
+
+This assessment covers local Chromium, phone emulation and calculated sewing results. Hosted CI, physical device testing and sewing a physical sample were outside this verification. Pushing to `development` leaves the published Pages build unchanged.
+
 ## Follow-up to the merge review at 765b17f
 
 | Finding | Status | Regression check |

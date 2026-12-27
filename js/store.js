@@ -36,8 +36,6 @@ const {
   wasRepaired,
 } = RC;
 
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-
 function blankTree() {
   const { width, height } = defaultQuilt();
   return layoutApi.emptyTree(width, height);
@@ -74,7 +72,7 @@ function putTree(tree, library, fabrics = state.fabrics) {
 function putPrepared({ name, quilt, fabrics, blocks, layout, order, shapes, pieces }) {
   if (fabrics !== state.fabrics) putFabrics(fabrics);
   // Editor controls retain the current quilt reference across a normal edit.
-  for (const key of Object.keys(state.quilt)) if (!hasOwn(quilt, key)) delete state.quilt[key];
+  for (const key of Object.keys(state.quilt)) if (!Object.hasOwn(quilt, key)) delete state.quilt[key];
   Object.assign(state.quilt, quilt);
   Object.assign(state, { name, blocks, layout, order, shapes, pieces });
   if (storeOptions.freezeTree) freezeWritten();
@@ -284,7 +282,7 @@ function setViewSettings(fields) {
     if (isSize(fields[key])) state.quilt[key] = fields[key];
   }
   for (const key of ['background', 'seamColor']) {
-    if (hasOwn(fields, key)) state.quilt[key] = colourOr(fields[key], state.quilt[key]);
+    if (Object.hasOwn(fields, key)) state.quilt[key] = colourOr(fields[key], state.quilt[key]);
   }
   commit('quilt');
 }
@@ -298,10 +296,10 @@ function setLocked(locked) {
 function setCuttingSettings(changes) {
   if (!isPlainObject(changes)) return;
   const raw = {};
-  for (const key of CUTTING_FIELDS) if (hasOwn(changes, key)) raw[key] = unquoted(changes[key]);
+  for (const key of CUTTING_FIELDS) if (Object.hasOwn(changes, key)) raw[key] = unquoted(changes[key]);
   const used = cutPlan.settings(raw);
   for (const { field, key } of cutPlan.settingFields) {
-    if (hasOwn(raw, field)) state.quilt[field] = used[key];
+    if (Object.hasOwn(raw, field)) state.quilt[field] = used[key];
   }
   saveProject();
   emit('cutting');
@@ -311,7 +309,7 @@ const guideValueWritten = (key, value) => (key === 'sewing' ? cleanedSewing(valu
 
 function setGuideState(changes) {
   if (!isPlainObject(changes)) return;
-  const fields = GUIDE_STATE_FIELDS.filter((key) => hasOwn(changes, key));
+  const fields = GUIDE_STATE_FIELDS.filter((key) => Object.hasOwn(changes, key));
   if (!fields.length) return;
   for (const key of fields) putGuideField(state.quilt, key, guideValueWritten(key, changes[key]));
   saveProject();
@@ -335,8 +333,8 @@ function updateFabric(id, changes) {
   if (!next) return;
   // Validate the entire record before mutating the live object or
   // releasing its image. Keep references held by the fabric dialog.
-  const release = f.kind === 'image' && (next.kind !== f.kind || hasOwn(changes, 'dataUrl'));
-  for (const key of Object.keys(f)) if (!hasOwn(next, key)) delete f[key];
+  const release = f.kind === 'image' && (next.kind !== f.kind || Object.hasOwn(changes, 'dataUrl'));
+  for (const key of Object.keys(f)) if (!Object.hasOwn(next, key)) delete f[key];
   Object.assign(f, next);
   if (release) releaseFabricAsset(id);
   markFabric(f.id);

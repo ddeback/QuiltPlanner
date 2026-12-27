@@ -68,8 +68,8 @@ function validSpan(grid, blocks) {
   if (!grid.span) return true;
   if (!laying.spanFits(grid) || !['straight', 'turned'].includes(grid.arrangement) ||
       grid.cells.length !== grid.across * grid.down || grid.triangles || (grid.sashing && !grid.sashing.cornerstones)) return false;
-  const anchor = grid.cells[grid.span.index], size = blocks.find((b) => b.id === grid.block);
-  const feature = blocks.find((b) => b.id === anchor?.block);
+  const anchor = grid.cells[grid.span.index], size = blockMath.definitionById(blocks, grid.block);
+  const feature = blockMath.definitionById(blocks, anchor?.block);
   if (!size?.parts.length || !feature?.parts.length || !anchor.copy ||
       blockMath.coveringTurn(grid.arrangement, feature, anchor.copy.rotation) === null) return false;
   const { w, h } = laying.spanSize(grid, size.width, size.height);
@@ -132,7 +132,7 @@ function stored({ layout, blocks }) {
   return withGrids(layout, grids.flatMap((g) => {
     if (!mixed(g)) return [g];
     const members = {}, children = [];
-    const places = layoutApi.placesOf(g, blocks.find((d) => d.id === g.block));
+    const places = layoutApi.placesOf(g, blockMath.definitionById(blocks, g.block));
     const cells = g.cells.map((cell, i) => {
       if (!cell.block) return cell;
       const { left, top } = places[i];

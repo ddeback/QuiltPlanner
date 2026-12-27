@@ -6,7 +6,7 @@ import { guideFields } from './guide-fields.js';
 import { markup } from './markup.js';
 
 const { esc } = markup;
-const { F, fabricWords, andList, plural } = guideFields;
+const { F, fabricWords, andList, plural, targetSizes } = guideFields;
 
 const geeseText = (n) => plural(n, 'flying goose', 'flying geese');
 
@@ -19,8 +19,7 @@ const fabricsWords = (fabrics) => (fabrics.length === 1 ? fabricWords(fabrics[0]
 const withOn = (bases) => (bases > 1 ? 'each with ' : 'with ');
 
 // The size a sewn square or goose is trimmed to: one side for a square, both for a rectangle.
-const targets = (lengths) => lengths.map(cutPlan.formatTarget).join(' × ');
-const trimmedSize = ([w, h = w]) => targets(w === h ? [w] : [w, h]);
+const trimmedSize = ([w, h = w]) => targetSizes(w === h ? [w] : [w, h]);
 
 // The article goes by how the words start when said: a fabric by its letter (an A Cream, a B Navy, an F Multi), a size
 // by its number (an 8½″ square, an 11″ square, a 10½″ square, a 110″ strip).
@@ -40,7 +39,7 @@ function madeAndSpare(g, made, madeMany = made + 's') {
 // The heading, and the first step, that the kinds sewn from a pair of squares share (triangle squares, each way, and
 // hourglass squares): what is made, from which two fabrics, which way; and the pair of squares each sewing starts from.
 const pairOfSquaresHeading = (g, made, way) => plural(g.needed, made) + ' from ' + fabricWords(g.fabrics[0]) + ' and ' +
-  fabricWords(g.fabrics[1]) + ', ' + way + ' (finish ' + targets(g.finished) + ')';
+  fabricWords(g.fabrics[1]) + ', ' + way + ' (finish ' + targetSizes(g.finished) + ')';
 function pairOfSquaresStep(g) {
   const square = F(g.parts.square.cutW) + ' square';
   return 'Put each ' + fabricWords(g.fabrics[0]) + ' ' + square + ' on ' + withArticle(fabricWords(g.fabrics[1])) + ' ' + square + ', right sides together.';
@@ -71,7 +70,7 @@ const hourglassLastStep = (g, seam) => 'Draw a line from corner to corner across
 
 // A flying geese block's heading: how many, the goose's fabric with the sides', which way.
 const geeseHeading = (g, way) => geeseText(g.needed) + ', ' + fabricWords(g.fabrics[0]) + ' with side triangles of ' + fabricWords(g.fabrics[1]) +
-  ', ' + way + ' (finish ' + targets(g.finished) + ')';
+  ', ' + way + ' (finish ' + targetSizes(g.finished) + ')';
 
 // A part's cut as the steps name it: "3½″ square", "6½″ × 3½″ rectangle".
 const cutWords = (part) => (part.cutW === part.cutH ? F(part.cutW) + ' square' : F(part.cutW) + ' × ' + F(part.cutH) + ' rectangle');
@@ -172,7 +171,7 @@ const SEW_STEPS = {
     // The group's fabrics: the shared one (a), then the other two. Each sewing is two pairs, a with b and a with c. The
     // seams nest only when both triangle squares are pressed away from a (or both towards it), so step 2 says which.
     twoAtATime: {
-      heading: (g) => hourglassText(g.needed) + ' from ' + andList(g.fabrics.map(fabricWords)) + ', two at a time (finish ' + targets(g.finished) + ')',
+      heading: (g) => hourglassText(g.needed) + ' from ' + andList(g.fabrics.map(fabricWords)) + ', two at a time (finish ' + targetSizes(g.finished) + ')',
       steps: (g, seam) => {
         const [a, b, c] = g.fabrics.map(fabricWords), square = F(g.parts.shared.cutW) + ' square';
         return [
@@ -224,7 +223,7 @@ const SEW_STEPS = {
     // The heading names the bases' fabrics after the group's first, its corners'; the steps name none of them.
     stitchAndFlip: {
       heading: (g) => plural(g.needed, baseShape(g)) + ' of ' + fabricsWords(g.fabrics.slice(1)) + (g.needed > 1 ? ', ' : ' ') + withOn(g.needed) +
-        plural(g.parts.corner.count, 'corner') + ' of ' + fabricWords(g.fabrics[0]) + ', stitch and flip (finish ' + targets(g.finished) + ')',
+        plural(g.parts.corner.count, 'corner') + ' of ' + fabricWords(g.fabrics[0]) + ', stitch and flip (finish ' + targetSizes(g.finished) + ')',
       steps: (g, seam) => [
         'Draw a line from corner to corner on the back of each ' + fabricWords(g.fabrics[0]) + ' ' + preparedWords(g.parts.corner) + '.',
         'Put one on a corner of ' + withArticle(preparedWords(g.parts.base)) + ', right sides together, the line across the corner, and sew on the line.',

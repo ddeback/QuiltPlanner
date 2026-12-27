@@ -141,6 +141,10 @@ function safeFilename(name) {
   return (name || 'quilt').replace(/[\\/:*?"<>|]+/g, '').trim() || 'quilt';
 }
 
+function downloadQuilt({ name, text }) {
+  download(new Blob([text], { type: 'application/json' }), safeFilename(name) + '.quilt');
+}
+
 async function exportImage({ format, dpi, seams }) {
   const st = snapshot();
   const canvas = await renderCanvas({ dpi, seams }, st);
@@ -329,4 +333,4 @@ async function print({ dpi = 150, seams = true, caption = true } = {}) {
   window.print();
 }
 
-export const exporter = { renderCanvas, exportImage, buildPdf, exportPdf, print, preparePicture, maxDpi, download, safeFilename, PAGE_SIZES };
+export const exporter = { renderCanvas, exportImage, buildPdf, exportPdf, print, preparePicture, maxDpi, download, downloadQuilt, safeFilename, PAGE_SIZES };

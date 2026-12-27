@@ -1,7 +1,7 @@
 /* Direct cell editing, including library blocks brought in from another file. */
 
-import { blockLibrary } from './block-library.js';
 import { blockMath } from './block-math.js';
+import { blockPicker } from './block-picker.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
 import { gridEdits } from './grid-edits.js';
@@ -9,8 +9,6 @@ import { layout } from './layout.js';
 import { layoutDialog } from './layout-dialog.js';
 import { markup } from './markup.js';
 import { mixedGrids } from './mixed-grids.js';
-import { sampleQuiltFiles } from './sample-quilt-files.js';
-import { squareCubes } from './square-cubes.js';
 import { store } from './store.js';
 
 const { html } = markup;
@@ -41,17 +39,16 @@ function open(entry, origin, done) {
       <button class="link-btn" id="arr-reset">Reset preview</button>`;
   const { set, view } = layoutDialog.open('Arrange blocks', controls, 'Apply layout', done);
   const mode = $('arr-mode'), gridChoice = $('arr-grid'), first = $('arr-first'), second = $('arr-second');
-  const library = [...blockLibrary.samples(sampleQuiltFiles), ...squareCubes.blocks()];
+  const library = blockPicker.sampleBlocks();
   let grid, options, from, focus, to;
-  const definition = (s, id) => s.blocks.find((d) => d.id === id);
-  const size = (g) => definition(state, g.block);
+  const size = (g) => blockMath.definitionById(state.blocks, g.block);
   const label = (i) => 'Row ' + (1 + Math.floor(i / grid.across)) + ', column ' + (1 + i % grid.across);
   function draw(next) {
     const g = next.layout.centre.grids.find((x) => x.id === grid.id);
     const { width, height } = next.quilt;
-    const buttons = layout.placesInQuilt(next.layout, g, definition(next, g.block)).map((p) => {
+    const buttons = layout.placesInQuilt(next.layout, g, blockMath.definitionById(next.blocks, g.block)).map((p) => {
       const cell = g.cells[p.index];
-      const name = cell.copy ? definition(next, cell.block || g.block).name :
+      const name = cell.copy ? blockMath.definitionById(next.blocks, cell.block || g.block).name :
         cell.plain ? 'Plain block' : cell.pieces ? 'Unlinked pieces' : 'Empty';
       const description = label(p.index) + ' · ' + name;
       return html`<button type="button" class="plan-cell" data-cell="${p.index}" aria-label="${description}" title="${description}"

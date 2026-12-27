@@ -3,7 +3,6 @@
 
 import { borderPattern } from './border-pattern.js';
 import { cutPlan } from './cut-plan.js';
-import { editCore } from './edit-core.js';
 import { laying } from './laying.js';
 import { layout } from './layout.js';
 import { layoutDialog } from './layout-dialog.js';
@@ -48,8 +47,7 @@ function open() {
         ${fabricField(state, 'pieced-accent', 'Contrast', accent)}</div>
       ${fabricField(state, 'pieced-corner', 'Corner squares', corner)}
       <p id="pieced-counts" class="hint"></p>`;
-  const { set, view } = layoutDialog.open('Piece a border', controls, 'Apply border');
-  const compare = layoutDialog.compare(state);
+  const { preview } = layoutDialog.openComparison(state, 'Piece a border', controls, 'Apply border');
   if (outer?.pattern) {
     $('style').value = outer.pattern.style;
     $('direction').value = outer.pattern.direction;
@@ -65,20 +63,11 @@ function open() {
       (replace ? '. Replaces all outer pieces and their fabric choices.' : '.');
     $('counts').textContent = '';
     const change = piecedBorders.change(state, options, store.uid);
-    if (!change.ok) {
-      view.innerHTML = layoutDialog.picture(state);
-      return set(change);
-    }
-    const prepared = editCore.prepare(state, change);
-    if (!prepared.ok) {
-      view.innerHTML = layoutDialog.picture(state);
-      return set(prepared);
-    }
-    const next = prepared.project;
-    view.innerHTML = compare(next);
-    $('counts').textContent = `${change.across} repeats on each end and ${change.down} on each side, plus four corner squares.` +
-      (options.style === 'diamond' ? ' Make a test unit and trim evenly around the points.' : '');
-    set(change, `${change.count} border pieces · ${F(next.quilt.width)} × ${F(next.quilt.height)} finished.`);
+    preview(change, (next) => {
+      $('counts').textContent = `${change.across} repeats on each end and ${change.down} on each side, plus four corner squares.` +
+        (options.style === 'diamond' ? ' Make a test unit and trim evenly around the points.' : '');
+      return `${change.count} border pieces · ${F(next.quilt.width)} × ${F(next.quilt.height)} finished.`;
+    });
   }
   for (const id of ['placement', 'style', 'direction', 'main', 'accent', 'corner']) {
     if ($(id)) $(id).onchange = show;

@@ -263,7 +263,8 @@ def plan_tools(run):
     run.check("plan: changing width and length previews the material differences only",
               page.locator(".plan-amounts tbody tr").count() > 1 and run.js(FILE) == original)
     page.fill("#target-height", "3")
-    run.check("plan: an impossible fit disables Apply", page.is_disabled("#plan-apply"))
+    run.check("plan: an impossible fit disables Apply and removes proposed fabric amounts",
+              page.is_disabled("#plan-apply") and not page.locator(".plan-amounts").count())
     page.fill("#target-height", "52")
     fit.select_option(label="3 × 3 · 2″ sash · 4″ sides, 6″ ends")
     run.click("#plan-apply")
@@ -277,6 +278,17 @@ def plan_tools(run):
     run.check("plan: identify displaced blocks before a 26-inch pinwheel replaces them",
               "26″ × 26″" in page.inner_text("#plan-status") and "Card Trick" in page.inner_text("#feature-details")
               and run.js(FILE) == original)
+    page.fill("#feature-inset", "1/0″")
+    run.check("plan: invalid frame width clears proposals and prevents committing the previous preview",
+              page.is_disabled("#plan-apply") and not page.locator(".plan-amounts").count()
+              and not page.inner_text("#feature-details") and "frame width" in page.inner_text("#plan-status"))
+    page.fill("#feature-inset", "1/2″")
+    run.check("plan: a marked half inch previews a frame without editing the quilt",
+              page.is_enabled("#plan-apply") and "Frame each side ½″" in page.inner_text("#feature-details")
+              and run.js(FILE) == original)
+    page.fill("#feature-inset", "0″")
+    run.check("plan: zero removes the extra frame", page.is_enabled("#plan-apply")
+              and "Frame each side" not in page.inner_text("#feature-details"))
     page.select_option("#feature-row", label="3")
     run.check("plan: a feature cannot overhang the grid", page.is_disabled("#plan-apply"))
     page.select_option("#feature-row", label="1")
@@ -300,7 +312,8 @@ def plan_tools(run):
               and "10 repeats" in page.inner_text("#pieced-counts") and run.js(FILE) == original)
     page.fill("#pieced-width", "3")
     run.check("plan: explain the one-inch shortfall and prevent partial units",
-              page.is_disabled("#plan-apply") and "1″ left over" in page.inner_text("#plan-status"))
+              page.is_disabled("#plan-apply") and "1″ left over" in page.inner_text("#plan-status")
+              and not page.locator(".plan-amounts").count() and not page.inner_text("#pieced-counts"))
     page.fill("#pieced-width", "4")
     for style in ["geese", "checkerboard", "keys", "diamond", "sawtooth"]:
         page.select_option("#pieced-style", style)

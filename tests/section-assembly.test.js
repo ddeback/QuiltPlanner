@@ -115,6 +115,7 @@
     const state = reopened(feature(grid(3), { entry: savedFrame(), across: 3, down: 3, inset: 6 }));
     const guide = Q.cuttingPage.build(state), { frame } = guide.assembly.sections;
     const [inner] = frame.inner;
+    assert.deepEqual([inner.sides.strip, inner.ends.strip].map(measure), [[1.5, 22.5], [24.5, 1.5]]);
     assert.deepEqual([inner.core, inner.sides.after, inner.ends.after, frame.sides.after, frame.ends.after].map(measure),
       [[22.5, 22.5], [24.5, 22.5], [24.5, 24.5], [36.5, 24.5], [36.5, 36.5]]);
     const text = Q.assemblyViews.html(state, guide);
@@ -145,6 +146,7 @@
     const state = reopened(feature(grid(3), { entry, across: 3, down: 2 }));
     const guide = Q.cuttingPage.build(state), { frame } = guide.assembly.sections;
     const [inner] = frame.inner;
+    assert.deepEqual([inner.ends.strip, inner.sides.strip].map(measure), [[22.5, 1.5], [1.5, 24.5]]);
     assert.deepEqual([inner.ends.after, inner.sides.after, frame.sides.after].map(measure),
       [[22.5, 24.5], [24.5, 24.5], [36.5, 24.5]]);
     const text = Q.assemblyViews.html(state, guide);

@@ -14,7 +14,7 @@ import { sewingInstructions } from './sewing-instructions.js';
 import { yardage } from './yardage.js';
 
 const { esc } = markup;
-const { FAT_QUARTER_AS_SOLD, nameAfterLetter, fabricWords, UNIT_WORDS, F, plural, andList, sizes, isBindingRow, isSewnRow } = guideFields;
+const { FAT_QUARTER_AS_SOLD, nameAfterLetter, fabricWords, UNIT_WORDS, F, plural, andList, sizes, targetSizes, isBindingRow, isSewnRow } = guideFields;
 const { outlineFinder, widestBand, stripPicture } = cuttingSvg;
 const { geeseText, trimmedSize } = sewingInstructions.words;
 const { needed } = guideMaterials;
@@ -40,10 +40,11 @@ function headerHtml(guide, state, print) {
   const s = guide.settings, q = state.quilt, fq = yardage.units.fatQuarter;
   const method = print && triangleMethod(guide);
   const sewn = guide.asCut;
-  const dimensions = sewn ? cutPlan.formatTarget(sewn.width) + ' × ' + cutPlan.formatTarget(sewn.height) + ' from listed cuts' : cutPlan.formatTarget(q.width) + ' × ' + cutPlan.formatTarget(q.height);
+  const design = targetSizes([q.width, q.height]);
+  const dimensions = sewn ? targetSizes([sewn.width, sewn.height]) + ' from listed cuts' : design;
   return `<header class="cg-head">
         <h1>${esc(state.name)} <small>${dimensions}${method ? ' · ' + esc(method) : ''}</small></h1>
-        ${sewn ? `<p>Design size ${cutPlan.formatTarget(q.width)} × ${cutPlan.formatTarget(q.height)}. ${guide.finishing ? 'Finishing supplies allow for the sewn size.' : ''}</p>` : ''}
+        ${sewn ? `<p>Design size ${design}. ${guide.finishing ? 'Finishing supplies allow for the sewn size.' : ''}</p>` : ''}
         <p>Cut sizes include a ${F(s.seam)} seam allowance. Amounts assume ${F(s.width)} of usable fabric width.</p>${isCountedIn(guide, 'fatQuarter') ? `
         <p>Fat quarters are counted at ${F(fq.length)} × ${F(fq.width)} usable (they are sold as ${FAT_QUARTER_AS_SOLD}): measure yours before you cut.</p>` : ''}
         ${s.copies > 1 ? `<p>Amounts are for ${s.copies} copies of this design.</p>` : ''}
@@ -265,7 +266,7 @@ function pictureHtml(guide, state, swatchStyle, picture, print = false, material
 function layoutSections(state, guide, print, picture) {
   if (!guide.fabrics.length || !hasLayout(state)) return '';
   const assembly = assemblyViews.html(state, guide, picture);
-  const cuts = allocationViews.html(state, guide, (row) => joinText(row, guide.settings));
+  const cuts = allocationViews.html(state, guide, joinText);
   if (print) return assembly + (cuts ? '<section class="cg-allocation"><h2>CUTS BY BLOCK AND FABRIC</h2>' + cuts + '</section>' : '');
   const section = (key, title, body) => body ? `<details class="cg-layout" data-section="${key}"><summary>${title}</summary>${body}</details>` : '';
   return section('assembly', 'Assembly plan', assembly) + section('allocation', 'Cuts by block and fabric', cuts);

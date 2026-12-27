@@ -22,6 +22,9 @@ flowchart TD
     app["app.js"] --> editor["editor.js"]
     app --> block_studio["block-studio.js"]
     app --> store["store.js"]
+    app --> ui["ui.js"]
+    block_picker["block-picker.js"] --> ui
+    pattern_import["pattern-import.js"] --> ui
     app --> cutting_guide["cutting-guide.js"]
     editor --> quilt_edits["quilt-edits.js"]
     block_studio --> quilt_edits
@@ -53,6 +56,8 @@ flowchart TD
     arrange_blocks["arrange-blocks.js"] --> grid_edits["grid-edits.js"]
     block_library --> patch_library["patch-library.js"]
     grid_edits --> patch_library
+    arrange_blocks --> block_picker
+    feature_dialog --> block_picker
     patch_library --> layout["layout.js"]
     feature_dialog["feature-dialog.js"] --> feature_block["feature-block.js"]
     feature_block --> grid_edits
@@ -62,6 +67,9 @@ flowchart TD
     border_dialog["border-dialog.js"] --> pieced_borders["pieced-borders.js"]
     pieced_borders --> borders["borders.js"]
     target_size --> borders
+    target_size --> laying
+    borders --> laying
+    grid_edits --> laying
     target_size --> blocks["blocks.js"]
     grid_edits --> mixed_grids["mixed-grids.js"]
     blocks --> mixed_grids
@@ -85,6 +93,8 @@ flowchart TD
     cutting_views --> cut_instructions
     cutting_views --> purchase_views["purchase-views.js"]
     purchase_views --> guide_materials["guide-materials.js"]
+    cutting_views --> allocation_views["allocation-views.js"]
+    allocation_views --> guide_materials
     cut_instructions --> sewing_instructions["sewing-instructions.js"]
     cutting_views --> assembly_views["assembly-views.js"]
     assembly_views --> assembly_plan["assembly-plan.js"]
@@ -123,7 +133,7 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 |  | **[`measurements.js`](js/measurements.js)** | Convert finished and unfinished measurements and round ruler cuts |
 |  | **[`block-math.js`](js/block-math.js)** | Calculate grid geometry, block poses and setting triangles |
 | Placement and coverage | **[`layout.js`](js/layout.js)** | Derive placements, patch IDs and drawing order from the construction tree |
-|  | **[`laying.js`](js/laying.js)** | Position individual patches, strips and border layers |
+|  | **[`laying.js`](js/laying.js)** | Measure grid spans, count sashing and place patches, strips and border layers |
 |  | **[`mixed-grids.js`](js/mixed-grids.js)** | Join adjacent grids and recover their member grids when opening files |
 |  | **[`quilt-checks.js`](js/quilt-checks.js)** | Detect uncovered areas, overlaps and patches outside the top |
 | Drafting and reusing blocks | [`draft-units.js`](js/draft-units.js) | Read saved square and triangle units and provide patch poses to the block designer and assembly diagrams |
@@ -158,7 +168,7 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 |  | **[`cut-recipes.js`](js/cut-recipes.js)** | Select straight, angled, directional or template cuts |
 |  | **[`cut-triangles.js`](js/cut-triangles.js)** | Determine starting squares and yields for sewn triangle methods |
 |  | **[`cut-templates.js`](js/cut-templates.js)** | Construct seam outlines and grain lines |
-| Fabric and yardage | **[`yardage.js`](js/yardage.js)** | Plan strips, precuts, backing, batting and binding |
+| Fabric and yardage | **[`yardage.js`](js/yardage.js)** | Plan strips, join trims, precuts, purchase increments, backing, batting and binding |
 |  | **[`guide-materials.js`](js/guide-materials.js)** | Compare stock on hand with requirements and purchases |
 |  | **[`cut-allocation.js`](js/cut-allocation.js)** | Trace grouped cuts to physical patches and border strips |
 |  | **[`guide-fields.js`](js/guide-fields.js)** | Share fabric labels, placed outlines and strip measurements |
@@ -179,7 +189,7 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 | Templates and export | **[`template-plan.js`](js/template-plan.js)** | Decide which templates fit and where to place them |
 |  | [`cutting-templates.js`](js/cutting-templates.js) | Render full-size pages and the calibration square |
 |  | [`print-area.js`](js/print-area.js) | Prepare and clear the shared browser print area |
-|  | [`export.js`](js/export.js) | Render the quilt picture for printing and file export |
+|  | [`export.js`](js/export.js) | Download quilt and block files and render pictures for printing or export |
 
 ### Editing and project storage
 
@@ -211,7 +221,7 @@ Each module has one primary home below. **Bold module links** identify the 26 mo
 | Domain aspect | Module | Responsibility |
 | --- | --- | --- |
 | Startup and shared controls | [`app.js`](js/app.js) | Start the application and connect keyboard, toolbar and mobile controls |
-|  | [`ui.js`](js/ui.js) | Share dialogs, notices, swatches and worker update status |
+|  | [`ui.js`](js/ui.js) | Share file request checks, SVG elements, dialogs, swatches and worker update status |
 |  | [`markup.js`](js/markup.js) | Escape values inserted into HTML and SVG |
 | Samples and demonstrations | [`samples.js`](js/samples.js) | Generate starter fabric prints |
 |  | [`sample-quilt-files.js`](js/sample-quilt-files.js) | Supply generated sample projects and catalogue metadata offline |
@@ -263,9 +273,15 @@ A project holds shape and fabric libraries plus a construction tree made of `blo
 - **Edit linked copies.** [Block drafts](js/block-draft.js) support squares, half-square triangles and hourglass units. A fabric change or turn that preserves the unit structure reuses part identities and drawing order. When a draft changes structure, [grid edits](js/grid-edits.js) rebuild the edited definition’s cells under its existing ID. Copies keep their poses and drawing order. A different local definition can have the same name and parts without linking to those edits. Saving a variation keeps existing copies unchanged.
 - **Mix designs.** [Mixed grids](js/mixed-grids.js) can combine compatible rectangular placements. It stores the mixed arrangement using compatible member grids in Format 2. A real join retains every definition still referenced by a default or a cell. A temporary assembly join uses the original definition numbering so that two blocks with the same name keep their cutting-list references.
 
+[Grid geometry](js/laying.js) keeps the exact extent when checking a saved layout. When an edit sets the centre size, it rounds each full span once. A span contains all the cells and one fewer gap than cells. The sashing editor, finished-size solver and file preflight use `sashingCount` without allocating any strips. File preflight subtracts the seams inside a valid spanning feature with cornerstones. Tests compare these counts with the strips actually placed.
+
+[Shape promotion](js/edit-core.js) reuses a generated shape only when its type, parameters and points all agree. This applies to sample and picture imports, frames, repeats and unlinking. A drawn outline can look like a triangle cut from a square while requiring a template. Only explicitly drawn shapes use outline matching. The `exactCut` flag controls measurement rounding independently.
+
 [The edit validator](js/edit-core.js) checks the same dimension limits as the saved-project reader before constructing a view. Change dialogs and Apply share this check. A new plain border uses the same tree checks and counts its added strips without rebuilding the entire quilt. Grid changes count new patches before allocating identifiers.
 
 [Record comparisons](js/record-values.js) preserve the order of arrays and ignore the order of object properties. The layout lock compares positions, drawing order and referenced shapes while allowing fabric-only edits. Only reconciliation of detached records in [the patch library](js/patch-library.js) can disregard an incoming record ID when matching equivalent materials or shapes.
+
+The [layout dialog](js/layout-dialog.js) prepares and compares proposed feature blocks, pieced borders and finished sizes. Invalid choices clear the proposed result and disable Apply. Arrange blocks uses the same validation with an interactive grid.
 
 A tool builds a proposal with `editCore.changeWith` against the current design revision. `editCore.prepare` validates a candidate for preview. When the user chooses Apply, `quiltEdits.applyChange` goes through the store. It checks the layout lock and revision before preparing and publishing the new design. A temporary mixed grid keeps its starting revision when a tool copies the project. That revision stays out of the saved file. A rejected proposal changes neither history nor storage. Opening a project, undoing, redoing or changing a design invalidates older proposals. Checking a cutting row leaves the design revision alone. A paste resolves its temporary shapes and fabrics first and then binds the proposal to the destination quilt.
 
@@ -295,6 +311,8 @@ For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares
 
 [The production calculation](js/production.js) supplies each fabric's rows to [yardage](js/yardage.js). The planner accounts for usable width, directional fabric, precut dimensions, reusable strip ends and any required joins. Mitred joins need clearance at both ends after redistribution. A precut that cannot supply that length triggers a new estimate for the whole fabric by the yard. A free print can be turned down the bolt. An impossible directional cut carries a warning.
 
+The stock plan records whether a pieced strip needs trimming at one end or equally at both ends. [Cutting instructions](js/cut-instructions.js) render that decision in the guide and allocation table. The border editor and production recipes use [the same stock rounding](js/measurements.js). A mitred strip retains its full width before the seam allowance is added and the blank is rounded up.
+
 For a top fabric bought by the yard, add the greater of 2″ or the configured waste percentage of the planned length. Divide by 36 and round up to the next ⅛ yd. Apply that calculation once per fabric. Precuts use whole-unit packing. A binding assigned to a top fabric joins that fabric's plan when the stock supports it. [Guide materials](js/guide-materials.js) separates requirements, matching stock, purchases and finishing supplies. Backing options and separate binding have their own allowances.
 
 ### Assembly and print
@@ -320,6 +338,8 @@ The editor and design previews subscribe through [`store.onDesignChange`](js/sto
 | Apply a quilt or shape edit | `quilt` or `shapes` | Publish the prepared layout, refresh affected views and record the change. |
 | Open or start a project | `load` | Replace the project, reset history and refit. Dismiss outstanding tools and confirmations. Ignore pending photos from the previous project. |
 | Autosave succeeds or fails and status changes | `save-status` | Update storage feedback independently of the design. |
+
+Opening a quilt, browsing blocks and replacing a pattern photo each use a separate [request check](js/ui.js). A newer choice supersedes the earlier result and any error it returns. Photo replacement also disables Import while the image decodes. Uploading several fabric swatches has different semantics. Each swatch belongs to the project that accepted the batch.
 
 [Design change notifications](js/store.js) invalidate open previews whenever their layout or libraries change. Each block draft owns its save handler. A delayed success or failure can only affect the draft that initiated the save. Palette additions refresh draft choices by fabric ID. Updating a linked definition requires the original source to remain current.
 

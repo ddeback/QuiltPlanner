@@ -866,6 +866,22 @@
   const centresOf = (state) => gridIn(state).cells.map((cell, k) => B().placementOf(state.blocks[0], state.blocks[0].parts[0], partPiece(state, k, 'p1')));
   const onPointState = (w, across, down) => { const nine = v2(fx.ninePatch(w)), change = onPoint2(nine, across, down); return { change, state: after(nine, change) }; };
 
+  test('on point: unlinking Pinwheel keeps the side setting triangle recipe and yardage', () => {
+    const pinwheel = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'pinwheel'));
+    const fabricId = fx.cloth(pinwheel, 'Cream');
+    const laid = after(pinwheel, B().changeBlocks(pinwheel, gridIn(pinwheel).id,
+      { across: 3, down: 3, setting: 'onPoint', triangleFabricId: fabricId }, uid2));
+    const side = kindOf(laid, 'triangle').find(p => shapeNamed(laid, p).type === 'qst');
+    const drawn = fx.custom(shapeNamed(laid, side).points);
+    const state = { ...laid, shapes: [drawn, ...laid.shapes] };
+    const freed = after(state, B().unlinkGrid(state, gridIn(state).id, uid2));
+    for (const project of [state, freed]) {
+      const cream = Q.production.build(project).fabrics.find(f => f.fabricId === fabricId);
+      const row = cream.rows.find(r => r.pieceIds.includes(side.id));
+      assert.deepEqual([row.recipe.kind, row.cuts, row.recipe.cutW, cream.amount.value], ['square-cut', 2, 15.5, 1.5]);
+    }
+  });
+
   test('on point: 6″ blocks 3 by 3', () => {
     const { change, state } = onPointState(6, 3, 3);
     assert.deepEqual([change.ok, change.placedCount, change.plainCount, change.sideCount, change.cornerCount], [true, 13, 0, 8, 4]);

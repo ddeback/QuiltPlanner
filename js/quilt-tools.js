@@ -26,10 +26,10 @@ const TYPE_BLOCK_COUNTS = 'Type how many blocks the quilt has across and down';
 const UNIT = /(?:″|"|”|“|in)$/;
 const COUNT = /^[0-9]+$/;
 
-// A size is the number cutPlan.readNumber reads once any inch mark is taken off, and must be above 0.
-function parseInches(raw) {
+// A zero-width inset removes an optional frame. Other dimensions must be positive.
+function parseInches(raw, { allowZero = false } = {}) {
   const value = cutPlan.readNumber(String(raw).trim().replace(UNIT, ''));
-  return value !== null && value > 0 ? value : null;
+  return value > 0 || (allowZero && value === 0) ? value : null;
 }
 
 function parseCount(raw) {
@@ -85,10 +85,12 @@ function anotherBorderText(state) {
 
 // "Cut strips 4½″ wide." for a border's strips, "Cut sashing 2½″ wide." for sashing (`what`), then " The quilt becomes
 // 44″ × 56″." when the layout makes the quilt another size: a grid that spreads inside the quilt, or a fabric
-// changed, leaves its size alone, and the line then says nothing of it. The cut is cutPlan.cutSize, the rule the
-// cutting guide cuts them by, so the line and the guide agree.
-function cutText(state, what, width, layout, endWidth = width) {
-  const wide = (w) => cutPlan.formatInches(cutPlan.cutSize(w, cutPlan.settings(state.quilt).seam));
+// changed, leaves its size alone, and the line then says nothing of it. Use the layout's stored dimensions.
+// Mitres retain their exact width through stock rounding so the quilter can trim without losing either tail.
+function cutText(state, layout, { width, endWidth = width, mitred = false }, label = 'strips') {
+  const what = mitred ? 'mitred strips' : label;
+  const { seam } = cutPlan.settings(state.quilt);
+  const wide = (w) => cutPlan.formatInches(cutPlan.cutSize(w, seam, mitred));
   const strips = width === endWidth ? `${what} ${wide(width)} wide` : `side strips ${wide(width)} wide and end strips ${wide(endWidth)} wide`;
   const { width: quiltWidth, height, isResized } = sizeAfter(state, layout);
   return `Cut ${strips}.${isResized ? ` The quilt becomes ${sizeText(quiltWidth, height)}.` : ''}`;
@@ -108,8 +110,8 @@ function borderLine(state, raw, options = {}) {
   if (invalid) return refusalLine(invalid.message);
   const tooMany = editCore.pieceCountRefusal(state.pieces.length + change.added.length, state);
   if (tooMany) return refusalLine(tooMany);
-  const what = mitred ? 'mitred strips' : 'strips';
-  return plainLine(anotherBorderText(state) + cutText(state, what, width, change.tree.layout, options?.endWidth) + piecesGapText(state));
+  const { layout } = change.tree;
+  return plainLine(anotherBorderText(state) + cutText(state, layout, layout.borders.at(-1)) + piecesGapText(state));
 }
 
 function rulerText({ sizes, offRuler, edgeFit }) {
@@ -153,7 +155,8 @@ function sashingLine(state, form) {
   const prepared = editCore.prepare(state, change);
   if (!prepared.ok) return refusalLine(prepared.message);
   const join = state.layout.centre.grids.length > 1 ? 'Join these blocks in one grid and keep their links. ' : '';
-  return plainLine(join + `${blocks()}. ${cutText(state, 'sashing', answers.width, change.tree.layout)}`);
+  const { layout } = change.tree;
+  return plainLine(join + `${blocks()}. ${cutText(state, layout, layout.centre.grids[0].sashing, 'sashing')}`);
 }
 
 // The Repeat dialog's answers, read for blocks.repeat: a count that cannot be read is null, the name as typed, the
@@ -284,9 +287,8 @@ function changeBorderLine(state, index, form) {
   if (answers.width === null) return refusalLine(TYPE_A_SIZE);
   const change = borders.changeBorder(state, index, answers);
   return changeLine(state, change, () => {
-    const { layout } = change.tree, border = layout.borders[index];
-    const what = border.mitred ? 'mitred strips' : 'strips';
-    return cutText(state, what, border.width, layout, border.endWidth);
+    const { layout } = change.tree;
+    return cutText(state, layout, layout.borders[index]);
   });
 }
 
@@ -306,7 +308,7 @@ function changeSashingLine(state, gridId, form) {
   const change = borders.changeSashing(state, gridId, answers, lineUid);
   return changeLine(state, change, () => {
     const { layout } = change.tree;
-    return cutText(state, 'sashing', gridOf({ layout }, gridId).sashing.width, layout);
+    return cutText(state, layout, gridOf({ layout }, gridId).sashing, 'sashing');
   });
 }
 
@@ -335,7 +337,7 @@ function changeBlocksLine(state, gridId, form) {
   return changeLine(state, change, () => {
     const { blocks, layout } = change.tree, grid = gridOf({ layout }, gridId);
     if (!grid) return quiltSizeText(state, layout, form.setting === ON_POINT).trimStart();
-    const definition = blocks.find((d) => d.id === grid.block), laid = laidCounts(grid);
+    const definition = blockMath.definitionById(blocks, grid.block), laid = laidCounts(grid);
     const coverage = laid.placedCount && change.layout !== false ? blockCoverageText(state, definition) : '';
     const before = gridOf(state, gridId);
     const grows = grid.across > before.across || grid.down > before.down;
@@ -368,8 +370,6 @@ function borderName(index, count) {
 const borderChange = (state, node) =>
   nodeChange({ kind: 'border', node }, borderName(layoutApi.borderIndexOf(node), state.layout.borders.length));
 
-const definitionOf = (state, grid) => state.blocks.find((definition) => definition.id === grid.block);
-
 // "Block 1: 9 linked blocks", counting the copies this grid lays, not every grid's of its definition; "Block 1: no
 // linked blocks" for a grid that lays only plain blocks.
 function blocksName(definition, grid) {
@@ -387,7 +387,7 @@ function selectionChange(state, ids) {
   if (found.kind === 'sashing') return nodeChange(found, SASHING_NAME);
   const given = new Set(ids), grid = gridOf(state, found.node);
   const isTrianglesOnly = state.pieces.every((piece) => !given.has(piece.id) || piece.origin.kind === 'triangle');
-  return nodeChange(found, isTrianglesOnly ? TRIANGLES_NAME : blocksName(definitionOf(state, grid), grid));
+  return nodeChange(found, isTrianglesOnly ? TRIANGLES_NAME : blocksName(blockMath.definitionById(state.blocks, grid.block), grid));
 }
 
 // The Quilt panel's Change list: each grid's sashing, then its blocks; then the borders from the inside out, as they are
@@ -395,7 +395,7 @@ function selectionChange(state, ids) {
 // nothing to change.
 function changeList(state) {
   const grids = state.layout.centre.grids.flatMap((grid) => {
-    const definition = grid.arrangement === PIECED ? null : definitionOf(state, grid);
+    const definition = grid.arrangement === PIECED ? null : blockMath.definitionById(state.blocks, grid.block);
     return [
       ...(grid.sashing ? [nodeChange({ kind: 'sashing', node: grid.id }, SASHING_NAME)] : []),
       ...(definition ? [nodeChange({ kind: 'blocks', node: grid.id }, blocksName(definition, grid))] : []),

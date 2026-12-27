@@ -7,7 +7,6 @@ import { recordChecks } from './record-checks.js';
 
 const { STARTER_LEVEL, starterLevelOf, starterShapesLacking, quiltFieldsOf,
   fileQuiltOf, nameOrUntitled, NO_REPAIRS, repairQuilt } = recordChecks;
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const FORMAT = 2;
 const libraryOf = (shapes) => layout.libraryOf(shapes);
 const withoutPoints = ({ points, ...shape }) => shape;
@@ -25,7 +24,7 @@ const UNKNOWN_RECORD = 'The saved quilt has a version Quilt Designer cannot read
 
 function storedState(project, fabrics) {
   if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
-  if (!hasOwn(project, 'version') || !(Number(project.version) >= FORMAT)) throw new Error(UNKNOWN_RECORD);
+  if (!Object.hasOwn(project, 'version') || !(Number(project.version) >= FORMAT)) throw new Error(UNKNOWN_RECORD);
   const repairs = { ...NO_REPAIRS };
   const level = starterLevelOf(project);
   const opened = openedV2(project, fabrics, level, repairs);

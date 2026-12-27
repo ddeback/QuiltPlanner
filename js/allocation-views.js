@@ -2,19 +2,18 @@
 
 import { cutAllocation } from './cut-allocation.js';
 import { guideFields } from './guide-fields.js';
+import { guideMaterials } from './guide-materials.js';
 import { markup as markupApi } from './markup.js';
 import { yardage } from './yardage.js';
 
 const { html: markup } = markupApi;
-const { F, plural, sizes, yards, unitCount, cutSizeText, isBindingRow } = guideFields;
-const quantity = (n, unit) => unit === 'yd' ? yards(n) : unitCount(n, unit);
-const { patches, join } = guideFields;
+const { F, plural, sizes, cutSizeText, isBindingRow, patches, join } = guideFields;
+const { quantity, needed } = guideMaterials;
 
 function supply({ amount, have, buy, sharesPrecuts }) {
-  const need = (amount.atLeast ? 'at least ' : '') + quantity(amount.value, amount.unit);
   return join([
     amount.unit === 'yd' && F(amount.usedInches) + ' in strips',
-    'Need ' + need, sharesPrecuts && 'Shared precuts',
+    'Need ' + needed(amount), sharesPrecuts && 'Shared precuts',
     have !== null && quantity(have, amount.unit) + ' on hand',
     have !== null && (buy.toBuy > 0 ? 'Buy ' : '') + buy.text,
   ]);

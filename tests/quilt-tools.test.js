@@ -45,9 +45,9 @@
 
   // The cutting guide's row for each strip a border of that width adds: the border applied to a copy of the
   // state (its tree viewed, as Q.quiltEdits.applyChange does), then the guide's rows at the quilt's own settings.
-  function borderStripRows(state, width) {
+  function borderStripRows(state, width, mitred = false) {
     let n = 0;
-    const change = Q.borders.addBorder(state, { width, fabricId: null }, (prefix) => `${prefix}-strip${++n}`);
+    const change = Q.borders.addBorder(state, { width, fabricId: null, mitred }, (prefix) => `${prefix}-strip${++n}`);
     assert.ok(change.ok, change.message);
     const seen = Q.layout.view(change.tree, [...state.shapes, ...change.shapes]);
     const bordered = { ...state, quilt: { ...state.quilt, ...change.quilt, width: seen.width, height: seen.height }, shapes: seen.shapes, pieces: seen.pieces };
@@ -66,6 +66,11 @@
     const p = Q.quiltTools.parseInches;
     assert.deepEqual(['2.5”', '2 1/2 “', '2½”', '3 ”'].map(p), [2.5, 2.5, 2.5, 3]);
     for (const bad of ['”', '“2.5']) assert.equal(p(bad), null, bad);
+  });
+  test('tools: optional frame widths accept zero and marked fractions without permitting zero elsewhere', () => {
+    const frame = (text) => Q.quiltTools.parseInches(text, { allowZero: true });
+    assert.deepEqual(['0', '0″', '1/2″', '1½ in', '-1', '1/0', '″'].map(frame), [0, 0, 0.5, 1.5, null, null, null]);
+    assert.equal(Q.quiltTools.parseInches('0″'), null);
   });
   // Number() reads 400 nines as Infinity. The harness prints Infinity as null, so each note names what was read.
   test('tools: a typed number too long to be finite is refused', () => {
@@ -162,6 +167,22 @@
       for (const row of strips) {
         assert.ok(row, note + ': a strip has no row in the guide');
         assert.equal(cut[1], Q.cutPlan.formatInches(row.recipe.cutH), note);
+      }
+    }
+  });
+  test('tools: adding and changing mitres requires full stock width before trimming, even just above a ruler mark', () => {
+    let n = 0;
+    for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+      const state = withSeam(full(), seam);
+      const once = fx.applied(state, Q.borders.addBorder(state, { width: 3, mitred: true }, (p) => p + ++n));
+      for (const [width, mitred, extra] of [[2.004, true, 0.125], [2.004, false, 0], [2.00004, true, 0]]) {
+        const expected = 2 + 2 * seam + extra;
+        const text = `Cut ${mitred ? 'mitred ' : ''}strips ${Q.cutPlan.formatInches(expected)} wide.`;
+        const add = Q.quiltTools.borderText(state, String(width), { mitred });
+        const change = Q.quiltTools.changeBorderLine(once, 0, { width: String(width), mitred });
+        assert.ok(add.startsWith(text), add);
+        assert.ok(change.text.startsWith(text), change.text);
+        for (const row of borderStripRows(state, width, mitred)) assert.equal(row.recipe.cutH, expected);
       }
     }
   });

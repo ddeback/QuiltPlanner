@@ -26,7 +26,7 @@ import { ui as uiApi } from './ui.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { html } = markup;
-const NS = 'http://www.w3.org/2000/svg';
+const { svgElement: el } = uiApi;
 const SAMPLES = 16; // samples per grid-square edge
 const EDGE = 0.1; // fraction of a square ignored next to cut lines (seams, outlines)
 
@@ -466,7 +466,7 @@ function unitShape(kind) {
   return unitShapeCache.get(kind);
 }
 
-// The library shape for each kind of unit piece at this cell size, found by outline or made once.
+// Each kind of unit keeps its cutting method and exact cell dimensions.
 function unitShapesAt(cellSize, shapes, uid) {
   const { shapeFor, made } = quiltEdits.shapeMaker(shapes, uid);
   const ids = new Map();
@@ -563,6 +563,7 @@ function importChange(state, result, cellSize, mode, uid) {
 const ui = {
   img: null, // full-resolution image
   url: null,
+  pending: null,
   scale: 1, // analysis-canvas px → image px
   crop: null, // in image px
   cols: 8,
@@ -571,16 +572,21 @@ const ui = {
   drag: null,
 };
 let timer = null;
+const pictures = uiApi.latestRequest();
 
-function el(tag, attrs, parent) {
-  const n = document.createElementNS(NS, tag);
-  for (const k in attrs) n.setAttribute(k, attrs[k]);
-  if (parent) parent.appendChild(n);
-  return n;
+function cancelPicture() {
+  pictures.cancel();
+  if (ui.pending) URL.revokeObjectURL(ui.pending);
+  ui.pending = null;
+  clearTimeout(timer);
+  timer = null;
 }
 
 function init() {
   const d = $('#import-dialog');
+  d.addEventListener('close', () => {
+    if (!d.open) cancelPicture();
+  });
   $('#btn-import').addEventListener('click', open);
   $('#import-choose').addEventListener('click', () => $('#import-input').click());
   $('#import-change').addEventListener('click', () => $('#import-input').click());
@@ -629,6 +635,7 @@ function init() {
   }
   $('#import-auto').addEventListener('click', autoDetect);
   $('#import-go').addEventListener('click', () => {
+    if (ui.pending) return;
     // A change typed in the last moment has not been analysed yet: analyse it now, so its size is the one checked.
     if (timer !== null) run();
     if (!ui.result) return;
@@ -662,6 +669,7 @@ function init() {
 
 function open() {
   if (editor.layoutLocked()) return;
+  cancelPicture();
   $('#import-dialog').showModal();
   setHasImage(!!ui.img);
   if (ui.img) {
@@ -679,10 +687,16 @@ function setHasImage(has) {
 }
 
 function loadFile(file) {
-  if (!file.type.startsWith('image/')) return uiApi.toast('That file is not an image');
-  const url = URL.createObjectURL(file);
+  if (!file?.type.startsWith('image/')) return uiApi.toast('That file is not an image');
+  cancelPicture();
+  const current = pictures.current(), url = URL.createObjectURL(file);
+  ui.pending = url;
+  ui.result = null;
+  showRefusal('Loading picture…');
   const img = new Image();
   img.onload = () => {
+    if (!current()) return;
+    ui.pending = null;
     if (ui.url) URL.revokeObjectURL(ui.url);
     ui.img = img;
     ui.url = url;
@@ -690,7 +704,10 @@ function loadFile(file) {
     autoDetect();
   };
   img.onerror = () => {
-    URL.revokeObjectURL(url);
+    if (!current()) return;
+    cancelPicture();
+    if (ui.img) run();
+    else showRefusal('');
     uiApi.toast("Couldn't read that image");
   };
   img.src = url;
@@ -728,7 +745,7 @@ function schedule() {
 function run() {
   clearTimeout(timer);
   timer = null;
-  if (!ui.img || !ui.crop) return;
+  if (ui.pending || !ui.img || !ui.crop) return;
   const opts = {
     crop: ui.crop,
     cols: ui.cols,

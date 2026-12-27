@@ -101,7 +101,7 @@
   // ---------------------------------------------------------------- shapes
   const square4 = { name: 'Square 4', type: 'square', params: { size: 4 }, points: Q.geo.buildShape('square', { size: 4 }) };
 
-  test('edits: shapeMaker finds a shape with the same outline or makes one, once', () => {
+  test('edits: shapeMaker reuses an exact typed shape or makes one, once', () => {
     const shapes = [sq];
     const named = (points) => 'Square ' + Q.geo.bounds(points).w;
     const { found, made, first, again } = untouched(shapes, () => {
@@ -117,9 +117,22 @@
     assert.deepEqual(made[1], [first]);
     assert.deepEqual(first, { id: first.id, ...square4 });
     assert.ok(/^shp-new\d+$/.test(first.id), first.id);
-    // the outline decides, not the type: a drawn shape within 1e-3 of a 4″ square is that square
-    const library = [fx.custom(square4.points.map(([x, y]) => [x + 0.0009, y]))];
-    assert.equal(untouched(library, () => Q.quiltEdits.shapeMaker(library, uid).shapeFor('square', { size: 4 }, () => 'unused')), library[0]);
+  });
+
+  test('edits: a matching outline or matching dimensions alone cannot replace a typed shape', () => {
+    const exact = fx.shape('square', { size: 4 });
+    const library = [
+      fx.custom(exact.points),
+      fx.shape('rectangle', { w: 4, h: 4 }),
+      fx.shape('square', { size: 4.00001 }), // same rounded points
+      { ...exact, id: 'missing', params: null },
+      { ...exact, id: 'invalid', params: { size: -4 } },
+      { ...exact, id: 'stale', points: fx.shape('square', { size: 4.0005 }).points },
+      exact,
+    ];
+    const maker = Q.quiltEdits.shapeMaker(library, uid);
+    assert.equal(maker.shapeFor('square', { size: 4 }, () => 'unused'), exact);
+    assert.deepEqual(maker.made, []);
   });
   test('edits: shapeMaker passes over library shapes whose points are missing, null or not an array', () => {
     const damaged = [
@@ -161,7 +174,7 @@
     assert.equal(library.length, 2);
   });
   // The one helper Add group (paste, duplicate) and both Unlinks (a border's, a grid's) cut their pieces' library shapes with.
-  test('edits: libraryShapes keeps a library shape and gives a piece on a layout shape the library\'s own of that outline, made once', () => {
+  test('edits: libraryShapes keeps library shapes and promotes each typed layout shape once', () => {
     const state = two(), bordered = fx.applied(state, Q.borders.addBorder(state, { width: 4, fabricId: null }, uid));
     const loose = bordered.pieces.filter(Q.blocks.isLoose), strips = bordered.pieces.filter((p) => !Q.blocks.isLoose(p));
     assert.ok(loose.length > 0 && strips.length === 4, 'two loose squares and the border\'s four strips');
@@ -1557,7 +1570,7 @@
     assert.equal(repeat([loose.id]).ok, true, 'the loose piece alone repeats');
   });
 
-  test("copy: a laid strip pastes on a library shape: the library's own of that outline, else a new one with the strip's name", () => {
+  test("copy: a laid strip pastes on a matching library rectangle or a new one with the strip's name", () => {
     const state = sashedTwo(), strip = state.pieces.find((p) => p.id === 's1'), stripShape = state.shapes.find((s) => s.id === strip.shapeId);
     const clipboard = untouched(state, () => Q.quiltEdits.clipboardOf(state, ['s1']));
     assert.equal(JSON.stringify(clipboard.pieces[0].outline), JSON.stringify({ name: stripShape.name, type: 'rectangle', params: { w: 3, h: 1 } }));

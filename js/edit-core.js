@@ -12,12 +12,19 @@ import { recordChecks } from './record-checks.js';
 import { revisionOf, sameValue } from './record-values.js';
 
 const { CANVAS_SIDE } = measurements;
+function isCanvasSide(n) {
+  const { min, max } = editCore.CANVAS_SIDE;
+  return Number.isFinite(n) && n >= min && n <= max;
+}
+
+const isLaidId = (id) => typeof id === 'string';
+const ownSlotIds = (node) => Object.values(node.own).map((entry) => entry.id).filter(isLaidId);
+
 const MIN_CENTRE_SIDE = 1;
 const MAX_NEW_PIECES = 5000;
 const NO_CHANGE = 'No change yet';
 const { FILL_SLACK } = layoutApi;
 
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const figureText = (count) => count.toLocaleString('en-GB');
 const plural = (n, one, many) => (n === 1 ? one : many.replace('N', n));
 const countText = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
@@ -82,24 +89,28 @@ function freshRecordId(prefix, known, uid) {
 function shapeMaker(shapes, uid) {
   const known = layoutApi.libraryOf(shapes).slice();
   const made = [];
-  function findOrMake(points, makeShape, exact) {
-    // An almost identical outline can have a different trim target or a
-    // different cutting method. A repeat needs the original typed dimensions.
-    let shape = known.find((s) => exact
-      ? s.type === exact.type && sameValue(s.params, exact.params)
-      : Array.isArray(s.points) && geo.sameOutline(s.points, points));
+  function findOrMake(matches, makeShape) {
+    let shape = known.find(matches);
     if (!shape) {
-      shape = { id: freshRecordId('shp', known, uid), ...makeShape(points) };
+      shape = { id: freshRecordId('shp', known, uid), ...makeShape() };
       known.push(shape);
       made.push(shape);
     }
     return shape;
   }
-  const shapeFor = (type, params, nameOf, exact = false) =>
-    findOrMake(geo.buildShape(type, params), (points) => ({ name: nameOf(points), type, params, points }),
-      exact && { type, params });
-  const outlineFor = (points, name) =>
-    findOrMake(geo.normalize(points), (normalized) => ({ name, type: 'custom', params: null, points: normalized }));
+  // A typed shape carries a cutting method and unrounded dimensions. Its
+  // stored outline must also agree with the generated one used for layout.
+  function shapeFor(type, params, nameOf) {
+    const points = geo.buildShape(type, params);
+    return findOrMake((s) => s.type === type && sameValue(params, s.params) && sameValue(points, s.points),
+      () => ({ name: nameOf(points), type, params, points }));
+  }
+  // Drawn shapes have only an outline to match.
+  function outlineFor(points, name) {
+    const normalized = geo.normalize(points);
+    return findOrMake((s) => Array.isArray(s.points) && geo.sameOutline(s.points, normalized),
+      () => ({ name, type: 'custom', params: null, points: normalized }));
+  }
   return { shapeFor, outlineFor, made };
 }
 
@@ -113,7 +124,7 @@ function libraryShapes(state, pieces, uid) {
   const { shapeFor, made } = shapeMaker(state.shapes, uid), ids = new Map();
   for (const piece of pieces) {
     const outline = piece.outline || layoutOutline(state, piece.shapeId);
-    if (outline) ids.set(piece, shapeFor(outline.type, { ...outline.params }, () => outline.name, piece.exactCut).id);
+    if (outline) ids.set(piece, shapeFor(outline.type, { ...outline.params }, () => outline.name).id);
   }
   return { shapeIdOf: (piece) => (ids.has(piece) ? ids.get(piece) : piece.shapeId), made };
 }
@@ -213,9 +224,9 @@ function gridOrderAfter(order, grid, { added, gone }) {
   return [...kept(order.slice(0, at)), ...added, ...kept(order.slice(at))];
 }
 
-const hasOwnFabric = (entry) => hasOwn(entry, 'fabricId') || hasOwn(entry, 'fill');
+const hasOwnFabric = (entry) => Object.hasOwn(entry, 'fabricId') || Object.hasOwn(entry, 'fill');
 const isOverridden = (entry, fabricId) =>
-  Boolean(entry) && ((hasOwn(entry, 'fabricId') && entry.fabricId !== fabricId) || Boolean(entry.fill && Object.keys(entry.fill).length));
+  Boolean(entry) && ((Object.hasOwn(entry, 'fabricId') && entry.fabricId !== fabricId) || Boolean(entry.fill && Object.keys(entry.fill).length));
 
 function shapeChangeRefusal(library, { shapes = [], replacedShapes = [], removedShapeIds = [] }) {
   if (!shapes.length && !replacedShapes.length) return null;
@@ -224,7 +235,7 @@ function shapeChangeRefusal(library, { shapes = [], replacedShapes = [], removed
     for (const shape of changes) {
       if (!recordChecks.isOwnId(shape?.id) || shape.id.startsWith(layoutApi.LAYOUT_PREFIX) || touched.has(shape.id) || held.has(shape.id) !== replacing)
         return 'Each new shape needs a unique identifier.';
-      if (shape.type !== 'custom' && (!hasOwn(geo.SHAPE_TYPES, shape.type) || !geo.isPlainObject(shape.params)))
+      if (shape.type !== 'custom' && (!geo.isBuiltInType(shape.type) || !geo.isPlainObject(shape.params)))
         return 'That shape has an unknown type or missing sizes.';
       if (!Array.isArray(shape.points) || shape.points.length < 3 || !shape.points.every((p) => Array.isArray(p) && p.length === 2))
         return 'A shape has an unreadable outline.';
@@ -407,6 +418,9 @@ export const editCore = {
   prepare,
   preview,
   CANVAS_SIDE,
+  isCanvasSide,
+  isLaidId,
+  ownSlotIds,
   MIN_CENTRE_SIDE,
   MAX_NEW_PIECES,
   NO_CHANGE,

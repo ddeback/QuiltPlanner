@@ -24,12 +24,9 @@ import { targetDialog } from './target-dialog.js';
 import { targetSize } from './target-size.js';
 import { ui } from './ui.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const { $, $$, fmt, icon, safeHex } = ui;
 const { html, raw } = markup;
 const S = () => store.state;
-const fmt = (v) => +(+v).toFixed(2);
-const icon = (name) => html`<svg><use href="#i-${name}"/></svg>`;
 
 let release = 'dev';
 let onToggleLock = null;
@@ -153,9 +150,6 @@ function quiltHtml() {
       <section class="insp-section" hidden><h4>Storage</h4><p class="storage-line" id="storage-line"></p></section>
       <section class="insp-section"><p class="release-line">Version ${release}</p></section>`;
 }
-
-const HEX_COLOUR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-const safeHex = (c) => (typeof c === 'string' && HEX_COLOUR.test(c) ? c : '#bdbdbd');
 
 const colourButton = (id, c) => {
   const safe = safeHex(c);

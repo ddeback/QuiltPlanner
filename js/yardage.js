@@ -93,10 +93,15 @@ function joinPieces(total, pieces, W, loss, minimum, mitred) {
   if (mitred && !fitsWidth(minimum, W)) return null;
   const end = total - (pieces - 1) * W;
   const rounded = (x) => Math.min(W, cutPlan.roundUp(x, cutPlan.eighthInch));
-  if (end >= minimum - EPS) return { fullStrips: pieces - 1, endPiece: rounded(end), pieces };
+  if (end >= minimum - EPS) {
+    const endPiece = rounded(end);
+    return { fullStrips: pieces - 1, endPiece, pieces, ...(endPiece > end + EPS && { trim: 'end' }) };
+  }
   const endPiece = rounded(total / pieces);
   const excess = pieces * endPiece - total;
-  if (!mitred || endPiece - excess / 2 >= minimum - EPS) return { fullStrips: 0, endPiece, pieces };
+  if (!mitred || endPiece - excess / 2 >= minimum - EPS) {
+    return { fullStrips: 0, endPiece, pieces, ...(excess > EPS && { trim: mitred ? 'both' : 'end' }) };
+  }
   // A non-ruler fabric width can accumulate several extra eighths
   // across full strips. For measured cuts, count only whole eighths.
   const step = cutPlan.eighthInch;
@@ -372,8 +377,12 @@ function shareStrips(rows) {
 }
 
 // ---------------------------------------------------------------- amounts
+// Count usable stock down to a full buying increment and purchases up
+// to the next one. Backing uses its own larger step in backingLengths.
+const yardsDown = (yards) => Math.floor(yards / EIGHTH_YARD + EPS) * EIGHTH_YARD;
+const yardsUp = (yards) => cutPlan.roundUp(yards, EIGHTH_YARD);
 const yardsFor = (usedInches, settings) =>
-  cutPlan.roundUp((usedInches + Math.max(usedInches * settings.waste / 100, SQUARING_INCHES)) / INCHES_PER_YARD, EIGHTH_YARD);
+  yardsUp((usedInches + Math.max(usedInches * settings.waste / 100, SQUARING_INCHES)) / INCHES_PER_YARD);
 
 // Strips of equal height added up across rows, tallest first: [[stripHeight, strips], ...].
 function stripsByHeight(rows) {
@@ -644,7 +653,7 @@ function biasBinding(w, h, settings, maxSide = settings.width) {
     yieldInches: geo.round(totalYield(squareSide)),
     lengthUsed,
     inches,
-    yards: cutPlan.roundUp(inches / INCHES_PER_YARD, EIGHTH_YARD),
+    yards: yardsUp(inches / INCHES_PER_YARD),
   };
 }
 
@@ -657,7 +666,7 @@ function binding(w, h, settings, grain = 'straight') {
   const need = 2 * (w + h) + BINDING_EXTRA;
   const strips = cutPlan.spanCount(need, W, stripWidth);
   const inches = strips * stripWidth + SQUARING_INCHES;
-  return { strips, stripWidth, inches, yards: cutPlan.roundUp(inches / INCHES_PER_YARD, EIGHTH_YARD) };
+  return { strips, stripWidth, inches, yards: yardsUp(inches / INCHES_PER_YARD) };
 }
 
 // Straight binding needs a joinable unit (yard, fat quarter, jelly roll); continuous 45° bias binding needs a wide cut
@@ -716,4 +725,9 @@ function finishing(state, settings, measured) {
   };
 }
 
-export const yardage = { units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, rowsByFabric, planGroups, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip, fabricAmounts, yardPurchase, quiltBox, backingOptions, biasSquareYield, biasBinding, binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES };
+export const yardage = {
+  units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, rowsByFabric, planGroups,
+  shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip,
+  fabricAmounts, yardsDown, yardsUp, yardPurchase, quiltBox, backingOptions, biasSquareYield, biasBinding,
+  binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES,
+};

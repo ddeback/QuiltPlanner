@@ -15,14 +15,14 @@ import { mixedGrids } from './mixed-grids.js';
 import { quiltChecks } from './quilt-checks.js';
 
 const {
-  LIMITS, NEAR, NEAR_ANGLE, CELL_KIND, STRAIGHT, LAYOUTS, PINWHEEL_TURNS, ON_POINT, ON_POINT_TURN,
+  LIMITS, isBlockCount, NEAR, NEAR_ANGLE, CELL_KIND, STRAIGHT, LAYOUTS, PINWHEEL_TURNS, ON_POINT, ON_POINT_TURN,
   SIDE_TRIANGLE, CORNER_TRIANGLE, isLoose, isSquare, isSquareBlock, isNameShortEnough, areAnglesNear,
   definitionsOf, definitionFrom, lay, placementOf, settledPlacement, isIntact, placedBlocks, blockTurnOf,
   onPointLaying, coveringTurn, coveringGrid, hasNewPose, partFromPiece, isInsideBlock, withoutShapeParts,
   scaledDefinitions,
 } = blockMath;
 const {
-  plural, countText, takesText, sentences, unchangedChange, freshGridId, gridOrderAfter,
+  isLaidId, ownSlotIds, plural, countText, takesText, sentences, unchangedChange, freshGridId, gridOrderAfter,
   hasOwnFabric, isOverridden,
 } = editCore;
 
@@ -30,10 +30,6 @@ const {
 // Repeat and Unlink propose one change for quiltEdits.applyChange.
 
 const refusal = (message) => ({ ok: false, message });
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-
-// A whole number of blocks across or down, in the range Sashing takes.
-const isBlockCount = (n) => Number.isInteger(n) && n >= 1 && n <= blockMath.MAX_BLOCKS;
 
 // Refusals 1 and 2 of the Repeat dialog, and Change blocks' first: the counts, null for a box left blank or not read
 // as a number.
@@ -104,7 +100,7 @@ const SQUARE_ONLY = { turned: 'Turned blocks must be square', [ON_POINT]: 'On po
 
 // The refusal of a block the arrangement cannot lay.
 function blockShapeRefusal(arrangement, box) {
-  if (!hasOwn(SQUARE_ONLY, arrangement) || isSquare(box)) return null;
+  if (!Object.hasOwn(SQUARE_ONLY, arrangement) || isSquare(box)) return null;
   const f = cutPlan.formatInches;
   return refusal(`${SQUARE_ONLY[arrangement]}: this block is ${f(box.w)} × ${f(box.h)}`);
 }
@@ -330,8 +326,8 @@ function unlinkGridLine(grid) {
   const taken = [
     copies && { text: countText(copies, 'linked block'), isOne: copies === 1 },
     plains && { text: countText(plains, 'plain block'), isOne: plains === 1 },
-    grid.triangles && ownIdsOf(grid.triangles).length && { text: 'the setting triangles', isOne: false },
-    grid.sashing && ownIdsOf(grid.sashing).length && { text: 'the sashing', isOne: true },
+    grid.triangles && ownSlotIds(grid.triangles).length && { text: 'the setting triangles', isOne: false },
+    grid.sashing && ownSlotIds(grid.sashing).length && { text: 'the sashing', isOne: true },
     grid.cells.some(hasPieces) && { text: 'the pieces', isOne: false },
   ].filter(Boolean);
   const verb = taken.length === 1 && taken[0].isOne ? 'becomes' : 'become';
@@ -341,7 +337,7 @@ function unlinkGridLine(grid) {
 
 // Unlink of a whole grid (design §9.3): every piece it lays becomes a loose piece of the centre where it lies, keeping
 // its id, its place in the drawing order and its fabric and print placement. A piece cut from a layout shape is cut
-// from the library's shape of that outline, else from a new one with the layout shape's name, made for the change.
+// from a library shape of the same type and dimensions, creating one with the layout shape's name if needed.
 // The grid goes, and its definition with it when no other grid names it. The change's line names what it takes, as
 // every Change line does (changeBlocks); it shows no pieces.
 function unlinkGrid(state, gridId, uid) {
@@ -379,7 +375,6 @@ const FROM_ON_POINT = 'Setting these blocks straight lays out the whole quilt ag
 const listText = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 const hasPieces = (cell) => Boolean(cell.pieces && cell.pieces.length);
-const ownIdsOf = (node) => Object.values(node.own).map((entry) => entry.id).filter(isLaidId);
 // The ids of the pieces a copy or a plain block lays; a cell of loose pieces never goes, so its ids are not asked for.
 const laidIdsOf = (cell) => (cell.ids ? Object.values(cell.ids).filter(isLaidId) : cell.plain ? [cell.plain.id] : []);
 const copyAt = (rotation) => ({ rotation, flipX: 1, flipY: 1 });
@@ -562,9 +557,9 @@ function withNodeFabric(state, node, answer) {
 // and a key that goes takes its id out of the quilt. The same object when the keys are the ones there.
 function reconciledOwn(own, keys, ids) {
   const wanted = new Set(keys), goneKeys = Object.keys(own).filter((key) => !wanted.has(key));
-  if (!goneKeys.length && keys.every((key) => hasOwn(own, key))) return own;
+  if (!goneKeys.length && keys.every((key) => Object.hasOwn(own, key))) return own;
   ids.drop(goneKeys.map((key) => own[key].id).filter(isLaidId));
-  return Object.fromEntries(keys.map((key) => [key, hasOwn(own, key) ? own[key] : ids.newSlot()]));
+  return Object.fromEntries(keys.map((key) => [key, Object.hasOwn(own, key) ? own[key] : ids.newSlot()]));
 }
 
 // The setting triangles once changed: none off On point, or when the answer leaves them off; a deleted set stays
@@ -575,7 +570,7 @@ function changedTriangles(state, grid, { next, counts, answer }, ids) {
   const was = grid.arrangement === ON_POINT ? grid.triangles : null;
   const isWanted = next === ON_POINT && answer !== TRIANGLES_OFF && Boolean(was || grid.arrangement !== ON_POINT || answer !== undefined);
   if (!isWanted) {
-    if (was) ids.drop(ownIdsOf(was));
+    if (was) ids.drop(ownSlotIds(was));
     return { triangles: null, overridden: 0, isLaid: Boolean(was), isRecoloured: false };
   }
   const own = reconciledOwn(was ? was.own : {}, layingApi.triangleKeys(counts), ids);
@@ -590,25 +585,12 @@ function changedSashing(grid, draft, definition, ids) {
   const { sashing } = grid;
   if (!sashing) return null;
   if (draft.across === 1 && draft.down === 1) {
-    ids.drop(ownIdsOf(sashing));
+    ids.drop(ownSlotIds(sashing));
     return null;
   }
   const keys = layingApi.sashing({ ...draft, sashing }, definition.width, definition.height).map((laid) => laid.key);
   const own = reconciledOwn(sashing.own, keys, ids);
   return own === sashing.own ? sashing : { ...sashing, own };
-}
-
-// ---- the grid in the centre
-// The size a block grid lays from its corner: its blocks and the sashing between them, or on point its blocks'
-// diagonals.
-function gridSize(grid, definition) {
-  const { across, down } = grid;
-  if (grid.arrangement === ON_POINT) {
-    const d = definition.width * Math.SQRT2;
-    return { w: geo.round(across * d), h: geo.round(down * d) };
-  }
-  const gap = grid.sashing ? grid.sashing.width : 0;
-  return { w: geo.round(across * definition.width + (across - 1) * gap), h: geo.round(down * definition.height + (down - 1) * gap) };
 }
 
 // ---- the line
@@ -663,7 +645,7 @@ function changeNotes({ plain, triangles, tally }) {
 // The centre is sized again only when the grid's size changes: Resize can leave it a hair off the grid, and a fabric
 // must not move it (§7.4). A grid left laying nothing goes, with its definition, by the rule a Delete follows.
 function placedGridChange(state, { grid, nextGrid, definition, ids, facts, isFabricOnly }) {
-  const { centre } = state.layout, size = gridSize(nextGrid, definition), wasSize = gridSize(grid, definition);
+  const { centre } = state.layout, size = layingApi.gridSize(nextGrid, definition), wasSize = layingApi.gridSize(grid, definition);
   const isResized = size.w !== wasSize.w || size.h !== wasSize.h;
   const sized = isResized ? { ...centre, ...editCore.centreSizeAfter(state, grid, wasSize, size) } : centre;
   const sizeRefused = editCore.quiltTooBig({ ...state.layout, centre: sized }) || editCore.newPiecesRefusal(ids.count);
@@ -728,7 +710,6 @@ function changeBlocks(state, gridId, answers, uid) {
 // whole copy turns or mirrors it, as long as it still covers its cell; Delete empties its cell.
 
 const BLOCKS_STAY = 'Blocks stay in their grid: to move one on its own, click Unlink';
-const isLaidId = (id) => typeof id === 'string';
 
 // The copy a whole copy's pieces make once edited (in part order), { rotation, flipX, flipY }, its turn snapped to the
 // covering turn it is near; or the refusal of pieces that no longer make the block (RESHAPED) or leave its cell. A new
@@ -854,7 +835,7 @@ function editedCopies(state, { grids, edited, removed, beforeOf, isGiven }) {
     if (!partIds || !cell.copy) return cell;
     const ids = { ...cell.ids };
     for (const partId of partIds) {
-      if (hasOwn(ids, partId)) gone.push(ids[partId]);
+      if (Object.hasOwn(ids, partId)) gone.push(ids[partId]);
       delete ids[partId];
     }
     return { ...cell, ids };

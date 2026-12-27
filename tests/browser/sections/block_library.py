@@ -76,11 +76,35 @@ def rounded_block(run):
     page.keyboard.press("Escape")
 
 
+def saved_read_errors(run):
+    # Deliver the rejection after switching tabs, then while My blocks is still the latest choice.
+    result = run.js("""async () => {
+      const list = Q.savedBlocks.list, status = document.querySelector('#bl-status');
+      const rejectRead = async switchTabs => {
+        let fail;
+        Q.savedBlocks.list = () => new Promise((_, reject) => { fail = reject; });
+        document.querySelector('#bl-saved').click();
+        if (switchTabs) document.querySelector('#bl-samples').click();
+        fail(new Error('Storage unavailable'));
+        await new Promise(requestAnimationFrame);
+        return status.textContent;
+      };
+      try { return [await rejectRead(true), await rejectRead(false)]; }
+      finally {
+        Q.savedBlocks.list = list;
+        document.querySelector('#bl-samples').click();
+      }
+    }""")
+    run.check("block library: only a current My blocks read can report its error",
+              result == ["", "Storage unavailable"], messages=result)
+
+
 def run(run):
     page = run.open_app()
     run.js("() => Q.store.setCuttingSettings({ seamAllowance: 0.375, fabricWidth: 42 })")
     blank = run.js(FILE)
     open_library(run)
+    saved_read_errors(run)
     run.click("[data-block=mixed-sampler]")
     run.check("block library: the sampler shows four fabrics and three assembly rows",
               page.locator("#bl-info .usage li").count() == 4 and page.locator("#bl-info ol li").count() == 3)
