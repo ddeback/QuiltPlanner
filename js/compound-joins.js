@@ -3,22 +3,16 @@
  * neither painting order nor the order of the unit inventory is a join. */
 import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
-import { placedTriangle } from './unit-geometry.js';
+import { boxCorner, placedTriangle, rectangleCorners } from './unit-geometry.js';
 
 const near = measurements.sameJoin;
-
-function corner([x, y], box) {
-  const side = near(x, box.minX) ? 'left' : near(x, box.maxX) ? 'right' : '';
-  const end = near(y, box.minY) ? 'upper' : near(y, box.maxY) ? 'lower' : '';
-  return side && end && end + ' ' + side;
-}
 
 // Resolve the sewing orientation from the actual outline, including flips.
 // A quarter triangle has a long edge on the outside of its unit. A half
 // triangle has its right angle at one of the unit's four corners.
 function orientation(part, points, box) {
   const triangle = placedTriangle(part, null, points, null);
-  const at = corner(triangle.corner, box);
+  const at = boxCorner(triangle.corner, box);
   if (at) return { id: part.id, corner: at };
   const on = (axis, position) => triangle.long.every(p => near(p[axis], position));
   const edge = on(1, box.minY) ? 'top' : on(1, box.maxY) ? 'bottom' :
@@ -42,7 +36,7 @@ function rectangle({ type, partIds }, remaining, shapes) {
   if (!measurements.fillsRectangle(box, area)) return null;
   const id = partIds[0];
   if (type === 'patch') {
-    if (!pieces[0].points.every(p => corner(p, box))) return null;
+    if (!rectangleCorners(pieces[0].points, box)) return null;
     return { id, type, box, width: box.w, height: box.h, members: [{ id }] };
   }
   const members = pieces.map(p => orientation(p.part, p.points, box));

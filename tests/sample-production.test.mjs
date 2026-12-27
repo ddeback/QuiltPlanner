@@ -257,18 +257,30 @@ function checkPatch(row, item, seam, mode) {
     const expectedHeight = diamond ? area/first+2*seam : half ?
       2*area/last + (1+2/Math.sqrt(3))*seam : 2*area/last + 3*seam;
     const height = up(expectedHeight);
-    assert.equal(r.angle, half?30:60);
+    assert.equal(r.angle, diamond ? shape.params.angle : half ? 30 : 60);
     assert.equal(r.cutH, height);
-    assert.equal(r.spacing,height);
+    near(r.spacing, expectedHeight, 'perpendicular slice measure', 0.0003);
     near(r.trimStrip ?? r.cutH, expectedHeight, 'strip trim compared with the drawn altitude', 0.0003);
     assert((r.trimStrip ?? r.cutH) <= r.cutH, 'the strip must supply its trim target');
-    const lead = height/Math.tan(r.angle*Math.PI/180);
-    near(r.cutW, lead*(diamond?3:2), 'angled slice width');
     totals.angledStrips++;
   }
   totals.checkedPatches++;
 }
-function stripPlan(row, i, fabric, settings) {
+// Project the finished side and its seam extensions along the strip.
+// A triangle gains one allowance at its base and one projected at its tip.
+// A diamond gains an allowance at each of its parallel angled edges.
+function sliceDimensions({ shape, piece }, seam) {
+  const diamond = shape.type === 'angleDiamond';
+  const side = (shape.params.side ?? shape.params.size) * piece.scale;
+  const degrees = diamond ? shape.params.angle : shape.type === 'halfDiamond' ? 30 : 60;
+  const rad = degrees * Math.PI / 180;
+  const extra = diamond ? 2 * seam : seam * (1 + 1 / Math.cos(rad));
+  const edge = side + extra / Math.sin(rad);
+  const lead = edge * Math.cos(rad);
+  return { lead, pitch: diamond ? edge : lead, height: up(edge * Math.sin(rad)) };
+}
+
+function stripPlan(row, i, fabric, settings, item) {
   const { rows, letter } = fabric;
   const r = row.recipe, w = settings.width, h = row.stripHeight;
   assert(!row.tooBig && !row.binding && row.unit === 'yd');
@@ -285,9 +297,12 @@ function stripPlan(row, i, fabric, settings) {
   } else {
     let lead = 0, pitch = h === r.cutH ? r.cutW : r.cutH;
     if (r.kind === 'strip') {
-      const rad = r.angle * Math.PI / 180;
-      lead = h / Math.tan(rad);
-      pitch = r.name === 'diamond' ? r.spacing / Math.sin(rad) : lead;
+      const slice = sliceDimensions(item, settings.seam);
+      ({ lead, pitch } = slice);
+      assert.equal(h, slice.height, 'rounded strip purchase');
+      near(r.lead, lead, 'first angled cut', 1e-9);
+      near(r.advance, pitch, 'slice pitch after trimming', 1e-9);
+      near(r.cutW, lead + pitch, 'single slice width', 1e-9);
     } else assert(h === r.cutH || h === r.cutW, 'unexpected strip dimension');
     const perStrip = fit(w - lead, pitch);
     const own = row.cuts - (row.takes?.cuts || 0);
@@ -408,7 +423,7 @@ function checkGuide(plan, pieces, seam, mode) {
     assert.equal(assigned.count,sum(assigned.allocations,a=>a.count));
     for (const [j,row] of f.rows.entries()) {
       const r = row.recipe;
-      stripPlan(row,j,f,plan.settings);
+      stripPlan(row,j,f,plan.settings,pieces.get(row.pieceIds[0]));
       assert.equal(row.width,fabricWidth);
       if (row.join) {
         assert.equal(row.join.pieces, Math.ceil((r.cutW-2*seam)/(fabricWidth-2*seam)));

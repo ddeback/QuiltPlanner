@@ -9,13 +9,18 @@
     assert.equal(m.scaledSide(2.005, 1, false), 2);
     for (const seam of [0.125, 0.25, 0.375, 0.5]) {
       const width = m.scaledSide(2.005, 1, true);
-      const { cutW, exactW, trimTo } = m.rectangle(width, 4, seam, false);
+      const { cutW, exactW, trimTo } = m.rectangle(width, 4, seam);
       assert.equal(cutW, 2.125 + 2 * seam);
       assert.equal(exactW, 2.005 + 2 * seam);
       assert.deepEqual(trimTo, [exactW, 4 + 2 * seam]);
       assert.near(20 * m.finished(trimTo[0], seam), 40.1);
       assert.equal(m.size(12, 8, seam).unfinishedWidth, 12 + 2 * seam);
     }
+  });
+  test('measurements: square stock can still need two different trim dimensions', () => {
+    const r = Q.measurements.rectangle(9.54, 9.5408, 0.25);
+    assert.deepEqual([r.cutW, r.cutH, r.trimTo, r.square], [10.125, 10.125, [10.04, 10.0408], false]);
+    assert.deepEqual(Q.measurements.rectangle(9.54, 9.54, 0.25).trimTo, [10.04]);
   });
   test.each('stitch and flip: trim the base before placing its corner and bind the actual top', [
     { label: 'sew first', triangles: 'sew' },
@@ -60,6 +65,17 @@
       assert.deepEqual(corner.trimTo, [2.2 + 2 * seam, 2.2 + 2 * seam]);
       assert.ok(base.cutW >= base.trimTo[0] && base.cutH >= base.trimTo[1]);
     }
+  });
+
+  test('stitch and flip: a near-square base keeps its two trim targets', () => {
+    const base = fx.custom([[2, 0], [7.4008, 0], [7.4008, 7.4], [0, 7.4], [0, 2]]);
+    const corner = fx.shape('hst', { size: 2 });
+    const state = fx.state({ shapes: [base, corner], fabrics: fx.sewingFabrics(),
+      pieces: [fx.at(base, 0, 0, { fabricId: 'cream' }), fx.at(corner, 0, 0, { fabricId: 'navy' })],
+      quilt: { width: 7.4008, height: 7.4, sewing: { triangles: 'sew' } } });
+    const guide = Q.cuttingPage.build(state), [row] = guide.fabrics[0].rows;
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.ok(Q.cuttingPage.rowText(row, guide.settings).main.includes('cut 8″, trim to 7.9008″ × 7.9″'));
   });
 
   const pair = [['cream', 'navy']];

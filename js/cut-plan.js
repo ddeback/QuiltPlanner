@@ -313,7 +313,7 @@ function filledRectangle(base, corners) {
     Math.abs(box.w * box.h - area) <= (box.w + box.h) * REACH;
   if (!fills) return null;
   const big = snapEighth(Math.max(box.w, box.h)), small = snapEighth(Math.min(box.w, box.h));
-  return big - small <= SAME_LENGTH ? [big] : [big, small];
+  return measurements.sameSide(big, small) ? [big] : [big, small];
 }
 
 // The quilt's pieces as the search sees them: its triangles cut from squares, and the other pieces with a fabric in

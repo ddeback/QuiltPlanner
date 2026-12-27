@@ -544,6 +544,15 @@
     assert.ok(text.includes('Star (#2)') && text.includes('Star (#3)') && !text.includes('Star (#1)'));
   });
 
+  test('assembly: literal numbered block names take precedence over generated labels', () => {
+    const state = sampler();
+    const names = ['Star', 'Star', 'Star (#1)', 'Star (#3)'];
+    names.forEach((name, i) => { state.blocks[i].name = name; });
+    const guide = Q.cuttingPage.build(state);
+    const labels = guide.assembly.grid.counts.map(c => c.name).filter(name => name.startsWith('Star'));
+    assert.deepEqual(labels.sort(), ['Star (#1)', 'Star (#2)', 'Star (#3)', 'Star (#4)']);
+  });
+
   test('assembly: disambiguate duplicate names in definition order and escape block and fabric names', () => {
     const state = sampler();
     state.blocks[1].name = state.blocks[4].name = 'A <b>&';
@@ -571,6 +580,19 @@
         'B Navy strip ' + label('u:r0:c0') + ' → Sawtooth Star → E Navy strip ' + label('u:r0:c1'),
         'E Navy cornerstone ' + label('k:r0:c0')]) assert.ok(page.includes(part), part);
     }
+  });
+
+  test('assembly: an unassigned plain block is separate from a fabric with id "null"', () => {
+    const state = linked((file) => {
+      file.fabrics.push(fx.fabric('Red', 'null'));
+      const grid = file.layout.centre.grids[0];
+      grid.plainFabric = null;
+      grid.cells[0] = { kind: 'plain', plain: { id: 'plain1', fabricId: 'null' } };
+      grid.cells[1] = { kind: 'plain', plain: { id: 'plain2' } };
+      file.order = Q.layout.gridIds(grid);
+    });
+    const counts = Q.cuttingPage.build(state).assembly.grid.counts.filter(c => c.name.startsWith('Plain block'));
+    assert.deepEqual(counts.map(c => [c.name, c.count]), [['Plain block in Red', 1], ['Plain block in No fabric yet', 1]]);
   });
 
   test('assembly: adjacent plain blocks in two fabrics named Navy stay separate', () => {

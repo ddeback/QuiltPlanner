@@ -100,7 +100,9 @@ function slotItem(slot, plan) {
 
 function countBlock(counts, slot, item) {
   if (slot.kind !== 'plain' && slot.kind !== 'block') return;
-  const key = slot.kind === 'plain' ? 'plain:' + slot.fabricId : slot.blockId;
+  // IDs are nonempty and cannot contain a colon. Reserve the empty suffix
+  // for unassigned plain cells, distinct from the valid fabric id "null".
+  const key = slot.kind === 'plain' ? 'plain:' + (slot.fabricId ?? '') : slot.blockId;
   if (!counts.has(key)) counts.set(key, { name: item.name, count: 0, mirrored: 0 });
   const count = counts.get(key);
   count.count++;

@@ -111,6 +111,8 @@ flowchart TD
     compound_assembly --> compound_joins["compound-joins.js"]
     assembly_views --> draft_assembly["draft-assembly.js"]
     draft_assembly --> draft_units["draft-units.js"]
+    compound_assembly --> draft_assembly
+    draft_assembly --> cut_allocation
     production --> assembly_plan
     production --> production_cuts["production-cuts.js"]
     production --> guide_materials["guide-materials.js"]
@@ -125,6 +127,7 @@ flowchart TD
     edge_fit --> angled_fit["angled-fit.js"]
     edge_fit --> border_fit["border-fit.js"]
     cut_plan --> unit_geometry["unit-geometry.js"]
+    edge_fit --> unit_geometry
     edge_fit --> unit_membership["unit-membership.js"]
     cut_plan --> unit_membership
     cut_plan --> cut_recipes["cut-recipes.js"]
@@ -339,7 +342,9 @@ Rectangles, mitred strips and templates all use `measurements.stockSize` to roun
 
 The [typed measurement rules](js/measurements.js) allow measurements within 0.005″ of a ruler eighth to snap to that mark where applicable. A rounded rectangle requiring an exact trim carries a target in its recipe. On-point setting triangles and pieced-border patches carry `exactCut` through unlinking, copying, saving and reuse in a block. The same library shape can still be rounded normally elsewhere. [Border sizes](js/laying.js) retain full intermediate dimensions for every layer so proportional scaling preserves whole repeats. [Edge fit](js/edge-fit.js) checks the accumulated length of adjoining runs. A uniform repeat can supply a size from untrimmed cuts. Other top measurements require consistent opposing runs and supporting units. [Border fit](js/border-fit.js) checks the two pressed sides against the inner height, both ends against the extended width, and every layer against the layer inside it. A difference between the measured strips and their design can change the checkpoints and backing estimate without rescaling the centre. A centre patch extending into a border prevents certification. An unresolved mismatch needs a visible warning. Preserve the distinction between the design target and the measured edge in the inspector, guide and assembly plan.
 
-For tilted squares and rectangles, keep the placed dimensions when calculating trims. Setting triangles keep their block diagonal. For a 60° diamond of finished side `a` with seam `s`, the perpendicular cutting width on both axes is `a × √3 / 2 + 2s`. [Strip recipes](js/cut-recipes.js) round stock outward and retain the exact trim width. [Template planning](js/template-plan.js) groups printable gauges by trim width and references the affected rows. The gauge sets the ruler before the strip is sliced. Yardage still covers the full stock.
+For tilted squares and rectangles, keep the placed dimensions when calculating trims. A square instruction requires both equal stock sides and equal sewing targets. Setting triangles keep their block diagonal. For a 60° diamond of finished side `a` with seam `s`, the perpendicular cutting width on both axes is `a × √3 / 2 + 2s`. [Strip recipes](js/cut-recipes.js) round stock outward for purchasing. Capacity and strip diagrams use the trimmed height for the first angled cut and the perpendicular slice width for each subsequent cut. [Template planning](js/template-plan.js) groups printable gauges by trim width and references the affected rows. The gauge sets the ruler before the strip is sliced.
+
+Before measuring a template as a rectangle, [edge fit](js/edge-fit.js) requires all four distinct corners to match its bounding box. For stitch-and-flip units, each clipped edge of the base must meet one triangle at both endpoints. Its legs must match the cutting recipe and run along the boundary. A batch suggestion alone cannot establish the finished size. The block preview and cutting packet use the same `sewnSize` status and display the measurement warning for unmeasured layouts.
 
 When rectangular units leave patches unaccounted for, [angled fit](js/angled-fit.js) projects the pressed edges and the reversed centre boundary onto lines at multiples of 15°. It checks each cut against its placed outline. [Edge fit](js/edge-fit.js) compares opposing runs between common endpoints, including one long edge joined to several shorter ones. Every interior seam and all four outer runs must agree within the existing 0.0005″ join tolerance. The verified centre then enters the same layer checks as a rectangular grid. Unsupported directions, curves, gaps or ambiguous overlaps leave the centre uncertified. A loose layout gets a centre checkpoint without inferred block rows.
 
@@ -351,7 +356,7 @@ For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares
 
 The stock plan records whether a pieced strip needs trimming at one end or equally at both ends. [Cutting instructions](js/cut-instructions.js) render that decision in the guide and allocation table. The border editor and production recipes use [the same stock rounding](js/measurements.js). A mitred strip retains its full width before the seam allowance is added and the blank is rounded up.
 
-[Cut allocation](js/cut-allocation.js) supplies the physical cut reference and directional print angle for sashing, cornerstones, frames, compound units and pieced borders. Angles run clockwise from the top of the completed quilt. A double reflection can produce the same outline as a half turn with the print pointing the other way. Row labels and frame directions must distinguish those copies, even when the picture is omitted.
+[Cut allocation](js/cut-allocation.js) supplies the physical cut reference and directional print angle for sashing, cornerstones, frames, drafted blocks, compound units and pieced borders. Angles run clockwise from the top of the completed quilt. A double reflection can produce the same outline as a half turn with the print pointing the other way. Draft and compound blocks share [chart grouping](js/draft-assembly.js). Copies with different cut references or print angles get distinct instructions, even when the picture is omitted.
 
 For a top fabric bought by the yard, add the greater of 2″ or the configured waste percentage of the planned length. Divide by 36 and round up to the next ⅛ yd. Apply that calculation once per fabric. Precuts use whole-unit packing. A binding assigned to a top fabric joins that fabric's plan when the stock supports it. [Guide materials](js/guide-materials.js) separates requirements, matching stock, purchases and finishing supplies. Backing options and separate binding have their own allowances.
 

@@ -32,12 +32,14 @@ function change(state, { width, style, direction = 'clockwise', fabricId, accent
 
   // Removing an inner layer first would invalidate the next repeat, even
   // when the proposed replacement fits. Check the final layout as one edit.
-  const prepared = bordersApi.prepareBorder(state, { width, fabricId: fabricId === undefined ? old?.fabric : fabricId }, old);
+  const pattern = { style, direction };
+  const prepared = bordersApi.prepareBorder(state, { width, fabricId: fabricId === undefined ? old?.fabric : fabricId },
+    { replacing: old, pattern });
   if (!prepared.ok) return prepared;
   const { settings, quilt } = prepared;
-  const pattern = { style, direction }, own = {};
+  const own = {};
   const unit = settings.width;
-  const border = { ...settings, pattern, own };
+  const border = { ...settings, own };
   const layout = { ...state.layout, borders: borders.slice() };
   layout.borders[at] = border;
   const inner = laying.borderSizes(layout)[at];

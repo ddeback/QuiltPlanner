@@ -15,6 +15,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Finished-size checks now catch shifted stitch-and-flip corners and short template seams. The block library and cutting guide flag sizes the planner cannot verify.
+- Nearly square rectangles keep both cutting dimensions. Angled strips use the trimmed width to count slices and the full strip height to calculate yardage. Recheck completion ticks on affected rows saved by earlier development builds.
+- Pieced borders retain fractional repeat widths. Drafted block charts show the cut reference and print direction for each placement, including on a picture-free printout.
+- A layout lock protects swapped cells even when a part ID matches a project field. Assembly distinguishes unassigned fabric from a fabric named by the ID `null` and reserves user-entered block names before numbering duplicates.
 - Linking a Snowball beside a triangle unit preserves its corner cuts and fabric purchases. Removing one block design keeps unrelated grid placements intact.
 - Opening a quilt retires the previous project's controls. A failed photo preview preserves the source image, and the guide waits for the current pictures before printing.
 

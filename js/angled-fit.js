@@ -62,7 +62,9 @@ function project(a, b) {
 // Match the cut's edge lengths to the outline independent of the starting
 // corner, direction of the print, reflection or rotation of the patch.
 function addOutline(lines, points, recipe, seam, outside = false) {
-  if (points.length !== 3 && points.length !== 4) return false;
+  // A full-size template can have one extra edge per clipped corner.
+  // Project each of those edges for matching against the individual cuts.
+  if (points.length < 3 || points.length > (recipe?.kind === 'template' ? 8 : 4)) return false;
   if (!geo.isSimplePolygon(points) || Math.abs(geo.signedArea(points)) < EPS) return false;
   const ring = (geo.signedArea(points) < 0) !== outside ? points.slice().reverse() : points;
   const edges = ring.map((point, i) => project(point, ring[(i + 1) % ring.length]));

@@ -7,7 +7,7 @@ import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 import { layout } from './layout.js';
 import { measurements } from './measurements.js';
-import { definitionUnits } from './unit-geometry.js';
+import { definitionUnits, joinedCorners, rectangleCorners } from './unit-geometry.js';
 import { unitMembership } from './unit-membership.js';
 
 // Drawn outlines can combine several rounded coordinates on a seam.
@@ -24,13 +24,18 @@ function oriented(box, width, height = width) {
 // from the cut or trim target, oriented as placed, regardless of strip direction.
 function unitsOf(state, settings, cut, pieces) {
   const shapes = new Map(state.shapes.map((shape) => [shape.id, shape]));
-  const units = [], slots = layout.slotsByPiece(state);
+  const units = [], slots = layout.slotsByPiece(state), cornerBases = new Map();
   function add(ids, width, height, trimTo) {
     const outlines = ids.map((id) => {
       const piece = pieces.get(id);
       return geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
     });
     const box = geo.bounds(outlines.flat());
+    // An area sum can hide a short edge on a thin template, or a gap
+    // compensated by an overlap in a stitch-and-flip unit.
+    if (ids.length === 1 && !rectangleCorners(outlines[0], box)) return;
+    const corners = cornerBases.get(ids[0]);
+    if (corners && !joinedCorners(outlines, box, corners)) return;
     const area = outlines.reduce((sum, points) => sum + Math.abs(geo.signedArea(points)), 0);
     // A rotated diamond or a partly filled box has no such straight seam.
     if (!measurements.fillsRectangle(box, area)) return;
@@ -46,6 +51,9 @@ function unitsOf(state, settings, cut, pieces) {
     units.push({ box, ids, ...oriented(box, width, height), sash, slot, trim });
   }
   for (const { recipe, pieceIds } of cut.rows) {
+    if (recipe.sewn?.corners) {
+      for (const id of pieceIds) cornerBases.set(id, recipe.sewn.corners);
+    }
     if (recipe.kind === 'template') {
       for (const id of pieceIds) if (shapes.get(pieces.get(id).shapeId).points.length === 4) add([id]);
     }
@@ -58,9 +66,10 @@ function unitsOf(state, settings, cut, pieces) {
   for (const { pieceIds, width, height } of cut.sewn?.units || []) {
     // A nearby partner may suggest a batch. Certification also needs the
     // actual diagonal seams to meet. Areas can conceal offsetting gaps.
-    const parts = pieceIds.map(id => pieces.get(id));
-    if (parts.every(part => shapes.get(part.shapeId)?.points.length === 3) &&
-        !definitionUnits(parts, shapes).some(unit => unit.pieceIds.length === parts.length)) continue;
+    if (!cornerBases.has(pieceIds[0])) {
+      const parts = pieceIds.map(id => pieces.get(id));
+      if (!definitionUnits(parts, shapes).some(unit => unit.pieceIds.length === parts.length)) continue;
+    }
     add(pieceIds, width, height);
   }
   return units;

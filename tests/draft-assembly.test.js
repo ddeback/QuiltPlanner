@@ -17,6 +17,51 @@
   const text = (section) => section.textContent.replace(/\s+/g, ' ');
   const strips = (section) => [...section.querySelectorAll('.as-unit-strip')];
 
+  test('draft assembly: the paper key locates a turned stripe in each Nine Patch without a quilt picture', () => {
+    const nine = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'nine-patch'));
+    const repeated = fx.applyBlockEdit(nine, Q.blocks.changeBlocks(nine, nine.layout.centre.grids[0].id,
+      { across: 2, down: 2 }, Q.store.uid));
+    const file = JSON.parse(Q.store.exportProjectFile(repeated));
+    file.fabrics[1] = { ...QTestStore.pastedImage, id: file.fabrics[1].id, name: 'Stripe', directional: true };
+    const original = fx.viewFile(file);
+    const turned = fx.applyBlockEdit(original, Q.quiltEdits.setFill(original, [original.order[0]], { rotation: 90 }));
+    const charts = (state, print) => {
+      const sheet = document.createElement('div');
+      sheet.innerHTML = Q.cuttingPage.guideHtml(Q.cuttingPage.build(state), state, () => '', { print });
+      return [...sheet.querySelectorAll('.as-unit-plan')];
+    };
+    const firstRow = plan => strips(plan)[0].getAttribute('aria-label');
+    assert.equal(firstRow(charts(original, true)[0]), 'B1 (print 0°) · A1 · B1 (print 0°)');
+    const saved = JSON.parse(Q.store.exportProjectFile(turned));
+    saved.blocks[0].parts.reverse();
+    for (const print of [true, false]) {
+      const plans = charts(fx.viewFile(saved), print), [plan] = plans;
+      assert.equal(plans.length, 1);
+      assert.ok(text(plan).includes('4 blocks') && text(plan).includes('clockwise from upright in the completed quilt'));
+      assert.equal(firstRow(plan), 'B1 (print 90°) · A1 · B1 (print 0°)');
+      assert.ok(text(plan).includes('1 = B1 (print 90°) · 2 = A1 · 3 = B1 (print 0°)'));
+      assert.deepEqual(strips(plan).map(s => [...s.querySelectorAll('text')].map(text).join('')), ['123', '232', '323']);
+    }
+    saved.layout.centre.grids[0].cells[1].copy = { rotation: 90, flipX: -1, flipY: 1 };
+    const plans = charts(fx.viewFile(saved), true);
+    assert.equal(plans.length, 2);
+    assert.ok(text(plans[0]).includes('3 blocks') && text(plans[0]).includes('upright'));
+    assert.ok(text(plans[1]).includes('1 block') && text(plans[1]).includes('mirror left to right, then turn 90° clockwise'));
+    assert.equal(firstRow(plans[1]), 'B1 (print 180°) · A1 · B1 (print 90°)');
+    const loose = fx.applyBlockEdit(turned, Q.blocks.unlinkGrid(turned, turned.layout.centre.grids[0].id, Q.store.uid));
+    assert.equal(loose.pieces.filter(p => p.fill.rotation === 90).length, 4);
+    assert.equal(charts(loose, true).length, 0, 'Detached patches have no recorded sewing order');
+  });
+
+  test('draft assembly: the four quarters of a directional hourglass have individual positions and cuts', () => {
+    const state = corners('qst', 2);
+    for (const fabric of state.fabrics) fabric.directional = true;
+    const plan = instructions(state), row = strips(plan)[0];
+    assert.ok(row.getAttribute('aria-label').startsWith('A1 (print 0°) at top, B1 (print 90°) at right, ' +
+      'A1 (print 180°) at bottom, B1 (print 270°) at left'));
+    assert.deepEqual([...row.querySelectorAll('text')].slice(0, 4).map(text), ['1', '2', '3', '4']);
+  });
+
   test('draft assembly: four reflected HST corners keep the diagonal, guide letters and opposite pressing on paper', () => {
     const state = corners();
     state.quilt.sewing = { triangles: 'sew', triangleSquares: 'twoAtATime' };

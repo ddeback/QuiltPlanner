@@ -238,7 +238,7 @@ function angledText(row, settings) {
     return 'trim the strip end at ' + r.angle + '°; from the sharp point measure ' + F(r.spacing) + ' along that edge and cut at ' + r.angle
       + '° the other way; turn the strip around for the next one';
   }
-  const slices = 'then cut slices ' + cutPlan.formatTarget(r.trimStrip ?? r.spacing) + ' wide, measured square to the angled edge';
+  const slices = 'then cut slices ' + cutPlan.formatTarget(r.spacing) + ' wide, measured square to the angled edge';
   if (r.name === 'diamond') return 'trim the strip end at ' + r.angle + '°, ' + slices;
   if (r.name !== 'parallelogram') return '';
   const lean = leansLeft(row) ? 'leaning left ( \\ )' : 'leaning right ( / )';

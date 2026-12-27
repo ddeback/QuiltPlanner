@@ -23,12 +23,14 @@ function compare(state) {
   const before = guideMaterials.requirements(cuttingPage.build(state));
   return (next) => {
     const guide = cuttingPage.build(next), after = guideMaterials.requirements(guide);
+    const warning = guide.sewnSize.note || (edgeFit.sizing(guide.checks) &&
+      'Cuts round to the ruler. Check the measured size in the cutting guide before sewing.');
     const rows = [...new Set([...before.keys(), ...after.keys()])].map((id) => {
       const a = before.get(id), b = after.get(id);
       return a?.[1] !== b?.[1] && html`<tr><th scope="row">${(b || a)[0]}</th><td>${a?.[1] || '—'}</td><td>${b?.[1] || '—'}</td></tr>`;
     }).filter(Boolean);
     return html`${picture(next)}
-        ${edgeFit.sizing(guide.checks) && html`<p class="plan-error">Cuts round to the ruler. Check the measured size in the cutting guide before sewing.</p>`}
+        ${warning && html`<p class="plan-error">${warning}</p>`}
         ${rows.length ? html`<table class="plan-amounts"><thead><tr><th>Fabric needed</th><th>Now</th><th>Proposed</th></tr></thead>
           <tbody>${rows}</tbody></table>` : html`<p class="hint">Fabric amounts stay the same.</p>`}`;
   };

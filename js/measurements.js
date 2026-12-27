@@ -107,15 +107,16 @@ function stockSize(exactW, exactH) {
   return { exactW, exactH, cutW: stockSide(exactW), cutH: stockSide(exactH) };
 }
 
-/** The caller has selected the finished dimensions and grain. Never snap
- * these again. A square has one trim dimension, a rectangle has two.
- * @param {number} w @param {number} h @param {number} seam @param {boolean} square
- * @returns {RectangleCut} */
-function rectangle(w, h, seam, square) {
+/** The caller has selected the finished dimensions and grain. A single
+ * dimension describes the cut only if both stock and trim are square.
+ * @param {number} w @param {number} h @param {number} seam
+ * @returns {RectangleCut & {square:boolean}} */
+function rectangle(w, h, seam) {
   const dimensions = stockSize(unfinished(w, seam), unfinished(h, seam));
   const { cutW, cutH, exactW, exactH } = dimensions;
-  if (cutW <= exactW + EPS && cutH <= exactH + EPS) return dimensions;
-  return { ...dimensions, trimTo: square ? [Math.max(exactW, exactH)] : [exactW, exactH] };
+  const square = cutW === cutH && sameSide(w, h);
+  if (cutW <= exactW + EPS && cutH <= exactH + EPS) return { ...dimensions, square };
+  return { ...dimensions, square, trimTo: square ? [exactW] : [exactW, exactH] };
 }
 
 // Keep both corner tails through the width trim. A quarter turn swaps

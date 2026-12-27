@@ -20,10 +20,9 @@ const rectangleKey = (kind, directional, diag, w, h, finished) =>
 // Plain fabric can turn so the longer side comes first. A print fixes the width and height.
 function rectRecipe(shape, a, b, seam, directional = false) {
   const w = directional ? a : Math.max(a, b), h = directional ? b : Math.min(a, b);
-  const square = Math.abs(w - h) <= SAME_LENGTH;
-  const measured = measurements.rectangle(w, h, seam, square);
+  const { square, ...measured } = measurements.rectangle(w, h, seam);
   const { cutW, cutH, exactW, exactH } = measured;
-  const finished = square ? [Math.max(w, h)] : [w, h];
+  const finished = square ? [w] : [w, h];
   const diag = shape.diagonalJoin === true;
   return {
     kind: 'rect', key: rectangleKey('rect', directional, diag, cutW, cutH, finished),
@@ -62,28 +61,33 @@ const RULER_ANGLES = [30, 45, 60];
 const DEG = Math.PI / 180;
 const rulerAngle = (deg, span) => RULER_ANGLES.find((a) => withinAngleAndDrift(deg, a, span));
 
-// Keep stock and ruler spacing for yardage. For single-width cuts trim the
-// strip before slicing. A diamond uses that width again across its slant.
-// alternates: the pieces lie one way up, then the other, along the strip, so every other cut runs the other way (the
-// guide's strip picture zigzags them); otherwise the cuts are parallel.
+// Buy stock at cutH. The first cut crosses the strip after any trim.
+// Parallel cuts advance by the perpendicular slice width projected onto
+// the strip. Alternating cuts meet at a tip (triangles), or leave the
+// short edge of a half hexagon between them.
 function stripRecipe(shape, cut) {
-  const cutW = cut.lead + cut.advance, extraOnLongEdge = !!cut.extraOnLongEdge;
+  const { cutH, exactH, angle } = cut;
+  const height = cut.singleWidth && cutH > exactH + EPS ? exactH : cutH;
+  const spacing = cut.singleWidth ? height : cut.spacing;
+  const exactSpacing = cut.singleWidth ? exactH : cut.exactSpacing;
+  const lead = height / Math.tan(angle * DEG);
+  const advance = cut.alternates ? (cut.singleWidth ? lead : spacing - lead) : spacing / Math.sin(angle * DEG);
+  const cutW = lead + advance;
   return {
     kind: 'strip', key: cut.key, shapeType: shape.type, name: cut.name, finished: cut.finished, measures: [],
-    cutW, cutH: cut.cutH, exactW: cutW, exactH: cut.exactH, piecesPerCut: 1,
-    ...(cut.singleWidth && cut.cutH > cut.exactH + EPS && { trimStrip: cut.exactH }),
-    odd: !extraOnLongEdge && (overCut(cut.cutH, cut.exactH) || overCut(cut.spacing, cut.exactSpacing)),
-    lead: cut.lead, advance: cut.advance, spacing: cut.spacing, exactSpacing: cut.exactSpacing, angle: cut.angle, chiral: cut.chiral,
-    alternates: !!cut.alternates,
+    cutW, cutH, exactW: cutW, exactH, piecesPerCut: 1,
+    ...(height < cutH && { trimStrip: height }),
+    odd: !cut.extraOnLongEdge && (overCut(cutH, exactH) || overCut(spacing, exactSpacing)),
+    lead, advance, spacing, exactSpacing, angle, chiral: cut.chiral, alternates: !!cut.alternates,
   };
 }
 
 // Triangles alternate point up and point down along the strip.
 function equilateralRecipe(shape, a, seam) {
-  const exactH = (a * Math.sqrt(3)) / 2 + 3 * seam, cutH = roundUp(exactH, EIGHTH_INCH), step = cutH / Math.sqrt(3);
+  const exactH = (a * Math.sqrt(3)) / 2 + 3 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
     key: 'strip|eq|' + cutH + '|' + a, name: 'triangle', finished: [a], angle: 60, singleWidth: true,
-    cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: step, advance: step, chiral: false, alternates: true,
+    cutH, exactH, chiral: false, alternates: true,
   });
 }
 
@@ -92,7 +96,7 @@ function sideDiamondRecipe(shape, side, angle, seam) {
   const L = side, sin = Math.sin(angle * DEG), exactH = measurements.unfinished(L * sin, seam), cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
     key: 'strip|dia|' + cutH + '|' + angle + '|' + L, name: 'diamond', finished: [L], angle, singleWidth: true,
-    cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: (cutH * Math.cos(angle * DEG)) / sin, advance: cutH / sin, chiral: false,
+    cutH, exactH, chiral: false,
   });
 }
 
@@ -122,7 +126,7 @@ function parallelogramRecipe(shape, rawW, rawH, rawSlant, seam) {
   const exactSpacing = measurements.unfinished(snapEighth(w * sin), seam), spacing = roundUp(exactSpacing, EIGHTH_INCH);
   return stripRecipe(shape, {
     key: 'strip|par|' + cutH + '|' + spacing + '|' + angle + '|' + w + 'x' + h, name: 'parallelogram', finished: [w, h], angle,
-    cutH, exactH, spacing, exactSpacing, lead: (cutH * Math.cos(angle * DEG)) / sin, advance: spacing / sin, chiral: !rhombus,
+    cutH, exactH, spacing, exactSpacing, chiral: !rhombus,
   });
 }
 
@@ -140,7 +144,7 @@ function insideAngles(pts) {
 }
 
 // Three corners: two of 30° and one wide corner with equal sides; the side is the equal sides' mean.
-// Cut from a strip with alternating 30° cuts; the strip's extra height lies on the long edge.
+// Cut from a strip with alternating 30° cuts; trim excess from the long edge before slicing.
 function halfDiamondRecipe(shape, clean, scale, seam) {
   const angles = clean.length === 3 ? insideAngles(clean) : null;
   if (!angles) return null;
@@ -151,7 +155,7 @@ function halfDiamondRecipe(shape, clean, scale, seam) {
   const a = geo.round((sideA + sideB) / 2) * scale, exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
     key: 'strip|hdia|' + cutH + '|' + a, name: 'half diamond', finished: [a], angle: 30, singleWidth: true,
-    cutH, exactH, spacing: cutH, exactSpacing: exactH, lead: cutH * Math.sqrt(3), advance: cutH * Math.sqrt(3), chiral: false, alternates: true, extraOnLongEdge: true,
+    cutH, exactH, chiral: false, alternates: true, extraOnLongEdge: true,
   });
 }
 
@@ -167,10 +171,10 @@ function halfHexagonRecipe(shape, clean, scale, seam) {
   if (![60, 60, 120, 120].every((want, n) => withinAngleAndDrift(angles[(first + n) % 4], want, maxSlant))) return null;
   if (Math.abs(slantA - slantB) > SAME_SIDE || Math.abs(long - 2 * short) > 2 * SAME_SIDE) return null;
   const a = scaledSide(short, scale), exactH = measurements.unfinished(snapEighth((a * Math.sqrt(3)) / 2), seam), cutH = roundUp(exactH, EIGHTH_INCH);
-  const exactSpacing = 2 * a + 2 * seam * Math.sqrt(3), spacing = roundUp(exactSpacing, EIGHTH_INCH), lead = cutH / Math.sqrt(3);
+  const exactSpacing = 2 * a + 2 * seam * Math.sqrt(3), spacing = roundUp(exactSpacing, EIGHTH_INCH);
   return stripRecipe(shape, {
     key: 'strip|hhex|' + cutH + '|' + spacing + '|' + a, name: 'half hexagon', finished: [a, 2 * a], angle: 60,
-    cutH, exactH, spacing, exactSpacing, lead, advance: spacing - lead, chiral: false, alternates: true,
+    cutH, exactH, spacing, exactSpacing, chiral: false, alternates: true,
   });
 }
 

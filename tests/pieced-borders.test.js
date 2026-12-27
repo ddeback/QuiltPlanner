@@ -30,6 +30,18 @@
     assert.equal(exportProjectFile(s), before);
   });
 
+  test('pieced border: exact repeats survive adding a fractional width and replacing a scaled plain border', () => {
+    const base = sampler(), scaled = preview(base, Q.resizeDesign.resize(base, 49));
+    for (const [s, replace, width, count] of [[base, false, 4 / 3, 36], [scaled, true, outer(scaled).width, 10]]) {
+      const edit = change(s, { ...options(s), replace, width }, uid);
+      assert.ok(edit.ok, edit.message);
+      assert.deepEqual([edit.across, edit.down], [count, count]);
+      const reopened = fx.viewFile(JSON.parse(exportProjectFile(preview(s, edit))));
+      assert.equal(outer(reopened).width, width);
+      assert.ok(valid(reopened.layout));
+    }
+  });
+
   test('pieced border: save all five styles, turn the pattern, then change only the corner squares', () => {
     for (const style of ['sawtooth', 'geese', 'keys', 'checkerboard', 'diamond']) {
       const s = sampler(), opts = { ...options(s), style };

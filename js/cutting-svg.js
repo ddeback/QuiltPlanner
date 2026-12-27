@@ -65,7 +65,7 @@ const pathLine = ([x1, y1], [x2, y2]) => 'M' + point(x1, y1) + ' L' + point(x2, 
 // on. Where the pieces alternate, every other line runs from the top instead, so the cuts zigzag; a parallelogram whose
 // words say it leans left leans each line the other way (leansLeft). Returns the path and where the last line ends.
 function angledCutsSvg(row, n, y) {
-  const r = row.recipe, foot = y + row.stripHeight, isLeaningLeft = leansLeft(row), lines = [];
+  const r = row.recipe, foot = y + (r.trimStrip ?? row.stripHeight), isLeaningLeft = leansLeft(row), lines = [];
   for (let k = 0; k <= n; k++) {
     const x = k * r.advance, isBackward = (r.alternates && k % 2 === 1) !== isLeaningLeft;
     lines.push(isBackward ? pathLine([x, y], [x + r.lead, foot]) : pathLine([x, foot], [x + r.lead, y]));
@@ -122,7 +122,8 @@ function givenSegmentSvg(row, g, given, from, y, isLastSegment) {
 function bandSvg(row, band, y) {
   const own = ownCutsSvg(row, band.own, y);
   const left = [], svgs = [];
-  let end = own.end, bottom = row.stripHeight;
+  let end = own.end, bottom = row.recipe.trimStrip ?? row.stripHeight;
+  if (row.recipe.trimStrip) svgs.push(rectSvg('cg-trim', 0, y + bottom, row.width, row.stripHeight - bottom));
   (band.segments || []).forEach((seg, idx, list) => {
     const start = Math.max(end, seg.from);
     if (start - end > EPS) left.push({ x: end, y, w: start - end, h: row.stripHeight });

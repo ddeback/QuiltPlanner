@@ -288,6 +288,15 @@
     checkFile(replaced);
   });
 
+  test('grid edits: 512 secondary placements still occupy one mixed grid on reopen', () => {
+    const a = solid('Blue'), b = solid('Gold'), start = repeat(a, 32, 32);
+    const board = reopen(apply(start, checkerboard(start, grid(start).id, a, b, uid)));
+    assert.equal(board.layout.centre.grids.length, 1);
+    assert.equal(grid(board).cells.length, 1024);
+    for (const block of board.blocks)
+      assert.equal(grid(board).cells.filter(cell => cell.block === block.id).length, 512);
+  });
+
   test('grid edits: two library designs with colliding ids alternate correctly on even-width rows', () => {
     const start = repeat(solid('Blue'), 4, 2), g = grid(start);
     const a = solid('A'), b = solid('B');

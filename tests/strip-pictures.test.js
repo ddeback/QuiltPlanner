@@ -271,14 +271,27 @@
     assert.deepEqual(shared.map((r) => viewBox(picture(r))), ['0 0 5 3', '0 0 5 2']);
     assert.deepEqual(shared.map((r) => Q.cuttingSvg.stripPicture(r, 5).repeats), [[40], [40]]);
   });
-  test('strip picture: equilateral cuts zigzag and diamond cuts are parallel', () => {
-    const firstTwo = (type, params) => { const [row] = rowsOf(shareState([[type, params, 4]])), [path] = all(picture(row), 'cg-cut');
-      return { r: row.recipe, h: row.stripHeight, lines: segments(path).slice(0, 2), n: segments(path).length }; };
-    const eq = firstTwo('equilateral', { size: 4 });
-    assert.equal(eq.n, 5, 'four cuts, five lines');
-    assert.ok(near(eq.lines, [[[0, eq.h], [eq.r.lead, 0]], [[eq.r.advance, 0], [eq.r.advance + eq.r.lead, eq.h]]]), JSON.stringify(eq.lines));
-    const dia = firstTwo('angleDiamond', { side: 2, angle: 45 });
-    assert.ok(near(dia.lines, [[[0, dia.h], [dia.r.lead, 0]], [[dia.r.advance, dia.h], [dia.r.advance + dia.r.lead, 0]]]), JSON.stringify(dia.lines));
+  test.each('strip picture: the gauge sets the slicing height inside the purchased strip', [
+    { label: '60° triangles', type: 'equilateral', params: { size: 4 }, stock: 4.25, height: 2 * Math.sqrt(3) + 0.75, angle: 60 },
+    { label: '30° triangles', type: 'halfDiamond', params: { side: 2 }, stock: 1.625, height: 1.25 + 0.5 / Math.sqrt(3), angle: 30 },
+    { label: '45° diamonds', type: 'angleDiamond', params: { side: 2, angle: 45 }, stock: 2, height: Math.SQRT2 + 0.5, angle: 45 },
+  ], ({ type, params, stock, height, angle }) => {
+    const state = shareState([[type, params, 4]]), guide = CP.build(state);
+    const gauge = domOf(CP.templatesHtml(guide, state)).querySelector('.tpl-gauge');
+    assert.near(parseFloat(gauge.getAttribute('width')), height, 0.00005);
+    const radians = angle * Math.PI / 180, lead = height / Math.tan(radians);
+    const parallel = type === 'angleDiamond', step = parallel ? height / Math.sin(radians) : lead;
+    for (const print of [false, true]) {
+      const [item] = items(CP.guideHtml(guide, state, () => '', { print }));
+      const svg = item.querySelector('.cg-strip'), lines = segments(all(svg, 'cg-cut')[0]);
+      assert.deepEqual(box(all(svg, 'cg-band')[0]), [0, 0, 40, stock]);
+      assert.ok(near(box(all(svg, 'cg-trim')[0]), [0, height, 40, stock - height]));
+      assert.equal(lines.length, 5, 'four cuts, five lines');
+      for (const [i, line] of lines.entries()) {
+        const x = i * step, up = parallel || i % 2 === 0;
+        assert.ok(near(line, [[x, up ? height : 0], [x + lead, up ? 0 : height]]), JSON.stringify(line));
+      }
+    }
   });
   test('strip picture: a parallelogram cut the other hand leans the other way', () => {
     const par = fx.shape('parallelogram', { w: 4, h: 2, slant: 2 });
@@ -300,7 +313,7 @@
     const dia = fx.shape('angleDiamond', { side: 2, angle: 45 });
     const [row] = rowsOf(fx.state({ shapes: [dia], fabrics: [fx.fabric('Navy', 'f1')], pieces: fx.many(3, () => fx.piece(dia, { fabricId: 'f1', flipX: -1 })) }));
     assert.deepEqual([row.firstFlipped, row.recipe.chiral], [true, false]);
-    assert.ok(near(segments(all(picture(row), 'cg-cut')[0])[0], [[0, row.stripHeight], [row.recipe.lead, 0]]));
+    assert.ok(near(segments(all(picture(row), 'cg-cut')[0])[0], [[0, row.recipe.trimStrip], [row.recipe.lead, 0]]));
   });
   test('strip picture: a template, a join, a binding row, a row too big and a taker with no strips have none', () => {
     const kite = rowsOf(shareState([['kite', { w: 3, h: 5, cross: 1.5 }, 2]]))[0];

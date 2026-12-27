@@ -1,6 +1,48 @@
 # QuiltPlanner development review
 
+## Follow-up on the eleven findings against de597b4
+
+**All eleven findings are resolved in the working tree. Their regression tests pass.** The reviewed commit [de597b4](https://github.com/ddeback/QuiltPlanner/tree/de597b492155b4cbede7228c990c40541816957a) still has the original defects. Keep that revision off `main`. The changes here clear the three production blockers. This assessment covers the corrected files, including the [forward-only Format 3 release notice](CHANGELOG.md#unreleased).
+
+| Finding | Resolution and verification |
+| --- | --- |
+| 1 · Shifted Snowball corner | [Unit geometry](js/unit-geometry.js) matches both ends of each clipped seam, its outer corner and the cut leg lengths. A 0.01″ shift now yields zero exact-size suggestions in all three methods. The aligned control verifies. [Tests](tests/domain-model.test.mjs) |
+| 2 · Rectangles printed as squares | [Measurements](js/measurements.js) preserve both stock and trim axes. The eight-patch example prints 10⅛″ × 10″ stock, four per strip on 40″ fabric. Directional placement reverses the axes. Also tested equal stock with unequal trims and a stitch-and-flip base. [Guide](tests/cutting-guide.test.js) · [Recipes](tests/recipe-goldens.test.js) |
+| 3 · Short trapezoid edge | [Edge fit](js/edge-fit.js) and compound assembly share the four-corner test. A 36″ × ½″ band shortened by 1⁄16″ or ⅛″ on one edge stays unmeasured. The rectangular control verifies. [Tests](tests/domain-model.test.mjs) |
+| 4 · Angled-strip capacity | [Recipes](js/cut-recipes.js) supply the trimmed cutting geometry to the allocator and [diagrams](js/cutting-svg.js). Purchases retain full strip height. A 45° diamond fits 38″ fabric. All 120 independent 60° diamond comparisons matched. [Yardage](tests/yardage.test.js) · [Pictures](tests/strip-pictures.test.js) |
+| 5 · Fractional repeat widths | [Border preparation](js/borders.js) preserves exact pieced widths. The 49″ sampler takes ten sawtooth units per side. A newly added 1⅓″ border around 48″ takes 36. Both survive reopening. [Tests](tests/pieced-borders.test.js) |
+| 6 · Directional draft charts | [Draft and compound charts](js/draft-assembly.js) group copies by physical cut and print pose. Turning one Nine Patch stripe changes the printed key. Verified 528 references and directions across 48 custom cases and six picture-free Letter and A4 packets. [Tests](tests/draft-assembly.test.js) |
+| 7 · Unverified block preview | [Library](js/block-picker.js), layout preview and [guide](js/cutting-views.js) use the production size result. Two 3–4–5 triangles show a 4″ × 3″ design and a test-block warning, linked or loose. [Browser](tests/browser/sections/block_library.py) · [Guide](tests/target-size.test.js) |
+| 8 · Locked undo | [History](js/project-history.js) preserves identity maps. A part called `construction`, `fabricId` or `fill` no longer allows a locked swap to be undone or redone. Fabric-only edits remain reversible. [Tests](tests/store-history.test.js) |
+| 9 · Missing fabric | [Assembly](js/assembly-plan.js) counts the plain cell with fabric ID `"null"` and the unassigned cell separately, one each. [Tests](tests/assembly-plan.test.js) |
+| 10 · Block labels | [Block names](js/block-math.js) reserve all literal names before numbering repeated designs. Two Stars alongside literal Star (#1) and Star (#3) get distinct labels. [Tests](tests/assembly-plan.test.js) |
+| 11 · Mixed-grid limit | The [README](README.md) now describes the 500-grid limit. The 32 × 32 checkerboard reopens as one grid, with 512 placements of each design. [Tests](tests/grid-edits.test.js) |
+
+### Production and release evidence
+
+- The [production matrix](tests/sample-production.test.mjs) passed **1,476 cases**. In 936 cases the 13 samples, four examples and nine edited layouts ran at 100%, 125% and 150%, using ⅛″, ¼″, ⅜″ and ½″ seams in three cutting modes. The remaining 540 cases varied fabric width and waste for the 48″ sampler, Sawtooth Star and Pinwheel. All matrix purchase totals matched the prior run.
+- A separate calculation checked 61,392 patch assignments, 912 fabric purchases and 192 grid assemblies across 348 plans. It found 332 verified sizes and 16 correctly flagged off-ruler Patchwork Squares layouts. Linked and detached versions agreed in 576 additional comparisons, including six unmeasured layouts. Irish Chain on point and diamond Tumbling Blocks each verified at 25 widths and four seam allowances.
+- Printed cut-row counts, top yardage, binding and backing matched for all 17 shipped designs across 76 Letter pages. Loose samples have no recorded assembly sequence. The four linked examples have row plans. Physical printer scale, pressing and fabric stretch remain untested.
+- Static checks, strict type checks, 49 domain tests and 2,150 Chromium module tests passed. Affected desktop and phone sections passed 143 and 113 checks respectively. An extra run of the desktop-only guide script at phone width tried to fill a folded field. Opening settings first verified that all 14 strip diagrams fit at 120″ fabric width on the sampler and Tumbling Blocks.
+
+**Why the purchases changed.** The additional 120 diamond cases exposed eight smaller purchases, one each for Rust and Ink navy in four configurations. For a 60° strip trimmed to width `t`, the first angled end uses `t / √3` and each diamond advances `2t / √3`. Multiply the strip count by the untrimmed stock height before applying waste and rounding to eighths of a yard.
+
+| Scale · seam · usable width · waste | Stock → trim | Pieces per strip | Strips for 120 | Purchase per fabric |
+| --- | --- | --- | --- | --- |
+| 100% · ¼″ · 40″ · 15% | 2¼″ → 2.2321″ | 14 → 15 | 9 → 8 | ¾ → ⅝ yd |
+| 100% · ⅜″ · 36″ · 0% | 2½″ → 2.4821″ | 11 → 12 | 11 → 10 | ⅞ → ¾ yd |
+| 125% · ⅛″ · 36″ · 0% | 2½″ → 2.4151″ | 11 → 12 | 11 → 10 | ⅞ → ¾ yd |
+| 125% · ⅜″ · 36″ · 0% | 3″ → 2.9151″ | 9 → 10 | 14 → 12 | 1¼ → 1⅛ yd |
+
+**Saved progress.** Recheck cuts before marking corrected rows complete. A project saved with every row ticked at de597b4 retained 2 of 7 ticks on Tumbling Blocks, 0 of 1 on the near-square example and 30 of 30 on the resized sampler. The affected cutting keys changed. The project format stays at version 3.
+
+**Architecture.** The [system map](ARCHITECTURE.md#system-map) has 96 checked links. All 94 modules are listed once, with 556 direct imports, zero cycles and 31 modules reachable from production. The duplicate-body scan found no identical named implementations across files above 35 non-space characters. It cannot rule out equivalent logic written differently. Repeat placement and grid extents still calculate related coordinates independently. The Irish Chain sample adapter still reconstructs upright geometry. Neither produced a separate regression during these checks.
+
+**Recorded seconds for drift.** Static 95.6, domain 24.1, Chromium modules 138.1, standard matrix 45.6, focused widths 13.9 / 19.0 / 16.0, desktop 231.7, phone 70.7, printed packets 155.7. Runs overlapped. Timings have no pass or fail threshold.
+
 ## Independent acceptance review of Format 3
+
+This earlier review and its merge decision are superseded by the eleven-finding follow-up above.
 
 **All seven reported findings are addressed.** The three merge blockers were R1, R2 and R5. The [merge assessment](#5-merge-decision) includes the limits of what a production packet can verify.
 

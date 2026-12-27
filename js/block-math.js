@@ -35,7 +35,14 @@ const isBlockName = (name) => typeof name === 'string' && isNameShortEnough(name
 function blockNames(blocks = []) {
   const counts = new Map();
   for (const { name } of blocks) counts.set(name, (counts.get(name) || 0) + 1);
-  return new Map(blocks.map(({ id, name }, i) => [id, counts.get(name) > 1 ? name + ' (#' + (i + 1) + ')' : name]));
+  const next = new Map();
+  return new Map(blocks.map(({ id, name }, i) => {
+    if (counts.get(name) === 1) return [id, name];
+    let number = Math.max(i + 1, next.get(name) || 1);
+    while (counts.has(name + ' (#' + number + ')')) number++;
+    next.set(name, number + 1);
+    return [id, name + ' (#' + number + ')'];
+  }));
 }
 
 function definitionFrom(pieces, box, { id, name }) {

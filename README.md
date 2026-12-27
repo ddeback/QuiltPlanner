@@ -90,9 +90,9 @@ storage is separate from the project at another address.
   - Joining uses all the block grids. They must form one rectangle with no gaps, overlaps,
     plain cells or existing sashing. Straight and turned layouts work. Use straight rows
     for rectangular blocks. Mixed designs cannot be set on point or alternated with plain blocks.
-  - The limit is 100 blocks across and 100 down, subject to 500 [stored grids](QUILT_FORMAT.md#mixed-grids)
-    per quilt. When you join, the most common design uses one grid. Each copy of another design
-    uses one more. Adding pieces, including sashing, is limited to 10,000 patches and 400″ per side.
+  - Each grid can have up to 100 blocks across and 100 down. A [mixed grid](QUILT_FORMAT.md#mixed-grids)
+    counts as one of the 500 grids allowed per quilt, regardless of how many designs its cells use.
+    The quilt can have up to 10,000 patches including sashing and measure up to 400″ per side.
 - **Border, sashing and resize**. With nothing selected, open the Quilt panel and look under
   **Whole quilt** for these tools and the list of borders, sashing and block grids. The sizes
   you type in them are *finished* sizes, and `2.5`, `2 1/2` and `2½` all work. Each change is one

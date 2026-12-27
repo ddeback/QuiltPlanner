@@ -55,25 +55,40 @@ def paste_validation(run):
               run.state()["pieces"] == 70 and run.js("() => Q.store.undo().applied") and run.js(FILE) == before)
 
 
+def preview_patches(run, name, width, height, shape, positions):
+    pieces = [{"id": f"p{i}", "shapeId": "unit", "fabricId": "blue", "rotation": turn,
+               "x": x, "y": y, "scale": 1, "flipX": 1, "flipY": 1, "fill": {}}
+              for i, (x, y, turn) in enumerate(positions)]
+    project = {"app": "quilt-designer", "version": 3, "name": name, "quilt": {}, "locked": False,
+               "shapes": [{"id": "unit", "name": shape["type"], **shape}],
+               "fabrics": [{"id": "blue", "name": "Blue", "kind": "color", "color": "#0000ff"}], "blocks": [],
+               "layout": {"centre": {"width": width, "height": height, "pieces": pieces, "grids": []}, "borders": []},
+               "order": [p["id"] for p in pieces]}
+    run.page.set_input_files("#bl-file", {"name": name + ".quilt", "mimeType": "application/json",
+                                          "buffer": json.dumps(project).encode()})
+    run.click("#block-library[data-source=import] .bl-card")
+    run.click(".bl-cuts summary")
+    return run.page.inner_text("#bl-info")
+
+
 def rounded_block(run):
     """Two 2 1/16-inch squares per side finish at 4 1/4 inches after rounding the cuts."""
     side = 2.0625
-    pieces = [{"id": f"p{i}", "shapeId": "square", "fabricId": "blue", "rotation": 0,
-               "x": (i % 2 + 0.5) * side, "y": (i // 2 + 0.5) * side,
-               "scale": 1, "flipX": 1, "flipY": 1, "fill": {}} for i in range(4)]
-    project = {"app": "quilt-designer", "version": 3, "name": "Tiles", "quilt": {}, "locked": False,
-               "shapes": [{"id": "square", "name": "Square", "type": "square", "params": {"size": side}}],
-               "fabrics": [{"id": "blue", "name": "Blue", "kind": "color", "color": "#0000ff"}], "blocks": [],
-               "layout": {"centre": {"width": 2 * side, "height": 2 * side, "pieces": pieces, "grids": []}, "borders": []},
-               "order": [p["id"] for p in pieces]}
-    page = run.page
-    page.set_input_files("#bl-file", {"name": "tiles.quilt", "mimeType": "application/json", "buffer": json.dumps(project).encode()})
-    run.click("#block-library[data-source=import] .bl-card")
-    run.click(".bl-cuts summary")
-    detail = page.inner_text("#bl-info")
+    detail = preview_patches(run, "Tiles", 2 * side, 2 * side, {"type": "square", "params": {"size": side}},
+                             [((i % 2 + 0.5) * side, (i // 2 + 0.5) * side, 0) for i in range(4)])
     run.check("block library: the drawn block and its finished size from rounded cuts are distinguished",
               all(part in detail for part in ["4⅛″ × 4⅛″ design", "4¼″ × 4¼″", "5″ unfinished", "cut 2⅞″"]), detail=detail)
-    page.keyboard.press("Escape")
+    run.page.keyboard.press("Escape")
+
+
+def unmeasured_block(run):
+    """The two template triangles fill the box, but their sewn size is unknown."""
+    open_library(run)
+    detail = preview_patches(run, "Diagonal", 4, 3, {"type": "rightTriangle", "params": {"w": 4, "h": 3}},
+                             [(2, 1.5, turn) for turn in (0, 180)])
+    run.check("block library: unmeasured triangles show design size and the guide warning",
+              "4″ × 3″ design" in detail and "cannot verify every sewn edge" in detail, detail=detail)
+    run.page.keyboard.press("Escape")
 
 
 def saved_read_errors(run):
@@ -147,6 +162,7 @@ def run(run):
     if run.phone_layout:
         run.click("#bl-back")
     rounded_block(run)
+    unmeasured_block(run)
     run.js("() => Q.store.setCuttingSettings({ seamAllowance: 0.25, fabricWidth: 40 })")
     blank = run.js(FILE)
     open_library(run)

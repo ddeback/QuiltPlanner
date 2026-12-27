@@ -33,6 +33,33 @@
     assert.deepEqual(CP.rowText(g.fabrics[0].rows[0], g.settings), { main: '22 squares, cut 3½″ (finish 3″)', detail: '2 strips 3½″ × width of fabric. 2 strips × 11 = 22 squares' });
     assert.deepEqual(CP.rowText(g.fabrics[1].rows[0], g.settings), { main: '6 rectangles, cut 6½″ × 3½″ (finish 6″ × 3″)', detail: '1 strip 3½″ × 39″' });
     assert.equal(CP.rowText(g.fabrics[2].rows[0], g.settings).main, '1 square, cut 3½″ (finish 3″)'); });
+  test.each('guide: the printed near-square cuts fit the listed strips', [
+    { label: 'plain', directional: false, stock: [10.125, 10], trim: [10.0008, 10] },
+    { label: 'directional', directional: true, stock: [10, 10.125], trim: [10, 10.0008] },
+  ], ({ directional, stock, trim }) => {
+    const shape = fx.shape('rectangle', { w: 9.5, h: 9.5008 });
+    const state = fx.oneShape(shape, 1, { x: 8, y: 8, rotation: 45 }, { width: 16, height: 16, copies: 8, fabricWidth: 40 });
+    state.fabrics[0].directional = directional;
+    const guide = CP.build(state), { amount } = guide.fabrics[0];
+    assert.equal(amount.value, 0.625);
+    for (const print of [false, true]) {
+      const [item] = fx.guide.items(CP.guideHtml(guide, state, realSwatch, { print }));
+      const main = item.querySelector('.cg-main').textContent, detail = item.querySelector('.cg-detail').textContent;
+      const sizes = main.match(/^8 rectangles, cut (.+?)″ × (.+?)″, trim to (.+?)″ × (.+?)″ before sewing/);
+      assert.ok(sizes, main);
+      const [w, h, tw, th] = sizes.slice(1).map(Q.cutPlan.readNumber);
+      assert.deepEqual([w, h, tw, th], [...stock, ...trim]);
+      assert.ok(w >= tw && h >= th);
+      const strips = detail.match(/^(\d+) strips (.+?)″ × width of fabric\. \d+ strips × (\d+) = 8 rectangles/);
+      assert.ok(strips, detail);
+      const height = Q.cutPlan.readNumber(strips[2]), across = height === h ? w : h;
+      assert.ok(height === w || height === h);
+      assert.equal(across * Number(strips[3]), 40);
+      assert.equal(Number(strips[1]) * Number(strips[3]), 8);
+      assert.equal(height * Number(strips[1]), amount.usedInches);
+      assert.ok(amount.usedInches <= 36 * amount.value);
+    }
+  });
   test('guide: rowText for templates', () => { const hex = fx.shape('hexagon', { side: 2 }), tri = fx.custom([[0, 0], [3, 0], [0, 3]]);
     const g = CP.build(fx.state({ shapes: [hex, tri], fabrics: [fx.fabric('Navy', 'A')], pieces: [...fx.many(4, () => fx.piece(hex, { fabricId: 'A' })), fx.piece(tri, { fabricId: 'A' })] }));
     assert.deepEqual(CP.rowText(g.fabrics[0].rows[0], g.settings), { main: '4 Hexagon pieces (side 2″): cut with a template',
@@ -77,7 +104,7 @@
     assert.deepEqual(one(fx.shape('equilateral', { size: 4 }), 30), { main: '30 triangles (60°), finish 4″ on each side',
       detail: '2 strips 4¼″ × width of fabric. 2 strips × 15 = 30 triangles; trim each strip to 4.2141″ using the gauge in Print templates before slicing; cut with the 60° line of a straight ruler, turning the ruler after each cut.' });
     assert.deepEqual(one(fx.shape('diamond', { w: 2, h: 3.4641 }), 28), { main: '28 diamonds (60°), finish 2″ on each side',
-      detail: '2 strips 2¼″ × width of fabric. 2 strips × 14 = 28 diamonds; trim each strip to 2.2321″ using the gauge in Print templates before slicing; trim the strip end at 60°, then cut slices 2.2321″ wide, measured square to the angled edge' });
+      detail: '2 strips 2¼″ × width of fabric. 1 strip × 15 + last strip × 13 = 28 diamonds; trim each strip to 2.2321″ using the gauge in Print templates before slicing; trim the strip end at 60°, then cut slices 2.2321″ wide, measured square to the angled edge' });
     assert.ok(!one(fx.shape('equilateral', { size: 4 }), 30, {}, { seamAllowance: 0.5 }).detail.includes('blunt-tip')); });
   test('guide: odd sizes on angled strips name the strip or the slice width', () => {
     assert.equal(one(fx.shape('diamond', { w: 1.53073, h: 3.69552 }), 1).main, '1 diamond (45°), finish 2″ on each side');
@@ -101,7 +128,7 @@
   const wordedRow = (shape, n, quilt) => { const g = guideOf(shape, n, {}, quilt), row = g.fabrics[0].rows[0]; return { row, text: CP.rowText(row, g.settings) }; };
   test('guide: half diamonds are trimmed before the angled cuts', () => {
     assert.deepEqual(one(HD, 18), { main: '18 half diamonds (from a 60° diamond), finish 2″ on the short sides',
-      detail: '2 strips 1⅝″ × width of fabric. 1 strip × 13 + last strip × 5 = 18 half diamonds; trim each strip to 1.5387″ using the gauge in Print templates before slicing; ' + HALF_DIAMOND_CUT });
+      detail: '2 strips 1⅝″ × width of fabric. 1 strip × 14 + last strip × 4 = 18 half diamonds; trim each strip to 1.5387″ using the gauge in Print templates before slicing; ' + HALF_DIAMOND_CUT });
     assert.ok(!one(HD, 18).main.includes('odd size')); });
   test('guide: half hexagons are cut from strips, the long side measured along the trimmed end', () => {
     assert.deepEqual(one(HH, 10), { main: '10 half hexagons (60°), finish 2″ on the short sides, 4″ on the long side',
@@ -115,7 +142,7 @@
   test('guide: a strip the guide has no words for adds no cutting sentence and no stray "; "', () => {
     const g = guideOf(fx.shape('diamond', { w: 2, h: 3.4641 }), 28), row = g.fabrics[0].rows[0];
     const detail = CP.rowText({ ...row, recipe: { ...row.recipe, name: 'kite strip', trimStrip: undefined } }, g.settings).detail;
-    assert.equal(detail, '2 strips 2¼″ × width of fabric. 2 strips × 14 = 28 kite strips'); assert.ok(!detail.endsWith('; ')); });
+    assert.equal(detail, '2 strips 2¼″ × width of fabric. 1 strip × 15 + last strip × 13 = 28 kite strips'); assert.ok(!detail.endsWith('; ')); });
   // GUARDS: these pass before the guide has its new words, and pin what must not change.
   test('guide: even a small excess on a half diamond gets a trim gauge', () => {
     const { row, text } = wordedRow(fx.custom([[0, 1.0625], [1.8403, 0], [3.6806, 1.0625]], 'Half diamond'), 18);

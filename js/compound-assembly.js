@@ -20,33 +20,6 @@ function dimensions({ width, height }, measure) {
   return F(size.unfinishedWidth) + ' × ' + F(size.unfinishedHeight);
 }
 
-// A marked print and its cutting template can differ between two mirrored
-// copies. Report its final direction in quilt axes, after any frame or turn.
-function charts(core, cells, placed, cuts, centreMeasure, pose) {
-  const groups = new Map();
-  for (const { ids, copy } of cells) {
-    const labels = new Map();
-    for (const part of core.parts) {
-      const id = ids[part.id], cut = cuts.get(id), patch = placed.get(id);
-      if (!cut?.ref || cut.tooBig || !patch?.fabric || patch.fabric.id !== part.fabricId) return null;
-      const { ref, print } = cutAllocation.placement(patch.piece, patch.fabric, cut);
-      const text = print == null ? ref : ref + ' (print ' + print + '°)';
-      labels.set(part.id, { text, sewn: cut.sewn });
-    }
-    const { turn, mirror } = assemblyPlan.pose({ copy, ids }, id => placed.get(id)?.fabric);
-    const turned = Math.round((turn + (pose?.rotation || 0)) / 90) % 2;
-    const measure = (w, h) => centreMeasure(w, h, turned);
-    const key = dimensions(core, measure) + '|' + [...labels.values()].map(l => l.text).join('|');
-    const label = assemblyPlan.poseText({ mirror, turn });
-    if (!groups.has(key)) groups.set(key, { labels, measure, count: 0, poses: new Set(), mirrored: false });
-    const group = groups.get(key);
-    group.count++;
-    group.poses.add(label || 'upright');
-    if (mirror) group.mirrored = true;
-  }
-  return [...groups.values()];
-}
-
 // Describe the two halves by the right angles at their outside corners,
 // and the quarters by the edges their long sides form. This works even
 // when the two wings (or all four quarters) have different cuts.
@@ -151,7 +124,7 @@ function plans(state, guide, seam) {
       cuts = cutAllocation.cutsForPieces(guide.fabrics, placed);
     }
     const measure = assemblyPlan.centreMeasure(state.layout.centre, guide.sewnSize, seam);
-    const groups = charts(core, cells, placed, cuts, measure, pose);
+    const groups = draftAssembly.charts(core, cells, placed, cuts, measure, pose);
     if (!groups) {
       sections.push(html`<p class="as-note">Check missing or oversized cuts for ${name} before piecing.
         The cutting list cannot supply every unit in the row plan.</p>`);

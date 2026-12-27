@@ -6,9 +6,10 @@
   const R = (type, params, scale = 1, seam = 0.25) => CP.recipeFor(fx.shape(type, params), scale, seam);
   const C = (points, scale = 1, seam = 0.25) => CP.recipeFor(fx.custom(points), scale, seam);
 
-  test('cut-plan: round the stock up before trimming both 60° diamond widths', () => {
+  test('cut-plan: round only the stock up before trimming both 60° diamond widths', () => {
     const cut = R('angleDiamond', { side: 2.31, angle: 60 });
-    assert.deepEqual([cut.cutH, cut.spacing], [2.625, 2.625]);
+    assert.equal(cut.cutH, 2.625);
+    assert.equal(cut.spacing, cut.trimStrip);
     assert.ok(Math.abs(cut.trimStrip - (2.31 * Math.sqrt(3) / 2 + 0.5)) < 1e-9);
   });
 
@@ -240,11 +241,11 @@
 
   // ---------------------------------------------------------------- angled strips and reversed pieces
   test('cut-plan: 60° triangle, side 4″', () => { const r = R('equilateral', { size: 4 });
-    assert.equal(r.kind, 'strip'); assert.equal(r.cutH, 4.25); assert.near(r.lead, 2.453739, 1e-5); assert.near(r.advance, 2.453739, 1e-5);
+    assert.equal(r.kind, 'strip'); assert.equal(r.cutH, 4.25); assert.near(r.lead, 2 + Math.sqrt(3) / 4); assert.near(r.advance, r.lead);
     assert.equal(r.angle, 60); assert.equal(CP.perStrip(r, 40), 15); assert.equal(r.odd, false); });
-  test('cut-plan: a 60° diamond with 2″ sides, 14 per strip', () => { const r = R('diamond', { w: 2, h: 3.4641 });
-    assert.equal(r.cutH, 2.25); assert.near(r.lead, 1.299038, 1e-4); assert.near(r.advance, 2.598076, 1e-4);
-    assert.deepEqual(r.finished, [2]); assert.equal(r.angle, 60); assert.equal(CP.perStrip(r, 40), 14); assert.equal(r.odd, false); });
+  test('cut-plan: a 60° diamond with 2″ sides, 15 per strip', () => { const r = R('diamond', { w: 2, h: 3.4641 });
+    assert.equal(r.cutH, 2.25); assert.near(r.lead, 1 + 0.5 / Math.sqrt(3)); assert.near(r.advance, 2 + 1 / Math.sqrt(3));
+    assert.deepEqual(r.finished, [2]); assert.equal(r.angle, 60); assert.equal(CP.perStrip(r, 40), 15); assert.equal(r.odd, false); });
   // guard: Task 2's drawn-rectangle rule already makes this a square; it pins the typed diamond path once Task 9 adds one
   test('cut-plan: a square drawn as a diamond is a plain square', () => { const r = R('diamond', { w: 3, h: 3 });
     assert.equal(r.kind, 'rect'); assert.equal(r.name, 'square'); assert.equal(r.cutW, 2.625); assert.deepEqual(r.finished, [2.125]); });
@@ -306,10 +307,10 @@
 
   test('cut-plan: a half diamond is cut from a strip, whatever drew it', () => {
     const a = C(HALF_DIAMOND);
-    assert.deepEqual(cut(a), ['strip', 'half diamond', 'strip|hdia|1.625|2', 1.625, 1.625, 30, false, true, [2], false]);
+    assert.deepEqual(cut(a), ['strip', 'half diamond', 'strip|hdia|1.625|2', 1.625, a.trimStrip, 30, false, true, [2], false]);
     assert.near(a.exactH, 1 + 0.25 * (1 + 2 / Math.sqrt(3)), 1e-9);
-    assert.near(a.lead, 1.625 * Math.sqrt(3), 1e-9); assert.near(a.advance, 1.625 * Math.sqrt(3), 1e-9);
-    assert.equal(CP.perStrip(a, 40), 13);
+    assert.near(a.lead, 1.25 * Math.sqrt(3) + 0.5); assert.near(a.advance, a.lead);
+    assert.equal(CP.perStrip(a, 40), 14);
     assert.equal(R('isoTriangle', { w: 3.4641, h: 1 }).key, a.key);
     assert.equal(C(fromCorner(HALF_DIAMOND.slice().reverse(), 1)).key, a.key);
     assert.deepEqual(cut(C(tri(3.5, 1))).slice(0, 4), ['strip', 'half diamond', 'strip|hdia|1.625|2.0156', 1.625]);   // drawn on the ¼″ grid

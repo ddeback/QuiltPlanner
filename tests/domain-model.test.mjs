@@ -323,13 +323,15 @@ test('paint keeps precise source coordinates, including detached cells and locke
 
 // A separate HST pair gives the block a recorded compound unit. The five
 // remaining patches still form a Snowball within their own placement.
-function snowball() {
-  const tree = layout.emptyTree(20, 10);
+function snowball({ adjacent = true, shift = 0, leg = 2.5, tip = leg } = {}) {
+  const width = adjacent ? 20 : 10;
+  const far = 10 - leg;
+  const tree = layout.emptyTree(width, 10);
   const { quilt, fabrics } = blockLibrary.stateOf(samples.find(b => b.slug === 'nine-patch'));
   const shapes = [
     { id: 'snow', name: 'Snowball', type: 'custom', params: null,
-      points: [[2.5,0],[7.5,0],[10,2.5],[10,7.5],[7.5,10],[2.5,10],[0,7.5],[0,2.5]] },
-    ...[2.5, 10].map((size, i) => ({ id: 'h' + i, name: 'Half ' + i, type: 'hst', params: { size },
+      points: [[tip,0],[far,0],[10,leg],[10,far],[far,10],[leg,10],[0,far],[0,leg]] },
+    ...[leg, 10].map((size, i) => ({ id: 'h' + i, name: 'Half ' + i, type: 'hst', params: { size },
       points: geo.buildShape('hst', { size }) })),
   ];
   function patch(shapeId, x, y, rotation, cloth = 1) {
@@ -338,12 +340,72 @@ function snowball() {
     tree.layout.centre.pieces.push({ id, shapeId, x, y, rotation, flipX: 1, flipY: 1, scale: 1, fabricId: fabrics[cloth].id, fill: {} });
   }
   patch('snow', 5, 5, 0, 0);
-  [[0,0],[7.5,0],[7.5,7.5],[0,7.5]].forEach(([x,y], i) => patch('h0', x + 1.25, y + 1.25, i * 90));
-  patch('h1', 15, 5, 0, 0);
-  patch('h1', 15, 5, 180);
-  return reopen({ ...tree, name: 'Snowball and triangle square', locked: false, fabrics, ...layout.view(tree, shapes),
-    quilt: { ...quilt, width: 20, height: 10, sewing: { triangles: 'sew' }, copies: 8 } });
+  [[shift,0],[far,0],[far,far],[0,far]].forEach(([x,y], i) => patch('h0', x + leg / 2, y + leg / 2, i * 90));
+  if (adjacent) {
+    patch('h1', 15, 5, 0, 0);
+    patch('h1', 15, 5, 180);
+  }
+  return reopen({ ...tree, name: 'Snowball', locked: false, fabrics, ...layout.view(tree, shapes),
+    quilt: { ...quilt, width, height: 10, sewing: { triangles: 'sew' }, copies: adjacent ? 8 : 1 } });
 }
+
+test('a nearby Snowball corner can suggest a batch but cannot certify a seam or an exact size', () => {
+  const target = { width: 24, height: 24 };
+  const border = { across: 2, down: 2, width: 2, gap: 0 };
+  for (const shift of [0, 0.01, 0.03]) {
+    const raw = snowball({ adjacent: false, shift });
+    const linked = apply(raw, blocks.repeat(raw, raw.order, { name: 'Snow', across: 2, down: 2 }, nextId));
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const state = reopen({ ...linked, quilt: { ...linked.quilt, sewing: { triangles } } });
+      const { sewnSize, sewing } = production.build(state);
+      const label = triangles + ' offset ' + shift;
+      if (triangles !== 'cut') assert.equal(sewing.groups.find(g => g.set === 'corners').needed, 4, label);
+      assert.equal(sewnSize.status, shift ? 'unmeasured' : 'verified', label);
+      assert.deepEqual(sewnSize.measured, shift ? undefined : { w: 20, h: 20 }, label);
+      const { choices } = targetSize.find(state, target);
+      assert.equal(choices.some(c => c.width === 2 && c.gap === 0), !shift, label);
+      if (shift) assert.deepEqual(choices, [], label);
+      assert.equal(targetSize.change(state, border, {}, nextId).ok, !shift, label);
+    }
+  }
+});
+
+test('both Snowball seam endpoints and the cut corner legs must fit even when the outside edges line up', () => {
+  for (const [change, expected] of [
+    [{ tip: 2.5001 }, 'verified'],    // Drawing precision.
+    [{ tip: 2.502 }, 'unmeasured'],   // Only one end of the base diagonal moves.
+    [{ leg: 2.504 }, 'unmeasured'],   // Both drawings agree, but the cut snaps to 2½″.
+  ]) {
+    const state = snowball({ adjacent: false, ...change });
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const { sewnSize } = productionCuts.analyze(state, undefined, { triangles });
+      assert.equal(sewnSize.status, expected, triangles + ' ' + JSON.stringify(change));
+    }
+  }
+});
+
+test('a thin template must meet the whole panel seam before its box can supply a finished size', () => {
+  const { quilt, fabrics } = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  for (const short of [0, 1 / 16, 1 / 8]) {
+    const tree = layout.emptyTree(36, 12.5);
+    const shapes = [];
+    function patch(type, params, y) {
+      const id = nextId('patch'), shapeId = nextId('shape');
+      shapes.push({ id: shapeId, name: type, type, params, points: geo.buildShape(type, params) });
+      tree.order.push(id);
+      tree.layout.centre.pieces.push({ id, shapeId, x: 18, y, rotation: 0,
+        flipX: 1, flipY: 1, scale: 1, fabricId: fabrics[0].id, fill: {} });
+    }
+    patch('rectangle', { w: 36, h: 12 }, 6);
+    patch('trapezoid', { top: 36 - short, bottom: 36, h: 0.5 }, 12.25);
+    const state = reopen({ ...tree, name: 'Band', locked: false, fabrics, ...layout.view(tree, shapes),
+      quilt: { ...quilt, width: 36, height: 12.5 } });
+    const { sewnSize } = production.build(state);
+    assert.equal(sewnSize.status, short ? 'unmeasured' : 'verified');
+    assert.deepEqual(sewnSize.measured, short ? undefined : { w: 36, h: 12.5 });
+    assert.equal(sewnSize.edges.bottom.status, short ? 'unmeasured' : 'verified');
+  }
+});
 
 test('Snowball corners and the adjacent HST keep the same production plan through Repeat and Unlink', () => {
   const raw = snowball();

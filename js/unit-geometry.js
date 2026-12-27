@@ -4,7 +4,19 @@ import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
 
 const { dist, cross } = geo;
-const { EIGHTH_INCH, SAME_LENGTH } = measurements;
+const { EIGHTH_INCH, SAME_LENGTH, JOIN_TOLERANCE, sameJoin } = measurements;
+
+export function boxCorner([x, y], box) {
+  const side = sameJoin(x, box.minX) ? 'left' : sameJoin(x, box.maxX) ? 'right' : '';
+  const end = sameJoin(y, box.minY) ? 'upper' : sameJoin(y, box.maxY) ? 'lower' : '';
+  return side && end && end + ' ' + side;
+}
+
+export function rectangleCorners(points, box) {
+  if (points.length !== 4) return false;
+  const corners = new Set(points.map(point => boxCorner(point, box)));
+  return corners.size === 4 && !corners.has('');
+}
 
 // The same sewing line may be cut from a square or with a print template.
 // Keep its size separate from the stock and from eligibility for batch sewing.
@@ -59,6 +71,30 @@ function pointFile() {
 export function placedTriangle(piece, recipe, pts, fabricId) {
   const edges = edgesOf(pts), longest = [0, 1, 2].reduce((best, i) => (dist(...edges[i]) > dist(...edges[best]) ? i : best), 0);
   return { piece, recipe, fabricId, pts, long: edges[longest], corner: pts[(longest + 2) % 3], short: [edges[(longest + 1) % 3], edges[(longest + 2) % 3]] };
+}
+
+// A stitch-and-flip base comes first in its sewing set. Each clipped
+// edge needs exactly one triangle on the outside, meeting it at both
+// ends. Every other edge must run along a side of the finished rectangle.
+export function joinedCorners([base, ...triangles], box, { count, leg }) {
+  if (triangles.length !== count || count > 4) return false;
+  const outside = edge => edge.every(([x]) => sameJoin(x, box.minX)) || edge.every(([x]) => sameJoin(x, box.maxX)) ||
+    edge.every(([, y]) => sameJoin(y, box.minY)) || edge.every(([, y]) => sameJoin(y, box.maxY));
+  const seams = edgesOf(base).filter(edge => !outside(edge));
+  if (seams.length !== triangles.length || !geo.isSimplePolygon(base)) return false;
+  const inward = Math.sign(geo.signedArea(base));
+  const used = new Set(), corners = new Set();
+  for (const points of triangles) {
+    if (points.length !== 3) return false;
+    const { corner, short, long } = placedTriangle(null, null, points, null);
+    const at = boxCorner(corner, box);
+    if (!at || corners.has(at) || !short.every(edge => outside(edge) && sameJoin(dist(...edge), leg))) return false;
+    const matches = seams.filter(edge => sameEdge(edge, long, JOIN_TOLERANCE));
+    if (matches.length !== 1 || used.has(matches[0]) || sideOf(matches[0], corner) * inward >= 0) return false;
+    used.add(matches[0]);
+    corners.add(at);
+  }
+  return true;
 }
 
 // The triangle's point that is not on edge, one of its own.

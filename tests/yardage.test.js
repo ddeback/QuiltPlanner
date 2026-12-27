@@ -136,11 +136,26 @@
     assert.equal(Y.planRow(row({ kind: 'template', cutW: 41, cutH: 41 }, 1), S()).tooBig, true); });
 
   // ---------------------------------------------------------------- angled strips
-  test('yardage: 60° diamonds, 14 per strip', () => {
-    const p = Y.planRow(row({ kind: 'strip', cutW: 3.897114, cutH: 2.25, lead: 1.299038, advance: 2.598076, spacing: 2.25, angle: 60 }, 30), S());
-    assert.equal(p.perStrip, 14); assert.equal(p.strips, 3); assert.equal(p.lengthUsed, 6.75); assert.equal(p.spare, 12); });
-  test('yardage: 60° triangles, 15 per strip', () => assert.equal(
-    Y.planRow(row({ kind: 'strip', cutW: 4.907477, cutH: 4.25, lead: 2.453739, advance: 2.453739, spacing: 4.25, angle: 60 }, 30), S()).perStrip, 15));
+  test('yardage: count diamonds after trimming, buy the untrimmed strips', () => {
+    const shape = fx.shape('angleDiamond', { side: 2, angle: 60 });
+    const { rows: [p], amount } = fabricOf([rowOfShape(shape, 120)], S({ waste: 15 }), 'yd');
+    assert.deepEqual([p.perStrip, p.strips, p.lengthUsed, p.spare], [15, 8, 18, 0]);
+    assert.equal(amount.value, 0.625);
+  });
+  test('yardage: a 45° diamond fits a 38″ bolt only after trimming', () => {
+    const r = Q.cutPlan.recipeFor(fx.shape('angleDiamond', { side: 21.75, angle: 45 }), 1, 0.125);
+    const plan = width => Y.planRow(row(r, 1), S({ seam: 0.125, width }));
+    const required = (21.75 / Math.SQRT2 + 0.25) * (1 + Math.SQRT2);
+    assert.near(r.cutW, required);
+    assert.equal(plan(required - 0.001).tooBig, true);
+    assert.equal(plan(required).tooBig, false);
+    assert.deepEqual([plan(38).perStrip, plan(38).stripHeight], [1, 15.75]);
+  });
+  test('yardage: the trimmed altitude determines the count of alternating triangles', () => {
+    const tri = rowOfShape(fx.shape('equilateral', { size: 4 }), 30);
+    const p = Y.planRow(tri, S({ width: 39 }));
+    assert.deepEqual([p.perStrip, p.strips, p.lengthUsed], [15, 2, 8.5]);
+  });
   test('yardage: a parallelogram that does not fit once is too big, and finite', () => {
     const p = Y.planRow(row({ kind: 'strip', cutW: 41.259145, cutH: 10.5, lead: 10.5, advance: 30.759145, spacing: 21.75, angle: 45 }, 3), S());
     assert.equal(p.tooBig, true); assert.equal(p.perStrip, null); assert.equal(p.strips, 4); assert.equal(p.lengthUsed, 42); });

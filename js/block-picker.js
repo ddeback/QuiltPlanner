@@ -79,7 +79,7 @@ function sewingInfo(entry) {
   const quilt = { ...q, width: entry.width, height: entry.height, copies: 1, bindingFabricId: '', onHand: {}, cutDone: {} };
   const preview = { ...state, quilt };
   const guide = cuttingPage.build(preview);
-  const { fabrics, settings } = guide;
+  const { fabrics, settings, sewnSize } = guide;
   const { seam, width } = settings;
   const sizing = guide.checks.filter(edgeFit.isSizing);
   const download = cutPlan.settings(state.quilt);
@@ -91,7 +91,8 @@ function sewingInfo(entry) {
   });
   const cuts = fabrics.map(({ name, rows }) => html`<h4>${name}</h4>
       <ul>${rows.map((r) => html`<li>${cuttingPage.rowText(r, settings).main}</li>`)}</ul>`);
-  return html`<p>${dimensions(entry)} ${sizing.length ? 'design' : 'finished'} · ${pieces(entry)}</p>
+  return html`<p>${dimensions(entry)} ${sewnSize.status === 'verified' ? 'finished' : 'design'} · ${pieces(entry)}</p>
+      ${sewnSize.note && html`<p class="bl-note">${sewnSize.note}</p>`}
       ${sizing.map((check) => html`<p class="bl-note">${check.text}</p>`)}
       <div class="bl-note">${note(entry, preview, guide)}</div>
       <h4>Fabric for ${entry.rows ? 'this top' : 'one block'}</h4>
@@ -177,7 +178,7 @@ function sampleBlocks({ withSampler = false } = {}) {
 function samples() {
   requests.cancel();
   browse('samples', sampleBlocks({ withSampler: true }),
-    'Select a design to see its cuts and fabric needs. Sizes are finished.');
+    'Select a design to check its size, cuts and fabric needs.');
 }
 
 async function savedEntries() {

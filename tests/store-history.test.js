@@ -373,25 +373,42 @@
     await store().saveNow();
   });
 
-  // A block grid of two 4″ blocks side by side, each one square (part p1), with a 1″ upright sashing strip between them
-  // that has a fabric slot of its own: stored data only, as the view lays no grid before task 1.6.
-  const SASHED_GRID = () => ({
+  // Two single-square blocks with a 1″ upright sashing strip between them.
+  const SASHED_GRID = (partId) => ({
     id: 'grd_1', left: 0, top: 0, block: 'blk_1', arrangement: 'straight', across: 2, down: 1,
     cells: ['pc_c1', 'pc_c2'].map(id => ({ kind: 'linked', block: 'blk_1',
-      copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { p1: id } })),
+      copy: { rotation: 0, flipX: 1, flipY: 1 }, ids: { [partId]: id } })),
     plainFabric: null, triangles: null,
     sashing: { width: 1, fabric: null, cornerstones: false, cornerFabric: null, own: { 'u:r0:c0': { id: 'pc_s1', fabricId: null } } },
   });
   // The quilt holding SASHED_GRID, its block and its pieces in the drawing order, as one undo step.
-  function addSashedGrid() {
-    const part = { id: 'p1', shapeId: S().shapes[0].id, x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null, fill: {} };
+  function addSashedGrid(partId = 'p1') {
+    const part = { id: partId, shapeId: S().shapes[0].id, x: 1.5, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: null, fill: {} };
     applyTree((tree) => {
       tree.blocks.push({ id: 'blk_1', name: 'Block', width: 4, height: 4, parts: [part] });
-      tree.layout.centre.grids.push(SASHED_GRID());
+      tree.layout.centre.grids.push(SASHED_GRID(partId));
       tree.order.push('pc_c1', 'pc_s1', 'pc_c2');
     });
   }
   const gridOf = (tree) => tree.layout.centre.grids[0];
+
+  storeTest('locked: part ids matching metadata fields still protect swapped patches on undo and redo', async () => {
+    for (const key of ['construction', 'fabricId', 'fill']) {
+      await fresh();
+      addSashedGrid(key);
+      const first = () => gridOf(S()).cells[0].ids[key];
+      assert.deepEqual(Q.quiltEdits.applyChange(Q.gridEdits.swap(S(), gridOf(S()).id, 0, 1)), APPLIED);
+      store().setLocked(true);
+      assert.deepEqual(store().undo(), LOCKED, key);
+      assert.equal(first(), 'pc_c2');
+      store().setLocked(false);
+      assert.deepEqual(store().undo(), APPLIED);
+      store().setLocked(true);
+      assert.deepEqual(store().redo(), LOCKED, key);
+      assert.equal(first(), 'pc_c1');
+      store().setLocked(false);
+    }
+  });
 
   storeTest('locked: undo goes back through a fabric edit, Remove fabric and a fabric promoted to the sashing', async () => {
     const fabricOf = (step) => {

@@ -29,9 +29,8 @@ const MITRE_REFUSAL = 'Use equal side and end widths for 45° mitred corners.';
 
 const isWidth = (width) => Number.isFinite(width) && width >= MIN_WIDTH && width <= MAX_WIDTH;
 
-// A border's width as the tree stores it: rounded to geo.round's 0.0001″, as Resize stores one. The view rounds a
-// place once per border (layout.toQuilt) and the centre's frame takes the widths' sum away (layout.toCentre);
-// the two agree only on such widths, so a piece moved 1″ inside borders typed in 32nds is stored 1″ further.
+// Plain strip edits use the drawing precision. Pieced repeats need the
+// original measurement so rounding cannot add up across a whole edge.
 const storedWidth = (width) => geo.round(width);
 
 // The step "Snap every" must drop to so pieces a width apart stay on the grid; null when it can stay.
@@ -66,7 +65,8 @@ function bordersRefusal(borders) {
 
 // Plain and pieced borders share the same size limits, snap steps and
 // clearance checks. Do these before generating any patches or ids.
-function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, mitred = false, diagonalJoin = false }, replacing) {
+function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, mitred = false, diagonalJoin = false },
+  { replacing, pattern } = {}) {
   const limit = !replacing && bordersRefusal(state.layout.borders);
   if (limit) return limit;
   // Keep a scaled repeat's full width when reusing it. Only changing the
@@ -78,7 +78,8 @@ function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, m
     if (!isWidth(typed)) return { ok: false, message: BORDER_WIDTH_REFUSAL };
     if (!isWidth(end)) return { ok: false, message: END_WIDTH_REFUSAL };
   }
-  const old = state.quilt, width = keep ? typed : storedWidth(typed), endWidth = keep ? end : storedWidth(end);
+  const exact = pattern || keep;
+  const old = state.quilt, width = exact ? typed : storedWidth(typed), endWidth = exact ? end : storedWidth(end);
   if (mitred === true && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
   const newW = geo.round(old.width + 2 * (width - (replacing?.width || 0)));
   const newH = geo.round(old.height + 2 * (endWidth - (replacing?.endWidth || replacing?.width || 0)));
@@ -87,6 +88,7 @@ function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, m
 
   const settings = {
     width,
+    ...(pattern ? { pattern } : {}),
     ...(endWidth !== width ? { endWidth } : {}),
     fabric: knownFabric(state, fabricId),
     ...(mitred === true ? { mitred: true } : {}),

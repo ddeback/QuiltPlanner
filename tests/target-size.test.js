@@ -233,8 +233,11 @@
     const { choices, message } = Q.targetSize.find(block, { width: 8, height: 8 });
     assert.deepEqual(choices, []);
     assert.equal(message, 'No exact fit. ' + fit.sewnSize.note);
-    const guide = Q.cuttingPage.build(block);
-    assert.ok(Q.cuttingPage.guideHtml(guide, block, () => '', { print: true }).includes(fit.sewnSize.note));
+    for (const state of [loose, block]) {
+      const guide = Q.cuttingPage.build(state);
+      for (const print of [true, false])
+        assert.ok(Q.cuttingPage.guideHtml(guide, state, () => '', { print }).includes(fit.sewnSize.note));
+    }
     const edit = change(block, { across: 1, down: 1, gap: 0, width: 2 }, {}, uid);
     assert.ok(!edit.ok && edit.message === message);
   });

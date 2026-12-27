@@ -35,7 +35,12 @@ function lockedLayout(entry) {
     for (const [key, field] of Object.entries(value)) {
       if (FABRIC_FIELDS.has(key) || key === 'construction') continue;
       if (key === 'shapeId') used.add(field);
-      record[key] = geometry(field);
+      // Cell ids and slot names are data. A part called "construction" or
+      // "fabricId" must keep its physical patch id through lock checks.
+      if (key === 'ids') record[key] = field;
+      else if (key === 'own') record[key] = Object.fromEntries(
+        Object.entries(field).map(([slot, patch]) => [slot, geometry(patch)]));
+      else record[key] = geometry(field);
     }
     return record;
   }
