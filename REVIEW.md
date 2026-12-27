@@ -6,6 +6,21 @@ Base merge decisions on production correctness, preservation of work, usable wor
 
 The former five-second cache check inferred a cache hit from a six-second server delay. The replacement withholds the response and checks the actual editor state, service worker and release versions. See S6 for recovery when a partially deployed module prevents startup.
 
+## Follow-up to the merge review at 765b17f
+
+| Finding | Status | Regression check |
+| --- | --- | --- |
+| 1. An unused shape can change a frame | Fixed | [Frame strips](js/feature-block.js) require exact typed dimensions. Both an identical custom outline and a nearly matching rectangle leave the [Nine Patch cuts and assembly](tests/section-assembly.test.js) unchanged after reopening. |
+| 2. A finished-size option can sew short | Fixed | [Loose and sew-first flying geese](js/cut-plan.js) share geometric recognition. All three methods [refuse the 82⅛″ layout](tests/target-size.test.js) with a 78″ sewn center and accept the 82″ layout. Missing and overlapping triangles cannot establish the measured fit. |
+| 3. A rotated border patch has no assigned location | Fixed | [Border assembly](js/border-assembly.js) identifies directional exceptions by edge, position, cut reference and orientation. [Piano-key tests](tests/border-assembly.test.js) cover uniform repeats and 90° and 180° turns on screen and in print. |
+| 4. A mixed grid splits after resizing | Fixed | [Joining and restoration](js/mixed-grids.js) compare unrounded sides proportionally. [Edit validation](js/edit-core.js) refuses incompatible members. The [90″ round trip](tests/mixed-grids.test.js) preserves the grid, drawing and size tool. |
+| 5. Replacement can hide an appliqué | Fixed | [Cell replacement and linked draft rebuilds](js/grid-edits.js) reuse each copy's drawing positions. [Layer tests](tests/grid-edits.test.js) cover occupied and empty cells, preview, apply, reopen and undo. |
+| 6. A narrow template lacks the requested arrow | Fixed | [Assembly](js/assembly-views.js) follows the actual [template grain result](js/template-plan.js). [Screen and print tests](tests/assembly-plan.test.js) check both an arrow and the upright-page fallback. |
+
+Verified all six cases in local Chromium. Static and type checks passed, along with 2,056 module checks, 332 desktop design and cutting checks, and 171 phone checks covering blocks, the library, mixed grids, planning and samples. The full Star now reports measured short edges. An incomplete Star retains a general warning. On the 51″ sampler both pre-trim discrepancies disappear after trimming.
+
+All 1,476 production cases passed. The recorded results matched the baseline across 936 primary and 540 additional fabric-setting cases. The 720-case subset for the 48″ sampler, Sawtooth Star and Pinwheel covered three sizes, four seam allowances, three triangle methods and four usable-width and waste settings. Timing observations are for drift only.
+
 ## Application branching review
 
 Reviewed all 86 JavaScript modules, the service worker and the inline startup module against [development at 71872d0](https://github.com/ddeback/QuiltPlanner/tree/71872d0202054b6cb36debc2d29f6d8f61b67aa0). Changed 23 application modules. The project format, cutting rules and seam options stay the same.

@@ -350,6 +350,8 @@ function treeRefusal(tree) {
     return refused('The pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
   if (tree.layout.centre.grids.some((g) => g.span && !mixedGrids.validSpan(g, tree.blocks)))
     return refused('That change would break a feature block. Unlink the grid first.');
+  if (!mixedGrids.validMembers(tree.layout.centre.grids, tree.blocks))
+    return refused('That change would separate blocks in a mixed grid. Keep the blocks the same finished size.');
   if (mixedGrids.storedCount(tree.layout.centre.grids) > layoutApi.MAX_GRIDS)
     return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
   return null;

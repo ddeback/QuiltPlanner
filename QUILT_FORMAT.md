@@ -427,7 +427,7 @@ The saved file stays at `version: 2`. Each stored block grid still uses exactly 
 
 In the [48″ sampler](examples/Mixed-sampler-48.quilt), the parent holds two Churn Dash copies in cells 0 and 8. The mapping `"1": "grd_member_1_grd_sampler_24"` places Sawtooth Star at `(14, 0)` in the centre, one 12″ block plus 2″ of sashing from the left. The 4″ border is outside this frame. The parent and seven member grids count as eight of the 500 stored grids allowed per quilt.
 
-The reader validates the grids before restoring the group. A member must start at the exact position of an empty cell in a straight setting. Its dimensions must match that cell or its declared feature span. A missing, moved, resized or already claimed member leaves that link unused. Valid independent grids remain in the quilt.
+The reader validates the grids before restoring the group. A member must start at the exact position of an empty cell in a straight setting. Its dimensions must match that cell or its declared feature span. Joining, editing and reopening compare each pair of unrounded sides in inches with a tolerance of `1e-9 × max(1, sideA, sideB)`. This keeps equivalent fractional and decimal measurements together as the quilt scales. A missing, moved, incompatible or already claimed member leaves that link unused. Valid independent grids remain in the quilt.
 
 An older Format 2 reader can ignore `members` and draw the same patches, linked copies and sashing from the individual grids. Change the sashing in the updated app. Older versions move only the parent grid and can overlap the other designs.
 

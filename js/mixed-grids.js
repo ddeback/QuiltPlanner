@@ -10,9 +10,11 @@ import { layout as layoutApi } from './layout.js';
 
 const mixed = (grid) => grid.cells.some((cell) => cell.block);
 const near = (a, b) => Math.abs(a - b) <= 0.00011;
-// Resize keeps unrounded definition sizes. Allow floating-point noise there
-// without relaxing the exact position check for a saved member.
-const sameSize = (a, b) => a && b && Math.abs(a.width - b.width) <= 1e-9 && Math.abs(a.height - b.height) <= 1e-9;
+// Equivalent fractions and decimals scale together. Compare the unrounded
+// sides proportionally, retaining the old minimum tolerance below one inch.
+// Saved positions still have to match exactly in memberAt.
+const sameSide = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, a, b);
+const sameSize = (a, b) => a && b && sameSide(a.width, b.width) && sameSide(a.height, b.height);
 const storedCount = (grids) => grids.reduce((n, g) => n + 1 + g.cells.filter((c) => c.block).length, 0);
 const withGrids = (layout, grids) => ({ ...layout, centre: { ...layout.centre, grids } });
 
@@ -47,6 +49,17 @@ function withCells(grid, cells) {
   const arrangement = grid.arrangement === 'alternate' && (!hasPlain || normalized.some((c) => c.block))
     ? 'straight' : grid.arrangement;
   return { ...grid, block, cells: normalized, arrangement, plainFabric: hasPlain ? grid.plainFabric : null };
+}
+
+// Reject edits that would leave an ordinary member detached on reopen.
+// A spanning feature is checked against its full rectangle in validSpan.
+function validMembers(grids, blocks) {
+  const byId = new Map(blocks.map((b) => [b.id, b]));
+  return grids.every((grid) => {
+    const size = byId.get(grid.block);
+    return grid.cells.every((cell, i) =>
+      !cell.block || i === grid.span?.index || sameSize(size, byId.get(cell.block)));
+  });
 }
 
 // The parent always names the original cell size, even if every remaining
@@ -230,4 +243,4 @@ function restore(tree) {
   return { ...tree, layout: withGrids(tree.layout, restored) };
 }
 
-export const mixedGrids = { combine, definitionsInUse, withCells, mixed, sameSize, storedCount, stored, restore, validSpan };
+export const mixedGrids = { combine, definitionsInUse, withCells, mixed, sameSize, storedCount, stored, restore, validMembers, validSpan };

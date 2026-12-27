@@ -155,6 +155,27 @@
     }
   });
 
+  test('target size: flying geese expose the same short Sawtooth Star edges in all three cutting modes', () => {
+    const star = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'sawtooth-star'));
+    const stars = preview(star, Q.blocks.changeBlocks(star, grid(star).id, { across: 13, down: 13 }, uid));
+    const short = preview(stars, Q.resizeDesign.resize(stars, 78.125));
+    const exact = preview(stars, Q.resizeDesign.resize(stars, 78));
+    const spec = { across: 13, down: 13, gap: 0, width: 2, targetWidth: 82.125, targetHeight: 82.125 };
+    // Each edge repeats 1½″ + 3″ + 1½″. The 13 sewn blocks finish at 78″.
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const method = s => ({ ...s, quilt: { ...s.quilt, seamAllowance: 0.25, sewing: { triangles } } });
+      const state = method(short);
+      const { choices, message } = Q.targetSize.find(state, { width: 82.125, height: 82.125 });
+      assert.deepEqual(choices, [], triangles);
+      assert.ok(message.includes('78½″ unfinished (target 78⅝″)'), message);
+      assert.ok(message.includes('top edge') && message.includes('left edge'), message);
+      const edit = change(state, spec, {}, uid);
+      assert.ok(!edit.ok && edit.message === message, edit.message);
+      const fit = options(method(exact), { width: 82, height: 82 });
+      assert.ok(fit.some(p => !p.gap && p.width === 2 && p.endWidth === 2), triangles);
+    }
+  });
+
   test('target size: reject short cube rows before and after adding unequal borders', () => {
     const single = Q.blockLibrary.stateOf(Q.squareCubes.blocks()[0]);
     const five = preview(single, Q.blocks.changeBlocks(single, grid(single).id, { across: 5, down: 5 }, uid));

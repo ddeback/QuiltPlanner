@@ -139,7 +139,7 @@ function borderLabel(row, state) {
 
 // Match by physical patch id. A lengthwise cut may be longer than the
 // fabric is wide, and a precut can require joins on a much shorter run.
-function cutsForPieces(fabrics, ids, templateWhys) {
+function cutsForPieces(fabrics, ids, templateWhys, printGrains) {
   const cuts = new Map();
   for (const fabric of fabrics) {
     fabric.rows.forEach((row, index) => {
@@ -149,6 +149,7 @@ function cutsForPieces(fabrics, ids, templateWhys) {
         ...(!row.asCut && trimTo && { trimTo }),
         ...(row.recipe.kind === 'template' && { template: {
           key: row.recipe.key, reversed: !!row.reversed, printed: templateWhys?.get(row.recipe.key) === '',
+          grain: printGrains?.get(row.recipe.key),
         } }),
         ...(row.tooBig && { tooBig: true }),
         ...(row.join && { joinWidth: row.width }),
@@ -164,7 +165,7 @@ function cutsForPieces(fabrics, ids, templateWhys) {
 function borderCuts(layout, guide) {
   if (!guide || !layout.borders.length) return new Map();
   const slots = layoutApi.borderSlots(layout);
-  const cuts = cutsForPieces(guide.fabrics, new Set(slots.map((slot) => slot.id)), guide.templateWhys);
+  const cuts = cutsForPieces(guide.fabrics, new Set(slots.map((slot) => slot.id)), guide.templateWhys, guide.printGrains);
   for (const { border, shape, pose, entry, id, box } of slots) {
     const cut = cuts.get(id);
     if (!cut || cut.tooBig || layout.borders[border].pattern) continue;

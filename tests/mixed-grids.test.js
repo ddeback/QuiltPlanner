@@ -86,6 +86,29 @@
     reopen(applied(sashed, Q.borders.changeSashing(sashed, grid(sashed).id, { width: 1 }, uid)), 1);
   });
 
+  test('mixed grids: equivalent fractional and decimal blocks stay together when enlarged and reopened', () => {
+    const samples = fx.sampleBlocks();
+    const resize = (s, width) => applied(s, Q.resizeDesign.resize(s, Q.quiltTools.parseInches(width)));
+    const sized = (slug, width) => resize(Q.blockLibrary.stateOf(samples.find(e => e.slug === slug)), width);
+    const a = sized('pinwheel', '10 1/3'), b = sized('half-log-cabin', '10.333333333');
+    const pair = applied(a, paste(a, clipboardOf(b, b.order), { corner: [a.quilt.width, 0] }, uid));
+    const joined = fx.viewFile(file(combine(pair)));
+    assert.equal(grids(joined).length, 1);
+    const enlarged = resize(joined, '90'), opened = fx.viewFile(file(enlarged));
+    assert.equal(grids(opened).length, 1);
+    assert.ok(Q.targetSize.grid(opened));
+    assert.deepEqual(opened.layout, enlarged.layout);
+    assert.deepEqual(drawing(opened), drawing(enlarged));
+  });
+
+  test('mixed grids: an edit cannot leave a mismatched member that would detach on reopen', () => {
+    const state = framed(true), member = grid(state).cells.find(c => c.block).block;
+    const blocks = state.blocks.map(b => b.id === member ? { ...b, width: b.width + 0.000001 } : b);
+    const tree = { ...Q.editCore.treeOf(state), blocks };
+    const result = Q.editCore.prepare(state, { ok: true, tree });
+    assert.ok(!result.ok && result.message.includes('mixed grid'));
+  });
+
   test('mixed grids: keep a loose overlay where it is and refuse to spread the blocks under it', () => {
     const state = sampler(), patch = clipboardOf(state, [state.order[0]]);
     const overlaid = applied(state, paste(state, patch, { corner: [0, 0] }, uid));

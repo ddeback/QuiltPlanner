@@ -38,9 +38,8 @@ function unitsOf(state, settings, cut, pieces) {
     if (recipe.kind !== 'rect' || recipe.mitredBorder || recipe.sewn) continue;
     for (const id of pieceIds) add([id], recipe.cutW, recipe.cutH, recipe.trimTo);
   }
-  for (const { pieceIds, side } of cutPlan.looseSquares(cut.rows, pieces, shapes)) {
-    const unfinished = measurements.unfinished(side, settings.seam);
-    add(pieceIds, unfinished, unfinished);
+  for (const { pieceIds, finished: [w, h] } of cutPlan.looseUnits(cut.rows, pieces, shapes)) {
+    add(pieceIds, measurements.unfinished(w, settings.seam), measurements.unfinished(h, settings.seam));
   }
   for (const { pieceIds, width, height } of cut.sewn?.units || []) add(pieceIds, width, height);
   return units;

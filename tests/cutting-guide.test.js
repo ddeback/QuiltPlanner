@@ -187,17 +187,34 @@
     return [loose, linked];
   }
 
-  test('guide: a partial Star edge warns when a ruler snap makes repeated squares too small', () => {
+  test('guide: complete Star edges measure the repeated squares and flying geese together', () => {
     for (const base of starLayouts()) {
       const state = Q.editCore.preview(base, Q.resizeDesign.resize(base, 36.03));
       const guide = CP.build(state), warning = Q.edgeFit.sizing(guide.checks);
-      // Three 12.01″ design blocks would each sew up at 12″ with these cuts.
-      assert.ok(warning.text.includes('round down'));
-      assert.equal(warning.pieceIds.length, 45);
+      // Each edge has three 12″ blocks and two outer seam allowances.
+      for (const side of ['top', 'left'])
+        assert.ok(warning.text.includes(side + ' edge joins 9 pieces to measure 36½″ unfinished (target 36.53″)'), warning.text);
+      // Each block contributes two squares and three triangles to an edge.
+      // The top left square is shared by the two edges.
+      assert.equal(warning.pieceIds.length, 2 * 3 * 5 - 1);
       assert.ok(!guide.asCut, 'individual patches cannot prove the size of the entire top');
       for (const print of [false, true])
         assert.ok(CP.guideHtml(guide, state, realSwatch, { print }).includes(warning.text));
     }
+  });
+
+  test('guide: incomplete Star edges warn about short patches without guessing an edge length', () => {
+    const base = fx.viewFile(Q.sampleQuiltFiles.files['sawtooth-star']);
+    const goose = base.shapes.find(s => s.type === 'isoTriangle');
+    const ids = base.pieces.filter(p => p.shapeId === goose.id).map(p => p.id);
+    const partial = Q.editCore.preview(base, Q.quiltEdits.removePieces(base, ids));
+    const state = Q.editCore.preview(partial, Q.resizeDesign.resize(partial, 36.03));
+    const guide = CP.build(state), warning = Q.edgeFit.sizing(guide.checks);
+    assert.ok(warning.text.includes('round down'), warning.text);
+    assert.equal(warning.pieceIds.length, 45);
+    assert.ok(!guide.asCut && !Q.productionCuts.analyze(state).mismatch);
+    for (const print of [false, true])
+      assert.ok(CP.guideHtml(guide, state, realSwatch, { print }).includes(warning.text));
   });
 
   test('guide: loose and linked Sawtooth Stars give the same square trim targets after resizing', () => {

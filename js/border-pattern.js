@@ -55,6 +55,8 @@ const styles = {
 };
 const startsWithPrimary = (index, reverse) => (index % 2 === 0) !== reverse;
 const directions = ['clockwise', 'counterclockwise'];
+// The turn from a run laid with its outside edge up to its quilt position.
+const edgeTurn = Object.freeze({ top: 0, right: 90, bottom: 180, left: 270 });
 const limit = 5000;
 const F = cutPlan.formatTarget;
 
@@ -95,20 +97,20 @@ function entries(width, height, unit, pattern) {
   }
 
   // Positive u runs clockwise along the edge. Positive v goes inward.
-  function edge(name, length, turn, position) {
+  function edge(name, length, position) {
     for (let i = 0; i < length; i++) {
       let part = 0;
       const patch = (role, type, params, u, v, angle = 0, scale = 1) => {
         const [x, y] = position(unit + i * pitch + u, v);
-        add(name + ':' + i + ':' + part++, role, type, params, x, y, turn + angle, scale);
+        add(name + ':' + i + ':' + part++, role, type, params, x, y, edgeTurn[name] + angle, scale);
       };
       lay(patch, unit, reverse, i);
     }
   }
-  edge('top', across, 0, (u, v) => [u, v]);
-  edge('right', down, 90, (u, v) => [fullW - v, u]);
-  edge('bottom', across, 180, (u, v) => [fullW - u, fullH - v]);
-  edge('left', down, 270, (u, v) => [v, fullH - u]);
+  edge('top', across, (u, v) => [u, v]);
+  edge('right', down, (u, v) => [fullW - v, u]);
+  edge('bottom', across, (u, v) => [fullW - u, fullH - v]);
+  edge('left', down, (u, v) => [v, fullH - u]);
   for (const [key, x, y] of [['topLeft', half, half], ['topRight', fullW - half, half],
     ['bottomRight', fullW - half, fullH - half], ['bottomLeft', half, fullH - half]]) {
     add(key, 'corner', 'square', { size: unit }, x, y, 0);
@@ -116,4 +118,4 @@ function entries(width, height, unit, pattern) {
   return patches;
 }
 
-export const borderPattern = { describe, entries };
+export const borderPattern = { describe, entries, edgeTurn };

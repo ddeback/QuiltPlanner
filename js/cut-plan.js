@@ -391,7 +391,15 @@ function triangleSearch(triangles, fabricOrder) {
   const byLongEdge = pointFile();
   halves.forEach((t) => byLongEdge.add(midpoint(t.long), t));
   // An available half-square triangle whose long edge is edge, and that fits accepts.
-  const halfOn = (edge, fits) => byLongEdge.around(midpoint(edge)).find((o) => available(o) && sameEdge(o.long, edge) && fits(o));
+  function halfOn(edge, fits) {
+    const nearby = byLongEdge.around(midpoint(edge));
+    const matches = (o) => available(o) && sameEdge(o.long, edge) && fits(o);
+    // A sewing batch takes the first free partner. A measured edge
+    // requires a unique partner so overlapping patches cannot imply a fit.
+    if (fabricOrder) return nearby.find(matches);
+    const candidates = nearby.filter(matches);
+    return candidates.length === 1 ? candidates[0] : null;
+  }
   return {
     halves, quarters: triangles.filter((t) => t.recipe.diagonal === 'twice'), taken, isFree, available, halfOn,
     take: (list) => list.forEach((t) => taken.add(t)),
@@ -422,9 +430,21 @@ function* halfSquares(search, accepts) {
   }
 }
 
-// Even when two halves use the same fabric, the unit still contributes
-// its pressed size to the row. Only index triangles left in the cut list.
-function* looseSquares(rows, pieces, shapes) {
+// A goose shares its two short edges with the long edges of half-size
+// triangles on the opposite sides. Fabric requirements apply only to batching.
+function* flyingGeese(search) {
+  for (const goose of search.quarters) {
+    if (!search.available(goose)) continue;
+    const w = goose.recipe.finished[0], h = w / 2;
+    const fits = (o) => Math.abs(o.recipe.finished[0] - h) <= SAME_LENGTH;
+    const sides = goose.short.map((edge) => search.halfAcross(edge, pointOff(goose, edge), fits));
+    if (sides[0] && sides[1] && sides[0] !== sides[1]) yield { goose, sides, finished: [w, h] };
+  }
+}
+
+// The pressed size of a loose unit is independent of its fabrics. Only
+// index triangles left in the cut list, including any that need trimming.
+function* looseUnits(rows, pieces, shapes) {
   const triangles = [];
   for (const { recipe, pieceIds } of rows) {
     if (recipe.kind !== 'square-cut' || recipe.sewn) continue;
@@ -439,8 +459,16 @@ function* looseSquares(rows, pieces, shapes) {
   for (const groups of [halfSquares(search, () => true), quarterSquares(search)]) {
     for (const group of groups) {
       search.take(group);
-      yield { pieceIds: pieceIdsOf(group), side: group[0].recipe.finished[0] };
+      const side = group[0].recipe.finished[0];
+      yield { pieceIds: pieceIdsOf(group), finished: [side, side] };
     }
+  }
+  // Two overlapping geese can claim the same wing. Skip both instead of
+  // resolving an ambiguous measurement by the order of the cut rows.
+  const geese = [...flyingGeese(search)], uses = new Map();
+  for (const { sides } of geese) for (const side of sides) uses.set(side, (uses.get(side) || 0) + 1);
+  for (const { goose, sides, finished } of geese) {
+    if (sides.every((side) => uses.get(side) === 1)) yield { pieceIds: pieceIdsOf([goose, ...sides]), finished };
   }
 }
 
@@ -470,18 +498,13 @@ function triangleSquareSets(search) {
   return sets;
 }
 
-// 3. Flying geese: a quarter-square triangle (the goose) whose short edges are the long edges of two half-square
-// triangles half its size, beyond it, both in one fabric that is not the goose's.
+// 3. Flying geese: sew the wings in one fabric different from the goose.
 function gooseSets(search) {
   const sets = [];
-  for (const goose of search.quarters) {
-    if (!search.available(goose)) continue;
-    const w = goose.recipe.finished[0], h = w / 2;
-    const sides = goose.short.map((edge) => search.halfAcross(edge, pointOff(goose, edge), (o) => Math.abs(o.recipe.finished[0] - h) <= SAME_LENGTH));
-    if (!sides[0] || !sides[1] || sides[0] === sides[1]) continue;
+  for (const { goose, sides, finished } of flyingGeese(search)) {
     const sideFabricId = sides[0].fabricId;
     if (sides[1].fabricId !== sideFabricId || sideFabricId === goose.fabricId) continue;
-    sets.push({ goose: goose.piece.id, sides: pieceIdsOf(sides), gooseFabricId: goose.fabricId, sideFabricId, finished: [w, h] });
+    sets.push({ goose: goose.piece.id, sides: pieceIdsOf(sides), gooseFabricId: goose.fabricId, sideFabricId, finished });
     search.take([goose, ...sides]);
   }
   return sets;
@@ -914,7 +937,7 @@ export const cutPlan = {
   settings, settingFields: SETTING_FIELDS, settingDefaults, settingRanges: SETTING_RANGES, tolerance: EPS, eighthInch: EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize, formatInches, formatTarget, formatEighths, formatYards, readNumber, onHandRules: ON_HAND_RULES, tickRules: TICK_RULES, isTick, cleanOutline,
   mitreExtra: MITRE_EXTRA, mitredBorderAllowance, fitsAcross, spanCount, perStrip, recipeFor, recipeLookup, recipesFor, outlineInPrint, fillRotationFor, overCut, oddMargin: ODD_MARGIN, flipSign, isFlipped, pieceHand, rows,
   templateWire, templateLines,
-  sewnSets, sewnCut, sewnPieces, piecesOfSet, looseSquares,
+  sewnSets, sewnCut, sewnPieces, piecesOfSet, looseUnits,
   angleSlack: ANGLE_SLACK, maxAngleDrift: MAX_ANGLE_DRIFT, withinAngleAndDrift,
   bindingGrains: BINDING_GRAINS, bindingGrainOf,
   sewingRules: SEWING_RULES, sewingOf, isCuttingFirst, sewingOptions, sewingAlternatives,

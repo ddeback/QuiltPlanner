@@ -184,7 +184,9 @@ function prepareTemplate(cut, side, seam) {
   const outline = inner ? 'an isosceles trapezoid with ' + F(inner) + ' inner edge, ' +
     F(Math.max(target.w, target.h)) + ' outer edge and ' + F(Math.min(target.w, target.h)) + ' depth'
     : 'a ' + dimensions(target.w, target.h) + ' rectangle';
-  const prepare = template.printed ? 'Use the full-size template. Align the print arrow with the top of the fabric.'
+  const cue = template.grain && !template.grain.none ? 'Align the print arrow with the top of the fabric.'
+    : 'Keep the printed page upright so the motif points toward the top of the page.';
+  const prepare = template.printed ? 'Use the full-size template. ' + cue
     : 'For the sewing line, draw ' + outline + ' in its quilt position. Add ' + F(seam) +
       ' on every edge for the cutting line. Mark the print direction ' + rotation + '° clockwise from upright.';
   return html`<p><strong>${ref && ref + ' · '}${side} template</strong> · ${dimensions(stock.w, stock.h)} blank.
@@ -253,6 +255,24 @@ function borderInstructions({ pattern, sewn, loose, twoFabricRepeat }) {
   }
 }
 
+function printDirection(rotation) {
+  if (rotation == null) return '';
+  const directions = { 0: 'toward the outside edge', 90: 'to the right', 180: 'toward the quilt centre', 270: 'to the left' };
+  const toward = directions[rotation] || rotation + '° clockwise from the outside edge';
+  return ' Point the top of the print ' + toward + '.';
+}
+
+function runChangeHtml({ usual, others }, style) {
+  const role = usual.role === 'primary' ? 'main' : 'contrast';
+  const unit = style === 'keys' ? 'key' : 'unit';
+  const part = style === 'keys' ? 'keys' : 'patches in part ' + (usual.part + 1);
+  const cue = ({ ref, rotation }) => html`${ref && ' · ' + ref}.${printDirection(rotation)}`;
+  return html`<p>${others.map((other) => {
+    const where = other.places.map(({ side, unit: n }) => side[0].toUpperCase() + side.slice(1) + ' edge, ' + unit + ' ' + n);
+    return html`${where.join(' / ')}${style !== 'keys' && ', part ' + (other.part + 1)}${cue(other)} `;
+  })}Other ${role} ${part}${cue(usual)}</p>`;
+}
+
 function piecedBorderHtml(layer, draw) {
   const { number, width, pattern, note, units, groups, drawing, unit, side, end, afterSides, fullEnd, outer, across, down } = layer;
   if (note) return html`<p class="as-note">Border ${number} · ${note}</p>`;
@@ -273,6 +293,7 @@ function piecedBorderHtml(layer, draw) {
           <p>Check one unit along the top edge at <strong>${unfinished(unit)} unfinished</strong>.</p></figcaption>
       </figure>
       <p>Lay out each run ${layout}, with the outside edge away from you. Work left to right and press after each join.</p>
+      ${layer.changes?.map((change) => runChangeHtml(change, pattern.style))}
       <p><strong>1. Left and right · ${down} per side</strong><br>
         Check each side at ${unfinished(side)} unfinished. Sew both to the centre.
         Check for ${unfinished(afterSides)} unfinished.</p>

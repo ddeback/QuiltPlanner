@@ -96,6 +96,30 @@
     checkFile(next);
   });
 
+  test.each('grid edits: replacing the left block leaves a loose appliqué above it', [
+    { label: 'one patch', replacement: () => solid('Gold') },
+    { label: 'extra patches', replacement: layeredBlock },
+  ], async ({ replacement }) => {
+    const row = repeat(solid('Green'), 2, 1), [left, right] = row.order;
+    const placed = apply(row, Q.quiltEdits.paste(row, solid('Appliqué', 6).clipboard, { corner: [3, 3] }, uid));
+    const overlay = placed.order.at(-1);
+    const loose = apply(placed, Q.quiltEdits.unlinkPieces(placed, [overlay], uid));
+    const start = apply(loose, Q.quiltEdits.reorder(loose, [right], 'front'));
+    const { state } = Q.store;
+    Q.store.importProjectFile(exportProjectFile(start));
+    try {
+      assert.deepEqual(state.order, [left, overlay, right]);
+      const before = exportProjectFile(), edit = place(state, grid(state).id, 0, replacement(), uid);
+      const preview = Q.editCore.preview(state, edit);
+      assert.deepEqual(preview.order, [...edit.added, overlay, right]);
+      assert.deepEqual(Q.quiltEdits.applyChange(edit), { applied: true });
+      assert.deepEqual(state.order, preview.order);
+      checkFile(state);
+      assert.deepEqual(Q.store.undo(), { applied: true });
+      assert.equal(exportProjectFile(), before);
+    } finally { await Q.store.saveNow(); }
+  });
+
   test('grid edits: a checkerboard counts a reordered copy and a replacement, leaving the third copy intact', () => {
     const entry = layeredBlock(), row = repeat(entry, 3, 1), { id } = grid(row);
     const [a, b] = ids(row, 0), [c, d] = ids(row, 1), [e, f] = ids(row, 2);
@@ -104,7 +128,7 @@
     const edit = checkerboard(start, id, saved, other, uid);
     assert.deepEqual([edit.count, edit.added.length], [2, 1]);
     const next = apply(start, edit);
-    assert.deepEqual(next.order, [a, e, b, f, ...edit.added]);
+    assert.deepEqual(next.order, [a, ...edit.added, e, b, f]);
     for (const i of [0, 2]) assert.deepEqual(grid(next).cells[i], grid(start).cells[i]);
     assert.ok(checkerboard(next, id, saved, other, uid).unchanged);
     checkFile(next);
@@ -162,6 +186,7 @@
     const g = grid(partial), entry = solid('Red');
     const change = fillEmpty(partial, g.id, entry, uid), filled = apply(partial, change);
     assert.equal(change.count, 1);
+    assert.deepEqual(filled.order, [...partial.order, ...change.added]);
     for (const i of [0, 1, 2, 3, 5]) assert.deepEqual(grid(filled).cells[i], g.cells[i]);
     assert.equal(design(filled, 4), change.blockId);
     refused(fillEmpty(filled, g.id, entry, uid), 'no empty');

@@ -623,6 +623,21 @@
     const found = sewn(fx.withFabrics(at(fx.sampleFile('sawtooth-star'), 'piece-0010', { fabricId: 'fabric-teal' }), 'Teal'));
     assert.equal(found.geese.length, 35); assert.deepEqual(stillCut(found), { ...NOTHING_CUT, meetNone: 3 });
   });
+  test('loose geese: measure unequal wing fabrics without batching, and skip missing or overlapping triangles', () => {
+    const { shapes, pieces } = fx.geeseRow([['cream', 'navy']], 6.004);
+    pieces[2].fabricId = 'teal';
+    const analyze = patches => Q.productionCuts.analyze(fx.state({
+      shapes, pieces: patches, fabrics: fx.sewingFabrics(), quilt: { width: 6.004, height: 3.002, sewing: { triangles: 'sew' } },
+    }));
+    const { measured, cut } = analyze(pieces);
+    assert.deepEqual(measured, { w: 6, h: 3 });
+    assert.ok(cut.rows.every(row => !row.sewn));
+    assert.ok(!analyze(pieces.slice(0, 2)).mismatch);
+    for (const p of pieces) {
+      const duplicate = { ...p, id: 'duplicate' };
+      assert.ok(!analyze([...pieces, duplicate]).mismatch);
+    }
+  });
   test('sewn sets: near a selection, the selection\'s set is the one the whole quilt finds, from fewer pieces', () => {
     const st = fx.hstPairs(40), chosen = st.pieces[41].id, setOf = (found) => found.triangleSquares.find((s) => s.pieceIds.includes(chosen));
     const near = CP.sewnSets(st, S0, { near: [chosen] });

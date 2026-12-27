@@ -80,11 +80,23 @@ function templateDrawings(templateRows, placed, seam) {
   }));
 }
 
-// Each template key's why it is not printed ('' when it prints), by key, from the drawings templateDrawings makes.
-function whysNotPrinted(templateRows, state, seam) {
-  if (!templateRows.size) return new Map();
-  return new Map([...templateDrawings(templateRows, placedPieces(state), seam)].map(([key, drawing]) => [key, drawing.why]));
+// Border assembly uses the same direction cue as the page. A printable
+// outline can still be too narrow for the single-headed print arrow.
+const printGrain = (outline) => grainArrow(outline, 0, true) || { none: 'room' };
+
+function printInfo(templateRows, state, seam) {
+  const templateWhys = new Map(), printGrains = new Map();
+  if (templateRows.size) {
+    for (const [key, drawing] of templateDrawings(templateRows, placedPieces(state), seam)) {
+      templateWhys.set(key, drawing.why);
+      if (!drawing.why && templateRows.get(key).some((row) => row.directional))
+        printGrains.set(key, printGrain(drawing.outline));
+    }
+  }
+  return { templateWhys, printGrains };
 }
+
+const whysNotPrinted = (rows, state, seam) => printInfo(rows, state, seam).templateWhys;
 
 // A piece's template as the quilter sees it: its shape's clean outline at its scale, mirrored when it is flipped, with no
 // turn (or upright in print space for a directional fabric). outline is the sewing line and cuttingLine that moved out by
@@ -154,7 +166,7 @@ function templates(guide, state) {
       ...(recipe.directional ? { directional: true } : {}),
       plain: countsByLetter(keyRows.filter((row) => !row.reversed), letters),
       turned: countsByLetter(keyRows.filter((row) => row.reversed), letters),
-      grain: templateGrain(keyRows, placed, drawing.outline, turnOf),
+      grain: guide.printGrains?.get(key) || templateGrain(keyRows, placed, drawing.outline, turnOf),
     };
     const caption = templateCaption(entry, seam);
     return { ...entry, caption, captionLines: caption.length };
@@ -168,7 +180,7 @@ function templates(guide, state) {
 // turnOf(piece) is the turn of the piece's placed block (blockMath.blockTurnOf): a linked piece is read in its block's
 // own frame, since a block is sewn with its pieces' grain along its own sides, however it is set (design call D3-21).
 function templateGrain(keyRows, placed, outline, turnOf) {
-  if (keyRows.some((row) => row.directional)) return grainArrow(outline, 0, true) || { none: 'room' };
+  if (keyRows.some((row) => row.directional)) return printGrain(outline);
   const angle = sharedGrainAngle(keyRows, placed, turnOf);
   if (angle === null) return { none: 'angles' };
   return grainArrow(outline, angle) || { none: 'room' };
@@ -465,6 +477,7 @@ export const templatePlan = {
   drawnRow,
   templateRowsByKey,
   whysNotPrinted,
+  printInfo,
   templates,
   templatePages,
   templateCaption,

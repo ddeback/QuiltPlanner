@@ -31,7 +31,7 @@ const {
   NOT_PRINTED_REASONS,
   drawnRow,
   templateRowsByKey,
-  whysNotPrinted,
+  printInfo,
 } = templatePlan;
 const { figure, needed, purchases } = guideMaterials;
 
@@ -175,12 +175,10 @@ function build(state) {
   };
   const amounts = purchases(planned, settings, state.quilt), names = fabricNames(amounts, quiltFabrics);
   const rowsOf = amounts.map((g) => takersAfterGivers(g.rows.map((row) => withTick({ ...placed(withPartnerNames(row, names)), sharesPrecuts: g.sharesPrecuts })), names.get(g.fabricId)));
-  // The template rows as the page lists them, the rows templates() reads, so the template check, Print templates and
-  // the printed pages agree on which piece draws a template, whether it prints, and in what order. templateWhys is
-  // what a redraw reads to show Print templates: templates() works out every drawing and grain arrow, which only the
-  // printed pages need.
+  // Read rows in page order so the checks, assembly and printed templates
+  // share the same drawing and print direction. Ordinary grain stays deferred.
   const templateRows = templateRowsByKey(rowsOf.flat());
-  const templateWhys = whysNotPrinted(templateRows, state, settings.seam);
+  const { templateWhys, printGrains } = printInfo(templateRows, state, settings.seam);
   const allChecks = quiltChecks.run(state, settings, { advisories: true });
   const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
   const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));
@@ -204,6 +202,7 @@ function build(state) {
     settings, asCut, fabrics, ...guideMaterials.finishing(state, settings, fabrics, measured),
     checks, advisories, ticks: tickTotals(fabrics, state.quilt.cutDone),
     sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
+    ...(printGrains.size && { printGrains }),
   };
   return { ...guide, allocations: cutAllocation.build(state, guide), assembly: assemblyPlan.build(state, guide) };
 }

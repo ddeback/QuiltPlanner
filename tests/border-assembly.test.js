@@ -257,6 +257,37 @@
     assert.ok(!words.includes('like the top one') && (!omit || !words.includes(omit)));
   });
 
+  test.each('piano keys: follow the local print direction even when cut sizes agree', [
+    { label: 'uniform print', rotation: 0, direction: 'like the top one' },
+    { label: 'quarter turn', rotation: 90, direction: 'toward the quilt centre' },
+    { label: 'half turn', rotation: 180, direction: 'to the left' },
+  ], ({ rotation, direction }) => {
+    const nine = Q.blockLibrary.stateOf(fx.sampleBlocks().find((e) => e.slug === 'nine-patch'));
+    const cream = fx.cloth(nine, 'Cream'), navy = fx.cloth(nine, 'Navy');
+    const state = Q.editCore.preview(nine, Q.piecedBorders.change(nine, {
+      width: 4, style: 'keys', fabricId: cream, accentId: navy, cornerId: navy,
+    }, Q.store.uid));
+    const file = JSON.parse(Q.store.exportProjectFile(state));
+    file.fabrics = file.fabrics.map((f) => f.id === cream ? { id: cream, name: f.name, kind: 'image',
+      directional: true, imgW: 1, imgH: 1, widthIn: 6, dataUrl: QTestStore.PNG } : f);
+    file.layout.borders[0].own['right:0:0'].fill = { rotation };
+    const opened = fx.viewFile(file), guide = Q.cuttingPage.build(opened);
+    const cuts = Q.cutAllocation.borderCuts(opened.layout, guide);
+    const ref = (key) => cuts.get(opened.layout.borders[0].own[key].id).ref;
+    assert.equal(ref('right:0:0') !== ref('top:0:0'), rotation === 90);
+    for (const print of [false, true]) {
+      const page = document.createElement('div');
+      page.innerHTML = Q.cuttingPage.guideHtml(guide, opened, () => '', { print });
+      const words = page.querySelector('.as-pieced-border').textContent;
+      assert.equal(words.includes('like the top one'), !rotation);
+      assert.ok(words.includes(direction), words);
+      if (rotation) {
+        assert.ok(words.includes('Right edge, key 1 · ' + ref('right:0:0')), words);
+        assert.ok(words.includes('Other main keys · ' + ref('top:0:0')), words);
+      }
+    }
+  });
+
   test('piano keys: a single fabric for both roles cannot alternate', () => {
     const base = sampler(), state = pieced(base, { style: 'keys', accentId: fx.cloth(base, 'Navy') });
     const words = Q.assemblyViews.html(state, Q.cuttingPage.build(state));

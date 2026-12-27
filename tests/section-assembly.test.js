@@ -178,6 +178,22 @@
     assert.ok(!Q.assemblyViews.html(fx.viewFile(damaged)).includes('Piece the inner block'));
   });
 
+  test.each('sections: unused shapes cannot change the frame cuts or assembly after reopening', [
+    { label: 'identical hand-drawn outline', inset: 1, shape: fx.custom([[0, 0], [22, 0], [22, 1], [0, 1]]) },
+    { label: 'typed rectangle across a ruler rounding boundary', inset: 1.005,
+      shape: fx.shape('rectangle', { w: 21.99, h: 1.0055 }) },
+  ], ({ inset, shape }) => {
+    const base = grid(2, 1), options = { entry: sample('nine-patch'), inset };
+    const plan = state => Q.production.build(reopened(feature(state, options)));
+    const clean = plan(base), extra = plan(reopened({ ...base, shapes: base.shapes.concat(shape) }));
+    const cuts = guide => guide.fabrics.find(f => f.name === 'Ink').rows
+      .map(({ count, recipe }) => [count, recipe.cutW, recipe.cutH, recipe.trimTo]);
+    assert.ok(clean.assembly.sections.frame);
+    assert.deepEqual(extra.assembly.sections.frame, clean.assembly.sections.frame);
+    assert.deepEqual(cuts(extra), cuts(clean));
+    assert.deepEqual(cuts(extra).map(row => row.slice(0, 3)), [[2, 24.5, 1.5], [2, 22.5, 1.5]]);
+  });
+
   test.each('sections: frame a 24″ Ohio Star to fill four spaces in the 48″ sampler',
     fx.seams.map((seam) => ({ label: Q.cutPlan.formatTarget(seam), seam })), ({ seam }) => {
       const base = sampler();

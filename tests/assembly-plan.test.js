@@ -172,9 +172,14 @@
     assert.deepEqual(dimensions(grid.block), [13.25, 13.25]);
     assert.ok(html(resized).includes('as-rows'));
     const guide = Q.cuttingPage.build(resized);
-    const warning = Q.edgeFit.sizing(guide.checks).text;
-    assert.ok(warning.includes('Before trimming') && warning.includes('trim targets'), warning);
-    assert.ok(warning.includes('13⅜″') && warning.includes('13¼″'), warning);
+    // Two corner squares each lose 1/16″ when trimmed. Both the complete
+    // row and the shorter column must agree with their neighbours afterward.
+    const warnings = guide.checks.filter(c => c.kind === 'edgeFit').map(c => c.text);
+    for (const [raw, target] of [['51⅝″', '51½″'], ['13⅜″', '13¼″']]) {
+      assert.ok(warnings.some(text => text.includes('Before trimming') && text.includes('trim targets') &&
+        text.includes(raw) && text.includes(target)), warnings.join('\n'));
+    }
+    assert.ok(!Q.productionCuts.analyze(resized).mismatch);
     for (const print of [false, true]) {
       const page = Q.cuttingPage.guideHtml(guide, resized, () => '', { print });
       assert.ok(page.includes('trim to 3 11/16″ before sewing'));
@@ -243,13 +248,13 @@
     assert.ok(!mitres.includes('left and right strips first'));
   });
 
-  function directionalBorder(mitred, angles, width = 16, height = 24) {
+  function directionalBorder(mitred, angles, width = 16, height = 24, borderWidth = 2) {
     const cloth = { id: 'birds', name: 'Birds', kind: 'image', directional: true, imgW: 1, imgH: 1,
       widthIn: 8, dataUrl: QTestStore.PNG };
     const centre = fx.shape('rectangle', { w: width, h: height });
     const base = fx.v2(fx.state({ quilt: { width, height }, fabrics: [fx.fabric('Ink', 'ink'), cloth],
       shapes: [centre], pieces: [fx.at(centre, 0, 0, { fabricId: 'ink' })] }));
-    const framed = add(base, Q.borders.addBorder, { width: 2, fabricId: cloth.id, mitred });
+    const framed = add(base, Q.borders.addBorder, { width: borderWidth, fabricId: cloth.id, mitred });
     const file = JSON.parse(Q.store.exportProjectFile(framed));
     for (const [side, rotation] of Object.entries(angles)) file.layout.borders[0].own[side].fill = { rotation };
     return fx.viewFile(file);
@@ -281,13 +286,24 @@
     }
   });
 
-  test('assembly: a small angled border points to its full-size printed template', () => {
-    const state = directionalBorder(false, { top: 30 }, 2, 4);
+  test.each('assembly: a printed border uses the direction cue on its template', [
+    { label: 'room for an arrow', width: 2, height: 4, depth: 2, arrow: true },
+    { label: 'no room for an arrow', width: 5.5, height: 5.5, depth: 0.5, arrow: false },
+  ], ({ width, height, depth, arrow }) => {
+    const state = directionalBorder(false, { top: 30 }, width, height, depth);
     const guide = Q.cuttingPage.build(state), top = guide.assembly.borders[0].cuts[2];
     assert.ok(top.template.printed);
-    const assembly = html(state, guide);
-    assert.ok(assembly.includes('Use the full-size template.') && assembly.includes('30° clockwise'));
-    assert.ok(!assembly.includes('For the sewing line, draw'));
+    const entry = Q.cuttingPage.templates(guide, state).find(t => t.key === top.template.key);
+    assert.equal(!entry.grain.none, arrow);
+    for (const print of [false, true]) {
+      const page = document.createElement('div');
+      page.innerHTML = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+      const words = page.querySelector('.as-border').textContent;
+      assert.ok(words.includes('Use the full-size template.') && words.includes('30° clockwise'));
+      assert.ok(!words.includes('For the sewing line, draw'));
+      assert.equal(words.includes('Align the print arrow'), arrow);
+      assert.equal(words.includes('Keep the printed page upright'), !arrow);
+    }
   });
 
   test('assembly: opposite and reversed template placements keep their own face and turn', () => {

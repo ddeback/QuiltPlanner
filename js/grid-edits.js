@@ -97,14 +97,20 @@ function replacementRefusal(state, adding, removing) {
   return message ? refused(message) : null;
 }
 
+// One placement per occupied cell, keyed by all of its former drawing slots.
+function assignLayers(layers, previous, ids, counted = true) {
+  const placement = { ids, last: previous.length - 1, next: 0, counted };
+  for (const id of previous) layers.set(id, placement);
+}
+
 // A saved copy can change the drawing order of an existing design even
 // when the pose stays the same. A local id supplies no order or pose.
 function planLinkedCopy(cell, design, keepPose, layers) {
   const { order, copy } = design;
   const poseChanged = !keepPose && !sameValue(copy, cell.copy);
   if (order.length > 1) {
-    const placement = { ids: order.map((part) => cell.ids[part]), next: 0, counted: poseChanged };
-    for (const id of placement.ids) layers.set(id, placement);
+    const ids = order.map((part) => cell.ids[part]);
+    assignLayers(layers, ids, ids, poseChanged);
   }
   return poseChanged;
 }
@@ -142,18 +148,18 @@ function placementPlan(state, targets, entries, designs, keepPoses) {
   return replacementRefusal(state, adding, removing) || { ok: true, edits, layers, count };
 }
 
-// Fill only this copy's existing slots in back-to-front order. Count each
-// reordered copy once, including when its pose also changed.
+// Fill each copy's slots back to front, preserving interleaved pieces. Drop
+// unused slots and place surplus patches in that copy's final slot.
 function restoreLayers(order, layers, count) {
-  if (layers.size) order = order.map((id) => {
+  if (layers.size) order = order.flatMap((id) => {
     const placement = layers.get(id);
     if (!placement) return id;
-    const next = placement.ids[placement.next++];
-    if (next !== id && !placement.counted) {
+    const i = placement.next++;
+    if (!placement.counted && placement.ids[i] !== id) {
       placement.counted = true;
       count++;
     }
-    return next;
+    return i === placement.last ? placement.ids.slice(i) : placement.ids.slice(i, i + 1);
   });
   return { order, count };
 }
@@ -165,34 +171,32 @@ function replace(state, targets, entries, uid, keepPoses = false) {
   const { shapes, fabrics, blocks, designs } = library, blockId = designs[0].block.id;
   const plan = placementPlan(state, targets, entries, designs, keepPoses);
   if (!plan.ok) return plan;
-  const { edits } = plan;
-  let { order, count } = restoreLayers(state.order, plan.layers, plan.count);
-  if (!count) return unchanged(state, blockId);
-  if (!edits.size) return changeWith(state, { tree: { ...editCore.treeOf(state), order }, count, blockId });
-
+  const { edits, layers } = plan;
   const { centre } = state.layout, added = [];
+  let baseOrder = state.order;
   const grids = centre.grids.map((grid) => {
     if (!edits.has(grid)) return grid;
-    const cells = grid.cells.slice(), ids = { added: [], gone: [] };
+    const cells = grid.cells.slice(), filling = [];
     for (const edit of edits.get(grid)) {
       const { index, block, copy } = edit;
       if (!block) {
         cells[index] = { ...cells[index], copy: { ...copy } };
         continue;
       }
-      ids.gone.push(...edit.gone);
-      const parts = Object.fromEntries(edit.order.map((part) => {
-        const id = layout.freshId(state, uid);
-        ids.added.push(id);
-        return [part, id];
-      }));
+      const fresh = edit.order.map(() => layout.freshId(state, uid));
+      added.push(...fresh);
+      if (edit.gone.length) assignLayers(layers, edit.gone, fresh);
+      else filling.push(...fresh);
+      const parts = Object.fromEntries(edit.order.map((part, i) => [part, fresh[i]]));
       cells[index] = { copy: { ...copy }, ids: parts };
       if (block.id !== grid.block) cells[index].block = block.id;
     }
-    order = gridOrderAfter(order, grid, ids);
-    added.push(...ids.added);
+    if (filling.length) baseOrder = gridOrderAfter(baseOrder, grid, { added: filling });
     return mixedGrids.withCells(grid, cells);
   });
+  const { order, count } = restoreLayers(baseOrder, layers, plan.count);
+  if (!count) return unchanged(state, blockId);
+  if (!edits.size) return changeWith(state, { tree: { ...editCore.treeOf(state), order }, count, blockId });
   if (mixedGrids.storedCount(grids) > layout.MAX_GRIDS)
     return refused('Too many linked blocks to save. Remove a grid or unlink some blocks first.');
   const tidy = withoutEmptyNodes(blocks, grids);
@@ -263,19 +267,11 @@ function rebuildLinked(state, source, targets, draft, uid) {
     added.push(...fresh);
     const ids = Object.fromEntries(parts.map((part, i) => [part.id, fresh[i]]));
     cellsByGrid.get(grid)[index] = { ...cell, ids };
-    const placement = { fresh, next: 0 };
-    for (const id of Object.values(cell.ids)) layers.set(id, placement);
+    assignLayers(layers, Object.values(cell.ids), fresh);
   }
   const { centre } = state.layout;
   const grids = centre.grids.map((grid) => cellsByGrid.has(grid) ? { ...grid, cells: cellsByGrid.get(grid) } : grid);
-  // Consume each copy's drawing slots in layer order, even when interleaved.
-  // Put any additional patches in the copy's last slot.
-  const order = state.order.flatMap((id) => {
-    const placement = layers.get(id);
-    if (!placement) return id;
-    const i = placement.next++;
-    return i === source.parts.length - 1 ? placement.fresh.slice(i) : placement.fresh.slice(i, i + 1);
-  });
+  const { order } = restoreLayers(state.order, layers, count);
   const tree = withCentre({ ...state, blocks }, { ...centre, grids }, order);
   return changeWith(state, { tree, added, shapes: shapes.made, count, blockId: source.id });
 }
