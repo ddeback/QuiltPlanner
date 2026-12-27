@@ -4,7 +4,6 @@ node_modules/
 .codegraph/
 .playwright-mcp/
 /CLAUDE.md
-/AGENTS.md
 /HANDOFF.md
 /.claude/
 /.ast-grep/
