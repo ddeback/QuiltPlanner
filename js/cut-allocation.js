@@ -100,7 +100,12 @@ function placement(piece, fabric, cut, rotation = piece.rotation || 0) {
 function settingGrain(state, fabrics, sewnSize) {
   const detached = sewnSize.angled?.detached || [];
   if (!detached.length && !state.layout.centre.grids.some(g => g.triangles)) return;
-  const positions = new Map(detached.map(({ id, sides }) => [id, sides.join(' ')]));
+  const positions = new Map();
+  for (const { id, sides, offset } of detached) {
+    const from = sides[0] === 'left' || sides[0] === 'right' ? 'top' : 'left';
+    positions.set(id, sides.length === 2 ? sides.join(' ') :
+      sides[0] + ' edge, ' + cutPlan.formatTarget(offset) + ' from the ' + from);
+  }
   for (const [id, slot] of layoutApi.slotsByPiece(state)) {
     if (slot.kind !== 'triangle') continue;
     const [, side, index] = slot.key.split(':');
@@ -121,7 +126,7 @@ function settingGrain(state, fabrics, sewnSize) {
   if (!pieceIds.length) return;
   return { kind: 'settingGrain', level: 'warn', pieceIds, fabricIds: [...fabricIds],
     text: 'Before cutting, check the setting triangles at ' + guideFields.andList(labels) +
-      '. The chosen print puts the outside edge on the bias. For straight grain, set Print angle to a multiple of 90° and print the updated cutting guide and templates.' };
+      '. The chosen print puts the outside edge on the bias. For straight grain, adjust Print angle to align the grain with the outside edge. Print the updated guide and templates before cutting.' };
 }
 
 function borderAdvice(recipe, layer, uprights, crosswise) {

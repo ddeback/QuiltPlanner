@@ -121,9 +121,13 @@ function projectFrame(frame, units, remaining, shapes, seam) {
     if (!shape || geo.shapeBulgeWire(shape)) return;
     const points = geo.pieceWorldPoints(piece, shape);
     if (!inside(points) || !addOutline(lines, points, recipe, seam)) return;
-    if (!slot && recipe.directional && points.length === 3) {
+    if (slot?.kind !== 'triangle' && recipe.directional && points.length === 3) {
       const sides = settingEdges(points, box);
-      if (sides) detached.push({ id: piece.id, sides });
+      if (sides) {
+        const vertical = sides[0] === 'left' || sides[0] === 'right';
+        const offset = vertical ? piece.y - minY : piece.x - minX;
+        detached.push({ id: piece.id, sides, offset });
+      }
     }
   }
   return { box, lines, detached };

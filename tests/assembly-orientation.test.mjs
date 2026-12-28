@@ -151,6 +151,25 @@ test('a detached setting triangle still warns from its physical outside edge aft
   }
 });
 
+test('saving and repeating a detached on-point centre flags only the outside setting cuts', () => {
+  const base = onPoint(2), { id } = grid(base).triangles.own['side:top:0'];
+  const placed = apply(base, quiltEdits.assignFabric(base, [id], birds.id));
+  const turned = apply(placed, quiltEdits.setFill(placed, [id], { rotation: 45 }));
+  const loose = open(file(apply(turned, blocks.unlinkGrid(turned, grid(turned).id, uid))));
+  const saved = open(file(blockLibrary.stateOf(save(loose))));
+  for (const state of [saved, open(file(repeat(saved, 2, 2)))]) {
+    const guide = production.build(state), { refs } = render(state, guide);
+    const outside = state.pieces.filter(p => state.fabrics.find(f => f.id === p.fabricId)?.directional && p.y < 2);
+    assert.equal(outside.length, grid(state).across);
+    const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+    assert.deepEqual(warnings.flatMap(c => c.pieceIds).sort(), outside.map(p => p.id).sort());
+    for (const page of packetViews(state, guide)) {
+      assert.doesNotMatch(page, /keep the straight grain on the outside/i);
+      assert.ok(grainWarnings(page).includes(refs.get(outside[0].id)));
+    }
+  }
+});
+
 test('one fabric can have two conflicting setting cuts beside a straight-grain cut', () => {
   const base = onPoint(3);
   const ids = ['side:top:0', 'side:top:1', 'corner:bottomLeft'].map(slot => grid(base).triangles.own[slot].id);
