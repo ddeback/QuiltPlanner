@@ -369,7 +369,7 @@ function onPointLaying(box, { across, down }) {
     ...along(down, (y) => side(inset, y, 270)),
     corner(inset, inset, 0), corner(width - inset, inset, 90), corner(width - inset, height - inset, 180), corner(inset, height - inset, 270),
   ];
-  return { width: geo.round(width), height: geo.round(height), cells, triangles };
+  return { width: measurements.calculated(width), height: measurements.calculated(height), cells, triangles };
 }
 
 function coveringTurns(arrangement, definition) {

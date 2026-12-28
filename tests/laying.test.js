@@ -96,12 +96,12 @@
     }
   });
 
-  test('laying: preserve fractional cell spans until setting the drawn centre size', () => {
+  test('laying: the centre keeps the full fractional cell span', () => {
     const g = grid({ sashing: { width: 1.125 }, across: 3, down: 2 });
     const w = 10 / 3, h = 4 / 3;
     assert.deepEqual(L().gridExtent(g, w, h), { w: 12.25, h: 8 / 3 + 1.125 });
-    assert.deepEqual(L().gridSize(g, { width: w, height: h }), { w: 12.25, h: 3.7917 });
-    assert.deepEqual(L().gridSize(onPoint(), { width: 6, height: 6 }), { w: 25.4558, h: 16.9706 });
+    assert.deepEqual(L().gridSize(g, { width: w, height: h }), { w: 12.25, h: 8 / 3 + 1.125 });
+    assert.deepEqual(L().gridSize(onPoint(), { width: 6, height: 6 }), { w: 18 * Math.SQRT2, h: 12 * Math.SQRT2 });
   });
 
   test('laying: sashing keys without cornerstones', () => {

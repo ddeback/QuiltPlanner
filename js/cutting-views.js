@@ -118,7 +118,7 @@ const takesClass = (row) => (row.takes ? ' class="cg-takes"' : '');
 // text, on screen and on paper alike.
 function rowItemsHtml(fabric, fabricIndex, { guide, state, outlineOf, widest, print }) {
   const medium = print ? PAPER_ROW : SCREEN_ROW;
-  const showRefs = guide.assembly || fabric.rows.some(row => row.gives || templatePlan.hasStripGauge(row));
+  const showRefs = guide.assembly || fabric.rows.some(row => row.draftRef || row.gives || templatePlan.hasStripGauge(row));
   return fabric.rows.map((row, rowIndex) => {
     const t = rowText(row, guide.settings), changed = changedCountText(row.tick);
     const detailId = changed ? medium.detailId(fabricIndex, rowIndex) : '';

@@ -537,7 +537,7 @@ function unlinkBorder(state, index, uid) {
   });
   const dx = layoutApi.bordersWidth(inner), dy = layoutApi.bordersWidth(inner, 'y');
   const grown = {
-    ...centre, width: centre.width + 2 * dx, height: centre.height + 2 * dy,
+    ...centre, ...layoutApi.quiltExtent({ centre, borders: inner }),
     pieces: centre.pieces.map((piece) => ({ ...piece, x: piece.x + dx, y: piece.y + dy })).concat(freed),
     grids: centre.grids.map((grid) => layoutApi.gridInQuilt(inner, grid)),
   };

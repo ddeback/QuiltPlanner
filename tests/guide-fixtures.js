@@ -60,8 +60,11 @@
     dialog.close();
   });
   async function inStore(st, fn) {
-    const S = Q.store.state, own = { quilt: S.quilt, shapes: S.shapes, fabrics: S.fabrics, pieces: S.pieces };
-    Object.assign(S, { quilt: st.quilt, shapes: st.shapes, fabrics: st.fabrics, pieces: st.pieces });
+    // Keep the view and its physical layout together, including during a pending redraw.
+    const fields = ({ quilt, shapes, fabrics, pieces, layout, blocks, order }) =>
+      ({ quilt, shapes, fabrics, pieces, layout, blocks, order });
+    const S = Q.store.state, own = fields(S);
+    Object.assign(S, fields(st.layout ? st : fx.design(st)));
     try { return await fn(); } finally { Object.assign(S, own); } }
   async function openWithPicture(canvas, url, run) {
     const page = attachDialogPage(), dialog = page.querySelector('dialog'), released = [];

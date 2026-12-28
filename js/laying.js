@@ -30,24 +30,21 @@ const laidSquare = (word, box) => ({ shape: { type: 'square', params: { size: bo
 // ---------------------------------------------------------------- cells
 const sashingWidth = (grid) => (grid.sashing ? grid.sashing.width : 0);
 
-// Recovery checks the exact extent. Edits round only the whole span when
-// setting the size of the centre, never the individual cells.
-const axisSpan = (n, size, gap) => n * size + (n - 1) * gap;
-const gridSpan = (n, size, gap) => geo.round(axisSpan(n, size, gap));
+// A strip, its grid and the centre it fills share one physical span.
+const gridSpan = (n, size, gap) => measurements.calculated(n * size + (n - 1) * gap);
 
 function gridExtent(grid, w, h) {
   const { across, down } = grid;
   if (grid.arrangement === ON_POINT) {
     const { side } = blockMath.settingTriangleSizes(w);
-    return { w: across * side, h: down * side };
+    return { w: gridSpan(across, side, 0), h: gridSpan(down, side, 0) };
   }
   const gap = sashingWidth(grid);
-  return { w: axisSpan(across, w, gap), h: axisSpan(down, h, gap) };
+  return { w: gridSpan(across, w, gap), h: gridSpan(down, h, gap) };
 }
 
 function gridSize(grid, definition) {
-  const { w, h } = gridExtent(grid, definition.width, definition.height);
-  return { w: geo.round(w), h: geo.round(h) };
+  return gridExtent(grid, definition.width, definition.height);
 }
 
 // One linked block may occupy a rectangle starting at its top-left cell.
@@ -62,7 +59,7 @@ function spanFits(grid) {
 
 function spanSize(grid, cellW, cellH) {
   const { across, down } = grid.span, gap = sashingWidth(grid);
-  return { w: axisSpan(across, cellW, gap), h: axisSpan(down, cellH, gap) };
+  return { w: gridSpan(across, cellW, gap), h: gridSpan(down, cellH, gap) };
 }
 
 function inSpan(grid, row, col) {
@@ -197,7 +194,7 @@ function sashingPlaces(grid, cellW, cellH) {
     }
   }
   if (!cornerstones) {
-    const fullWidth = axisSpan(across, cellW, width);
+    const fullWidth = gridSpan(across, cellW, width);
     for (let r = 1; r < down; r++) {
       slots.push(sashingStrip(`a:r${r - 1}`, 'across', { left: grid.left, top: gapTop(r), w: fullWidth, h: width }));
     }
@@ -263,19 +260,14 @@ function localPosition(coordinate, offset, was) {
 }
 
 // The rectangle inside each border, followed by the size of the quilt.
-// Preserve the measured run through every layer. Round the displayed
-// outside dimensions once, including when there is no border.
+// The outside can become the inside of a new layer or a detached centre.
+// Keep its precision even when there are no borders.
 function borderSizes({ centre, borders }) {
   let width = Number(centre?.width), height = Number(centre?.height);
-  if (!borders.length) return [{ width: geo.round(width), height: geo.round(height) }];
   const sizes = [{ width, height }];
-  for (const [index, border] of borders.entries()) {
-    width += 2 * border.width;
-    height += 2 * borderWidth(border, 'y');
-    if (index === borders.length - 1) {
-      width = geo.round(width);
-      height = geo.round(height);
-    }
+  for (const border of borders) {
+    width = measurements.calculated(width + 2 * border.width);
+    height = measurements.calculated(height + 2 * borderWidth(border, 'y'));
     sizes.push({ width, height });
   }
   return sizes;

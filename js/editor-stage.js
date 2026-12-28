@@ -307,7 +307,7 @@ function renderKeepingDrag() {
   const drag = getDrag();
   if (drag && (drag.offset || drag.preview)) noteDrawnAway(drag);
   if (drag && drag.offset) updatePieceTransforms(drag.pieces, drag.offset);
-  else if (drag && drag.preview) updatePieceTransforms(drag.preview);
+  else if (drag && drag.preview) updatePieceTransforms(drag.shown || drag.preview);
 }
 
 function rememberDrawn(pieces, look) {
@@ -670,7 +670,7 @@ function updatePieceTransforms(pieces, offset) {
 // Noted once per drag, so its moves pay nothing for this: a rotate drag's previews hold the ids of its pieces.
 function noteDrawnAway(d) {
   if (!drawn || drawn.awayOf === d) return;
-  for (const p of d.pieces) drawn.away.add(p.id);
+  for (const p of d.originals || d.pieces) drawn.away.add(p.id);
   drawn.awayOf = d;
 }
 

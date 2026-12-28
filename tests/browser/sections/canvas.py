@@ -1,12 +1,14 @@
 """Canvas interruptions, selection, snapping and test group registration."""
 
-from canvas_driver import (DRAWN, EMPTY, MARQUEE_SHOWN, MOVED_BY, SELECTION, SNAP_PROJECT, VIEW, after_seen,
+from canvas_driver import (DRAWN, EMPTY, LOG_EVENTS, LOG_POINTER, MARQUEE_SHOWN, MOVED_BY, PIECES_DRAWN,
+                           SELECTION, SNAP_PROJECT, VIEW, after_seen,
                            blur_window, check_put_back, client_at, drag_sq1_partway, drawn_now, move_through,
                            piece_middle, press_at, press_key, press_rotate_handle, release, start_canvas,
                            start_fixture, turn_through)
 from canvas_gestures import run_gestures, run_touch
 from canvas_rendering import check_rendering
-from page_state import CAN_PAN, PIECE_COUNT_IS
+from page_state import CAN_PAN, PIECE_COUNT_IS, SET_SELECTION, TWO_FRAMES
+from sections.block_library import open_library
 from sections.editing import NEW_PIECES, PIECES, PLACES, START_IDS
 
 
@@ -54,6 +56,88 @@ GRID_SNAP_PROJECT = f"""() => {{ const count = ({SNAP_PROJECT})();
 SNAP_DOT = """() => { const dot = document.querySelector('.overlay .snap-dot');
   return dot && [+dot.getAttribute('cx'), +dot.getAttribute('cy')]; }"""
 PLACE_OF = "(id) => { const p = Q.store.state.pieces.find((q) => q.id === id); return [p.x, p.y]; }"
+# Read the centres of the rendered squares in quilt inches, including any parent transforms.
+DRAWN_CENTRES = """() => {
+  const toQuilt = document.querySelector('.quilt-canvas').getScreenCTM().inverse();
+  return Object.fromEntries([...document.querySelectorAll('#stage .piece')].map(node => {
+    const r = node.getBoundingClientRect();
+    const p = new DOMPoint(r.left + r.width / 2, r.top + r.height / 2).matrixTransform(toQuilt);
+    return [node.dataset.id, [+p.x.toFixed(4), +p.y.toFixed(4)]];
+  }));
+}"""
+
+
+def drag_one_inch_right(run, piece_id):
+    origin, scale = piece_middle(run, piece_id), run.js(VIEW)["scale"]
+    press_at(run, origin)
+    move_through(run, origin, [(scale / 2, 0), (scale, 0)])
+    run.js(TWO_FRAMES)
+    return run.js(DRAWN_CENTRES)
+
+
+def cancel_linked_drag(run, piece_id, selection, project):
+    before = run.js(DRAWN_CENTRES)
+    preview = drag_one_inch_right(run, piece_id)
+    press_key(run, "Escape")
+    cancelled = run.js(DRAWN_CENTRES)
+    release(run)
+    restored = run.js("() => JSON.parse(Q.store.exportProjectFile())") == project
+    run.check(f"canvas: Escape restores both linked blocks after a drag with {len(selection)} selected",
+              preview != before and cancelled == run.js(DRAWN_CENTRES) == before
+              and set(run.js(SELECTION)) == set(selection) and restored,
+              moved=[i for i in before if preview[i] != before[i]],
+              still_away=[i for i in before if cancelled[i] != before[i]], restored=restored)
+    return before, preview
+
+
+def canvas_linked_drag(run):
+    run.js(LOG_POINTER)
+    run.js(LOG_EVENTS)
+    open_library(run)
+    for selector in ("[data-block=nine-patch]", "#bl-place", "#paste-apply"):
+        run.click(selector)
+    press_key(run, "Control+d")
+    run.wait_until(PIECES_DRAWN, arg=18)
+    project = run.js("() => JSON.parse(Q.store.exportProjectFile())")
+    grids = project["layout"]["centre"]["grids"]
+    first, second = [g["cells"][0]["ids"] for g in grids]
+    original, duplicate = first["p5"], second["p5"]
+    run.page.mouse.click(*piece_middle(run, duplicate))
+    before, preview = cancel_linked_drag(run, duplicate, [duplicate], project)
+    run.check("canvas: dragging the duplicate centre also previews the unselected original",
+              before[original] == [6, 6] and before[duplicate] == [18, 6]
+              and preview == {**before, original: [7, 6], duplicate: [19, 6]},
+              original=preview[original], duplicate=preview[duplicate])
+
+    run.page.keyboard.down("Shift")
+    try:
+        run.page.mouse.click(*piece_middle(run, original))
+    finally:
+        run.page.keyboard.up("Shift")
+    selection = [duplicate, *first.values()]
+    cancel_linked_drag(run, original, selection, project)
+    # The whole first grid moves right. The edit to the second centre also
+    # moves the shared part one inch along the first copy's local x axis.
+    for turn, (dx, dy) in enumerate([(1, 0), (0, 1), (-1, 0), (0, -1)]):
+        for flip in (1, -1):
+            if turn or flip == -1:
+                grids[0]["cells"][0]["copy"].update(rotation=90 * turn, flipX=flip)
+                run.js("data => Q.store.importProjectFile(JSON.stringify(data))", project)
+                run.js(SET_SELECTION, selection)
+            selected = run.js(SELECTION)
+            before = run.js(DRAWN_CENTRES)
+            expected = {i: [x + (i in selection), y] for i, (x, y) in before.items()}
+            expected[original] = [7 + flip * dx, 6 + flip * dy]
+            preview = drag_one_inch_right(run, original)
+            release(run)
+            released = run.js(DRAWN_CENTRES)
+            stored = {i: at[:2] for i, at in run.js(PLACES)["at"].items()}
+            pose = f"{90 * turn}°" + (" mirrored" if flip == -1 else "")
+            run.check(f"canvas: a whole Nine Patch plus a linked centre previews the release at {pose}",
+                      set(selected) == set(selection) and len(selection) == 10 and len(before) == 18
+                      and preview == released == stored == expected,
+                      original=[before[original], preview[original], released[original], expected[original]],
+                      mismatches=[i for i in expected if not preview[i] == released[i] == stored[i] == expected[i]])
 
 
 def canvas_escape_move(run):
@@ -402,6 +486,7 @@ def canvas_grid_snap_unchanged(run):
 
 def run_canvas(run):
     run.open_app()
+    canvas_linked_drag(run)
     canvas_escape_move(run)
     canvas_escape_rotate(run)
     canvas_escape_box(run)

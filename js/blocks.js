@@ -63,12 +63,10 @@ function nextBlockName(state) {
 // moves to the centre's corner and the centre becomes the grid's size; otherwise the grid starts at the block, and the
 // centre grows only as far as the grid reaches and never shrinks.
 function gridOf(state, box, isWholeQuilt, { across, down }) {
-  const left = isWholeQuilt ? 0 : box.minX, top = isWholeQuilt ? 0 : box.minY;
-  const right = geo.round(left + across * box.w), bottom = geo.round(top + down * box.h);
-  const { width, height } = state.layout.centre;
-  return isWholeQuilt
-    ? { left, top, width: right, height: bottom }
-    : { left, top, width: Math.max(width, right), height: Math.max(height, bottom) };
+  const size = layingApi.gridExtent({ across, down }, box.w, box.h);
+  if (isWholeQuilt) return { left: 0, top: 0, width: size.w, height: size.h };
+  const corner = { left: box.minX, top: box.minY };
+  return { ...corner, ...editCore.centreGrownTo(state.layout.centre, corner, size) };
 }
 
 const layoutOf = (answers) => (LAYOUTS.includes(answers.layout) ? answers.layout : STRAIGHT);
@@ -118,7 +116,7 @@ const isPlacedBlock = (cell) => Boolean(cell.placement);
 // The layout's grid of cells, each the block's size, from gridOf's corner, and no setting triangle.
 function gridLaying(state, box, isWholeQuilt, layout, counts) {
   const grid = gridOf(state, box, isWholeQuilt, counts);
-  const plainSize = { w: geo.round(box.w), h: geo.round(box.h) };
+  const plainSize = { w: box.w, h: box.h };
   const cells = cellsOf(layout, counts).map(({ row, col, isPlain, rotation }) => (isPlain
     ? { plainBox: { left: grid.left + col * box.w, top: grid.top + row * box.h, ...plainSize } }
     : { placement: { x: grid.left + (col + 0.5) * box.w, y: grid.top + (row + 0.5) * box.h, rotation, flipX: 1, flipY: 1 } }));

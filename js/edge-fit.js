@@ -4,6 +4,7 @@
 import { angledFit } from './angled-fit.js';
 import { borderFit } from './border-fit.js';
 import { cutPlan } from './cut-plan.js';
+import { cutMeasures } from './cut-measures.js';
 import { geo } from './geometry.js';
 import { layout } from './layout.js';
 import { measurements } from './measurements.js';
@@ -14,8 +15,6 @@ import { unitMembership } from './unit-membership.js';
 // Drawn outlines can combine several rounded coordinates on a seam.
 const NEAR = measurements.JOIN_TOLERANCE;
 const near = measurements.sameJoin;
-// A detached file carries dimensions on its layout, before any view is installed.
-const quiltSize = state => state.layout?.centre && state.layout.borders ? layout.quiltSize(state.layout) : state.quilt;
 
 function oriented(box, width, height = width) {
   return (box.w > box.h) !== (width > height) ? { width: height, height: width } : { width, height };
@@ -35,7 +34,7 @@ function unitsOf(state, settings, cut, pieces) {
     const turn = ids.length > 1 ? (pieces.get(ids[corners ? 1 : 0]).rotation || 0) % 90 : 0;
     const outlines = ids.map((id) => {
       const piece = pieces.get(id);
-      const points = geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
+      const points = cutMeasures.placedOutline(piece, shapes.get(piece.shapeId));
       return turn ? points.map(p => geo.rotateAround(p, [0, 0], -turn)) : points;
     });
     const box = geo.bounds(outlines.flat());
@@ -63,7 +62,10 @@ function unitsOf(state, settings, cut, pieces) {
       for (const id of pieceIds) cornerBases.set(id, recipe.sewn.corners);
     }
     if (recipe.kind === 'template') {
-      for (const id of pieceIds) if (shapes.get(pieces.get(id).shapeId).points.length === 4) add([id]);
+      for (const id of pieceIds) {
+        const shape = shapes.get(pieces.get(id).shapeId);
+        if (shape.type === 'custom' || shape.points.length === 4) add([id]);
+      }
     }
     if (recipe.kind !== 'rect' || recipe.mitredBorder || recipe.sewn) continue;
     for (const id of pieceIds) add([id], recipe.cutW, recipe.cutH, recipe.trimTo);
@@ -252,7 +254,7 @@ function uniformCuts(state, units, seam) {
   // An exact repeat keeps its trim even when reused as an entire grid.
   if (units.length !== state.pieces.length || !units.length || state.layout?.borders?.length ||
       state.pieces.some((p) => p.exactCut)) return null;
-  const { width, height } = quiltSize(state);
+  const { width, height } = layout.productionSize(state);
   const { width: cutW, height: cutH, box } = units[0];
   const across = Math.round(width / box.w), down = Math.round(height / box.h);
   if (across * down !== units.length) return null;
@@ -288,15 +290,8 @@ function partialSizeCheck(units, pieces, seam) {
   return { kind: 'sizeDrift', level: 'warn', text, pieceIds, fabricIds };
 }
 
-function centreFrame(state) {
-  const borders = state.layout?.borders || [];
-  const left = layout.toQuilt(borders, 0), top = layout.toQuilt(borders, 0, 'y');
-  const { width, height } = state.layout?.centre || state.quilt;
-  return { left, top, width, height };
-}
-
 function centreRuns(state, units, seam) {
-  const { left, top, width, height } = centreFrame(state);
+  const { left, top, width, height } = layout.centreFrame(state);
   const centre = units.filter((u) => u.slot?.kind !== 'border');
   const runs = {
     top: outsideRun(centre, true, top, false, left, width, seam),
@@ -320,8 +315,7 @@ function pressedFrame(frame, { units, remaining, slot }, shapes, seam) {
   const block = { box: projected.box, ids,
     width: measurements.unfinished(frame.width, seam), height: measurements.unfinished(frame.height, seam) };
   if (slot) block.slot = slot;
-  else block.angled = { triangles: remaining.some(r => r.recipe.kind === 'square-cut'),
-    ...(projected.detached.length && { detached: projected.detached }) };
+  else block.angled = { triangles: remaining.some(r => r.recipe.kind === 'square-cut') };
   return block;
 }
 
@@ -330,7 +324,7 @@ function pressedFrame(frame, { units, remaining, slot }, shapes, seam) {
 // never the local bounding boxes of turned units.
 function withProjectedFrames(state, units, { turned, remaining, shapes }, seam) {
   if (!turned.length && !remaining.length) return units;
-  const centre = centreFrame(state);
+  const centre = layout.centreFrame(state);
   const borders = state.layout?.borders?.length ? borderFit.runFrames(state.layout) : [];
   const frameOf = slot => slot?.kind === 'border' ? borders[slot.border]?.[slot.side] : centre;
   const groups = new Map();
@@ -481,18 +475,20 @@ function sewnResult(state, seam, units, result, rows, pieces) {
   const edges = Object.fromEntries(Object.entries(runs).map(([side, run]) => [side, run ?
     { status: run.matches ? 'verified' : 'mismatched', unfinished: run.sewn, target: run.target } :
     { status: 'unmeasured' }]));
-  const size = quiltSize(state);
+  const size = layout.productionSize(state);
   const missingPattern = rows.some(({ recipe }) => recipe.kind === 'template' && templatePlan.needsPattern(recipe));
   const resolved = !missingPattern && !border.incomplete && complete && Object.values(runs).every(Boolean) && coversPieces(state, units, size);
   const status = mismatch ? 'mismatched' : resolved ? 'verified' : 'unmeasured';
   let measured;
   const asCut = missingPattern ? undefined : result.asCut;
   if (asCut) measured = { w: asCut.width, h: asCut.height };
+  // A verified layout retains its full span through Unlink. Where the
+  // pressed layers diverge, report the actual size with the warning.
+  else if (status === 'verified') measured = { w: size.width, h: size.height };
   else if (resolved && !result.mismatch && border.layers) {
     const { width: w, height: h } = border.layers.at(-1).outer;
     measured = { w, h };
   }
-  else if (status === 'verified') measured = { w: size.width, h: size.height };
   else if (resolved && mismatch?.kind === 'sizeDrift' && !state.layout?.borders?.length)
     measured = pressedSize(size, runs, units, seam);
   const sewnSize = { status, edges, measured, asCut, mismatch };

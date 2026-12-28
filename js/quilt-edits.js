@@ -926,6 +926,11 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
   return changeWith(state, { tree: { blocks: state.blocks, layout, order: state.order }, ...(extra || {}) });
 }
 
+function moveSelection(state, ids) {
+  const whole = wholeGridIds(state, ids);
+  return { whole, other: whole.size ? idsOutside(state, ids, whole) : ids };
+}
+
 // Whole grids move by their origin. Grow the centre to fit, up to the size limit.
 function moveBy(state, ids, dx, dy, { exact = false } = {}) {
   // One gesture moves every selected patch by the same distance.
@@ -938,8 +943,7 @@ function moveBy(state, ids, dx, dy, { exact = false } = {}) {
   const move = p => displaced(p, dx, dy);
   const direct = editPlainLooseCentre(state, ids, move);
   if (direct) return direct;
-  const whole = wholeGridIds(state, ids);
-  const other = whole.size ? idsOutside(state, ids, whole) : ids;
+  const { whole, other } = moveSelection(state, ids);
   const change = editPieces(state, other, given => given.map(move), ids);
   if (!whole.size || !change.ok) return change;
   const tree = withGridsMoved(change.tree, whole, dx, dy), { centre } = tree.layout, was = state.layout.centre;
@@ -999,10 +1003,18 @@ function reorder(state, ids, where) {
 // change while the layout is locked.
 const editFabricOf = (state, ids, edit) => ({ ...editPieces(state, ids, (given) => given.map(edit)), layout: false });
 
-// A delayed assignment must still affect exactly these physical patches. A
-// linked part paints every copy, including copies outside the selection.
-// View records include the placement, origin, link, fabric and print settings.
-function fabricTargets(state, ids) {
+// A whole grid changes its origin. A partial selection edits shared parts
+// and can move unselected copies, even in a grid that also moves as a whole.
+// Return null when the ordinary translation preview is sufficient.
+function sharedMoveTargets(state, ids) {
+  const { other } = moveSelection(state, ids);
+  const { pieces, hasLinks } = linkedTargets(state, other);
+  if (!hasLinks) return null;
+  const selected = new Set(ids);
+  return state.pieces.filter(p => selected.has(p.id) || pieces.has(p.id));
+}
+
+function linkedTargets(state, ids) {
   const pieces = new Map(), parts = new Map();
   for (const piece of selectPieces(state.pieces, ids)) {
     pieces.set(piece.id, piece);
@@ -1013,6 +1025,14 @@ function fabricTargets(state, ids) {
   }
   const linked = p => p.block && parts.get(p.block.id)?.has(p.block.part);
   if (parts.size) for (const p of state.pieces) if (linked(p)) pieces.set(p.id, p);
+  return { pieces, linked, hasLinks: parts.size > 0 };
+}
+
+// A delayed assignment must still affect exactly these physical patches. A
+// linked part paints every copy, including copies outside the selection.
+// View records include the placement, origin, link, fabric and print settings.
+function fabricTargets(state, ids) {
+  const { pieces, linked } = linkedTargets(state, ids);
   // Editing a shape can replace the outline without changing any piece field.
   const shapeIds = new Set(Array.from(pieces.values(), p => p.shapeId));
   const outlinesOf = project => Object.fromEntries(project.shapes
@@ -1135,6 +1155,7 @@ export const quiltEdits = {
   removePieces,
   // Whole grids and Unlink (design §9.1)
   wholeGridIds,
+  sharedMoveTargets,
   // A grid that lays nothing goes with its definition (§7.4), whether a Delete, Change blocks or Remove sashing empties it.
   withoutEmptyNodes,
   moveRefusal,

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blocks } from '../js/blocks.js';
+import { cuttingPage } from '../js/cutting-page.js';
 import { editCore } from '../js/edit-core.js';
 import { templatePlan } from '../js/template-plan.js';
 import { geo } from '../js/geometry.js';
@@ -135,6 +136,82 @@ test('equal-diagonal diamonds follow the same exact-cut and placement policy as 
 
 const seams = [0.125, 0.25, 0.375, 0.5];
 const charmOffsets = [-0.006, -0.004, 0, 0.004, 0.006];
+
+// A zigzag boundary from the top to the bottom of a 6″ × 4″ quilt.
+// The optional second fabric fills the space to the right of that seam.
+function zigzag(boundary, seamAllowance, pair) {
+  const left = Math.min(...boundary.map(p => p[0])), width = Math.max(...boundary.map(p => p[0]));
+  const shapes = [{ type: 'custom', points: [...boundary, [0, 4], [0, 0]] }];
+  const pieces = [{ x: width / 2, y: 2 }];
+  const fabrics = [{ id: 'cloth', name: 'Blue', kind: 'color', color: '#345678', boughtAs: 'charm' }];
+  if (pair) {
+    shapes.push({ type: 'custom', points: [...boundary.map(([x, y]) => [x - left, y]), [6 - left, 4], [6 - left, 0]] });
+    pieces.push({ x: (6 + left) / 2, y: 2, fabricId: 'second' });
+    fabrics.push({ id: 'second', name: 'Red', kind: 'color', color: '#bb4444' });
+  }
+  return design(shapes, pieces, fabrics, { seamAllowance }, [pair ? 6 : width, 4]);
+}
+
+test('a clipped tip keeps its allowance in the printed SVG and rules out a 5″ charm', () => {
+  // The last projection is long enough to retain the short return edge.
+  for (const [dx, y, z, seam, pair, blank, corners] of [
+    [0.375, 1.875, 1, 0.25, false, 5.5, 6], [0.35, 1.3062, 0.7, 0.25, true, 5.5, 6],
+    [0.625, 3.25, 2.5, 0.5, false, 5.75, 6], [0.375, 1.3995, 0.75, 0.25, true, 5.5, 7],
+  ]) {
+    const x = 5 - 2 * seam;
+    const state = zigzag([[x, 0], [x + dx, y], [x, z], [x, 4]], seam, pair);
+    const guide = production.build(state);
+    const { rows: [{ recipe, unitMiss }], amount } = guide.fabrics[0];
+    assert.equal(recipe.drawing.flats, 1);
+    assert.equal(recipe.drawing.cuttingLine.length, corners);
+    assert.deepEqual([recipe.cutW, recipe.cutH], [blank, 4 + 2 * seam]);
+    assert.deepEqual([unitMiss, amount.unit, amount.value], [true, 'yd', 0.25]);
+    assert.deepEqual(guide.checks.find(c => c.kind === 'unitMiss' && c.level === 'warn').pieceIds, ['p0']);
+    assert.equal(guide.sewnSize.status, pair ? 'verified' : 'unmeasured');
+
+    const html = cuttingPage.templatesHtml(guide, state);
+    const right = kind => {
+      const path = html.match(new RegExp('class="tpl-' + kind + '" d="([^"]+)"'))[1];
+      return Math.max(...Array.from(path.matchAll(/[ML]([-.0-9]+) /g), m => Number(m[1])));
+    };
+    const cut = right('cut'), sew = right('sew');
+    assert.equal(sew, 5 - seam + dx);
+    assert.ok(cut >= sew + seam && cut <= blank);
+    assert.ok(Math.abs(cut - recipe.exactW) <= 0.00005);
+    assert.ok(html.includes('viewBox="0 0 ' + cut + ' ' + recipe.cutH + '"'));
+  }
+});
+
+test('an offset that clips the seam between corners is withheld even when all four outside spans fit', () => {
+  const boundary = [[3.5, 0], [3.5, 0.25], [3, 0.25], [3.25, 0.5], [3.25, 4]];
+  for (const seam of [0.25, 0.5]) {
+    const state = zigzag(boundary, seam, true), guide = production.build(state);
+    const { rows: [{ recipe }], amount } = guide.fabrics[0];
+    const safe = seam === 0.25;
+    assert.equal(!!recipe.drawing.cuttingLine, safe);
+    assert.equal(amount.unit, safe ? 'charm' : 'yd');
+    assert.equal(guide.sewnSize.status, safe ? 'verified' : 'unmeasured');
+    const html = cuttingPage.templatesHtml(guide, state);
+    assert.equal(html.match(/class="tpl-cut"/g).length, safe ? 2 : 1);
+    if (!safe) {
+      assert.equal(guide.sewnSize.measured, undefined);
+      assert.match(guide.checks.find(c => c.kind === 'template' && c.level === 'warn').text, /Obtain a full-size pattern/);
+    }
+  }
+});
+
+test('provisional stock for a withheld template includes its sewing outline on grain', () => {
+  const points = [[4, 0], [4, 0.0625], [3.875, 0.0625], [3.9375, 0.125], [3.9375, 4], [0, 4], [0, 0]];
+  for (const rotation of [0, 45]) {
+    const state = design([{ type: 'custom', points }], [{ rotation }], { boughtAs: 'charm' }, { seamAllowance: 0.125 });
+    const guide = production.build(state), { rows: [{ recipe }], amount } = guide.fabrics[0];
+    assert.equal(recipe.drawing.cuttingLine, null);
+    assert.equal(cuttingPage.templatesHtml(guide, state), '');
+    // On point, the 4″ square's full diagonal exceeds the charm before adding any allowance.
+    assert.equal(amount.unit, rotation ? 'yd' : 'charm');
+    if (rotation) assert.ok(recipe.cutW >= 4 * Math.SQRT2 + 0.25);
+  }
+});
 
 function checkLength(actual, expected, label) {
   assert.ok(Math.abs(actual - expected) < 1e-9, label + ': ' + actual + ' vs ' + expected);

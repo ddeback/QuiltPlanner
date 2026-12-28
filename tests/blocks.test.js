@@ -1466,12 +1466,13 @@
     assert.equal(changed(bare, { triangleFabricId: 'navy' }).layout, undefined, 'laying the triangles again is a layout change');
   });
 
-  // The milestone 2 review, I1: Resize leaves an on-point centre a hair off the size its blocks' diagonals lay, within
-  // the slack that says the grid fills the centre. A fabric changes no size, so the centre must not snap to the grid's.
-  const resizedOnPoint = (state) => after(state, Q.resizeDesign.resize(state, 30.05));
-
-  test('change blocks: a fabric-only change keeps the centre as it stands, though Resize left it a hair off the blocks', () => {
-    const state = resizedOnPoint(onPointState(6, 3, 3).state), { centre } = state.layout;
+  test('change blocks: a fabric-only change keeps a centre slightly larger than its on-point grid', () => {
+    const original = onPointState(6, 3, 3).state;
+    assert.equal(original.layout.centre.width, 18 * Math.SQRT2);
+    const file = JSON.parse(Q.store.exportProjectFile(original));
+    file.layout.centre.width += 0.001;
+    const larger = fx.viewFile(file);
+    const state = after(larger, Q.resizeDesign.resize(larger, 30.05)), { centre } = state.layout;
     const laid = Q.geo.round(3 * state.blocks[0].width * Math.SQRT2);
     assert.ok(laid !== centre.width && Math.abs(laid - centre.width) <= 0.01, `the blocks lay ${laid}″ in a ${centre.width}″ centre`);
     const change = changed(state, { triangleFabricId: 'navy' }), kept = change.tree.layout.centre;

@@ -693,6 +693,36 @@
     }));
   }
 
+  test('geometry: a collapsed edge beside a sharp tip preserves the flat and the full allowance in either winding', () => {
+    // The flat ends on the vertical side when the short return from the tip
+    // disappears. A narrow projection may still be inside a bad cut.
+    for (const dx of [0.125, 0.375]) for (const seam of fx.seams) for (const angle of [0, 37, 90]) {
+      const points = [[4.5 + dx, 1.875], [4.5, 1], [4.5, 4], [0, 4], [0, 0], [4.5, 0]];
+      const rotated = points.map(p => geo.rotateAround(p, [0, 0], angle));
+      for (const outline of [rotated, rotated.slice().reverse()]) {
+        const line = cuttingLine(outline, seam);
+        assert.ok(line && geo.isSimplePolygon(line.points));
+        assert.equal(line.flats, 1);
+        assert.near(distanceToOutline(rotated[0], line.points), seam);
+        for (const p of outline) {
+          assert.ok(geo.pointInPolygon(p, line.points));
+          assert.ok(distanceToOutline(p, line.points) >= seam - 1e-9);
+        }
+        for (const p of line.points) assert.ok(distanceToOutline(p, outline) >= seam - 1e-9);
+      }
+    }
+  });
+
+  test('geometry: isolated tips keep the geometric mitre until its length exceeds four seams', () => {
+    for (const degrees of [20, 28, 30, 45, 60]) for (const seam of fx.seams) {
+      const half = degrees * Math.PI / 360, height = 0.5 / Math.tan(half);
+      const line = cuttingLine([[0.5, 0], [1, height], [0, height]], seam);
+      const mitre = seam / Math.sin(half), clipped = mitre > 4 * seam;
+      assert.equal(line.flats, clipped ? 1 : 0);
+      assert.near(Math.min(...line.points.map(p => p[1])), -(clipped ? seam : mitre));
+    }
+  });
+
   // GUARD: a property of every cutting line, not a value; it holds from the first build of offsetOutline.
   test('geometry: every corner of a cutting line is at least the seam allowance from the outline', () => {
     const shapes = [['hexagon', { side: 2 }], ['kite', { w: 3, h: 5, cross: 1.5 }], ['star', { points: 5, outer: 3, inner: 1.3 }],

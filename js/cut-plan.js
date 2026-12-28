@@ -155,7 +155,7 @@ function readNumber(text) {
 const fitsAcross = (W, length) => Math.floor(W / length + EPS);
 
 // Lengths of W, each overlapping the next by overlap (a seam), needed to span length; at least one.
-const spanCount = (length, W, overlap) => Math.max(1, Math.ceil((length - overlap) / (W - overlap) - EPS));
+const spanCount = (length, W, overlap) => Math.max(1, Math.ceil(measurements.calculated((length - overlap) / (W - overlap))));
 
 function perStrip(recipe, W, lengthAlongStrip) {
   if (recipe.kind === 'strip') return Math.max(0, Math.floor((W - recipe.lead) / recipe.advance + EPS));
@@ -365,7 +365,7 @@ function placedPieces(state, settings, fabricOrder) {
     const recipe = recipeOf(piece);
     if (!recipe || recipe.directional) continue;
     const fabricId = fabricOrder.has(piece.fabricId) ? piece.fabricId : null;
-    const pts = geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
+    const pts = cutMeasures.placedOutline(piece, shapes.get(piece.shapeId));
     if (recipe.kind === 'square-cut') triangles.push(placedTriangle(piece, recipe, pts, fabricId));
     else if (fabricId !== null) bases.push({ piece, fabricId, pts });
   }

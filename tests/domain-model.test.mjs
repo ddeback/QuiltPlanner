@@ -32,9 +32,9 @@ const grid = project => project.layout.centre.grids[0];
 let sequence = 0;
 const nextId = prefix => prefix + '_stress_' + ++sequence;
 const fileOf = project => JSON.parse(projectFiles.exportProjectFile(project));
-function sampler() {
+function sampler(side = 48) {
   const base = blockLayouts.sampler(samples, sampleQuiltFiles).state;
-  return blockLayouts.framedSampler(base, blockLayouts.samplerFrames.find(frame => frame.side === 48), sampleQuiltFiles);
+  return blockLayouts.framedSampler(base, blockLayouts.samplerFrames.find(frame => frame.side === side), sampleQuiltFiles);
 }
 function apply(project, edit) {
   assert.ok(edit.ok, edit.message);
@@ -588,6 +588,93 @@ test('a two-layer drawing rounds the outer dimension once', () => {
     { width: 16.0001, height: 16.0001 });
 });
 
+test('adding, changing and removing sashing preserves exact repeats and restores border progress', () => {
+  const original = sampler(44);
+  const state = apply(original, resizeDesign.resize(original, 32));
+  const borderIds = new Set(Object.values(state.layout.borders[0].own).map(slot => slot.id));
+  const strips = project => production.build(project).fabrics.flatMap(f => f.rows)
+    .filter(row => row.pieceIds.some(id => borderIds.has(id)));
+  const rows = strips(state);
+  assert.equal(rows.length, 2);
+  const cutDone = Object.fromEntries(rows.map(row => [row.key, row.tick.count]));
+  const saved = reopen({ ...state, quilt: { ...state.quilt, cutDone } });
+  function check(project, repeats) {
+    // Three 12″ cells scale by 32/44. The two intervening gaps grow independently.
+    const span = 36 * 32 / 44 + 2 * (grid(project).sashing?.width || 0);
+    assert.ok(Math.abs(project.layout.centre.width - span) < 1e-12);
+    assert.ok(Math.abs(project.layout.centre.height - span) < 1e-12);
+    const spec = { width: 4, style: 'sawtooth' };
+    const fit = piecedBorders.change(project, spec, nextId);
+    assert.ok(fit.ok, fit.message);
+    assert.deepEqual([fit.across, fit.down], [repeats, repeats]);
+    for (const delta of [-1 / 64, 1 / 64]) {
+      const centre = { ...project.layout.centre, width: span + delta };
+      const shifted = reopen({ ...project, layout: { ...project.layout, centre } });
+      const refused = piecedBorders.change(shifted, spec, nextId);
+      assert.equal(refused.ok, false);
+      assert.match(refused.message, /left over/);
+    }
+  }
+  for (const cornerstones of [false, true]) {
+    const added = reopen(apply(saved, borders.addSashing(saved, { width: 2, cornerstones }, nextId)));
+    check(added, 9);
+    assert.ok(strips(added).every(row => !row.tick.ticked));
+    const changed = reopen(apply(added, borders.changeSashing(added, grid(added).id, { width: 4 }, nextId)));
+    check(changed, 10);
+    const removed = reopen(apply(changed, borders.removeSashing(changed, grid(changed).id)));
+    check(removed, 8);
+    assert.deepEqual(strips(removed).map(row => [row.key, row.tick.ticked]), rows.map(row => [row.key, true]));
+  }
+});
+
+test('backing at a panel boundary follows the same precise top before and after unlinking', () => {
+  const original = sampler(44);
+  for (const [width, sash] of [[28, 2], [31.99996, 0], [32, 0], [32.00004, 0]]) {
+    const resized = apply(original, resizeDesign.resize(original, width));
+    const linked = sash ? apply(resized, borders.addSashing(resized, { width: sash }, nextId)) : resized;
+    const loose = apply(linked, borders.unlinkBorder(linked, 0, nextId));
+    const span = width + 2 * sash;
+    for (const project of [linked, loose]) {
+      const state = reopen({ ...project, quilt: { ...project.quilt, fabricWidth: 40, backingOverage: 4 } });
+      const { sewnSize, finishing } = production.build(state);
+      assert.equal(sewnSize.status, 'verified');
+      assert.deepEqual(sewnSize.measured, { w: span, h: span });
+      assert.equal(state.quilt.width, 32);
+      // With two 4″ margins, 32″ fits on one 40″ panel. Any real excess needs two.
+      const panel = span > 32 ? 40.125 : 40;
+      assert.deepEqual([finishing.batting.w, finishing.batting.h], [panel, panel]);
+      const { panels, panelLength, yards } = finishing.backing.standard;
+      assert.deepEqual([panels, panelLength, yards], span > 32 ? [2, panel, 2.25] : [1, panel, 1.25]);
+    }
+  }
+});
+
+test('an unverified top still needs backing for its full span and the available bolt width', () => {
+  const original = sampler(44);
+  // Remove one patch so the backing estimate uses the canvas.
+  const open = apply(original, quiltEdits.removePieces(original, [original.order[0]]));
+  for (const [width, fabricWidth, need, panels] of [
+    [32 + 1e-14, 40, 40, 1], [32 + 1e-8, 40, 40.125, 2],
+    [32, 40 - 1e-14, 40, 1], [32, 39.99999, 40, 2],
+  ]) {
+    const resized = apply(open, resizeDesign.resize(open, width));
+    const state = reopen({ ...resized, quilt: { ...resized.quilt, fabricWidth, backingOverage: 4 } });
+    const { sewnSize, finishing } = production.build(state);
+    assert.equal(sewnSize.status, 'unmeasured');
+    assert.equal(finishing.backing.needW, need);
+    assert.equal(finishing.backing.standard.panels, panels);
+  }
+});
+
+test('an exact target can differ from the displayed size at the last decimal', () => {
+  const single = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  const scaled = reopen(apply(single, resizeDesign.resize(single, 12.00004)));
+  const [choice] = targetSize.options(scaled, { width: 14.00004, height: 14.00004 });
+  assert.equal(choice?.width, 1);
+  assert.deepEqual(targetSize.options(scaled, { width: 14, height: 14 }), []);
+  assert.equal(targetSize.change(scaled, { ...choice, targetWidth: 14 }, {}, nextId).ok, false);
+});
+
 const band = (state, width, endWidth = width) =>
   apply(state, borders.addBorder(state, { width, endWidth, fabricId: state.fabrics[0].id }, nextId));
 
@@ -844,7 +931,7 @@ test('scaled Pinwheel templates give the same sewing line on paper and when draf
     for (const page of pictureFreeGuide(state).pages) {
       assert.ok(page.includes('size ' + target));
       assert.ok(page.includes('Check each unit measures ' + (leg + 0.5).toFixed(4) + '″ square'));
-      if (why) assert.ok(page.includes('(size 6.5048″), too big for one page: draw it yourself at full size'));
+      if (why) assert.ok(page.includes('(size 6.5048″), too big for one page. From the top left of the paper, mark each point (right, down) at full size'));
     }
     const html = cuttingPage.templatesHtml(guide, state);
     if (why) assert.equal(html, '');

@@ -1,11 +1,13 @@
 /* Follow the guide's cuts back to patches on the quilt. No second cut plan or per-block yardage rounding. */
 
 import { blockMath } from './block-math.js';
+import { cutMeasures } from './cut-measures.js';
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { layout as layoutApi } from './layout.js';
 import { measurements } from './measurements.js';
+import { boxEdge, placedTriangle } from './unit-geometry.js';
 
 const { isBindingRow, patches, join } = guideFields;
 const uses = {
@@ -94,26 +96,56 @@ function placement(piece, fabric, cut, rotation = piece.rotation || 0) {
   return { ref: cut?.ref, print };
 }
 
-// A setting triangle's outside edges run along the quilt axes. In the
-// finished placement, straight grain can run either along or across the
-// bolt. Only a quarter turn of the print preserves those two axes.
+// A saved or unlinked centre has no setting slots. Recover the actual
+// outside segments of right isosceles triangles on the angled centre.
+// Repeating the centre may leave only one leg of a corner on the outside.
+function settingLocation(piece, shape, box) {
+  const points = cutMeasures.placedOutline(piece, shape);
+  if (points.length !== 3) return;
+  const { short, long } = placedTriangle(piece, null, points, piece.fabricId);
+  const leg = geo.dist(...short[0]);
+  if (!measurements.sameJoin(leg, geo.dist(...short[1])) ||
+      !measurements.sameJoin(leg * Math.SQRT2, geo.dist(...long))) return;
+  const sides = [long, ...short].map(edge => boxEdge(edge, box)).filter(Boolean);
+  if (!sides.length) return;
+  if (sides.length === 2) return sides.join(' ');
+  const vertical = sides[0] === 'left' || sides[0] === 'right';
+  const offset = vertical ? piece.y - box.minY : piece.x - box.minX;
+  return sides[0] + ' edge, ' + cutPlan.formatTarget(offset) + ' from the ' + (vertical ? 'top' : 'left');
+}
+
+// Resolve roles against the original physical pieces. Pressing a pair
+// into a rectangular unit changes the seams to check, never the grain.
+function settingPositions(state, angled, materials) {
+  const slots = layoutApi.slotsByPiece(state), positions = new Map();
+  const { left, top, width, height } = layoutApi.centreFrame(state);
+  const box = { minX: left, minY: top, maxX: left + width, maxY: top + height };
+  let shapes;
+  for (const piece of state.pieces) {
+    if (!materials.get(piece.fabricId)?.directional) continue;
+    const slot = slots.get(piece.id);
+    if (slot?.kind === 'triangle') {
+      const [, side, index] = slot.key.split(':');
+      positions.set(piece.id, slot.role === 'corner' ? side.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()) :
+        side + ' ' + (Number(index) + 1));
+    } else if (angled && slot?.kind !== 'border') {
+      shapes ??= geo.designShapesById(state.shapes);
+      const shape = shapes.get(piece.shapeId);
+      if (!shape || (shape.type !== 'custom' && shape.points.length !== 3)) continue;
+      const location = settingLocation(piece, shape, box);
+      if (location) positions.set(piece.id, location);
+    }
+  }
+  return positions;
+}
+
 function settingGrain(state, fabrics, sewnSize) {
-  const detached = sewnSize.angled?.detached || [];
-  if (!detached.length && !state.layout.centre.grids.some(g => g.triangles)) return;
-  const positions = new Map();
-  for (const { id, sides, offset } of detached) {
-    const from = sides[0] === 'left' || sides[0] === 'right' ? 'top' : 'left';
-    positions.set(id, sides.length === 2 ? sides.join(' ') :
-      sides[0] + ' edge, ' + cutPlan.formatTarget(offset) + ' from the ' + from);
-  }
-  for (const [id, slot] of layoutApi.slotsByPiece(state)) {
-    if (slot.kind !== 'triangle') continue;
-    const [, side, index] = slot.key.split(':');
-    positions.set(id, slot.role === 'corner' ? side.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()) :
-      side + ' ' + (Number(index) + 1));
-  }
+  if (!sewnSize.angled && !state.layout.centre.grids.some(g => g.triangles)) return;
+  const materials = guideFields.fabricsById(state);
+  const positions = settingPositions(state, sewnSize.angled, materials);
+  if (!positions.size) return;
   const cuts = cutsForPieces(fabrics, positions);
-  const materials = guideFields.fabricsById(state), pieceIds = [], fabricIds = new Set(), labels = [];
+  const pieceIds = [], fabricIds = new Set(), labels = [];
   for (const piece of state.pieces) {
     const cut = cuts.get(piece.id);
     if (!cut) continue;

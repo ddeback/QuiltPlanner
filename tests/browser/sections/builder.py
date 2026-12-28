@@ -1,5 +1,7 @@
 """Section builder: Shape builder keyboard/drawing-board behaviour, size limits, and touch-cancel safety."""
 
+from datetime import datetime, timedelta, timezone
+
 from page_state import CLEAR_TOAST, SHAPE_DIALOG_CLOSED, SHAPE_DIALOG_OPEN, SNAPSHOT
 from canvas_driver import LOG_EVENTS, LOG_POINTER, MIDDLE, open_touch_app
 from sections.shapes import LIBRARY_HOLDS
@@ -175,6 +177,46 @@ def run_builder_safety(run):
     close_builder(run)
     unknown_type_opens_as_drawn_shape(run)
     cancelled_midpoint_drag_adds_no_corner(run, fingers)
+
+
+def run_corner_gestures(run):
+    fingers = open_touch_app(run)
+    run.js(LOG_POINTER)
+    run.js(LOG_EVENTS)
+    open_drawing_board(run)
+    run.page.select_option("#draw-snap", "0")
+    click_corners(run, [(0.2, 0.2), (0.75, 0.2), (0.75, 0.75), (0.2, 0.75)])
+    run.page.click("#draw-close")
+    before = run.js(CORNERS)
+    origin = run.js(MIDDLE, '#draw-svg .vertex[data-i="1"]')
+    # Control the long-press interval independently of the speed of the browser.
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    run.page.clock.install(time=now)
+    run.page.clock.pause_at(now + timedelta(hours=1))
+    for finish in ("return", "cancel", "release"):
+        fingers.put_down(origin)
+        for step in range(1, 31):
+            dx = min(step, 30 - step) if finish == "return" else step
+            fingers.slide(origin, [(dx, 0)])
+            run.page.clock.run_for(20)
+        moved = run.js(CORNERS)
+        if finish == "cancel":
+            fingers.cancel()
+        else:
+            fingers.lift_all()
+        after = run.js(CORNERS)
+        expected = before if finish != "release" else moved
+        travelled = len(moved) == 4 and (finish == "return" or moved[1][0] > before[1][0])
+        run.check("builder: a slow corner drag survives " + finish,
+                  travelled and after == expected, before=before, moved=moved, after=after)
+        if len(after) != 4:
+            return
+    fingers.put_down(run.js(MIDDLE, '#draw-svg .vertex[data-i="1"]'))
+    run.page.clock.run_for(600)
+    fingers.lift_all()
+    removed = run.js(CORNERS)
+    run.check("builder: a stationary long press still deletes the touched corner",
+              removed == after[:1] + after[2:], before=after, after=removed)
 
 
 # ============================================================ builder_dialog
@@ -452,4 +494,4 @@ def run_builder_dialog(run):
 
 
 def run(run):
-    run.isolated_groups(run_builder_safety, run_builder_dialog)
+    run.isolated_groups(run_builder_safety, run_builder_dialog, run_corner_gestures)

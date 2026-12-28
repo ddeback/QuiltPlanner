@@ -232,12 +232,14 @@ function templateDrawing({ outline, sewWire, cutting, cutBulge, box }, mirrored)
   };
 }
 
-// Rotate the actual cutting line until the arrow is upright. Either fabric
-// axis may take the long side. Curves need their true arc extrema after rotation.
-function onGrain({ cuttingLine, cutWire, grain }) {
+// Rotate the actual cutting line until the arrow is upright. A withheld
+// template still needs stock for the sewing outline on grain, plus the
+// same provisional mitre allowance used for an unturned drawing.
+function onGrain({ outline, cuttingLine, cutWire, grain }, seam) {
   const turn = M.rotate(grain.angle);
-  const { w, h } = cutWire ? geo.bulgeWireBounds(geo.transformBulgeWire(cutWire, turn))
-    : geo.bounds(cuttingLine.map(p => M.apply(turn, p)));
+  const box = cutWire ? geo.bulgeWireBounds(geo.transformBulgeWire(cutWire, turn))
+    : geo.bounds((cuttingLine || outline).map(p => M.apply(turn, p)));
+  const { w, h } = patchSize({ cutting: cuttingLine, box }, seam);
   return measurements.stockSize(Math.max(w, h), Math.min(w, h));
 }
 
@@ -286,9 +288,9 @@ function mirrorFrame({ piece, recipe }, frame) {
   return !frame.directional && isFlipped(piece) !== (recipe.ownReversed !== frame.ownReversed);
 }
 
-function applyDrawing(entries, recipe, mirrored, drawing) {
+function applyDrawing(entries, recipe, mirrored, drawing, seam) {
   const { lines, ...base } = recipe;
-  const stock = drawing.cuttingLine && drawing.grain.angle ? onGrain(drawing) : null;
+  const stock = drawing.grain.angle ? onGrain(drawing, seam) : null;
   const plan = { ...base, ...stock, drawing };
   plan.key += '|stock|' + plan.cutW + 'x' + plan.cutH;
   if (!recipe.directional) plan.grainKey = grainKey(drawing, recipe.chiral && mirrored !== recipe.ownReversed);
@@ -308,13 +310,13 @@ function planDrawing(entries, turnOf, unitOf, settings) {
   drawing.grain = angle === null ? { none: 'angles' }
     : grainArrow(drawing.outline, angle, recipe.directional) || { none: 'room' };
   if (recipe.directional || !drawing.grain.none || entries.every(e => e.recipe === recipe)) {
-    return applyDrawing(entries, recipe, mirrored, drawing);
+    return applyDrawing(entries, recipe, mirrored, drawing, settings.seam);
   }
   for (const [frame, group] of freeFrames(entries, unitOf, settings)) {
     const flip = mirrorFrame(group[0], frame);
     const paper = templateDrawing(frame.lines, flip);
     paper.grain = drawing.grain;
-    applyDrawing(group, frame, flip, paper);
+    applyDrawing(group, frame, flip, paper, settings.seam);
   }
 }
 

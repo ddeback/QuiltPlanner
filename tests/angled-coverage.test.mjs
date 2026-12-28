@@ -17,6 +17,7 @@ import { productionCuts } from '../js/production-cuts.js';
 import { projectFiles } from '../js/project-files.js';
 import { recordChecks } from '../js/record-checks.js';
 import { resizeDesign } from '../js/resize-design.js';
+import { targetSize } from '../js/target-size.js';
 import { sampleQuiltFiles } from '../js/sample-quilt-files.js';
 
 const samples = blockLibrary.samples(sampleQuiltFiles);
@@ -38,6 +39,7 @@ function repeat(slug, onPoint = false) {
   return apply(state, blocks.changeBlocks(state, gridId(state), { across: 3, down: 3, ...options }, nextId));
 }
 const mode = (state, triangles) => ({ ...state, quilt: { ...state.quilt, sewing: { triangles } } });
+const pinwheelSpan = 30 * Math.SQRT2;
 const pinwheel = repeat('pinwheel', true);
 const detachedGrid = apply(pinwheel, blocks.unlinkGrid(pinwheel, gridId(pinwheel), nextId));
 function addDiamonds(state, width) {
@@ -67,7 +69,7 @@ for (const method of methods) {
     test(link + ' on-point Pinwheel retains pressed size and setting directions in ' + method, () => {
       const state = mode(project, method), guide = production.build(state);
       assert.equal(state.pieces.length, 13 * 8 + 8 + 4);
-      checkEdges(guide, Number((30 * Math.SQRT2).toFixed(4)));
+      checkEdges(guide, pinwheelSpan);
       const html = assemblyViews.html(state, guide);
       checkSettingDirections(html);
       assert.match(html, /Centre target · 42\.9264″ × 42\.9264″ unfinished/);
@@ -90,18 +92,19 @@ for (const method of methods) {
 }
 
 test('an angled centre and a pieced border contribute separately inside unequal plain borders', () => {
-  // Four repeats per side. Keep the drawing precision through the layer offsets.
-  const inner = addDiamonds(pinwheel, 42.4264 / 4);
+  // Four repeats per side. The rounded panel label cannot set the strip lengths.
+  const width = pinwheelSpan / 4, band = pinwheelSpan + 2 * width;
+  const inner = addDiamonds(pinwheel, width);
   const outer = apply(inner, borders.addBorder(inner, { width: 2, endWidth: 1.5, fabricId: inner.fabrics[0].id }, nextId));
   for (const method of methods) for (const seamAllowance of [0.125, 0.25, 0.375, 0.5]) {
     const state = mode(outer, method);
     const { sewnSize } = productionCuts.analyze({ ...state, quilt: { ...state.quilt, seamAllowance } });
     assert.equal(sewnSize.status, 'verified', method + ' ' + seamAllowance);
-    assert.equal(sewnSize.edges.top.unfinished, 42.4264 + 2 * seamAllowance);
+    assert.equal(sewnSize.edges.top.unfinished, pinwheelSpan + 2 * seamAllowance);
     assert.deepEqual(sewnSize.layers.map(layer => layer.outer), [
-      { width: 63.6396, height: 63.6396 }, { width: 67.6396, height: 66.6396 },
+      { width: band, height: band }, { width: band + 4, height: band + 3 },
     ]);
-    assert.deepEqual(sewnSize.measured, { w: 67.6396, h: 66.6396 });
+    assert.deepEqual(sewnSize.measured, { w: band + 4, h: band + 3 });
   }
 });
 
@@ -232,5 +235,34 @@ test('a parallelogram panel needs both the strip height and precise perpendicula
     assert.ok(Math.abs(row.recipe.spacing - (2 * Math.SQRT2 + 2 * seamAllowance)) < 1e-9);
     row.recipe = { ...row.recipe, spacing: 2.875 + 2 * seamAllowance };
     uncertified(edgeFit.analyze(state, settings, cut));
+  }
+});
+
+test('a repeated drawing handle does not change sewing edges, cut stock or target choices', () => {
+  const { quilt, fabrics: [fabric] } = sample('nine-patch');
+  const print = { ...fabric, kind: 'image', imgW: 1, imgH: 1, widthIn: 1, directional: true,
+    dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' };
+  const square = [[0, 0], [4, 0], [4, 4], [0, 4]];
+  for (const points of [[...square, square[0]], [square[0], square[1], square[2], square[2], square[3]]]) {
+    for (const [cloth, rotation, scale] of [[fabric, 0, 1], [print, 45, 8]]) {
+      const shapes = [{ id: 'draw', name: 'Drawn', type: 'custom', points: points.map(p => p.map(x => x / scale)) }];
+      const tree = layout.emptyTree(4, 4);
+      tree.layout.centre.pieces.push({ id: 'p', shapeId: 'draw', x: 2, y: 2, scale, flipX: 1, flipY: 1,
+        rotation: 0, fabricId: cloth.id, fill: { rotation } });
+      tree.order.push('p');
+      const start = { name: 'Drawn', ...tree, ...layout.view(tree, shapes), fabrics: [cloth],
+        quilt: { ...quilt, width: 4, height: 4, seamAllowance: 0.25 } };
+      const linked = apply(start, blocks.repeat(start, tree.order, { across: 2, down: 2 }, nextId));
+      for (const state of [linked, apply(linked, blocks.unlinkGrid(linked, gridId(linked), nextId))]) {
+        const guide = production.build(state);
+        const [row] = guide.fabrics[0].rows;
+        assert.equal(row.count, 4);
+        const stock = rotation ? 6.375 : 4.5; // 4.5√2 on the bias, rounded up to the next eighth
+        assert.deepEqual([row.recipe.cutW, row.recipe.cutH], [stock, stock]);
+        checkEdges(guide, 8);
+        uncertified(productionCuts.analyze(shifted(state, [state.pieces[0]])));
+      }
+      assert.equal(targetSize.find(linked, { width: 10, height: 10 }).choices.length, 5);
+    }
   }
 });

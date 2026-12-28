@@ -3,7 +3,7 @@
  * neither painting order nor the order of the unit inventory is a join. */
 import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
-import { boxCorner, placedTriangle, rectangleCorners } from './unit-geometry.js';
+import { boxCorner, boxEdge, placedTriangle, rectangleCorners } from './unit-geometry.js';
 
 const near = measurements.sameJoin;
 
@@ -14,9 +14,7 @@ function orientation(part, points, box) {
   const triangle = placedTriangle(part, null, points, null);
   const at = boxCorner(triangle.corner, box);
   if (at) return { id: part.id, corner: at };
-  const on = (axis, position) => triangle.long.every(p => near(p[axis], position));
-  const edge = on(1, box.minY) ? 'top' : on(1, box.maxY) ? 'bottom' :
-    on(0, box.minX) ? 'left' : on(0, box.maxX) ? 'right' : null;
+  const edge = boxEdge(triangle.long, box);
   return edge && { id: part.id, edge };
 }
 

@@ -66,9 +66,17 @@ function whyNotPrinted({ cuttingLine, w, h }) {
 // Include an eight-corner Snowball base. Beyond this, require a pattern
 // instead of asking the quilter to recreate a complex outline from a list.
 const MAX_MANUAL_CORNERS = 8;
-function needsPattern({ measures, drawing }) {
-  return !measures.length && !!whyNotPrinted(drawing) &&
-    (!drawing.cuttingLine || drawing.sewWire || drawing.outline.length > MAX_MANUAL_CORNERS || drawing.flats);
+// Typed dimensions omit the orientation of the outline on a print.
+// Draft those pieces in the same fabric coordinates that sized the blank.
+function manualMethod({ measures, directional, drawing }) {
+  if (!drawing.cuttingLine) return 'pattern';
+  if (measures.length && !directional) return 'dimensions';
+  return drawing.sewWire || drawing.outline.length > MAX_MANUAL_CORNERS || drawing.flats
+    ? 'pattern' : 'points';
+}
+
+function needsPattern(recipe) {
+  return !!whyNotPrinted(recipe.drawing) && manualMethod(recipe) === 'pattern';
 }
 
 function printInfo(templateRows) {
@@ -298,6 +306,7 @@ export const templatePlan = {
   drawnRow,
   templateRowsByKey,
   printInfo,
+  manualMethod,
   needsPattern,
   fitsStripGauge,
   hasStripGauge,

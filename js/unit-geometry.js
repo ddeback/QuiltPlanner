@@ -12,6 +12,13 @@ export function boxCorner([x, y], box) {
   return side && end && end + ' ' + side;
 }
 
+// Both endpoints must be on the same side of the sewing rectangle.
+export function boxEdge(edge, box) {
+  const on = (axis, position) => edge.every(p => sameJoin(p[axis], position));
+  return on(1, box.minY) ? 'top' : on(1, box.maxY) ? 'bottom' :
+    on(0, box.minX) ? 'left' : on(0, box.maxX) ? 'right' : null;
+}
+
 export function rectangleCorners(points, box) {
   if (points.length !== 4) return false;
   const corners = new Set(points.map(point => boxCorner(point, box)));
@@ -78,8 +85,7 @@ export function placedTriangle(piece, recipe, pts, fabricId) {
 // ends. Every other edge must run along a side of the finished rectangle.
 export function joinedCorners([base, ...triangles], box, { count, leg }) {
   if (triangles.length !== count || count > 4) return false;
-  const outside = edge => edge.every(([x]) => sameJoin(x, box.minX)) || edge.every(([x]) => sameJoin(x, box.maxX)) ||
-    edge.every(([, y]) => sameJoin(y, box.minY)) || edge.every(([, y]) => sameJoin(y, box.maxY));
+  const outside = edge => boxEdge(edge, box);
   const seams = edgesOf(base).filter(edge => !outside(edge));
   if (seams.length !== triangles.length || !geo.isSimplePolygon(base)) return false;
   const inward = Math.sign(geo.signedArea(base));

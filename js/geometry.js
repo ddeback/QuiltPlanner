@@ -189,24 +189,45 @@ const offsetCorners = (edges, distance, sign) =>
 // The clean-up's next step, the facing rule and the backwards rule in their order:
 // - the first facing pair: { isSlit: true } when its offsets have not crossed (a slit cut into the shape, which no
 //   cutting line can follow), else { drop } that pair;
-// - else { drop } the first edge whose offset runs backwards between its two corners or has no length;
+// - else { drop } an edge whose offset runs backwards between corners or has no length;
 // - else { drop: [] }: the offset is clean.
 function cleanUpStep(edges, corners) {
   const n = edges.length, facing = corners.findIndex((c) => c.isFacing);
   if (facing >= 0) return corners[facing].isCrossed ? { drop: [(facing + n - 1) % n, facing] } : { isSlit: true };
-  const shrunk = edges.findIndex((edge, i) => dot(minus(corners[(i + 1) % n].enter, corners[i].leave), edge.line.u) <= OFFSET_SLACK);
+  let shrunk = -1;
+  for (let i = 0; i < n; i++) {
+    const next = (i + 1) % n;
+    if (dot(minus(corners[next].enter, corners[i].leave), edges[i].line.u) > OFFSET_SLACK) continue;
+    if (shrunk < 0) shrunk = i;
+    // A deep inward mitre can reverse both edges. Trim the return from
+    // the clipped tip first so either winding keeps the adjoining side.
+    if (edges.at(i - 1).isFlat || edges[next].isFlat) return { drop: [i] };
+  }
   return { drop: shrunk >= 0 ? [shrunk] : [] };
 }
 
-// The corners of the offset edges once the clean-up has dropped every edge it drops, the corners worked out again
-// after each drop. Null on a slit, or when fewer than three edges are left.
+// If an edge beside a clipped point collapses, the flat still has to
+// meet the next surviving edge. Treat the flat as its own offset line.
+// Stepping back one seam gives its support through the original tip.
+function flatEdge({ enter, leave }, distance, sign) {
+  const { line, normal, offset } = offsetLine(enter, leave, -distance, sign);
+  return { line: offset, normal, offset: line, isFlat: true };
+}
+
+// Recompute the corners after each drop. Preserve the original flats
+// before the first drop. Null on a slit or fewer than three edges.
 function cleanedCorners(edges, distance, sign) {
   let kept = edges;
   while (kept.length >= 3) {
     const corners = offsetCorners(kept, distance, sign), step = cleanUpStep(kept, corners);
     if (step.isSlit) return null;
-    if (!step.drop.length) return corners;
-    kept = kept.filter((_, i) => !step.drop.includes(i));
+    if (!step.drop.length) return {
+      points: corners.flatMap(c => c.points),
+      flats: corners.filter(c => c.isFlat).length + kept.filter(edge => edge.isFlat).length,
+    };
+    if (kept === edges && corners.some(c => c.isFlat)) {
+      kept = kept.flatMap((edge, i) => corners[i].isFlat ? [flatEdge(corners[i], distance, sign), edge] : [edge]);
+    } else kept = kept.filter((_, i) => !step.drop.includes(i));
   }
   return null;
 }
@@ -236,7 +257,6 @@ const isOnEdge = (e, side, x, y) => Math.abs(side) <= OFFSET_SLACK && x >= e.min
 
 // Whether two edges cross, touch or overlap: each straddles the other's line, or an end of one lies on the other.
 function edgesMeet(s, t) {
-  onEdgesMeet();
   const tA = sideOfEdge(s, t.ax, t.ay), tB = sideOfEdge(s, t.bx, t.by), sA = sideOfEdge(t, s.ax, s.ay), sB = sideOfEdge(t, s.bx, s.by);
   return (isOpposite(tA, tB) && isOpposite(sA, sB)) ||
     isOnEdge(s, tA, t.ax, t.ay) || isOnEdge(s, tB, t.bx, t.by) || isOnEdge(t, sA, s.ax, s.ay) || isOnEdge(t, sB, s.bx, s.by);
@@ -271,25 +291,53 @@ function isSimplePolygon(points) {
   for (let i = 0; i < n; i++) {
     if (Math.hypot(edges[i].bx - edges[i].ax, edges[i].by - edges[i].ay) <= OFFSET_SLACK) return false;
     // The last edge shares the first edge's first corner.
-    for (let j = i + 2; j < (i === 0 ? n - 1 : n); j++) if (boxesMeet(edges[i], edges[j]) && edgesMeet(edges[i], edges[j])) return false;
+    for (let j = i + 2; j < (i === 0 ? n - 1 : n); j++) {
+      if (!boxesMeet(edges[i], edges[j])) continue;
+      onEdgesMeet();
+      if (edgesMeet(edges[i], edges[j])) return false;
+    }
+  }
+  return true;
+}
+
+// Squared distance to the nearest point on the finite segment.
+function edgeDistanceSquared(e, x, y) {
+  const dx = e.bx - e.ax, dy = e.by - e.ay, px = x - e.ax, py = y - e.ay;
+  const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
+  return (px - t * dx) ** 2 + (py - t * dy) ** 2;
+}
+
+// A connected sewing line stays inside a simple cut if it starts inside
+// and never crosses the cut. For disjoint segments the nearest pair
+// includes an endpoint of at least one segment. Check both directions,
+// including sewing points that project onto the middle of a cut edge.
+function allowsSeam(cutting, outline, distance) {
+  if (!pointInPolygon(outline[0], cutting)) return false;
+  const cuts = polygonEdges(cutting), seams = polygonEdges(outline);
+  const required = (distance - OFFSET_SLACK) ** 2;
+  for (const a of cuts) for (const b of seams) {
+    if (a.maxX + distance < b.minX || b.maxX + distance < a.minX ||
+        a.maxY + distance < b.minY || b.maxY + distance < a.minY) continue;
+    if (boxesMeet(a, b) && edgesMeet(a, b)) return false;
+    if (edgeDistanceSquared(a, b.ax, b.ay) < required || edgeDistanceSquared(a, b.bx, b.by) < required ||
+        edgeDistanceSquared(b, a.ax, a.ay) < required || edgeDistanceSquared(b, a.bx, a.by) < required) return false;
   }
   return true;
 }
 
 // The cutting line: an outline moved out by distance (finite and above OFFSET_SLACK) as { points, flats }: its
 // corners in the outline's own direction, starting where the first edge it keeps starts, and how many points it cut
-// flat. Null when the input is degenerate, distance is not positive, or the moved outline overlaps itself.
+// flat. Null for a degenerate input, a self-intersection or an incomplete allowance.
 function offsetOutline(points, distance) {
   if (!(typeof distance === 'number' && Number.isFinite(distance) && distance > OFFSET_SLACK)) return null;
   const clean = withoutZeroEdges(points);
-  if (!clean) return null;
-  const area = signedArea(clean);
-  if (!(Math.abs(area) > OFFSET_SLACK)) return null;
-  const sign = Math.sign(area);
+  if (!clean || !isSimplePolygon(clean)) return null;
+  const sign = Math.sign(signedArea(clean));
   const corners = cleanedCorners(offsetEdges(clean, distance, sign), distance, sign);
   if (!corners) return null;
-  const cutting = withoutZeroEdges(corners.flatMap((c) => c.points));
-  return cutting && isSimplePolygon(cutting) ? { points: cutting, flats: corners.filter((c) => c.isFlat).length } : null;
+  const cutting = withoutZeroEdges(corners.points);
+  if (!cutting || !isSimplePolygon(cutting) || !allowsSeam(cutting, clean, distance)) return null;
+  return { points: cutting, flats: corners.flats };
 }
 
 // ---- Snapping: the static corner nearest to any moving corner ----

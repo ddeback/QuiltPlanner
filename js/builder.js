@@ -321,7 +321,9 @@ function onDrawCancel() {
 function onDrawMove(e) {
   const p = boardPoint(e);
   if (draw.dragIdx >= 0) {
-    if (pressTimer && !near(p, draw.pts[draw.dragIdx], tolerance() * 0.5)) cancelPress();
+    // Compare the unsnapped finger position with the press, even when
+    // each step is tiny or the finger later returns to the same corner.
+    if (pressTimer && !near([e.clientX, e.clientY], dragStart.pointer, dragStart.radius)) cancelPress();
     draw.pts[draw.dragIdx] = p;
     validate();
   }
@@ -343,6 +345,8 @@ function pressCorner(e, i) {
   draw.dragIdx = i;
   dragStart = { at: draw.pts[i], made: false };
   if (e.pointerType !== 'touch' || !removable) return;
+  dragStart.pointer = [e.clientX, e.clientY];
+  dragStart.radius = tolerance() * 0.5 * $('#draw-svg').getScreenCTM().a;
   pressTimer = setTimeout(() => {
     pressTimer = null;
     draw.dragIdx = -1;

@@ -2,6 +2,7 @@
  * SVG rendering and viewport math live in editorStage (js/editor-stage.js). */
 
 import { blockMath } from './block-math.js';
+import { editCore } from './edit-core.js';
 import { editorStage } from './editor-stage.js';
 import { geo } from './geometry.js';
 import { pastePreview } from './paste-preview.js';
@@ -31,7 +32,7 @@ let photoChoice = null;
 
 const stageApi = editorStage.createStage(editor, {
   getDrag: () => drag,
-  placedBlockById: () => placedBlockById(),
+  placedBlockById: () => placedBlockById(drag?.project),
 });
 const {
   mount,
@@ -346,8 +347,7 @@ function pickPieces() {
 // ---------------------------------------------------------------- linked blocks
 // Each linked piece's placed block ({ definition, placedId, pieces }), by piece id. Worked out again only when the
 // quilt holds another piece list or other definitions: every edit replaces the list.
-function placedBlockById() {
-  const s = S();
+function placedBlockById(s = S()) {
   if (!linked || linked.pieces !== s.pieces || linked.definitions !== s.blocks) {
     const byId = new Map();
     if (s.blocks.length) {
@@ -510,7 +510,7 @@ function cancelDrag() {
   if (!d) return false;
   drag = null;
   stage.classList.remove('panning');
-  if (d.preview || d.offset) updatePieceTransforms(d.pieces);
+  if (d.preview || d.offset) updatePieceTransforms(d.originals || d.pieces);
   if (d.mode === 'marquee') setSelection(d.before);
   else renderOverlay();
   return true;
@@ -526,7 +526,9 @@ function onPointerCancel(e) {
 // the same object (an undo, a load, a delete, a shape removed). `held` maps each piece id to the piece the quilt holds.
 function isDragOutdated(held) {
   if (!drag || !drag.pieces) return false;
-  return S().locked || drag.pieces.some((p) => held.get(p.id) !== p);
+  // A prepared move also depends on unselected placements and the grid.
+  if (drag.proposal?.ok && drag.proposal.baseRevision !== store.revisionOf(S())) return true;
+  return S().locked || (drag.originals || drag.pieces).some((p) => held.get(p.id) !== p);
 }
 
 function pinchState() {
@@ -545,18 +547,20 @@ function startPinch() {
 
 // Done on the first move past the drag threshold, not at the press, so a click that never drags pays nothing for it.
 function prepareMove(d) {
+  if (d.pieces.some(p => p.block)) d.originals = quiltEdits.sharedMoveTargets(S(), d.ids);
   const movingPts = [];
   const paths = [];
   for (const p of d.pieces) {
     const pts = worldPoints(p);
     if (!pts.length) continue;
     movingPts.push(...pts);
-    paths.push(geo.polygonPath(pts));
+    if (!d.originals) paths.push(geo.polygonPath(pts));
   }
   d.movingPts = movingPts;
   d.paths = paths;
   d.bounds = geo.bounds(movingPts);
-  d.targets = S().quilt.snapPieces ? geo.snapTargets(staticCorners(d.ids)) : null;
+  const moving = d.originals ? d.originals.map(p => p.id) : d.ids;
+  d.targets = S().quilt.snapPieces ? geo.snapTargets(staticCorners(moving)) : null;
 }
 
 // Every corner a moved group can snap to, in the order the snap search meets them: the other pieces' in quilt order,
@@ -620,15 +624,34 @@ function updatePan(d, e) {
   updateViewBox();
 }
 
+// Resolve the same grid and definition changes as release. Only selected
+// pieces get handles, but every linked copy follows the proposed edit.
+function previewSharedMove(d, snapped) {
+  const { dx, dy } = snapped;
+  if (d.delta?.dx === dx && d.delta.dy === dy) return;
+  d.delta = snapped;
+  const state = S();
+  d.proposal = quiltEdits.moveBy(state, d.ids, dx, dy);
+  const result = editCore.prepare(state, d.proposal);
+  d.project = result.ok ? result.project : state;
+  const byId = new Map(d.project.pieces.map(p => [p.id, p]));
+  d.preview = d.ids.map(id => byId.get(id));
+  d.shown = d.originals.map(p => byId.get(p.id));
+  noteDrawnAway(d);
+  updatePieceTransforms(d.shown);
+  renderOverlay(snapped);
+}
+
 function previewMove(d, world, altKey) {
   const dx = world[0] - d.origin[0], dy = world[1] - d.origin[1];
-  const first = d.offset === null;
+  const first = !d.movingPts;
   if (first) {
     if (Math.hypot(dx, dy) * editor.view.scale < dragThreshold(d.touch)) return;
     d.single = null;
     prepareMove(d);
   }
   const snapped = altKey ? { dx, dy } : snapDelta(dx, dy, d);
+  if (d.originals) return previewSharedMove(d, snapped);
   d.offset = [snapped.dx, snapped.dy];
   noteDrawnAway(d);
   updatePieceTransforms(d.pieces, d.offset);
@@ -682,12 +705,14 @@ function onPointerUp(e) {
   stage.classList.remove('panning');
   if (d.offset || d.preview) {
     const redrawsBefore = getRedraws();
-    applyEdit(d.offset ? quiltEdits.moveBy(S(), d.ids, ...d.offset) : quiltEdits.rotate(S(), d.ids, d.deg));
+    const change = d.mode === 'move' ? d.proposal || quiltEdits.moveBy(S(), d.ids, ...d.offset)
+      : quiltEdits.rotate(S(), d.ids, d.deg);
+    applyEdit(change);
     store.emit('selection');
     // The change's own notice redrew the pieces and the overlay, so building the overlay again would be wasted.
     if (getRedraws() !== redrawsBefore) return;
     // Refused, or it changed nothing: the pieces go back where the quilt has them.
-    updatePieceTransforms(d.pieces);
+    updatePieceTransforms(d.originals || d.pieces);
   } else if (d.single) {
     // A click on a piece of the placed block that was the whole selection.
     return setSelection([d.single]);

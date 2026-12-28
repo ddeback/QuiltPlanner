@@ -1,6 +1,6 @@
 /* Ruler tolerances, outline measurements and print orientation shared by cutting recipes. Lengths are in inches. */
 
-import { geo } from './geometry.js';
+import { geo, M } from './geometry.js';
 import { measurements } from './measurements.js';
 
 const { EPS, EIGHTH_INCH, roundUp, isMultiple, snapEighth, cutSize } = measurements;
@@ -26,6 +26,16 @@ function cleanOutline(points, scale = 1) {
   if (kept.length > 1 && near(kept[0], kept[kept.length - 1])) kept.pop();
   if (kept.length < 3 || geo.polygonArea(kept) * scale * scale < EPS) return null;
   return kept;
+}
+
+// Use the same retained vertices as the recipe, in the original placement
+// frame. Typed shapes already have design vertices and may carry exact arcs.
+function placedOutline(piece, shape) {
+  if (shape.type !== 'custom') return geo.pieceWorldPoints(piece, shape);
+  const local = cleanOutline(shape.points, geo.pieceScale(piece));
+  if (!local) return [];
+  const matrix = geo.pieceMatrix(piece, shape);
+  return local.map(p => M.apply(matrix, p));
 }
 
 // ---------------------------------------------------------------- outline measurements
@@ -62,6 +72,6 @@ const fillRotationFor = (piece, fabric) =>
 
 export const cutMeasures = {
   EPS, EIGHTH_INCH, SAME_LENGTH, SAME_SIDE, ANGLE_SLACK, MAX_ANGLE_DRIFT, ODD_MARGIN, keySide,
-  roundUp, isMultiple, snapEighth, cutSize, overCut, cleanOutline, turnDegrees, withinAngleAndDrift,
+  roundUp, isMultiple, snapEighth, cutSize, overCut, cleanOutline, placedOutline, turnDegrees, withinAngleAndDrift,
   flipSign, isFlipped, fillRotationFor,
 };

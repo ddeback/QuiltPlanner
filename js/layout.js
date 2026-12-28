@@ -28,8 +28,14 @@ const emptyTree = (width, height) => ({
   order: [],
 });
 
-// The quilt's width and height are never stored: each border wraps the centre and the borders inside it.
-const quiltSize = (layout) => layingApi.borderSizes(layout).at(-1);
+// Each border wraps the centre and the borders inside it. Only the view
+// rounds the result. Standalone cuts may have no layout tree.
+const quiltExtent = (layout) => layingApi.borderSizes(layout).at(-1);
+const productionSize = state => state.layout?.centre && state.layout.borders ? quiltExtent(state.layout) : state.quilt;
+function quiltSize(layout) {
+  const { width, height } = quiltExtent(layout);
+  return { width: geo.round(width), height: geo.round(height) };
+}
 
 // ---------------------------------------------------------------- the centre's frame
 // The tree keeps the centre's loose pieces and grids measured from the centre's own corner; the view lays them inside
@@ -38,6 +44,13 @@ const quiltSize = (layout) => layingApi.borderSizes(layout).at(-1);
 // resize would give it. Pass 'y' for the top and bottom strips, which may
 // have a different finished width from the sides of a butted border.
 const bordersWidth = layingApi.bordersWidth;
+
+function centreFrame(state) {
+  const borders = state.layout?.borders || [];
+  const left = toQuilt(borders, 0), top = toQuilt(borders, 0, 'y');
+  const { width, height } = state.layout?.centre || state.quilt;
+  return { left, top, width, height };
+}
 
 // Both edits and the file reader measure the space left for the centre
 // after all borders, rounding once per axis at the stored canvas limit.
@@ -865,6 +878,9 @@ const layoutApi = {
   BORDER_NODE,
   borderIndexOf,
   emptyTree,
+  centreFrame,
+  quiltExtent,
+  productionSize,
   quiltSize,
   view,
   libraryOf,

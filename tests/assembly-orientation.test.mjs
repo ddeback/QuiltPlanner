@@ -60,13 +60,13 @@ function render(state, guide = production.build(state)) {
 
 const packetViews = (state, guide) => [false, true].map(print => cuttingPage.guideHtml(guide, state, () => '', { print }));
 
-function onPoint(across) {
+function onPoint(across, down = 2, size = 4.5) {
   const block = sample('nine-patch');
-  const data = file(apply(block, resizeDesign.resize(block, 4.5)));
+  const data = file(size === block.quilt.width ? block : apply(block, resizeDesign.resize(block, size)));
   data.fabrics.push(birds);
   const state = open(data);
   return apply(state, blocks.changeBlocks(state, grid(state).id, {
-    across, down: 2, setting: 'onPoint', triangleFabricId: state.fabrics[0].id,
+    across, down, setting: 'onPoint', triangleFabricId: state.fabrics[0].id,
   }, uid));
 }
 
@@ -76,7 +76,8 @@ function outsideEdges({ outline, grain }, side) {
   assert.equal(grain.angle, 0);
   const edges = outline.map(([x, y], i) => {
     const [u, v] = outline[(i + 1) % outline.length];
-    return { length: Math.hypot(u - x, v - y), bias: Math.min(Math.abs(u - x), Math.abs(v - y)) > 1e-8 };
+    const components = [Math.abs(u - x), Math.abs(v - y)];
+    return { length: Math.hypot(...components), components, bias: Math.min(...components) > 1e-8 };
   }).sort((a, b) => b.length - a.length);
   assert.equal(edges.length, 3);
   return side ? edges.slice(0, 1) : edges.slice(1);
@@ -185,6 +186,173 @@ test('one fabric can have two conflicting setting cuts beside a straight-grain c
     assert.match(warning, /bottom[ -]left/i);
     assert.match(warning, /top\b[^.]*\b2\b/i);
   }
+});
+
+function printedPatch(base, id, rotation) {
+  const placed = apply(base, quiltEdits.assignFabric(base, [id], birds.id));
+  return apply(placed, quiltEdits.setFill(placed, [id], { rotation }));
+}
+
+const unlink = state => open(file(apply(state, blocks.unlinkGrid(state, grid(state).id, uid))));
+const mirrorCell = (state, index) => apply(state, quiltEdits.flip(state, Object.values(grid(state).cells[index].ids), 'h'));
+
+// Only the printed triangles in the top row reach the perimeter. Mirroring
+// the second corner against the first leaves one exposed leg on each.
+function checkCorners(state, leg, rotation, locations, guide = production.build(state)) {
+  const { refs } = render(state, guide);
+  assert.equal(guide.sewnSize.status, 'verified');
+  const { rows } = guide.fabrics.find(f => f.fabricId === birds.id);
+  const patches = state.pieces.filter(p => p.fabricId === birds.id);
+  const top = patches.filter(p => Math.abs(p.y - leg / 2) < 0.0001).sort((a, b) => a.x - b.x);
+  assert.equal(top.length, locations.length);
+  const bias = rotation === 45;
+  for (const patch of patches) {
+    assert.equal(patch.fill.rotation, rotation);
+    const { recipe } = rows.find(row => row.pieceIds.includes(patch.id));
+    for (const edge of outsideEdges(recipe.drawing, false)) {
+      assert.ok(Math.abs(edge.length - leg) < 1e-8);
+      assert.equal(edge.bias, bias);
+      if (bias) for (const d of edge.components) assert.ok(Math.abs(d - leg / Math.SQRT2) < 1e-8);
+    }
+  }
+  const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+  assert.deepEqual(warnings.flatMap(c => c.pieceIds).sort(), bias ? top.map(p => p.id).sort() : []);
+  for (const page of packetViews(state, guide)) {
+    const warning = grainWarnings(page);
+    assert.equal(page.includes('keep the straight grain on the outside'), !bias);
+    if (!bias) {
+      assert.doesNotMatch(warning, /setting triangles/i);
+      continue;
+    }
+    assert.match(warning, /bias/i);
+    assert.match(page, /flagged print angles/i);
+    for (const [i, [ref, location]] of locations.entries()) {
+      assert.equal(refs.get(top[i].id), ref);
+      assert.match(warning, new RegExp('\\b' + ref + ' · ' + location.source, 'i'));
+    }
+  }
+}
+
+for (const rotation of [45, 90]) {
+  test('Irish Chain keeps both top-edge cuts after resizing and mirroring at ' + rotation + '°', () => {
+    const data = structuredClone(sampleQuiltFiles.files['irish-chain-on-point']);
+    data.fabrics.push(birds);
+    const source = printedPatch(open(data), 'piece-0239', rotation);
+    const small = apply(source, resizeDesign.resize(source, 18));
+    const pair = apply(small, blocks.repeat(small, small.order, { across: 2, down: 1 }, uid));
+    // The legs run 15″–18″ and 18″–21″. Identify each cut by the midpoint of its exposed leg.
+    checkCorners(open(file(mirrorCell(pair, 1))), 3, rotation, [
+      ['C2', /top edge, 16½″ from the left/], ['C1', /top edge, 19½″ from the left/],
+    ]);
+  });
+
+  test('saved Nine Patch names each exposed corner and skips the interior copies at ' + rotation + '°', async t => {
+    const base = onPoint(1, 1), { id } = grid(base).triangles.own['corner:topRight'];
+    const loose = unlink(printedPatch(base, id, rotation));
+    const saved = open(file(blockLibrary.stateOf(save(loose))));
+    const leg = 4.5 / Math.SQRT2;
+    await t.test('one shared cut with a single exposed leg at one location and two at the other', () => {
+      checkCorners(open(file(repeat(saved, 2))), leg, rotation, [
+        ['C1', /top edge, 4\.773″ from the left/], ['C1', /(?:top right|right top)/],
+      ]);
+    });
+    await t.test('two mirrored cuts with a single leg each', () => {
+      const repeated = mirrorCell(mirrorCell(repeat(saved, 2, 2), 1), 3);
+      const state = open(file(repeated));
+      assert.equal(state.pieces.filter(p => p.fabricId === birds.id).length, 4);
+      checkCorners(state, leg, rotation, [
+        ['C2', /top edge, 4\.773″ from the left/], ['C1', /top edge, 7\.955″ from the left/],
+      ]);
+    });
+  });
+}
+
+// The left quarter of this hourglass is an equivalent 4″ half-square
+// turned 135°. On point, it can pair with the upper-left setting triangle.
+function mixedHourglass() {
+  const w = 4 * Math.SQRT2, tree = layout.emptyTree(w, w);
+  const parts = [['half', 0, w / 2, 135], ['quarter', w / 2, w / 4, 0],
+    ['quarter', 3 * w / 4, w / 2, 90], ['quarter', w / 2, 3 * w / 4, 180]];
+  tree.layout.centre.pieces = parts.map(([shapeId, x, y, rotation], i) => ({
+    id: 'p' + i, shapeId, x, y, rotation, flipX: 1, flipY: 1, scale: 1, fill: {}, fabricId: accent.id,
+  }));
+  tree.order = tree.layout.centre.pieces.map(p => p.id);
+  const shapes = [{ id: 'half', type: 'hst', name: 'Half square', params: { size: 4 } },
+    { id: 'quarter', type: 'qst', name: 'Quarter square', params: { size: w } }];
+  const state = open({ ...tree, app: 'quilt-designer', version: 3, name: 'Hourglass', locked: false,
+    quilt: recordChecks.defaultQuilt(), fabrics: [birds, accent], shapes });
+  return apply(state, blocks.repeat(state, state.order, {
+    across: 1, down: 1, setting: 'onPoint', triangleFabricId: accent.id,
+  }, uid));
+}
+
+test('a setting triangle paired with an hourglass half still owns both outside legs', async t => {
+  const base = mixedHourglass(), { id } = grid(base).triangles.own['corner:topLeft'];
+  for (const rotation of [45, 90]) {
+    const linked = open(file(printedPatch(base, id, rotation)));
+    for (const [phase, state] of [['linked', linked], ['unlinked and reopened', unlink(linked)]]) {
+      await t.test(phase + ' at ' + rotation + '°', () => {
+        const guide = production.build(state), [{ recipe, pieceIds }] = guide.fabrics[0].rows;
+        assert.deepEqual(guide.sewnSize.measured, { w: 8, h: 8 });
+        assert.deepEqual(pieceIds, [id]);
+        if (rotation === 45) assert.deepEqual([recipe.cutW, recipe.cutH], [3.5, 6.875]);
+        checkCorners(state, 4, rotation, [['A1', /(?:top left|left top)/]], guide);
+      });
+    }
+  }
+});
+
+test('an ordinary Pinwheel half on the perimeter is not a setting triangle', () => {
+  const data = file(sample('pinwheel'));
+  data.fabrics.push(birds);
+  const linked = printedPatch(open(data), data.order[0], 45);
+  for (const state of [linked, unlink(linked)]) {
+    const guide = production.build(state);
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.ok(!guide.checks.some(c => c.kind === 'settingGrain'));
+    for (const page of packetViews(state, guide)) assert.doesNotMatch(page, /setting triangles/i);
+  }
+});
+
+function printedSide(size, rotation) {
+  const base = onPoint(2, 1, size), { id } = grid(base).triangles.own['side:top:0'];
+  return open(file(printedPatch(base, id, rotation)));
+}
+
+for (const rotation of [37, 323]) {
+  test('manual C1 directions preserve a ' + rotation + '° print with the fabric upright', () => {
+    const state = printedSide(12, rotation), guide = production.build(state);
+    const fabric = guide.fabrics.find(f => f.fabricId === birds.id), [{ recipe }] = fabric.rows;
+    assert.equal(fabric.letter, 'C');
+    assert.equal(guide.templateWhys.get(recipe.key), 'tooBig');
+    assert.equal(cuttingPage.templatesHtml(guide, state), '');
+    assert.deepEqual([recipe.cutW, recipe.cutH], [14.625, 12.75]);
+    // The unturned 12√2″ sewing line alone exceeds the width of the blank.
+    // With the print up, the two directions slope oppositely in paper coordinates.
+    const radians = -rotation * Math.PI / 180;
+    const dx = 12 * Math.SQRT2 * Math.cos(radians), dy = 12 * Math.SQRT2 * Math.sin(radians);
+    for (const page of packetViews(state, guide)) {
+      assert.match(page, /class="cg-ref">C1<\/b>/);
+      const items = [...page.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(m => m[1].replace(/<[^>]*>/g, ' '));
+      const instruction = items.find(line => /\bC1\b/.test(line) && /mark each point/.test(line));
+      assert.ok(instruction, 'C1 needs oriented sewing coordinates');
+      const points = [...instruction.matchAll(/\(([\d.]+)″, ([\d.]+)″\)/g)].map(([, x, y]) => [+x, +y]);
+      assert.match(instruction, /print upright/i);
+      assert.equal(points.length, 3);
+      const [[x, y], [u, v], [a, b]] = points;
+      assert.ok(Math.hypot(u - x - dx, v - y - dy) < 0.00015);
+      assert.ok(Math.hypot(a - x - (dx - dy) / 2, b - y - (dx + dy) / 2) < 0.00015);
+    }
+  });
+}
+
+test('a small 37° side triangle still has a full-size template and print arrow', () => {
+  const state = printedSide(3, 37), guide = production.build(state);
+  const pattern = cuttingPage.templatesHtml(guide, state);
+  assert.match(pattern, /class="tpl-sew"/);
+  assert.match(pattern, /class="tpl-grain"/);
+  assert.match(pattern, /Directional print: arrow points up/);
+  for (const page of packetViews(state, guide)) assert.doesNotMatch(page, /too big for one page|mark each point/);
 });
 
 function sashed(across, cornerstones, seamAllowance, methods) {

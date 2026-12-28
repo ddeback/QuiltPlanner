@@ -53,14 +53,13 @@ function capacity({ state, grid, block, inside, outer }) {
   };
 }
 
-// Solve each axis independently. The frame rounds once for every existing
-// layer, just as it does when laying the strips in the editor.
+// Solve each axis independently from the physical span of the inner layers.
 function axis(current, target, gap, key, keepBlocks) {
   const original = key === 'width' ? current.grid.across : current.grid.down;
   const answers = [], limit = keepBlocks ? original : MAX_BLOCKS;
   for (let n = keepBlocks ? original : 1; n <= limit; n++) {
     const inner = n === original && gap === current.gap ? current.state.layout.centre[key] : laying.gridSpan(n, current.block[key], gap);
-    const length = layout.quiltSize({ centre: { width: inner, height: inner }, borders: current.inside })[key];
+    const length = layout.quiltExtent({ centre: { width: inner, height: inner }, borders: current.inside })[key];
     if (length > target + 1e-9) break;
     const width = Math.round((target - length) * 4) / 8;
     if ((width === 0 || stripWidth(width)) && close(length + 2 * width, target)) answers.push({ n, width });
@@ -202,8 +201,9 @@ function propose(current, spec, fabrics, uid) {
     added.push(...edit.added);
     if (edit.line) notes.push(edit.line);
   }
-  if ((targetWidth !== undefined && !close(next.quilt.width, targetWidth)) ||
-      (targetHeight !== undefined && !close(next.quilt.height, targetHeight)))
+  const { width, height } = layout.quiltExtent(next.layout);
+  if ((targetWidth !== undefined && !close(width, targetWidth)) ||
+      (targetHeight !== undefined && !close(height, targetHeight)))
     return refused(stale);
   if (next === state) return unchangedChange(state);
   const problem = sizeProblem(next);

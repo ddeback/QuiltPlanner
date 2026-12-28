@@ -194,8 +194,8 @@ const looseOn = (items, { left, top, w, h }) =>
 const { fillsCentre } = layoutApi;
 
 const centreGrownTo = (centre, grid, size) => ({
-  width: Math.max(centre.width, geo.round(grid.left + size.w)),
-  height: Math.max(centre.height, geo.round(grid.top + size.h)),
+  width: Math.max(centre.width, measurements.calculated(grid.left + size.w)),
+  height: Math.max(centre.height, measurements.calculated(grid.top + size.h)),
 });
 
 function hasLoosePiecePast(state, keptIds, w, h) {

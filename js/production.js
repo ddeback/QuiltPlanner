@@ -84,13 +84,15 @@ function templateCheck(templateRows, templateWhys) {
   const n = rowPieces(rows), names = [...new Set(rows.map((r) => r.recipe.name))].join(', ');
   const recipes = keyRows.map((one) => drawnRow(one).recipe);
   const printed = recipes.filter((recipe) => !templateWhys.get(recipe.key)), notPrinted = recipes.filter((recipe) => templateWhys.get(recipe.key));
-  const allMeasured = notPrinted.every(recipe => recipe.measures.length);
-  const { needsPattern } = templatePlan;
+  const { needsPattern, manualMethod } = templatePlan;
+  const allMeasured = notPrinted.every(recipe => manualMethod(recipe) === 'dimensions');
   const notPrintedText = recipe => {
-    const label = recipe.name + ' (' + templateSize(recipe) + '), ' + NOT_PRINTED_REASONS[templateWhys.get(recipe.key)];
+    const refs = templateRows.get(recipe.key).map(row => row.draftRef).filter(Boolean);
+    const label = (refs.length ? refs.join(', ') + ' · ' : '') + recipe.name + ' (' + templateSize(recipe) + '), ' + NOT_PRINTED_REASONS[templateWhys.get(recipe.key)];
     if (allMeasured) return label;
-    if (recipe.measures.length) return label + '. Draw it yourself at full size';
-    if (needsPattern(recipe)) return label + '. The box alone cannot show the outline. Obtain a full-size pattern before cutting';
+    const method = manualMethod(recipe);
+    if (method === 'dimensions') return label + '. Draw it yourself at full size';
+    if (method === 'pattern') return label + '. The box alone cannot show the outline. Obtain a full-size pattern before cutting';
     const { outline, grain } = recipe.drawing;
     const points = outline.map(p => '(' + p.map(cutPlan.formatTarget).join(', ') + ')').join(' → ');
     const align = recipe.directional ? '. Keep the print upright'
@@ -196,6 +198,12 @@ function build(state) {
   // cue only when that template can actually be printed.
   const templateRows = templateRowsByKey(rowsOf.flat());
   const { templateWhys, printGrains } = printInfo(templateRows);
+  // Resolve manual directions after cutting order has assigned the row numbers.
+  for (const rows of rowsOf) rows.forEach((row, i) => {
+    if (row.recipe?.directional && templateWhys.get(row.recipe.key)) {
+      row.draftRef = cutAllocation.reference(names.get(row.fabricId), i);
+    }
+  });
   const allChecks = quiltChecks.run(state, settings, { advisories: true });
   const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
   const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));

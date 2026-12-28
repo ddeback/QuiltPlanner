@@ -4,6 +4,7 @@
 import { cutPlan } from './cut-plan.js';
 import { fabricStock } from './fabric-stock.js';
 import { geo } from './geometry.js';
+import { layout } from './layout.js';
 import { measurements } from './measurements.js';
 
 const INCHES_PER_YARD = 36;
@@ -541,7 +542,7 @@ const canvasEdge = (position, edge) => Math.abs(position - edge) <= measurements
 // The canvas, grown to take in every piece that reaches past it; a piece with an unreadable shape is left out.
 function quiltBox(state) {
   const shapes = geo.designShapesById(state.shapes);
-  const { width, height } = state.quilt;
+  const { width, height } = layout.productionSize(state);
   const points = [[0, 0], [width, height]];
   for (const piece of state.pieces) {
     const shape = shapes.get(piece.shapeId);
@@ -686,12 +687,19 @@ function bindingRow(box, settings, fabricId, unit, grain = 'straight') {
   };
 }
 
+// Keep real excess when rounding up to a purchase increment. Only
+// arithmetic noise can put an exact fit back on the preceding mark.
+function backingNeed(span, extra) {
+  const need = measurements.calculated(span + 2 * extra);
+  return Math.ceil(need / cutPlan.eighthInch) * cutPlan.eighthInch;
+}
+
 // Several copies may be finished differently, so the guide leaves finishing out for them.
 function finishing(state, settings, measured, assignedBinding) {
   if (settings.copies > 1) return null;
   const box = measured || quiltBox(state);
-  const needW = cutPlan.roundUp(box.w + 2 * settings.backingExtra, cutPlan.eighthInch);
-  const needH = cutPlan.roundUp(box.h + 2 * settings.backingExtra, cutPlan.eighthInch);
+  const needW = backingNeed(box.w, settings.backingExtra);
+  const needH = backingNeed(box.h, settings.backingExtra);
   const standard = backingOptions(needW, needH, settings.width)[0];
   return {
     box,

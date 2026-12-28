@@ -1,5 +1,6 @@
 /* Project pressed edges onto their seam lines. A closed perimeter alone
  * cannot establish that the diagonal joins inside the frame also fit. */
+import { cutMeasures } from './cut-measures.js';
 import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
 
@@ -82,23 +83,6 @@ function addOutline(lines, points, recipe, seam, outside = false) {
 
 const corners = ({ minX, minY, maxX, maxY }) => [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]];
 
-// After unlinking there is no setting slot. Recover the exterior edges
-// from the same sewing lines that must close the frame. A side setting
-// has its long edge outside, a corner setting has both legs outside.
-function settingEdges(points, box) {
-  const edges = points.map((a, i) => {
-    const b = points[(i + 1) % 3];
-    const on = (axis, value) => sameJoin(a[axis], value) && sameJoin(b[axis], value);
-    const side = on(1, box.minY) ? 'top' : on(1, box.maxY) ? 'bottom' :
-      on(0, box.minX) ? 'left' : on(0, box.maxX) ? 'right' : null;
-    return { side, length: geo.dist(a, b) };
-  }).sort((a, b) => a.length - b.length);
-  const [a, b, c] = edges;
-  if (!sameJoin(a.length, b.length) || !sameJoin(a.length * Math.SQRT2, c.length)) return;
-  if (c.side) return [c.side];
-  if (a.side && b.side) return [a.side, b.side];
-}
-
 function projectFrame(frame, units, remaining, shapes, seam) {
   const { left: minX, top: minY, width, height } = frame;
   const box = { minX, minY, maxX: minX + width, maxY: minY + height, w: width, h: height };
@@ -115,22 +99,13 @@ function projectFrame(frame, units, remaining, shapes, seam) {
     const points = u.turn ? outline.map(p => geo.rotateAround(p, [0, 0], u.turn)) : outline;
     if (!inside(points) || !addOutline(lines, points, rect, seam)) return;
   }
-  const detached = [];
-  for (const { piece, recipe, slot } of remaining) {
+  for (const { piece, recipe } of remaining) {
     const shape = shapes.get(piece.shapeId);
     if (!shape || geo.shapeBulgeWire(shape)) return;
-    const points = geo.pieceWorldPoints(piece, shape);
+    const points = cutMeasures.placedOutline(piece, shape);
     if (!inside(points) || !addOutline(lines, points, recipe, seam)) return;
-    if (slot?.kind !== 'triangle' && recipe.directional && points.length === 3) {
-      const sides = settingEdges(points, box);
-      if (sides) {
-        const vertical = sides[0] === 'left' || sides[0] === 'right';
-        const offset = vertical ? piece.y - minY : piece.x - minX;
-        detached.push({ id: piece.id, sides, offset });
-      }
-    }
   }
-  return { box, lines, detached };
+  return { box, lines };
 }
 
 export const angledFit = { projectFrame };
