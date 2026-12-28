@@ -35,11 +35,15 @@ function fabricForMatch(fabric) {
   return fields.kind === 'color' ? { ...fields, color: recordChecks.colourKey(fields.color) } : fields;
 }
 
-const shapeForMatch = (shape) =>
-  shape.type === 'custom' && shape.params === undefined ? { ...shape, params: null } : shape;
+// A rename changes the library record, but leaves the cutting geometry
+// of a patch in place. Preserve the type even for identical sampled points.
+function shapeGeometry({ id, name, ...shape }) {
+  if (shape.type === 'custom' && shape.params === undefined) shape.params = null;
+  return shape;
+}
 
 const sameFabric = (a, b) => sameRecord(fabricForMatch(a), fabricForMatch(b));
-const sameShape = (a, b) => sameRecord(shapeForMatch(a), shapeForMatch(b));
+const sameShape = (a, b) => a.name === b.name && sameValue(shapeGeometry(a), shapeGeometry(b));
 
 // Only the fields scaled by blockMath.scaledDefinitions can accumulate
 // resize noise. Keep part ids, drawing order, print placement, cutting
@@ -143,4 +147,4 @@ function resolve(state, source, uid) {
   return { ok: true, pieces, shapes: shapes.made, fabrics: fabrics.made, blocks: blocks.made };
 }
 
-export const patchLibrary = { capture, missing, resolve, resolveShapes, sameRecord, sameFabric, solids };
+export const patchLibrary = { capture, missing, resolve, resolveShapes, sameRecord, sameFabric, shapeGeometry, solids };

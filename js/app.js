@@ -218,11 +218,20 @@ async function loadImageFile(file) {
 
 function beginFabricUpload() {
   const project = store.projectGeneration();
-  return { current: () => project === store.projectGeneration(), selected: [...editor.selection] };
+  return { current: () => project === store.projectGeneration(), assignment: editor.beginPhotoAssignment() };
 }
 
-async function addFabricFiles(files, { current, selected }) {
+async function addFabricFiles(files, { current, assignment }) {
   const images = [...files].filter((f) => f.type.startsWith('image/'));
+  try {
+    if (images.length === 1) assignment?.choose();
+    await addPhotos(images, current, assignment);
+  } finally {
+    assignment?.finish();
+  }
+}
+
+async function addPhotos(images, current, assignment) {
   let added = 0;
   for (const file of images) {
     if (!current()) return;
@@ -230,18 +239,18 @@ async function addFabricFiles(files, { current, selected }) {
       const data = await loadImageFile(file);
       if (!current()) return;
       const name = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Fabric';
+      // Adding the photo is its own undo step and can notify other tools.
+      const paint = assignment?.current();
       const f = store.addFabric({ name, kind: 'image', widthIn: 8, ...data });
+      if (!current()) return;
       added++;
-      if (images.length === 1 && selected.length && selected.length === editor.selection.size &&
-          selected.every((id) => editor.selection.has(id))) {
-        editor.applyFabric(f.id, selected);
-      }
+      if (paint) assignment.apply(f.id);
     } catch (err) {
       if (!current()) return;
       ui.toast(err.message);
     }
   }
-  if (added) ui.toast(`${added} fabric${added > 1 ? 's' : ''} added — click ✎ to set the print scale`);
+  if (added && current()) ui.toast(`${added} fabric${added > 1 ? 's' : ''} added — click ✎ to set the print scale`);
 }
 
 // ---------------------------------------------------------------- fabric dialog

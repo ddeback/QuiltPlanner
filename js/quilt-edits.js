@@ -15,6 +15,7 @@ import { layout as layoutApi } from './layout.js';
 import { measurements } from './measurements.js';
 import { mixedGrids } from './mixed-grids.js';
 import { patchLibrary } from './patch-library.js';
+import { sameValue } from './record-values.js';
 import { store } from './store.js';
 
 const {
@@ -977,6 +978,37 @@ function reorder(state, ids, where) {
 // change while the layout is locked.
 const editFabricOf = (state, ids, edit) => ({ ...editPieces(state, ids, (given) => given.map(edit)), layout: false });
 
+// A delayed assignment must still affect exactly these physical patches. A
+// linked part paints every copy, including copies outside the selection.
+// View records include the placement, origin, link, fabric and print settings.
+function fabricTargets(state, ids) {
+  const pieces = new Map(), parts = new Map();
+  for (const piece of selectPieces(state.pieces, ids)) {
+    pieces.set(piece.id, piece);
+    if (!piece.block) continue;
+    const { id, part } = piece.block;
+    if (!parts.has(id)) parts.set(id, new Set());
+    parts.get(id).add(part);
+  }
+  const linked = p => p.block && parts.get(p.block.id)?.has(p.block.part);
+  if (parts.size) for (const p of state.pieces) if (linked(p)) pieces.set(p.id, p);
+  // Editing a shape can replace the outline without changing any piece field.
+  const shapeIds = new Set(Array.from(pieces.values(), p => p.shapeId));
+  const outlinesOf = project => Object.fromEntries(project.shapes
+    .filter(s => shapeIds.has(s.id)).map(s => [s.id, patchLibrary.shapeGeometry(s)]));
+  const outlines = outlinesOf(state);
+  function current(project) {
+    let found = 0;
+    for (const p of project.pieces) {
+      if (!pieces.has(p.id) && !linked(p)) continue;
+      if (!sameValue(pieces.get(p.id), p)) return false;
+      found++;
+    }
+    return found === pieces.size && sameValue(outlines, outlinesOf(project));
+  }
+  return { current, includes: id => pieces.has(id) };
+}
+
 // Pure: each given piece, and the same part of every copy of a linked block it is a part of, in this fabric; null
 // takes the fabric off. A fabric the library does not hold changes nothing: a drop from another page can carry any id,
 // and a stored one the open check refuses stops the quilt opening.
@@ -1101,6 +1133,7 @@ export const quiltEdits = {
   reorder,
   // Fabric and print placement
   assignFabric,
+  fabricTargets,
   setFill,
   removeFabric,
   isUnchanged,

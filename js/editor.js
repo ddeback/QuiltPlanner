@@ -27,6 +27,7 @@ let copiedElsewhere = false;
 let moveRaf = 0;
 let queuedMove = null;
 let linked = null;
+let photoChoice = null;
 
 const stageApi = editorStage.createStage(editor, {
   getDrag: () => drag,
@@ -169,6 +170,9 @@ function init(stageEl) {
   });
 
   store.onDesignChange((reason) => {
+    // Once an affected patch changes, moving it back cannot revive a request.
+    if (reason === 'history' || reason === 'load' ||
+        (photoChoice && !photoChoice.painting && !photoChoice.targets.current(S()))) photoChoice = null;
     const held = new Map(S().pieces.map((p) => [p.id, p]));
     // Dropped before anything is drawn (fit() may draw the overlay, and render() below always does), and not drawn
     // back: render() draws the quilt as it now is. A drag the notice left alone keeps showing its preview.
@@ -183,7 +187,7 @@ function init(stageEl) {
       editor.selection.clear();
       fit();
     }
-    for (const id of [...editor.selection]) if (!held.has(id)) editor.selection.delete(id);
+    for (const id of editor.selection) if (!held.has(id)) editor.selection.delete(id);
     renderKeepingDrag();
   });
 }
@@ -230,8 +234,15 @@ function sameSet(a, b) {
 }
 
 // ---------------------------------------------------------------- selection
+function replaceSelection(next) {
+  const changed = !sameSet(next, editor.selection);
+  if (changed) photoChoice = null;
+  editor.selection = next;
+  return changed;
+}
+
 function setSelection(ids) {
-  editor.selection = new Set(ids);
+  replaceSelection(new Set(ids));
   renderOverlay();
   store.emit('selection');
 }
@@ -652,9 +663,7 @@ function updateMarquee(d, [x, y]) {
   }
   const box = { minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height };
   const next = boxedSelection(d.base, box, d.outlines);
-  const unchanged = sameSet(next, editor.selection);
-  editor.selection = next;
-  if (!unchanged || !shiftMarqueeOverlay(r)) renderOverlay({ marquee: r });
+  if (replaceSelection(next) || !shiftMarqueeOverlay(r)) renderOverlay({ marquee: r });
 }
 
 function onPointerUp(e) {
@@ -823,10 +832,47 @@ function reorder(where) {
   applyEdit(quiltEdits.reorder(S(), [...editor.selection], where));
 }
 
+// A chooser captures the current targets, but only a single photo competes
+// to paint them. Order by launch, even if two choosers return out of order.
+// A batch or cancellation leaves earlier choices alone.
+function beginPhotoAssignment() {
+  if (!editor.selection.size) return;
+  if (!photoChoice) {
+    const ids = new Set(editor.selection);
+    photoChoice = { ids, targets: quiltEdits.fabricTargets(S(), ids), issued: 0, chosen: 0, pending: 0 };
+  }
+  const choice = photoChoice, order = ++choice.issued;
+  choice.pending++;
+  const current = () => photoChoice === choice && order === choice.chosen &&
+    sameSet(editor.selection, choice.ids) && choice.targets.current(S());
+  return {
+    choose() { choice.chosen = Math.max(choice.chosen, order); },
+    current,
+    apply(id) {
+      if (!current()) return;
+      // A later chooser can still be open while this photo finishes.
+      // Only this assignment can advance its target snapshot.
+      choice.painting = true;
+      try {
+        applyEdit(quiltEdits.assignFabric(S(), choice.ids, id));
+        if (choice === photoChoice && choice.pending > 1) choice.targets = quiltEdits.fabricTargets(S(), choice.ids);
+      } finally {
+        choice.painting = false;
+      }
+    },
+    finish() {
+      choice.pending--;
+      if (!choice.pending && choice === photoChoice) photoChoice = null;
+    },
+  };
+}
+
 // Both still apply while the layout is locked. With no pieces given they return false, so the caller can ask the
 // quilter to select some first.
 function applyFabric(fabricId, ids = [...editor.selection]) {
   if (!(ids.size ?? ids.length)) return false;
+  // Choosing even the fabric already on a targeted part supersedes an upload.
+  if (photoChoice && [...ids].some(photoChoice.targets.includes)) photoChoice = null;
   return applyEdit(quiltEdits.assignFabric(S(), ids, fabricId));
 }
 
@@ -865,6 +911,7 @@ Object.assign(editor, {
   setPosition,
   nudge,
   reorder,
+  beginPhotoAssignment,
   applyFabric,
   setFill,
   layoutLocked,
