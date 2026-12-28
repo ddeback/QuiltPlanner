@@ -282,6 +282,33 @@
 
   const LOCKED = { applied: false, reason: 'locked' };
 
+  storeTest('a false layout flag cannot bypass the lock on forward edits', async () => {
+    await fresh();
+    const a = addPiece(null);
+    addPiece(null);
+    const q = Q.quiltEdits;
+    const shape = S().shapes.find((s) => s.id === a.shapeId);
+    store().setLocked(true);
+    await store().saveNow();
+    const before = store().snapshot(), revision = store().revisionOf(S());
+    const changes = [
+      q.canvasSize(S(), { width: S().quilt.width + 2 }),
+      q.reorder(S(), [a.id], 'front'),
+      q.replaceShape(S(), shape.id, { ...shape, name: 'Different' }),
+    ];
+    for (const change of changes) {
+      assert.ok(change.ok);
+      assert.deepEqual(q.applyChange({ ...change, layout: false }), LOCKED);
+      assert.equal(store().snapshot(), before);
+      assert.equal(store().revisionOf(S()), revision);
+      assert.equal(store().canRedo(), false);
+    }
+    store().setLocked(false);
+    assert.deepEqual(store().undo(), APPLIED);
+    assert.equal(S().pieces.length, 1, 'no intermediate history entries');
+    await store().saveNow();
+  });
+
   // Three steps: a piece added at (0, 0), moved to x = 6, then given the first fabric. Returns the piece's id.
   function moveThenFabric() {
     const piece = addPiece(null);

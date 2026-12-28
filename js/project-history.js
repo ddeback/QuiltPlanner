@@ -19,8 +19,7 @@ const samePiecesAndLibraries = (a, b) =>
 // changes can rebuild a record with its fields in a different insertion order.
 const FABRIC_FIELDS = new Set(['fabricId', 'fill', 'fabric', 'plainFabric', 'cornerFabric']);
 
-function lockedLayout(entry) {
-  if (entry.lockedLayout) return entry.lockedLayout;
+function protectedLayout(entry) {
   const used = new Set();
   function geometry(value) {
     if (Array.isArray(value)) return value.map(geometry);
@@ -40,8 +39,13 @@ function lockedLayout(entry) {
   }
   const blocks = geometry(entry.blocks), layout = geometry(entry.layout);
   const shapes = Object.fromEntries(entry.shapes.filter(s => used.has(s.id)).map(s => [s.id, s]));
-  entry.lockedLayout = { blocks, layout, order: entry.order, shapes };
-  return entry.lockedLayout;
+  return { blocks, layout, order: entry.order, shapes };
+}
+
+// Only history entries own a cached projection. Prepared projects may be
+// discarded and their layout shapes are generated, never library records.
+function lockedLayout(entry) {
+  return entry.lockedLayout ??= protectedLayout(entry);
 }
 
 function create(state) {
@@ -94,10 +98,19 @@ function create(state) {
     return true;
   }
 
+  const agreesWithCurrent = (projection) => sameValue(lockedLayout(lastEntry), projection);
+
+  function permits(project) {
+    return agreesWithCurrent(protectedLayout({
+      blocks: project.blocks, layout: project.layout, order: project.order,
+      shapes: layout.libraryOf(project.shapes),
+    }));
+  }
+
   function stepTo(from, to) {
     if (!from.length) return { applied: false, reason: 'empty' };
     const next = from[from.length - 1];
-    if (state.locked && !sameValue(lockedLayout(next), lockedLayout(lastEntry))) return { applied: false, reason: 'locked' };
+    if (state.locked && !agreesWithCurrent(lockedLayout(next))) return { applied: false, reason: 'locked' };
     const entry = {
       name: next.name,
       quilt: { ...structuredClone(next.quilt), ...guideFieldsOf(state.quilt) },
@@ -116,6 +129,7 @@ function create(state) {
   return {
     reset,
     record,
+    permits,
     undo: () => stepTo(past, future),
     redo: () => stepTo(future, past),
     canUndo: () => past.length > 0,

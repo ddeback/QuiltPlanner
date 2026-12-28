@@ -282,6 +282,9 @@ function applyDesign(change, prepare) {
   const prepared = prepare(state, change);
   if (!prepared.ok) return { applied: false, reason: 'refused', message: prepared.message };
   if (!prepared.unchanged) {
+    // A command's layout flag can refuse an edit early. Only its prepared
+    // geometry can establish that the lock permits the change.
+    if (state.locked && !history.permits(prepared.project)) return { applied: false, reason: 'locked' };
     putPrepared(prepared.project);
     commit(prepared.changesLibrary ? 'shapes' : 'quilt');
   }
