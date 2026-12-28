@@ -216,24 +216,28 @@ async function loadImageFile(file) {
   }
 }
 
-async function addFabricFiles(files) {
+function beginFabricUpload() {
+  const project = store.projectGeneration();
+  return { current: () => project === store.projectGeneration(), selected: [...editor.selection] };
+}
+
+async function addFabricFiles(files, { current, selected }) {
   const images = [...files].filter((f) => f.type.startsWith('image/'));
-  if (!images.length) return;
-  const request = store.projectGeneration();
-  const selected = images.length === 1 ? [...editor.selection] : [];
   let added = 0;
   for (const file of images) {
+    if (!current()) return;
     try {
       const data = await loadImageFile(file);
-      if (request !== store.projectGeneration()) return;
+      if (!current()) return;
       const name = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Fabric';
       const f = store.addFabric({ name, kind: 'image', widthIn: 8, ...data });
       added++;
-      if (selected.length && selected.length === editor.selection.size && selected.every((id) => editor.selection.has(id))) {
+      if (images.length === 1 && selected.length && selected.length === editor.selection.size &&
+          selected.every((id) => editor.selection.has(id))) {
         editor.applyFabric(f.id, selected);
       }
     } catch (err) {
-      if (request !== store.projectGeneration()) return;
+      if (!current()) return;
       ui.toast(err.message);
     }
   }
@@ -534,6 +538,34 @@ function redoStep() {
 }
 
 // ---------------------------------------------------------------- toolbar & files
+// A chooser owns its input until delivery. Even if another launch overlaps it,
+// a late change or cancel must still carry the first launch's request.
+function bindFilePicker(button, input, begin, receive) {
+  const pending = new WeakMap();
+  function bind(field) {
+    field.addEventListener('click', () => pending.set(field, begin()));
+    function deliver(files) {
+      // Direct file input can also arrive without an earlier click.
+      const request = pending.get(field) ?? begin();
+      pending.delete(field);
+      field.value = ''; // allow the same file again
+      receive(files, request);
+    }
+    field.addEventListener('change', () => deliver([...field.files]));
+    field.addEventListener('cancel', () => deliver([]));
+  }
+  bind(input);
+  button.addEventListener('click', () => {
+    if (pending.has(input)) {
+      const next = input.cloneNode();
+      input.replaceWith(next);
+      input = next;
+      bind(input);
+    }
+    input.click();
+  });
+}
+
 function initToolbar() {
   const opens = ui.latestRequest();
   store.subscribe((reason) => {
@@ -556,13 +588,10 @@ function initToolbar() {
     exporter.downloadQuilt({ name: S().name, text: store.exportProjectFile() });
     ui.toast('Quilt file saved to your downloads');
   });
-  $('#btn-open').addEventListener('click', () => $('#open-input').click());
-  $('#open-input').addEventListener('cancel', opens.cancel);
-  $('#open-input').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    e.target.value = '';
-    const current = opens.start();
-    if (!file) return;
+  const beginOpen = () => ({ current: opens.start(), started: store.editGeneration() });
+  bindFilePicker($('#btn-open'), $('#open-input'), beginOpen, async ([file], { current, started }) => {
+    if (!current()) return;
+    if (!file) return opens.cancel();
     const warning = storageStatus.replacementWarning(store.saveStatus(), 'Opening a file');
     if (warning) {
       const ok = await ui.confirm(warning, 'Open file', true);
@@ -581,7 +610,7 @@ function initToolbar() {
         const discard = draft ? ' and discard the ' + draft : '';
         return ui.confirm(warning + `Replace this quilt${discard} with “${file.name}”? This cannot be undone.`, 'Open file', true);
       };
-      if (!await store.openBrowserFile(file, current, approveReplacement, finishEditing)) return;
+      if (!await store.openBrowserFile(file, current, approveReplacement, finishEditing, started)) return;
       const notes = openingNotes();
       if (notes) noticeAfterOpen(notes);
       else ui.toast(`Opened “${S().name}”`);
@@ -654,11 +683,7 @@ function initToolbar() {
     tabs[next].focus();
   });
   $('#btn-new-shape').addEventListener('click', () => builder.open());
-  $('#btn-upload-fabric').addEventListener('click', () => $('#fabric-input').click());
-  $('#fabric-input').addEventListener('change', (e) => {
-    addFabricFiles(e.target.files);
-    e.target.value = '';
-  });
+  bindFilePicker($('#btn-upload-fabric'), $('#fabric-input'), beginFabricUpload, addFabricFiles);
   $('#btn-add-solid').addEventListener('click', () => openFabricDialog(null));
 
   const pane = $('[data-side-pane="fabrics"]');
@@ -673,7 +698,7 @@ function initToolbar() {
     pane.classList.remove('drop-target');
     if (e.dataTransfer.files.length) {
       e.preventDefault();
-      addFabricFiles(e.dataTransfer.files);
+      addFabricFiles(e.dataTransfer.files, beginFabricUpload());
     }
   });
 

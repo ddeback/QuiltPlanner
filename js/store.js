@@ -244,10 +244,9 @@ function newProject(keepLibrary) {
 const { readBrowserFile } = fabricAssets;
 const importProjectFile = (text) => openFile(readProjectFile(JSON.parse(text)));
 
-async function openBrowserFile(file, isCurrent, approveReplacement, finishEditing) {
-  // Include the file read as well as image decoding. Undo and cutting
-  // progress advance this generation, and saving never resets it.
-  const started = persistence.editGeneration();
+// The chooser, file read and image decode all precede the same decision.
+async function openBrowserFile(file, isCurrent, approveReplacement, finishEditing, started = persistence.editGeneration()) {
+  if (!isCurrent()) return false;
   const text = await file.text();
   if (!isCurrent()) return false;
   const record = await readBrowserFile(JSON.parse(text));
@@ -374,6 +373,7 @@ export const store = {
   emit,
   revisionOf,
   projectGeneration: () => projectGeneration,
+  editGeneration: persistence.editGeneration,
   applyDesign,
   rename,
   setViewSettings,
