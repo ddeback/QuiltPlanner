@@ -32,6 +32,35 @@ function latestRequest() {
   return { start, current, cancel };
 }
 
+// A chooser owns its input until delivery. Even if another launch overlaps it,
+// a late change or cancel must still carry the first launch's request.
+function bindFilePicker(buttons, input, begin, receive) {
+  const pending = new WeakMap();
+  function bind(field) {
+    field.addEventListener('click', () => pending.set(field, begin()));
+    function deliver(files) {
+      // Direct file input can also arrive without an earlier click.
+      const request = pending.get(field) ?? begin();
+      pending.delete(field);
+      field.value = ''; // allow the same file again
+      receive(files, request);
+    }
+    field.addEventListener('change', () => deliver([...field.files]));
+    field.addEventListener('cancel', () => deliver([]));
+  }
+  bind(input);
+  function launch() {
+    if (pending.has(input)) {
+      const next = input.cloneNode();
+      input.replaceWith(next);
+      input = next;
+      bind(input);
+    }
+    input.click();
+  }
+  for (const button of buttons) button.addEventListener('click', launch);
+}
+
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
@@ -389,7 +418,7 @@ function initServiceWorker(options) {
 }
 
 export const ui = {
-  $, $$, fmt, icon, svgElement, safeHex, latestRequest,
+  $, $$, fmt, icon, svgElement, safeHex, latestRequest, bindFilePicker,
   toast,
   showPill,
   notice,

@@ -194,6 +194,15 @@ def run(run):
     page.set_input_files("#bl-file", {"name": "broken.quilt", "mimeType": "application/json", "buffer": b'{"x":'})
     page.locator("#bl-status.error").wait_for()
     run.check("block library: a broken file leaves the open quilt intact", run.js(FILE) == before)
+    with page.expect_file_chooser() as retired:
+        run.click("#bl-import")
+    page.keyboard.press("Escape")
+    open_library(run)
+    page.evaluate("() => { window.blockReads = 0; const text = File.prototype.text; "
+                  "File.prototype.text = function () { blockReads++; return text.call(this); }; }")
+    retired.value.set_files({"name": "old.quilt", "mimeType": "application/json", "buffer": sampler})
+    run.check("block library: a chooser from a closed session cannot replace a new selection",
+              run.js("() => blockReads") == 0 and page.get_attribute("#block-library", "data-source") == "samples")
     with page.expect_file_chooser() as chooser:
         run.click("#bl-import")
     chooser.value.set_files({"name": "sampler.quilt", "mimeType": "application/json", "buffer": sampler})

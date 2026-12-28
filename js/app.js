@@ -562,34 +562,6 @@ function redoStep() {
 }
 
 // ---------------------------------------------------------------- toolbar & files
-// A chooser owns its input until delivery. Even if another launch overlaps it,
-// a late change or cancel must still carry the first launch's request.
-function bindFilePicker(button, input, begin, receive) {
-  const pending = new WeakMap();
-  function bind(field) {
-    field.addEventListener('click', () => pending.set(field, begin()));
-    function deliver(files) {
-      // Direct file input can also arrive without an earlier click.
-      const request = pending.get(field) ?? begin();
-      pending.delete(field);
-      field.value = ''; // allow the same file again
-      receive(files, request);
-    }
-    field.addEventListener('change', () => deliver([...field.files]));
-    field.addEventListener('cancel', () => deliver([]));
-  }
-  bind(input);
-  button.addEventListener('click', () => {
-    if (pending.has(input)) {
-      const next = input.cloneNode();
-      input.replaceWith(next);
-      input = next;
-      bind(input);
-    }
-    input.click();
-  });
-}
-
 function initToolbar() {
   const opens = ui.latestRequest();
   store.subscribe((reason) => {
@@ -613,7 +585,7 @@ function initToolbar() {
     ui.toast('Quilt file saved to your downloads');
   });
   const beginOpen = () => ({ current: opens.start(), started: store.editGeneration() });
-  bindFilePicker($('#btn-open'), $('#open-input'), beginOpen, async ([file], { current, started }) => {
+  ui.bindFilePicker([$('#btn-open')], $('#open-input'), beginOpen, async ([file], { current, started }) => {
     if (!current()) return;
     if (!file) return opens.cancel();
     const warning = storageStatus.replacementWarning(store.saveStatus(), 'Opening a file');
@@ -707,7 +679,7 @@ function initToolbar() {
     tabs[next].focus();
   });
   $('#btn-new-shape').addEventListener('click', () => builder.open());
-  bindFilePicker($('#btn-upload-fabric'), $('#fabric-input'), beginFabricUpload, addFabricFiles);
+  ui.bindFilePicker([$('#btn-upload-fabric')], $('#fabric-input'), beginFabricUpload, addFabricFiles);
   $('#btn-add-solid').addEventListener('click', () => openFabricDialog(null));
 
   const pane = $('[data-side-pane="fabrics"]');

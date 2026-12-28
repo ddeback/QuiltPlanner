@@ -560,7 +560,7 @@ function importChange(state, result, cellSize, mode, uid) {
 }
 
 // ------------------------------------------------------------------ dialog
-const ui = {
+const emptyPattern = () => ({
   img: null, // full-resolution image
   url: null,
   pending: null,
@@ -570,16 +570,37 @@ const ui = {
   rows: 8,
   result: null,
   drag: null,
-};
+});
+let ui = emptyPattern();
 let timer = null;
-const pictures = uiApi.latestRequest();
+const pictures = uiApi.latestRequest(), pickers = uiApi.latestRequest();
 
 function cancelPicture() {
+  pickers.cancel();
   pictures.cancel();
   if (ui.pending) URL.revokeObjectURL(ui.pending);
   ui.pending = null;
   clearTimeout(timer);
   timer = null;
+}
+
+// Closing pauses this project's work. Only a committed project replacement
+// discards the installed image, its controls and the existing analysis.
+function discardPattern() {
+  cancelPicture();
+  if (ui.url) URL.revokeObjectURL(ui.url);
+  ui = emptyPattern();
+  for (const id of ['import-svg', 'import-preview', 'import-palette', 'import-summary']) {
+    $('#' + id).replaceChildren();
+  }
+  for (const field of document.querySelectorAll('#import-dialog .import-controls input')) {
+    if (field.type === 'radio' || field.type === 'checkbox') field.checked = field.defaultChecked;
+    else field.value = field.defaultValue;
+  }
+  $('#import-colours').selectedIndex = 0;
+  $('#import-drop').classList.remove('drop-target');
+  $('#import-go').textContent = 'Import';
+  setHasImage(false);
 }
 
 function init() {
@@ -588,12 +609,13 @@ function init() {
     if (!d.open) cancelPicture();
   });
   $('#btn-import').addEventListener('click', open);
-  $('#import-choose').addEventListener('click', () => $('#import-input').click());
-  $('#import-change').addEventListener('click', () => $('#import-input').click());
-  $('#import-input').addEventListener('change', (e) => {
-    if (e.target.files[0]) loadFile(e.target.files[0]);
-    e.target.value = '';
+  store.subscribe((reason) => {
+    if (reason === 'load') discardPattern();
   });
+  uiApi.bindFilePicker([$('#import-choose'), $('#import-change')], $('#import-input'),
+    pickers.start, ([file], current) => {
+      if (file && current() && d.open) loadFile(file);
+    });
   const drop = $('#import-drop');
   drop.addEventListener('dragover', (e) => {
     if (e.dataTransfer.types.includes('Files')) {

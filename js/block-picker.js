@@ -256,10 +256,8 @@ async function saved(current, id, name) {
   }
 }
 
-async function importFile(current) {
-  const input = $('bl-file'), file = input.files[0];
-  input.value = '';
-  if (!file) return;
+async function importFile(current, file) {
+  if (!file || !current()) return;
   const text = await file.text();
   if (!current()) return;
   const entries = await savedBlocks.decode(text);
@@ -320,9 +318,10 @@ function saveSelection(ids) {
 function init(options) {
   dialog = $('block-library');
   afterPlace = options.afterPlace;
-  const action = (id, run, event = 'click') => $(id).addEventListener(event, async (e) => {
+  const report = err => status(err instanceof SyntaxError ? 'Choose a valid .quilt file.' : err.message, true);
+  const action = (id, run) => $(id).addEventListener('click', async (e) => {
     try { await run(e); }
-    catch (err) { status(err instanceof SyntaxError ? 'Choose a valid .quilt file.' : err.message, true); }
+    catch (err) { report(err); }
   });
   for (const id of ['btn-blocks', 'mobile-blocks']) action(id, () => {
     dialog.showModal();
@@ -334,8 +333,10 @@ function init(options) {
   });
   action('bl-samples', samples);
   action('bl-saved', () => choose(showSaved));
-  action('bl-import', () => $('bl-file').click());
-  action('bl-file', () => choose(importFile), 'change');
+  ui.bindFilePicker([$('bl-import')], $('bl-file'), startRequest, async ([file], current) => {
+    try { await importFile(current, file); }
+    catch (err) { if (current()) report(err); }
+  });
   action('bl-cards', (e) => {
     const button = e.target.closest('[data-index]');
     if (button) {

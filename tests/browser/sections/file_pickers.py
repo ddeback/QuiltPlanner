@@ -107,5 +107,73 @@ def same_project(run):
               and run.js("() => Q.store.state.pieces.find(p => p.id === 'f3').fabricId === Q.store.state.fabrics.at(-1).id"))
 
 
+def pattern_lifetime(run):
+    page = run.open_app()
+    file = photo(run, "Pattern")
+    run.js("""() => {
+      window.released = [];
+      const release = URL.revokeObjectURL;
+      URL.revokeObjectURL = url => { released.push(url); release.call(URL, url); };
+    }""")
+    empty = """() => {
+      const d = document.querySelector('#import-dialog'), get = sel => d.querySelector(sel);
+      return d.open && get('#import-go').disabled && get('#import-work').hidden &&
+        !get('#import-summary').textContent && get('#import-cell').value === '3' &&
+        get('#import-tri').checked && get('[name=import-mode]:checked').value === 'replace' &&
+        !get('#import-preview > *, #import-svg > *, #import-palette > *');
+    }"""
+    image = "() => document.querySelector('#import-svg image')?.getAttribute('href')"
+    hold_open(run, quilt_file("Declined").encode(), "text")
+    run.click("#btn-import")
+    page.set_input_files("#import-input", file)
+    page.wait_for_selector("#import-preview > *", state="attached")
+    installed = run.js(image)
+    page.fill("#import-cell", "6.75")
+    page.uncheck("#import-tri")
+    page.check("[name=import-mode][value=add]")
+    run.js(FINISH_READ, False)
+    page.click("dialog[open] [value=no]")
+    run.wait_until(CONFIRM_GONE)
+    run.check("Import: declined Open retains the editable pattern", run.js(image) == installed
+              and page.input_value("#import-cell") == "6.75" and not page.is_checked("#import-tri"))
+    page.click("#import-dialog [data-close]")
+    hold_open(run, quilt_file("Incoming").encode(), "text")
+    run.click("#btn-import")
+    run.check("Import: same project retains the image across close", run.js(image) == installed)
+    picker = choose(run, "#import-change")
+    run.js(FINISH_READ, False)
+    page.click("dialog[open] [value=yes]")
+    run.wait_until(NAME_IS, arg="Incoming")
+    run.click("#btn-import")
+    picker.set_files(file)
+    run.check("Import: accepted Open clears the pattern and rejects an old chooser",
+              run.js(empty) and run.js("url => released.filter(v => v === url).length", installed) == 1)
+
+    page.set_input_files("#import-input", file)
+    page.wait_for_selector("#import-preview > *", state="attached")
+    current = run.js(image)
+    run.js("""() => {
+      const Native = window.Image;
+      window.Image = function() {
+        const img = new Native();
+        Object.defineProperty(img, 'onload', {set(done) { window.late = {img, done}; }});
+        return img;
+      };
+      window.restoreImage = () => { window.Image = Native; };
+    }""")
+    page.set_input_files("#import-input", file)
+    pending = run.js("""async () => {
+      restoreImage();
+      await late.img.decode();
+      Q.store.newProject(true);
+      return late.img.src;
+    }""")
+    run.click("#btn-import")
+    run.js("() => late.done()")
+    run.check("Import: New retires both URLs exactly once and a delayed decode cannot restore the image",
+              run.js(empty) and run.js("urls => urls.every(url => released.filter(v => v === url).length === 1)",
+                                       [current, pending]))
+
+
 def run(run):
-    run.isolated_groups(later_open, photo_after_open, same_project)
+    run.isolated_groups(later_open, photo_after_open, same_project, pattern_lifetime)
