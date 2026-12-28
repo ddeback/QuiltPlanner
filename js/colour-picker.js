@@ -43,7 +43,7 @@ const SWATCHES = [...NEUTRALS, ...TINTS.flatMap(([s, l]) => HUES.map((h) => hslT
 
 // ---------------------------------------------------------------- picker UI
 // Builds a picker inside `container`. Returns { get(), set(hex) }.
-function mount(container, initial, onChange) {
+function mount(container, initial, onChange, { keepDraft = false } = {}) {
   container.classList.add('colour-picker');
   container.innerHTML = html`
       <div class="cp-swatches">${SWATCHES.map((c) => html`<button type="button" class="cp-swatch" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`)}</div>
@@ -63,7 +63,10 @@ function mount(container, initial, onChange) {
     sliders.h.style.background = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => hslToHex(h % 360, Math.max(hsl[1], 40), 50)).join(',')})`;
     sliders.s.style.background = `linear-gradient(to right, ${hslToHex(hsl[0], 0, hsl[2])}, ${hslToHex(hsl[0], 100, hsl[2])})`;
     sliders.l.style.background = `linear-gradient(to right, #000, ${hslToHex(hsl[0], hsl[1], 50)}, #fff)`;
-    if (!fromHexBox) hexInput.value = hex;
+    if (!fromHexBox) {
+      hexInput.value = hex;
+      hexInput.classList.remove('invalid');
+    }
     for (const b of container.querySelectorAll('.cp-swatch')) b.classList.toggle('active', b.dataset.c === hex);
   }
 
@@ -88,8 +91,11 @@ function mount(container, initial, onChange) {
     const v = normaliseHex(hexInput.value);
     hexInput.classList.toggle('invalid', !v && hexInput.value.trim() !== '');
     if (v) update(v, null, true);
+    else if (keepDraft) onChange?.(hex);
   });
-  hexInput.addEventListener('blur', () => {
+  // A replacement prompt can take focus mid-keystroke. Keep a dialog's
+  // text intact until the author chooses a colour or explicitly cancels.
+  if (!keepDraft) hexInput.addEventListener('blur', () => {
     hexInput.value = hex;
     hexInput.classList.remove('invalid');
   });
@@ -120,13 +126,21 @@ function pick(initial, title = 'Choose a colour') {
         <footer class="modal-foot"><span class="spacer"></span><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Use colour</button></footer>`;
     document.body.append(d);
     const preview = d.querySelector('.cp-preview');
-    const picker = mount(d.querySelector('.cp-mount'), initial, (c) => (preview.style.background = c));
-    preview.style.background = picker.get();
+    const picker = mount(d.querySelector('.cp-mount'), initial, update, { keepDraft: true });
+    const original = picker.get(), input = d.querySelector('.cp-hex input');
+    function update() {
+      preview.style.background = picker.get();
+      d.querySelector('[value=ok]').disabled = !normaliseHex(input.value);
+      if (input.value !== original) d.dataset.draft = 'colour choice';
+      else delete d.dataset.draft;
+    }
+    update();
     d.addEventListener('click', (e) => {
       const b = e.target.closest('button[value]');
       if (b) d.close(b.value);
     });
     d.addEventListener('close', () => {
+      delete d.dataset.draft;
       resolve(d.returnValue === 'ok' ? picker.get() : null);
       d.remove();
     });

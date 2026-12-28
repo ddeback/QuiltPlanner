@@ -6,7 +6,7 @@ from pathlib import Path
 from page_state import CONFIRM_GONE, FINISH_READ, HOLD_READ, NAME_IS, SET_SELECTION
 from sections.block_library import FILE, LAYOUT, open_library
 from sections.builder import CORNERS, click_corners, open_drawing_board
-from sections.fabric import PHOTO
+from sections.fabric import FABRIC_PROJECT, PHOTO
 
 NAME = "plan"
 REPO = Path(__file__).resolve().parents[3]
@@ -223,6 +223,49 @@ def draft_during_reads(run):
               and page.is_disabled("#draft-apply") and "linked block changed" in page.inner_text("#draft-status"))
     page.select_option("#draft-action", "save")
     run.check("plan: a changed source still allows saving a variation", page.is_enabled("#draft-apply"))
+
+
+def picker_drafts_during_open(run):
+    page = run.open_app()
+    expected = json.loads(PINWHEEL.read_text(encoding="utf-8"))
+    for draft, value, approve in [("block name", "  Family block  ", False), ("block name", "Keep it", True),
+                                  ("colour choice", "#12", False), ("colour choice", "#123456", False),
+                                  ("colour choice", "#123456", True), ("colour choice", None, False)]:
+        block = draft == "block name"
+        field = "#bl-title" if block else ".colour-dialog .cp-hex input"
+        selection = ["f2"] if block else []
+        run.js(FABRIC_PROJECT)
+        run.js(SET_SELECTION, selection)
+        original = run.js(FILE)
+        run.js(HOLD_READ, "text")
+        page.set_input_files("#open-input", PINWHEEL)
+        run.click("#s-save-block" if block else "#q-bg")
+        initial = page.input_value(field)
+        page.fill(field, "Edited" if block else "#abcdef")
+        page.fill(field, initial)
+        run.check(f"plan: reverting {draft} clears its marker ({value}, {approve})",
+                  not page.locator("dialog[open][data-draft]").count())
+        if value:
+            page.fill(field, value)
+        run.js(FINISH_READ, False)
+        if value:
+            prompt = page.locator("dialog[open] .confirm-text")
+            prompt.wait_for()
+            run.check(f"plan: delayed Open names the {draft} ({value}, {approve})",
+                      "discard the " + draft in prompt.inner_text())
+            run.click("dialog[open] [value=yes]" if approve else "dialog[open] [value=no]")
+            run.wait_until(CONFIRM_GONE)
+        if value and not approve:
+            run.check(f"plan: Cancel preserves {draft} {value!r} and the original selection",
+                      page.is_visible(field) and page.input_value(field) == value and run.js(FILE) == original
+                      and run.js("() => [...Q.editor.selection]") == selection)
+            page.keyboard.press("Escape")
+        else:
+            run.wait_until(NAME_IS, arg="Pinwheel")
+            page.locator(".colour-dialog").wait_for(state="detached")
+            run.check(f"plan: Open replaces the {draft} ({value}) without applying it",
+                      not page.locator("dialog[open]").count() and json.loads(run.js(FILE)) == expected)
+        run.close_sheet()
 
 
 def drawing_during_open(run):
@@ -472,4 +515,5 @@ def plan_tools(run):
 
 
 def run(run):
-    run.isolated_groups(plan_tools, delayed_open, block_save_receipts, delayed_draft_saves, draft_during_reads, drawing_during_open, preview_purchase)
+    run.isolated_groups(plan_tools, delayed_open, block_save_receipts, delayed_draft_saves, draft_during_reads,
+                        picker_drafts_during_open, drawing_during_open, preview_purchase)

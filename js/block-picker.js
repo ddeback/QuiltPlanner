@@ -151,6 +151,7 @@ function status(text = '', error = false) {
 
 function browse(mode, entries, about, index = 0) {
   source = mode;
+  delete dialog.dataset.draft;
   dialog.dataset.source = mode;
   items = entries;
   selected = null;
@@ -312,6 +313,10 @@ function init(options) {
     dialog.showModal();
     samples();
   });
+  $('bl-title').addEventListener('input', () => {
+    if (source === 'selection' && selected && $('bl-title').value !== selected.name) dialog.dataset.draft = 'block name';
+    else delete dialog.dataset.draft;
+  });
   action('bl-samples', samples);
   action('bl-saved', () => choose(showSaved));
   action('bl-import', () => $('bl-file').click());
@@ -352,6 +357,7 @@ function init(options) {
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     requests.cancel();
+    delete dialog.dataset.draft;
     selected = null;
     items = [];
     status();
