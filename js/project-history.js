@@ -3,7 +3,7 @@
 
 import { layout } from './layout.js';
 import { recordChecks } from './record-checks.js';
-import { sameValue } from './record-values.js';
+import { freezeRecord, sameValue } from './record-values.js';
 
 const { guideFieldsOf, withoutGuideFields, quiltFieldsOf } = recordChecks;
 const LIMIT = 150;
@@ -14,12 +14,6 @@ const samePiecesAndLibraries = (a, b) =>
   sameValue(a.blocks, b.blocks) &&
   sameValue(a.layout, b.layout) &&
   sameValue(a.order, b.order);
-
-const cloneShape = (shape) => ({
-  ...shape,
-  ...(shape.params ? { params: { ...shape.params } } : {}),
-  ...(shape.points ? { points: shape.points.map(([x, y]) => [x, y]) } : {}),
-});
 
 // The lock protects positions, drawing order and referenced outlines. Fabric
 // changes can rebuild a record with its fields in a different insertion order.
@@ -68,10 +62,10 @@ function create(state) {
   function captureEntry() {
     const entry = fields();
     entry.quilt = structuredClone(entry.quilt);
-    entry.shapes = entry.shapes.map(cloneShape);
-    // Shallow copies share immutable image strings. An older entry must
-    // still refer to its own photo when an id gets reused after deletion.
-    entry.fabrics = entry.fabrics.map((fabric) => ({ ...fabric }));
+    // Library records, including custom outlines, are shared across all
+    // revisions that use them. Only the live quilt fields change in place.
+    freezeRecord(entry.shapes);
+    freezeRecord(entry.fabrics);
     return entry;
   }
 
@@ -107,7 +101,7 @@ function create(state) {
     const entry = {
       name: next.name,
       quilt: { ...structuredClone(next.quilt), ...guideFieldsOf(state.quilt) },
-      shapes: next.shapes.map(cloneShape),
+      shapes: next.shapes,
       fabrics: next.fabrics,
       blocks: next.blocks,
       layout: next.layout,

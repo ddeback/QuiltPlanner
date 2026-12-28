@@ -317,6 +317,25 @@
     ({ ...tree, layout: { ...tree.layout, borders }, order: [...tree.order, 'b1', 'b2', 'b3', 'b4'] });
   const borderStrip = (slot) => ({ node: 'border:0', kind: 'border', slot });
 
+  test('view: border previews evict old sizes and reuse the open quilt and recent outlines', () => {
+    const tree = gridTree(), active = borderedTree([{ ...twoInchBorder(), width: 0.75 }], tree);
+    const current = Q.layout.view(active, lib);
+    const preview = width => Q.layout.view(borderedTree([{ ...twoInchBorder(), width }], tree), lib);
+    const first = preview(0.5);
+    for (let i = 0; i < 100; i++) preview(1 + i / 8);
+    const recent = preview(2);
+    preview(2.125);
+    assert.equal(preview(2).shapes, recent.shapes, 'returning to a recent width');
+    assert.equal(Q.layout.view(active, lib), current, 'previews leave the active tree cached');
+    assert.equal(Q.layout.libraryOf(first.shapes), lib, 'old views still identify their library');
+
+    const rebuilt = preview(0.5);
+    assert.ok(rebuilt.shapes !== first.shapes, 'the library no longer caches the first combination');
+    assert.ok(rebuilt.shapes.at(-1) !== first.shapes.at(-1), 'the first border outline was evicted');
+    assert.equal(rebuilt.shapes[lib.length], first.shapes[lib.length], 'the frequently drawn plain block is reused');
+    assert.deepEqual(rebuilt, first, 'the same pieces, dimensions and outlines after eviction');
+  });
+
   test("view: a border lays its four strips round the centre, in the border's fabric unless their slot has its own", () => {
     const { pieces, shapes, width, height } = Q.layout.view(borderedTree(), lib);
     const strips = pieces.filter((p) => p.origin.node === 'border:0');

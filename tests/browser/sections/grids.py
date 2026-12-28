@@ -399,6 +399,10 @@ def drawn_pieces_and_two_targets_offer_no_change(run):
     run.js(ADD_PLAIN_SQUARE)
     run.wait_until(PIECE_COUNT_IS, arg=81 + 8 + 1)  # the blocks, 8 strips, the square
     strip_and_block = change_row_of(run, run.js(KIND_IDS, "strip")[:1] + run.js(COPY_IDS, 0)[:1], None)
+    note = run.js(SECTION, "block")
+    run.check("grids: only the linked patch repeats when a sashing strip is also selected",
+              note and note["line"].startswith("One piece of Block 1, linked in 9 blocks.")
+              and note["line"].endswith("One other selected piece is outside this block."), note=note)
     block_and_loose = change_row_of(run, run.js(COPY_IDS, 0)[:1] + ["plain"], None, PART_LINE)
     run.check("grids: a sashing strip with a block of the same grid, or a block with a loose piece, shows no Change",
               laid and strip_and_block is None and block_and_loose is None, strip_and_block=strip_and_block, block_and_loose=block_and_loose)

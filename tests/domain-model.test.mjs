@@ -680,6 +680,24 @@ test('border fit checks accumulated strip errors against each outer checkpoint',
 const print = { id: 'fabricPrint', name: 'Stripe', kind: 'image', imgW: 1, imgH: 1, widthIn: 6, directional: true,
   dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' };
 
+test('edit and file boundaries require string tags even for a one-element array', () => {
+  const state = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  const square = state.shapes.find(s => s.type === 'square');
+  const before = fileOf(state);
+  const shape = { ...square, type: ['square'] };
+  assert.equal(geo.isBuiltInType(shape.type), false);
+  assert.equal(editCore.prepare(state, quiltEdits.replaceShape(state, square.id, shape)).ok, false);
+  const fabric = { ...print, kind: ['image'] };
+  assert.equal(editCore.prepare(state, editCore.changeWith(state, { fabrics: [fabric] })).ok, false);
+  assert.throws(() => recordChecks.editedFabric(print, { kind: ['image'] }), TypeError);
+  const file = fileOf(state);
+  file.fabrics.push(fabric);
+  const { opened, repairs } = projectFiles.readProjectFile(file);
+  assert.equal(repairs.picturesLost, 1);
+  assert.equal(opened.fabrics.at(-1).kind, 'color');
+  assert.deepEqual(fileOf(state), before);
+});
+
 test('linked Nine Patch checks the whole seam when every small join is within tolerance', () => {
   const base = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
   for (const across of [true, false]) {
@@ -905,4 +923,60 @@ test('a new construction referring to an absent part cannot silently turn freefo
   assert.equal(result.ok, false);
   assert.match(result.message, /sewing unit/);
   reopen(state);
+});
+
+
+test('all 150 undo slots share unchanged libraries including custom vertices', () => {
+  const s = reopen(sampler());
+  const points = Array.from({length: 1000}, (_, i) => {
+    const angle = i * Math.PI / 500;
+    return [1 + Math.cos(angle), 1 + Math.sin(angle)];
+  });
+  const outline = { id: 'curve', type: 'custom', name: 'Curve', points, params: null };
+  const shapes = [...layout.libraryOf(s.shapes), outline];
+  s.shapes = layout.view(s, shapes).shapes;
+  const history = projectHistory.create(s);
+  history.reset();
+  for (let i = 0; i < 150; i++) {
+    s.quilt.showGrid = !s.quilt.showGrid;
+    assert.ok(history.record());
+  }
+  assert.equal(history.pieceOrLibraryEdits(), 0);
+  assert.throws(() => { points[0][0] = 0; }, TypeError);
+  for (let i = 0; i < 150; i++) {
+    const { entry } = history.undo();
+    assert.equal(entry.shapes, shapes);
+    assert.equal(entry.shapes.at(-1).points, points);
+    assert.equal(entry.fabrics, s.fabrics);
+  }
+  assert.equal(history.canUndo(), false);
+  assert.equal(history.redo().entry.shapes, shapes);
+});
+
+test('screen and print use one fabric index and a shared scale across fabric sections', () => {
+  function measure(count, print) {
+    const s = blockLibrary.stateOf(samples.find(entry => entry.slug === 'nine-patch'));
+    const shape = s.shapes.find(shape => shape.type === 'square');
+    const fabrics = Array.from({length: count}, (_, i) => ({ ...s.fabrics[0], id: 'cloth' + i, name: 'Cloth ' + i }));
+    const centre = s.layout.centre;
+    const loose = fabrics.map(({ id }, i) => ({ id: 'patch' + i, shapeId: shape.id, fabricId: id, rotation: 0,
+      x: i * 4 + 2, y: 2, scale: 1, flipX: 1, flipY: 1 }));
+    const state = reopen({ ...s, blocks: [], fabrics, order: loose.map(p => p.id),
+      layout: { centre: { ...centre, width: count * 4, height: 4, grids: [], pieces: loose }, borders: [] } });
+    const guide = production.build(state);
+    let ids = 0, widths = 0;
+    for (const cloth of state.fabrics) {
+      const id = cloth.id;
+      Object.defineProperty(cloth, 'id', { get() { ids++; return id; } });
+    }
+    for (const f of guide.fabrics) for (const row of f.rows) {
+      const width = row.width;
+      Object.defineProperty(row, 'width', { get() { widths++; return width; } });
+    }
+    const html = cuttingPage.guideHtml(guide, state, f => 'color:' + f.color, { print });
+    assert.equal(html.match(/class="cg-fabric"/g).length, count);
+    assert.equal(html.match(/class="mini-swatch"/g).length, count * 2);
+    return [ids / count, widths / count];
+  }
+  for (const print of [false, true]) assert.deepEqual(measure(10, print), measure(20, print));
 });

@@ -593,7 +593,7 @@ function listedChoice(prm, raw) {
   return prm.choices.includes(v) ? v : prm.def;
 }
 
-const isBuiltInType = (type) => Object.hasOwn(SHAPE_TYPES, type);
+const isBuiltInType = (type) => typeof type === 'string' && Object.hasOwn(SHAPE_TYPES, type);
 
 // The params buildShape draws from: each one a positive number, else its default. A count param is also a whole
 // number from MIN_SHAPE_COUNT to MAX_SHAPE_COUNT; a size with choices is one of them, else its default.

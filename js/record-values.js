@@ -7,6 +7,17 @@
 export const DESIGN_REVISION = Symbol('designRevision');
 export const revisionOf = (project) => project[DESIGN_REVISION] ?? null;
 
+// Publish owned records once. A shallow Object.freeze supplied by a caller
+// does not guarantee that the points or parameters underneath are immutable.
+const published = new WeakSet();
+export function freezeRecord(value) {
+  if (!value || typeof value !== 'object' || published.has(value)) return value;
+  published.add(value);
+  Object.freeze(value);
+  for (const child of Object.values(value)) freezeRecord(child);
+  return value;
+}
+
 export function sameValue(a, b) {
   if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;

@@ -813,6 +813,23 @@
     assert.ok(ofPart(recoloured, 'p3').every((p) => p.fabricId === 'navy') && ofPart(recoloured, 'p4').every((p) => p.fabricId === 'cream'));
   });
 
+  test('blocks: repeated writes to a part keep the last fabric and last changed print placement within its definition', () => {
+    const start = withLooseSquare(nineLaid(3, 1), 'extra', 1.5, 1.5);
+    const state = after(start, repeat2(start, { across: 1, down: 1 }, ['extra']));
+    const [first, second, third, extra] = ofPart(state, 'p1');
+    const edit = Q.quiltEdits.piecesChange(state, [
+      { ...third, fabricId: null, fill: { scale: 3 } },
+      { ...second, fill: { scale: 2 } },
+      { ...first, fabricId: 'cream' },
+      { ...extra, fabricId: 'navy', fill: { scale: 4 } },
+    ], []);
+    const written = after(state, edit);
+    assert.deepEqual(ofPart(written, 'p1').map(p => [p.fabricId, p.fill.scale]),
+      [['cream', 2], ['cream', 2], ['cream', 2], ['navy', 4]]);
+    assert.equal(written.blocks[0].parts[1], state.blocks[0].parts[1], 'untouched parts are shared');
+    assert.equal(first.fabricId, 'navy', 'the original copy is unchanged');
+  });
+
   // ---------------------------------------------------------------- Unlink
   test('unlink: the selected blocks become cells of loose pieces in the definition’s fabrics, the others stay linked', () => {
     const { state: laid } = nineByTwelve(), state = after(laid, Q.quiltEdits.assignFabric(laid, [partPiece(laid, 0, 'p1').id], 'cream'));
@@ -845,6 +862,30 @@
     assert.deepEqual([change.shapes.length, plainShape.id === [...plainShapes][0], plainShape.name, plainShape.id.startsWith('lay:')], [1, true, 'Plain 9×9', false],
       'a plain block becomes a loose piece on a library shape');
     assert.deepEqual([loose.quilt.width, loose.quilt.height], [27, 27]);
+  });
+
+  test('unlink: interleaved grids share a new plain shape and another selected block stays in its cell', () => {
+    const start = nineLaid(2, 1);
+    let state = after(start, Q.quiltEdits.duplicate(start, start.order, uid2));
+    for (const grid of state.layout.centre.grids.slice(1)) {
+      state = after(state, changed(state, { across: 2, layout: 'alternate', plainFabricId: 'cream' }, grid));
+    }
+    const [original, a, b] = state.layout.centre.grids, plain = b.cells[1].plain.id;
+    state = after(state, Q.quiltEdits.setFill(state, [plain], { scale: 2 }));
+    state = after(state, Q.quiltEdits.reorder(state, [plain], 'back'));
+    const inGrid = grid => ids(state.pieces.filter(p => p.origin.node === grid.id));
+    const selected = [...inGrid(a), ...inGrid(b), ...ids(cellPieces(state, 0))];
+    const change = Q.quiltEdits.unlinkPieces(state, selected, uid2), freed = after(state, change);
+    assert.deepEqual(freed.layout.centre.grids.map(g => g.id), [original.id]);
+    assert.deepEqual(gridIn(freed).cells.map(c => c.kind), ['independent', 'linked']);
+    assert.deepEqual(ids(freed.layout.centre.pieces), [...inGrid(b), ...inGrid(a)], 'first grid drawn comes first in storage');
+    assert.equal(change.shapes.length, 1);
+    const plainIds = [plain, a.cells[1].plain.id];
+    assert.deepEqual(freed.pieces.filter(p => plainIds.includes(p.id)).map(p => p.shapeId), [change.shapes[0].id, change.shapes[0].id]);
+    const drawn = p => [p.id, ...pose(p), p.fabricId, p.fill || {}];
+    assert.deepEqual(freed.pieces.map(drawn), state.pieces.map(drawn));
+    const invalid = Q.quiltEdits.unlinkPieces(state, selected, () => 'lay:' + uid2('bad'));
+    assert.deepEqual(invalid, refusedWith('Each new shape needs a unique identifier.'));
   });
 
   // ---------------------------------------------------------------- Remove shape

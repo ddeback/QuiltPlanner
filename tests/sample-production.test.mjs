@@ -321,7 +321,7 @@ function stripPlan(row, i, fabric, settings, item) {
     assert.equal(strip, row.strips, 'strip multipliers');
     totals.stripBands += bands.length;
     const ends = Array.from({length: row.strips}, (_, j) => lead + Math.min(perStrip, own - j * perStrip) * pitch);
-    for (const g of [row.gives, ...(row.moreGives || [])].filter(Boolean)) {
+    for (const g of row.gives || []) {
       const taker = rows[g.to];
       assert.equal(g.ref, letter + (g.to + 1), 'reserve for the correct recipient');
       assert.equal(taker.takes.ref, letter + (i + 1), 'cut from the correct source');
@@ -351,7 +351,7 @@ function stripPlan(row, i, fabric, settings, item) {
   if (row.takes) {
     assert(row.takes.from < i);
     const donor = rows[row.takes.from];
-    assert([donor.gives, ...(donor.moreGives || [])].some((g) => g?.to === i && g.cuts === row.takes.cuts));
+    assert(donor.gives?.some((g) => g.to === i && g.cuts === row.takes.cuts));
     totals.sharedRows++;
   }
   near(row.lengthUsed, row.strips * h, 'fresh strip length');

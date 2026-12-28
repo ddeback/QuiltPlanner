@@ -114,10 +114,10 @@ function removeShape(state, shapeId, uid = store.uid) {
   return changeWith(state, { tree, shapes, removedShapeIds: [shapeId], removedCount });
 }
 
-// A test for "this piece is one of `ids`". The ids become a Set once: searching the array for every piece makes
-// Ctrl+A on a 57,600-piece quilt take about 22 s.
+// Read membership from the supplied Set or index an array once. The
+// order of a selection never determines the drawing order of its pieces.
 function isOneOf(ids) {
-  const wanted = new Set(ids);
+  const wanted = ids instanceof Set ? ids : new Set(ids);
   return (piece) => wanted.has(piece.id);
 }
 
@@ -128,8 +128,7 @@ function selectionTest(pieces, ids) {
     if (ids.length === 1) return (piece) => piece.id === ids[0];
     if (ids.length === pieces.length && pieces.every((piece, i) => piece.id === ids[i])) return null;
   }
-  const wanted = new Set(ids);
-  return (piece) => wanted.has(piece.id);
+  return isOneOf(ids);
 }
 
 function selectPieces(pieces, ids) {
@@ -481,19 +480,15 @@ function moveRefusal(state, ids) {
 }
 
 // Pure: Unlink as the side panel's button makes it. A grid whose every piece is given is unlinked whole
-// (blocks.unlinkGrid: all it lays becomes loose, its sashing strips, plain blocks and setting triangles too); then
+// (blocks.unlinkGrids: all it lays becomes loose, its sashing strips, plain blocks and setting triangles too); then
 // each other whole block among the ids is freed into its cell (blocks.unlink).
 function unlinkPieces(state, ids, uid) {
-  let current = state;
-  const made = [];
-  for (const gridId of wholeGridIds(state, ids)) {
-    const change = blocksApi.unlinkGrid(current, gridId, uid);
-    made.push(...change.shapes);
-    const prepared = editCore.prepare(current, change);
-    if (!prepared.ok) return prepared;
-    current = prepared.project;
-  }
-  return changeWith(state, { shapes: made, tree: blocksApi.unlink(current, ids).tree });
+  const whole = wholeGridIds(state, ids);
+  if (!whole.size) return blocksApi.unlink(state, ids);
+  const change = blocksApi.unlinkGrids(state, whole, uid);
+  const prepared = editCore.prepare(state, change);
+  if (!prepared.ok) return prepared;
+  return changeWith(state, { shapes: change.shapes, tree: blocksApi.unlink(prepared.project, ids).tree });
 }
 
 // §9.4's words for a piece a layout lays, by its kind: what stays, then the Change that changes it. The side panel shows
@@ -558,6 +553,10 @@ function byNode(pieces) {
   return groups;
 }
 
+// Cornerstones and strips are owned by a single sashing. Plain cells and
+// setting triangles can be removed independently on the same grid.
+const removalGroup = piece => piece.origin.kind === CORNERSTONE ? STRIP : piece.origin.kind;
+
 // The refusal of the laid slots among the touched pieces that an edit may not change: a new place, turn, mirror or
 // size for any, and taking away some but not all of a grid's plain blocks, of its setting triangles, of its sashing
 // strips and cornerstones, or of a border's four strips (all four are that border's Remove). In the first one's
@@ -565,11 +564,19 @@ function byNode(pieces) {
 // givenIds are every id the edit was given, which decide how the words reach the Change they name.
 function slotRefusal(state, { edited, removed, beforeOf, givenIds }) {
   const refused = edited.filter((piece) => blocksApi.hasNewPose(piece, beforeOf.get(piece.id)));
-  for (const [node, pieces] of byNode(removed)) {
-    const taken = new Set(pieces.map((piece) => piece.id));
-    for (const piece of pieces) {
-      const all = slotGroupIds(state, node, piece.origin.kind);
-      if (!all || !all.every((id) => taken.has(id))) refused.push(piece);
+  if (removed.length) {
+    const grids = new Map(state.layout.centre.grids.map(grid => [grid.id, grid]));
+    for (const [node, pieces] of byNode(removed)) {
+      const taken = new Set(pieces.map(piece => piece.id));
+      const complete = new Map();
+      for (const piece of pieces) {
+        const group = removalGroup(piece);
+        if (!complete.has(group)) {
+          const all = slotGroupIds(state.layout, grids.get(node), node, group);
+          complete.set(group, all?.every(id => taken.has(id)) ?? false);
+        }
+        if (!complete.get(group)) refused.push(piece);
+      }
     }
   }
   if (!refused.length) return null;
@@ -582,12 +589,11 @@ const plainIds = (grid) => grid.cells.filter((cell) => cell.plain).map((cell) =>
 // The ids of the slots that go together with one of this kind laid by `node` (a grid id, or a border's node), or none
 // of them go: a border's strips, the grid's plain blocks, its setting triangles, or its sashing strips and
 // cornerstones. Null for a node the tree does not hold.
-function slotGroupIds(state, node, kind) {
+function slotGroupIds(layout, grid, node, kind) {
   if (kind === BORDER) {
-    const border = state.layout.borders[layoutApi.borderIndexOf(node)];
+    const border = layout.borders[layoutApi.borderIndexOf(node)];
     return border ? ownSlotIds(border) : null;
   }
-  const grid = state.layout.centre.grids.find((g) => g.id === node);
   if (!grid) return null;
   if (kind === PLAIN) return plainIds(grid);
   const slots = kind === TRIANGLE ? grid.triangles : grid.sashing;
@@ -612,23 +618,24 @@ function restyledNode(node, pieces, beforeOf, field) {
 // fabric and print placement in its own entry, and all of its plain blocks, setting triangles, or sashing strips and
 // cornerstones taken away go together, the plain blocks' cells left empty.
 function writtenSlots(grid, restyled, removed, beforeOf) {
-  const ofKind = (pieces, kind) => pieces.filter((piece) => piece.origin.kind === kind);
+  const ofKind = kind => restyled.filter(piece => piece.origin.kind === kind);
+  const gone = new Set(removed.map(removalGroup));
   let written = grid;
-  const plains = ofKind(restyled, PLAIN);
+  const plains = ofKind(PLAIN);
   if (plains.length) {
     const pieceOf = new Map(plains.map((piece) => [piece.origin.slot, piece]));
     const cells = grid.cells.map((cell, i) =>
       (pieceOf.has(i) ? { ...cell, plain: restyledEntry(cell.plain, pieceOf.get(i), beforeOf.get(pieceOf.get(i).id)) } : cell));
     written = layoutApi.promoted({ ...written, cells }, 'plainFabric');
   }
-  if (ofKind(removed, PLAIN).length) written = { ...written, cells: written.cells.map((cell) => (cell.plain ? { kind: 'empty' } : cell)) };
-  const triangles = ofKind(restyled, TRIANGLE);
+  if (gone.has(PLAIN)) written = { ...written, cells: written.cells.map((cell) => (cell.plain ? { kind: 'empty' } : cell)) };
+  const triangles = ofKind(TRIANGLE);
   if (triangles.length) written = { ...written, triangles: restyledNode(written.triangles, triangles, beforeOf, 'fabric') };
-  if (ofKind(removed, TRIANGLE).length) written = { ...written, triangles: null };
-  const strips = ofKind(restyled, STRIP), cornerstones = ofKind(restyled, CORNERSTONE);
+  if (gone.has(TRIANGLE)) written = { ...written, triangles: null };
+  const strips = ofKind(STRIP), cornerstones = ofKind(CORNERSTONE);
   if (strips.length) written = { ...written, sashing: restyledNode(written.sashing, strips, beforeOf, 'fabric') };
   if (cornerstones.length) written = { ...written, sashing: restyledNode(written.sashing, cornerstones, beforeOf, 'cornerFabric') };
-  if (ofKind(removed, STRIP).length || ofKind(removed, CORNERSTONE).length) written = { ...written, sashing: null };
+  if (gone.has(STRIP)) written = { ...written, sashing: null };
   return written;
 }
 
@@ -704,9 +711,8 @@ function writeLinkedPieces(state, edited, removed, beforeOf, givenIds) {
     ? writtenGrids(state, edited.grid, removed.grid, beforeOf)
     : state.layout.centre.grids;
   if (!edited.parts.length && !removed.parts.length) return { ok: true, blocks: state.blocks, grids };
-  const given = new Set(givenIds);
   return blocksApi.editedCopies(state, {
-    grids, edited: edited.parts, removed: removed.parts, beforeOf, isGiven: id => given.has(id),
+    grids, edited: edited.parts, removed: removed.parts, beforeOf, isGiven: id => givenIds.has(id),
   });
 }
 
@@ -721,14 +727,19 @@ function removedPieceIds(removed, copiesGone, gridsGone) {
   return gone;
 }
 
-function applyPiecesChange(state, edited, removedIds, getGivenIds) {
+function piecesChange(state, edited, removedIds, selectedIds) {
   const removed = selectPieces(state.pieces, removedIds);
   if (!edited.length && !removed.length) return changeWith(state, {});
   const changes = classifyPieces(edited), deletions = classifyPieces(removed);
   const linked = changes.parts.concat(changes.slots);
   const beforeOf = new Map(selectPieces(state.pieces, linked.map(p => p.id)).map(p => [p.id, p]));
-  const givenIds = linked.length || deletions.parts.length || deletions.slots.length
-    ? getGivenIds().concat(removedIds) : [];
+  // Classification needs the full selection, including unchanged parts
+  // and whole grids. Merge removals without modifying the caller's Set.
+  let givenIds;
+  if (linked.length || deletions.parts.length || deletions.slots.length) {
+    givenIds = new Set(selectedIds ?? edited.map(p => p.id));
+    for (const piece of removed) givenIds.add(piece.id);
+  }
   const copies = writeLinkedPieces(state, changes, deletions, beforeOf, givenIds);
   if (!copies.ok) return copies;
   const tidy = withoutEmptyNodes(copies.blocks, copies.grids);
@@ -742,10 +753,6 @@ function applyPiecesChange(state, edited, removedIds, getGivenIds) {
   const closedCentre = written.grids === centre.grids ? written : bordersApi.gapsClosed(state, written);
   const layout = { ...state.layout, centre: closedCentre, borders };
   return changeWith(state, { tree: { blocks: tidy.blocks, layout, order } });
-}
-
-function piecesChange(state, edited, removedIds, givenIds) {
-  return applyPiecesChange(state, edited, removedIds, givenIds === undefined ? () => edited.map((p) => p.id) : () => givenIds);
 }
 
 // A loose view piece written over the piece the centre stores: the view lays the centre inside the borders, so a place
@@ -828,7 +835,7 @@ function editPieces(state, ids, edit, selectedIds) {
     if (p !== given[i] && !isUnchanged(p, given[i])) changed.push(p);
   }
   if (!changed.length) return changeWith(state, {});
-  return applyPiecesChange(state, changed, [], selectedIds ? () => selectedIds : () => given.map((p) => p.id));
+  return piecesChange(state, changed, [], selectedIds ?? ids);
 }
 
 // Turning a sewing unit around the bounds of its rounded canvas marks

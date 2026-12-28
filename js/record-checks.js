@@ -314,7 +314,18 @@ const FABRIC_RECORD_FIELDS = Object.freeze({
   image: Object.freeze(['id', 'name', 'kind', 'dataUrl', 'imgW', 'imgH', 'widthIn', 'boughtAs', 'directional']),
 });
 
+// Older quilts and detached blocks can spell out the default. Unknown
+// purchase units still identify distinct stock, even when counted in yards.
+function withoutDefaultUnit(fabric) {
+  if (fabric.boughtAs !== 'yard') return fabric;
+  const { boughtAs, ...rest } = fabric;
+  return rest;
+}
+
+const isFabricKind = kind => typeof kind === 'string' && Object.hasOwn(FABRIC_RECORD_FIELDS, kind);
+
 function normalizedFabric(fields, original) {
+  fields = withoutDefaultUnit(fields);
   fields.name = nameOr(fields.name, UNNAMED_FABRIC);
   if (typeof fields.boughtAs !== 'string') delete fields.boughtAs;
   if (fields.directional !== true) delete fields.directional;
@@ -337,7 +348,7 @@ function fallbackFabric(fabric) {
 // A damaged saved photo can open as grey. A new photo with invalid data
 // must reject the edit before any changes reach the active project.
 function repairFabric(fabric) {
-  if (!fabric || !Object.hasOwn(FABRIC_RECORD_FIELDS, fabric.kind)) return fabric;
+  if (!fabric || !isFabricKind(fabric.kind)) return fabric;
   const fields = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[fabric.kind]);
   if (fabric.kind === 'image' && !isReadableImage(fields)) {
     return fallbackFabric(fields);
@@ -348,7 +359,7 @@ function repairFabric(fabric) {
 function newFabric(fabric, id) {
   if (!isPlainObject(fabric)) throw new TypeError('Fabric must be an object.');
   const kind = fabric.kind;
-  if (!Object.hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
+  if (!isFabricKind(kind)) throw new TypeError('Unsupported fabric kind.');
   if (!isOwnId(id)) throw new TypeError('Invalid fabric identifier.');
   const { id: originalId, ...fields } = knownFieldsOf(fabric, FABRIC_RECORD_FIELDS[kind]);
   return normalizedFabric({ id, ...fields, kind });
@@ -358,7 +369,7 @@ function newFabric(fabric, id) {
 // optional field clears it. Invalid names and image sizes keep their value.
 function editedFabric(original, changes) {
   const kind = Object.hasOwn(changes, 'kind') && changes.kind !== undefined ? changes.kind : original.kind;
-  if (!Object.hasOwn(FABRIC_RECORD_FIELDS, kind)) throw new TypeError('Unsupported fabric kind.');
+  if (!isFabricKind(kind)) throw new TypeError('Unsupported fabric kind.');
   const allowed = FABRIC_RECORD_FIELDS[kind];
   const patch = knownFieldsOf(changes, allowed);
   delete patch.id;
@@ -591,6 +602,7 @@ export const recordChecks = {
   repairPiece,
   repairFill,
   repairShape,
+  withoutDefaultUnit,
   newFabric,
   editedFabric,
   fabricsAfter,

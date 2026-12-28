@@ -20,7 +20,7 @@ The [review and verification record](REVIEW.md) lists the regression cases for t
 
 ## Representation
 
-Use plain records for saved data and immutable replacements for edited definitions and placements. Domain operations validate the proposed result before the store installs it. The flattened canvas pieces and generated shapes are derived views, never a second editable design.
+Use plain records for saved data and immutable replacements for edited definitions, placements, shapes and fabrics. The store shares unchanged library records with undo history. Resolve current records by ID after edits. Domain operations validate the proposed result before the store installs it. The flattened canvas pieces and generated shapes are derived views, never a second editable design.
 
 Keep construction relationships separate from part coordinates. Editing and assembly can use the ordered part IDs even after scaling. A change that breaks a relationship must invalidate it. Unsupported freeform geometry must never acquire invented sewing instructions.
 

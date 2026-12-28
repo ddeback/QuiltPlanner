@@ -25,7 +25,7 @@
     const guide = CP.build(state), [fabric] = guide.fabrics;
     assert.equal(fabric.amount.value, 2);
     assert.deepEqual(fabric.rows.map(r => [r.stripHeight, r.strips]), [[12, 2], [3.5, 2], [2, 0]]);
-    assert.deepEqual([fabric.rows[0].gives.to, fabric.rows[2].takes.from], [2, 0]);
+    assert.deepEqual([fabric.rows[0].gives[0].to, fabric.rows[2].takes.from], [2, 0]);
     for (const print of [false, true]) {
       const html = CP.guideHtml(guide, state, () => '', { print });
       assert.ok(html.includes('Reserve the end of strip 1 for A3.'));
@@ -75,7 +75,7 @@
     assert.deepEqual(Q.cutPlan.rows(st, Q.cutPlan.settings(st.quilt)).rows.map((r) => r.recipe.cutW), [12.5, 5.25, 4.5], 'the planned order');
     const rows = CP.build(st).fabrics[0].rows;
     assert.deepEqual(rows.map((r) => r.recipe.cutW), [5.25, 4.5, 12.5]);
-    assert.deepEqual(rows.map((r) => [r.gives ? r.gives.to : null, r.takes ? r.takes.from : null]), [[1, null], [2, 0], [null, 1]]);
+    assert.deepEqual(rows.map((r) => [r.gives ? r.gives[0].to : null, r.takes ? r.takes.from : null]), [[1, null], [2, 0], [null, 1]]);
   });
   test('guide: sharing moves no tick key', () => {
     const st = shareState(SHARE.C), g = CP.build(st), rows = g.fabrics[0].rows, unshared = Q.cutPlan.rows(st, g.settings).rows;
@@ -207,7 +207,7 @@
   });
   test('strip picture: a row that took draws only its own cuts, then what it gives', () => {
     const middle = rowsOf(shareState(SHARE.E))[1], svg = picture(middle);
-    assert.deepEqual([middle.takes.cuts, middle.gives.cuts], [10, 7]);
+    assert.deepEqual([middle.takes.cuts, middle.gives[0].cuts], [10, 7]);
     assert.deepEqual([viewBox(svg), all(svg, 'cg-band').length, all(svg, 'cg-cut').length], ['0 0 40 2.5', 1, 10]);
     assert.deepEqual(all(svg, 'cg-give').map(box), [0, 1, 2, 3, 4, 5, 6].map((k) => [25 + 2 * k, 0, 2, 2]));
     assert.deepEqual(all(svg, 'cg-trim').map(box), [[25, 2, 15, 0.5]]);
@@ -215,13 +215,13 @@
     assert.deepEqual(span(all(svg, 'cg-left')[0]), [39, 40]);
   });
   test('strip picture: given cuts start where what is left of the strip begins, as sharing worked it out', () => {
-    // gives.endW and gives.lastEndW come from Q.yardage's own-cuts rule; the picture's own cuts must end where they say.
+    // The first transfer starts where the donor's own cuts end.
     const givers = [SHARE.A, SHARE.C, SHARE.E, SHARE.F, SHARE.I, SHARE.K].map((c) => rowsOf(shareState(c)).filter((r) => r.gives))
       .concat([rowsOf(shareState(SHARE.G, { wastePercent: 0 }, FAT_QUARTER)).filter((r) => r.gives)]).flat();
     assert.equal(givers.length, 8);
     for (const row of givers) {
-      const g = row.gives, svg = picture(row), bands = all(svg, 'cg-band').map(box), gives = all(svg, 'cg-give').map(box);
-      const startIn = (band) => Math.min(...gives.filter(([, y]) => y >= band[1] - 1e-9 && y < band[1] + band[3] - 1e-9).map(([x]) => x));
+      const [g] = row.gives, svg = picture(row), bands = all(svg, 'cg-band').map(box), boxes = all(svg, 'cg-give').map(box);
+      const startIn = (band) => Math.min(...boxes.filter(([, y]) => y >= band[1] - 1e-9 && y < band[1] + band[3] - 1e-9).map(([x]) => x));
       const want = g.lastEnd ? row.width - g.lastEndW : row.width - g.endW, band = g.lastEnd ? bands[bands.length - 1] : bands[0];
       assert.ok(near(startIn(band), want), JSON.stringify([row.recipe.key, startIn(band), want]));
     }

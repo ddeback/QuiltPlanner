@@ -71,9 +71,8 @@ const rowPieces = (rows) => rows.reduce((n, r) => n + r.pieceIds.length, 0);
 const fabricsById = (state) => new Map(state.fabrics.map((f) => [f.id, f]));
 
 // Each piece of the quilt by id, with its shape and fabric: { piece, shape, fabric }.
-function placedPieces(state) {
+function placedPieces(state, fabrics = fabricsById(state)) {
   const shapes = new Map(state.shapes.map((sh) => [sh.id, sh]));
-  const fabrics = fabricsById(state);
   return new Map(state.pieces.map((piece) => [piece.id, { piece, shape: shapes.get(piece.shapeId), fabric: fabrics.get(piece.fabricId) }]));
 }
 

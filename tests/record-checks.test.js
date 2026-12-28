@@ -335,6 +335,23 @@
     await store().saveNow();
   });
 
+  storeTest('store: explicit yardage opens like the default without changing unknown purchase units', async () => {
+    await fresh();
+    const print = printFabric(), future = { ...colourFabric(), boughtAs: 'bolt' };
+    const yard = { ...print, boughtAs: 'yard' };
+    store().importProjectFile(libraryFile(goodShapes(), [yard, future]));
+    assert.deepEqual(S().fabrics, [print, future]);
+    const fabrics = S().fabrics;
+    store().updateFabric(print.id, { boughtAs: 'yard' });
+    assert.equal(S().fabrics, fabrics, 'an equivalent purchase unit keeps the same library');
+    assert.equal(store().canUndo(), false);
+    await store().saveNow();
+    await putFabricRecord(yard);
+    await store().load();
+    assert.deepEqual(JSON.parse(store().exportProjectFile()).fabrics, [print, future]);
+    assert.deepEqual(store().lastRepairs(), NO_REPAIRS);
+  });
+
   const repairedPrint = {
     id: 'f2', name: 'Print', kind: 'color', color: '#bdbdbd', boughtAs: 'fatQuarter', directional: true,
   };
@@ -350,13 +367,17 @@
     assert.ok(await store().fabricAsset(store().fabricById('valid')).ready);
     await store().retryPicture('f2');
     assert.ok(store().pictureUnavailable('f2'));
-    assert.deepEqual(store().fabricById('f2'), print);
+    const unavailable = store().fabricById('f2');
+    assert.deepEqual(unavailable, print);
     assert.equal(store().canUndo(), false);
     store().updateFabric('f2', { dataUrl: PNG });
-    assert.ok(await store().fabricAsset(store().fabricById('f2')).ready);
+    const replacement = store().fabricById('f2');
+    assert.deepEqual(unavailable, print, 'the previous photo and its settings survive replacement');
+    assert.ok(await store().fabricAsset(replacement).ready);
     store().undo();
-    assert.deepEqual(store().fabricById('f2'), print);
+    assert.equal(store().fabricById('f2'), unavailable);
     store().redo();
+    assert.equal(store().fabricById('f2'), replacement);
     await store().saveNow();
     await store().load();
     assert.deepEqual(store().lastRepairs(), NO_REPAIRS);

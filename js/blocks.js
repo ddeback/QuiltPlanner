@@ -352,13 +352,22 @@ function detachedPieces(state, laid, uid) {
 function unlinkGrid(state, gridId, uid) {
   const { centre } = state.layout, grid = centre.grids.find((g) => g.id === gridId);
   if (!grid) return editCore.changeWith(state, { unchanged: true, line: '', pieceIds: [] });
-  const laid = state.pieces.filter((piece) => piece.origin.node === gridId);
+  return { ...unlinkGrids(state, new Set([gridId]), uid), line: unlinkGridLine(grid), pieceIds: [] };
+}
+
+// Detach all the selected grids together, sharing any new library shapes. Keep the
+// loose records and shape allocations in grid order, then drawing order within each.
+function unlinkGrids(state, gridIds, uid) {
+  const { centre } = state.layout, byGrid = new Map();
+  for (const id of gridIds) byGrid.set(id, []);
+  for (const piece of state.pieces) byGrid.get(piece.origin.node)?.push(piece);
+  const laid = [...byGrid.values()].flat();
   const { pieces: freed, shapes: made } = detachedPieces(state, laid, uid);
-  const grids = centre.grids.filter((g) => g !== grid);
+  const grids = centre.grids.filter((g) => !gridIds.has(g.id));
   const { blocks } = editCore.withoutEmptyNodes(state.blocks, grids);
   const freedCentre = { ...centre, pieces: centre.pieces.concat(freed), grids };
   return editCore.changeWith(state, {
-    shapes: made, tree: { blocks, layout: { ...state.layout, centre: freedCentre }, order: state.order }, line: unlinkGridLine(grid), pieceIds: [],
+    shapes: made, tree: { blocks, layout: { ...state.layout, centre: freedCentre }, order: state.order },
   });
 }
 
@@ -794,10 +803,24 @@ function followedPart(copy, after, shapes) {
   return { ok: true, definition: { ...definition, parts }, dropped };
 }
 
-// The part in the fabric and print placement its piece was given.
-function recolouredPart(part, piece, before) {
-  const fill = piece.fill === before.fill ? {} : { fill: piece.fill };
-  return { ...part, fabricId: piece.fabricId ?? null, ...fill };
+// Copies can write the same part several times. Keep the last fabric and the
+// last changed print placement in edit order, then rebuild each definition once.
+function recolourParts(definitions, pieces, beforeOf) {
+  const changes = new Map();
+  for (const piece of pieces) {
+    const { id, part } = piece.block;
+    if (!changes.has(id)) changes.set(id, new Map());
+    const byPart = changes.get(id);
+    if (!byPart.has(part)) byPart.set(part, {});
+    const patch = byPart.get(part);
+    patch.fabricId = piece.fabricId ?? null;
+    if (piece.fill !== beforeOf.get(piece.id).fill) patch.fill = piece.fill;
+  }
+  for (const [id, byPart] of changes) {
+    const definition = definitions.get(id);
+    const parts = definition.parts.map((part) => byPart.has(part.id) ? { ...part, ...byPart.get(part.id) } : part);
+    definitions.set(id, { ...definition, parts });
+  }
 }
 
 // The tree's definitions and centre grids as an edit of copies' pieces leaves them: { ok: true, blocks, grids, gone },
@@ -838,11 +861,7 @@ function editedCopies(state, { grids, edited, removed, beforeOf, isGiven }) {
     definitions.set(copy.definition.id, followed.definition);
     if (followed.dropped.size) dropped.set(copy.definition.id, followed.dropped);
   }
-  for (const piece of recoloured) {
-    const definition = definitions.get(piece.block.id), before = beforeOf.get(piece.id);
-    const parts = definition.parts.map((part) => (part.id === piece.block.part ? recolouredPart(part, piece, before) : part));
-    definitions.set(definition.id, { ...definition, parts });
-  }
+  if (recoloured.length) recolourParts(definitions, recoloured, beforeOf);
   const cellAfter = (cell, partIds) => {
     if (newCells.has(cell)) return newCells.get(cell);
     if (!partIds || !cell.copy) return cell;
@@ -886,6 +905,7 @@ const blocksApi = {
   onPointLaying,
   unlink,
   unlinkGrid,
+  unlinkGrids,
   detachedPieces,
   changeBlocks,
   gridOverlap,

@@ -9,7 +9,7 @@ import { projectFiles } from './project-files.js';
 import { projectHistory } from './project-history.js';
 import { projectPersistence } from './project-persistence.js';
 import { recordChecks } from './record-checks.js';
-import { DESIGN_REVISION, revisionOf, sameValue } from './record-values.js';
+import { DESIGN_REVISION, freezeRecord, revisionOf, sameValue } from './record-values.js';
 import { samples } from './samples.js';
 
 const { isPlainObject } = geo;
@@ -45,8 +45,8 @@ const state = {
   [DESIGN_REVISION]: 0,
   name: UNTITLED,
   quilt: defaultQuilt(),
-  shapes: [],
-  fabrics: [],
+  shapes: freezeRecord([]),
+  fabrics: freezeRecord([]),
   pieces: [],
   blocks: [],
   layout: blankTree().layout,
@@ -58,7 +58,7 @@ const storeOptions = globalThis.QUILT_STORE_OPTIONS || {};
 const { readProjectFile, storedState, UNSUPPORTED_FILE } = projectFiles;
 const exportProjectFile = (project = state) => projectFiles.exportProjectFile(project);
 const pictures = fabricAssets.create(() => emit('fabrics'));
-const { fabricAsset, releaseFabricAsset } = pictures;
+const { releaseFabricAsset } = pictures;
 const history = projectHistory.create(state);
 const persistence = projectPersistence.create(storeOptions,
   () => ({ project: projectFiles.storageRecord(state), fabrics: state.fabrics }),
@@ -75,20 +75,13 @@ function putPrepared({ name, quilt, fabrics, blocks, layout, order, shapes, piec
   // Editor controls retain the current quilt reference across a normal edit.
   for (const key of Object.keys(state.quilt)) if (!Object.hasOwn(quilt, key)) delete state.quilt[key];
   Object.assign(state.quilt, quilt);
-  Object.assign(state, { name, blocks, layout, order, shapes, pieces });
-  if (storeOptions.freezeTree) freezeWritten();
-}
-
-function freezeWritten() {
-  deepFreeze({ blocks: state.blocks, layout: state.layout, order: state.order });
-  deepFreeze(state.pieces);
-}
-
-function deepFreeze(value) {
-  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
-  Object.freeze(value);
-  for (const child of Object.values(value)) deepFreeze(child);
-  return value;
+  Object.assign(state, { name, blocks, layout, order, shapes: freezeRecord(shapes), pieces });
+  if (storeOptions.freezeTree) {
+    freezeRecord(blocks);
+    freezeRecord(layout);
+    freezeRecord(order);
+    freezeRecord(pieces);
+  }
 }
 
 const listeners = new Set();
@@ -107,8 +100,27 @@ function emit(reason) {
   for (const fn of listeners) fn(reason);
 }
 
-const shapeById = (id) => state.shapes.find((s) => s.id === id);
-const fabricById = (id) => state.fabrics.find((f) => f.id === id);
+// A published library never mutates. Build its lookup only if a tool
+// asks for an individual entry, and release it with the library.
+const indexes = new WeakMap();
+function libraryRecord(records, id) {
+  let index = indexes.get(records);
+  if (!index) {
+    index = new Map(records.map(record => [record.id, record]));
+    indexes.set(records, index);
+  }
+  return index.get(id);
+}
+const shapeById = id => libraryRecord(state.shapes, id);
+const fabricById = id => libraryRecord(state.fabrics, id);
+
+// An undo entry or a closed dialog may hold older bytes for the same ID.
+// Only the current photo can populate the active project's URL cache.
+function fabricAsset(fabric) {
+  if (fabric?.kind !== 'image') return null;
+  const current = fabricById(fabric.id);
+  return current?.dataUrl === fabric.dataUrl ? pictures.fabricAsset(current) : null;
+}
 
 // The active object is reused across projects. A pending field or upload
 // lives through edits and undo, but never through a project replacement.
@@ -138,22 +150,22 @@ function restore(result) {
   return { applied: true };
 }
 
-// The full next library is valid before this runs. Keep unchanged records
-// and image assets. Queue differences for the same save as the new tree.
+// Publish a prepared library or restore the exact array held by history.
+// Only changed records need a write. Unchanged image bytes keep their URL.
 function putFabrics(fabrics) {
   const current = new Map(state.fabrics.map((f) => [f.id, f]));
-  state.fabrics = fabrics.map((f) => {
+  for (const f of fabrics) {
     const old = current.get(f.id);
     current.delete(f.id);
-    if (sameValue(old, f)) return old;
+    if (sameValue(old, f)) continue;
     if (old && old.dataUrl !== f.dataUrl) releaseFabricAsset(f.id);
     markFabric(f.id);
-    return { ...f };
-  });
+  }
   for (const id of current.keys()) {
     releaseFabricAsset(id);
     markFabric(id);
   }
+  state.fabrics = freezeRecord(fabrics);
 }
 
 // ---------------- Format 3 open & project I/O ----------------
@@ -172,7 +184,7 @@ function putOpened({ name, quilt, shapes, fabrics, tree, locked, unavailable }) 
   if (fabrics !== state.fabrics) pictures.clear(unavailable);
   state.name = name;
   state.quilt = quilt;
-  state.fabrics = fabrics;
+  state.fabrics = freezeRecord(fabrics);
   state.locked = locked;
   putTree(tree, shapes);
 }
@@ -328,29 +340,26 @@ function setGuideState(changes) {
 function addFabric(fabric, options = {}) {
   const f = newFabric(fabric, fabric?.id === undefined ? uid('fab') : fabric.id);
   if (fabricById(f.id)) throw new TypeError('Fabric id must be unique.');
-  state.fabrics.push(f);
+  state.fabrics = freezeRecord([...state.fabrics, f]);
   markFabric(f.id);
   if (options.commit !== false) commit('fabrics');
   return f;
 }
 
 function updateFabric(id, changes) {
-  const f = fabricById(id);
-  if (!f || !isPlainObject(changes)) return;
-  const next = RC.editedFabric(f, changes);
-  if (!next) return;
-  // Validate the entire record before mutating the live object or
-  // releasing its image. Keep references held by the fabric dialog.
-  const release = f.kind === 'image' && (next.kind !== f.kind || Object.hasOwn(changes, 'dataUrl'));
-  for (const key of Object.keys(f)) if (!Object.hasOwn(next, key)) delete f[key];
-  Object.assign(f, next);
-  if (release) releaseFabricAsset(id);
-  markFabric(f.id);
+  const index = state.fabrics.findIndex(f => f.id === id);
+  if (index < 0 || !isPlainObject(changes)) return;
+  const current = state.fabrics[index];
+  const next = RC.editedFabric(current, changes);
+  if (!next || sameValue(current, next)) return;
+  state.fabrics = freezeRecord(state.fabrics.with(index, next));
+  if (current.dataUrl !== next.dataUrl) releaseFabricAsset(id);
+  markFabric(id);
   commit('fabrics');
 }
 
 function removeFabric(id, options = {}) {
-  state.fabrics = state.fabrics.filter((f) => f.id !== id);
+  state.fabrics = freezeRecord(state.fabrics.filter((f) => f.id !== id));
   releaseFabricAsset(id);
   markFabric(id);
   if (options.commit !== false) commit('fabrics');

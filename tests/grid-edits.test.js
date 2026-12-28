@@ -154,6 +154,28 @@
       assert.deepEqual(copies.map((p) => p.fabricId), [fabric.id, fabric.id]);
     });
 
+  test('grid edits: returning to yardage keeps a saved Nine Patch linked to its original stock', async () => {
+    const pair = repeat(fx.sampleBlocks().find((b) => b.slug === 'nine-patch'), 2, 1);
+    const { state } = Q.store;
+    Q.store.importProjectFile(exportProjectFile(pair));
+    try {
+      const cream = fx.cloth(state, 'Cream');
+      Q.store.setGuideState({ onHand: { [cream]: { amount: 1, unit: 'yard' } } });
+      const [saved] = fromFile(toFile(fromSelection(state, ids(state, 1))));
+      Q.store.updateFabric(cream, { boughtAs: 'fatQuarter' });
+      assert.ok(place(state, grid(state).id, 1, saved, uid).fabrics.length, 'different stock stays separate');
+      Q.store.updateFabric(cream, { boughtAs: 'yard' });
+      const change = place(state, grid(state).id, 1, saved, uid);
+      const reused = reopen(Q.editCore.preview(state, change));
+      const rows = Q.cuttingPage.build(reused).fabrics.filter((f) => f.name === 'Cream');
+      assert.deepEqual(rows.map((f) => [f.fabricId, f.amount.value, f.have, f.buy.toBuy]), [[cream, 0.25, 1, 0]]);
+      assert.ok(change.unchanged);
+      assert.deepEqual(reused.order, pair.order);
+      assert.deepEqual(reused.blocks, pair.blocks);
+      assert.deepEqual(reused.fabrics, pair.fabrics);
+    } finally { await Q.store.saveNow(); }
+  });
+
   test('grid edits: saved definitions still distinguish small edits, construction, print placement and stock', () => {
     const entry = fx.sampleBlocks().find((b) => b.slug === 'nine-patch');
     entry.clipboard.blocks[0].parts[0].fill = { zoom: 1 };
@@ -165,6 +187,7 @@
       (d) => { d.parts[0].exactCut = true; },
       (d) => { delete d.construction; },
       (d, fabrics) => { fabrics[0].boughtAs = 'fatQuarter'; },
+      (d, fabrics) => { fabrics[0].boughtAs = 'bolt'; },
     ]) {
       const changed = structuredClone(entry);
       edit(changed.clipboard.blocks[0], changed.clipboard.fabrics);

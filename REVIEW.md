@@ -1,5 +1,66 @@
 # QuiltPlanner development review
 
+## Data structures and state review against 2ab5af9
+
+All twelve findings from [the reviewed revision](https://github.com/ddeback/QuiltPlanner/tree/2ab5af9ef5867f160dd495f12f7df0153f9f8647) have fixes and regression coverage. The design retains one serializable Format 3 document. Ownership of mutable records, selection membership and physical cutting work were the main sources of mistakes.
+
+**For existing projects**, recheck marked long rectangles. Older marks on rectangles that could require joins lacked enough information to prove which lengths were cut. The guide ignores those ambiguous marks. An unchanged whole cut keeps its new mark across widths that still accommodate it.
+
+### 1. Keep physical cuts, fabric stock and geometry consistent
+
+| Finding | Change and evidence |
+| --- | --- |
+| 1 · A different cut inherited a checkmark | [Production](js/production.js) identifies whole and joined work separately, including segment lengths, repeats, join style and trim. [Progress tests](tests/guide-progress.test.js) reopen the 44″ sampler at 40″ usable width with 40″ + 5″ checked. Neither a single 44½″ cut at 45″ nor 22″ + 22″ + 1½″ at 22″ inherits that mark. Count changes remain visible. Duplicate keys fit the 200-character limit. |
+| 2 · Returning to yardage split the block and its stock | [Fabric records](js/record-checks.js) and [library matching](js/patch-library.js) treat explicit yardage and the omitted default alike. [Reusing Nine Patch](tests/grid-edits.test.js) after a fat-quarter round trip keeps one definition, two fabrics and 18 patches. The yard of Cream on hand covers the ¼ yd requirement. Different units still stay separate. |
+| 3 · A rename changed the cut | The [shape editor](js/builder.js) reuses the original points when the board outline is unchanged. The [Chromium test](tests/browser/sections/shapes.py) preserves the 4.00504″ square, 4⅝″ blank and 4.50504″ trim through rename and reopen. Redrawing still replaces the geometry. |
+
+### 2. Use one interpretation of selection and record types
+
+| Finding | Change and evidence |
+| --- | --- |
+| 4 · A Set could delete the entire grid | [Edit membership](js/quilt-edits.js) includes unchanged selected parts and each actual removal. [Removing a linked copy](tests/quilt-edits.test.js) leaves nine of 18 patches for either input. All 210 comparisons of arrays and Sets agreed, including combined selections. |
+| 5 · Invalid types passed edits and failed on reopen | [Shape](js/geometry.js) and [fabric](js/record-checks.js) type checks require a string before property lookup. [Validation tests](tests/domain-model.test.mjs) reject single-element array tags during edit preparation. |
+| 6 · Sashing counted as linked block parts | The [inspector](js/inspector.js) counts linked members, grid slots and independent pieces separately. [Chromium](tests/browser/sections/grids.py) reports one linked part and one outside piece for the Nine Patch plus strip selection. |
+
+### 3. Share immutable libraries across history
+
+**7 · Undo copied every outline.** [Store](js/store.js) and [history](js/project-history.js) share frozen library records and replace changed entries. ID lookups expire with the library. A stale photo reference cannot repopulate the current image cache. [History tests](tests/store-history.test.js) exercise sharing and isolation. [Fabric tests](tests/store-edits.test.js) cover a changed image under the same ID. A separate Chromium run checked 300 undo and redo transitions after 195 mixed edits, including decoded pixels and persisted reload.
+
+The original 630,121-byte fixture has 16 outlines of 1,000 vertices each. After 150 grid toggles and forced collection, the additional Node heap measured 249,426,200 bytes before and 37,472 bytes in the repeat run. All 150 undos worked. This is an observed heap difference on one fixture. A changed outline still needs its own history record.
+
+### 4. Batch edits by the record that owns the change
+
+**8 · Eliminated repeated whole-group work.** [Grid edits](js/quilt-edits.js) check complete ownership groups together. [Block edits](js/blocks.js) combine writes by definition and part, and promote shapes from all selected grids together. [Regression tests](tests/blocks.test.js) include repeated writes and drawing order. The baseline comparison matched 168 edit outcomes and 42 unlink and reopen orders.
+
+| Rail Fence stress case | Earlier work | After batching |
+| --- | ---: | ---: |
+| Remove 4,641 sashing slots | 21,538,881 slot visits | 4,641 visits |
+| Clear fabric on 4,800 parts | 23,040,000 part visits | 4,800 visits in one pass |
+| Detach 256 grids | 256 preparations covering 393,216 patch positions | One preparation covering 1,536 positions |
+
+### 5. Bound preview retention and remove unnecessary repeated work
+
+| Finding | Change and evidence |
+| --- | --- |
+| 9 · Discarded previews stayed alive | [Layout](js/layout.js) limits reuse to 64 recent outlines and four combinations per library. After 200 discarded border previews, the live 44″ sampler retained four combined arrays instead of 200. Dropping the source released all four. [Eviction tests](tests/layout.test.js) preserve exact dimensions and active views. |
+| 10 · Template matching built every rotation | [Template matching](js/cut-templates.js) chooses a canonical starting point and walks corner indices in both directions. Two equivalent 1,000-point outlines still give one cut row. Joined key text fell from 123,283,000 characters to 123,283 and rotated point arrays disappeared. [Cut tests](tests/cut-plan.test.js) and 32,982 comparisons covered rotation, mirror, grain, stock and progress. Geometric fitting can still require quadratic comparisons. |
+| 11 · Strip sharing copied every remaining candidate list | [Yardage](js/yardage.js) walks the existing order and keeps one ordered recipient list per donor. The [full-width test](tests/yardage.test.js) also ran at 10,000 rows in a separate stress check. It copied zero candidate indices, down from 49,995,000. First-fit searches may still be quadratic when material remains. |
+| 12 · Each fabric section recomputed the packet scale and lookups | [Screen and print](js/cutting-views.js) reuse a fabric index and scale for each packet. [Access-count tests](tests/domain-model.test.mjs) cover both outputs. For 1,000 single-row fabrics the total width reads per output fell from 1,005,000 to 6,000 and fabric ID reads from 1,002,000 to 1,000. |
+
+### 6. Verify the production packet and persistence
+
+- The [production matrix](tests/sample-production.test.mjs) passed **1,476 of 1,476** plans. The standard 936 use all 13 samples, four examples and nine edits, at 100%, 125% and 150%, seams of ⅛″, ¼″, ⅜″ and ½″ and all three triangle methods. All 612 combinations of the shipped files verified the requested sewn dimensions. The extra 540 plans cover the 48″ mixed sampler and loose and linked Sawtooth Star and Pinwheel at usable widths of 20″, 36″ and 42″ with 25%, 0% and 15% waste respectively. The four result tables matched the previous run byte for byte.
+- Across both sets, checks covered 282,924 patch placements, 20,184 cut rows, 3,132 assembly rows and 4,140 top-fabric purchases, plus finishing supplies. A separate pass marked all 2,112 rows across 204 sample and example settings, wrote and reopened each project and checked the marks, assembly and finishing plans. All marks survived. The 44″ sampler also passed 17 progress checks across setting changes.
+- Independent area, stock, allocation, assembly and purchase checks found zero errors across 348 plans. **Sixteen plans correctly warned of a size mismatch.** For example, at 106.25%, Patchwork Squares requests 38¼″ across. With a ¼″ seam, eight 5⅜″ cuts finish at 39″. Eight checks involved the original sample and eight involved a linked grid, across two extra scales. These results matched the reviewed revision.
+- All 576 linked and detached comparisons agreed on cuts, finishing and sizing status. The linked plans supplied 1,728 assembly rows. The deliberate fractional-width tests included 384 verified targets, 186 mismatches and six unmeasured Sawtooth Star cases at 30.035″. The same settings produced the same statuses before the changes. Matching plans do not certify those six sizes. Irish Chain on point and diamond Tumbling Blocks each verified across 25 widths and four seam allowances.
+- The precut stress run checked 352 plans and 6,764 strips. Comparing 285 packets against the baseline preserved all 963 strip transfers, including 224 donors with multiple recipients and 29 chains. All 285 print outputs and 570 separate diagram and requirements outputs matched byte for byte. The only screen changes were the intended 66 checkbox identifiers in 33 packets.
+
+- Static checks passed with 94 modules, zero cycles and 31 modules in the production calculation. Measurement types and 64 domain and orientation tests passed. The first module run exposed an incorrect test conversion that read a single SVG box instead of the list of boxes. After correcting the test, all 2,203 Chromium module checks passed. The targeted browser run passed 240 checks at 1280 pixels and 30 packet checks at 390 pixels, with zero console errors. Physical printing and sewing were outside this run.
+
+**Timing observations for drift** · Elapsed seconds on shared compute were 122.3 for the standard matrix, 31.9 / 53.5 / 52.0 for alternate stocks, 30.4 for arithmetic checks, 70.8 for linked comparisons, 24.2 for the marked project round trips, 88.4 for packet comparison, 209.0 for static checks, 88.6 for domain and orientation, 131.8 for the final Chromium module run and 486.5 / 21.9 for desktop and phone checks. Workloads overlapped. No elapsed time determined acceptance.
+
+**Disposition** · All twelve findings are resolved on development. No regression surfaced in the tested production outputs. The existing fractional-size warnings above still apply. Retain the checks on physical cutting work and ownership when changing stock rules or editing tools.
+
 ## Eleven fixes following the 6192f64 review
 
 The [reviewed revision](https://github.com/ddeback/QuiltPlanner/tree/6192f64823c55dbfd64e8d7ac15178bcfdc44e36) passed the shipped quilts. The review found nine defects in development and two more that also affected main. All eleven have regression tests. The fixes keep Format 3.

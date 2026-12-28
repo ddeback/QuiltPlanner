@@ -826,12 +826,12 @@ function reorder(where) {
 // Both still apply while the layout is locked. With no pieces given they return false, so the caller can ask the
 // quilter to select some first.
 function applyFabric(fabricId, ids = [...editor.selection]) {
-  if (!ids.length) return false;
+  if (!(ids.size ?? ids.length)) return false;
   return applyEdit(quiltEdits.assignFabric(S(), ids, fabricId));
 }
 
 function setFill(changes, ids = [...editor.selection]) {
-  if (!ids.length) return false;
+  if (!(ids.size ?? ids.length)) return false;
   return applyEdit(quiltEdits.setFill(S(), ids, changes));
 }
 

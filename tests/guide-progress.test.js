@@ -49,6 +49,60 @@
     assert.ok(!fixed.tick.ticked && fixed.key !== row.key);
     assert.ok(firstRow({ ...state, quilt }).tick.ticked);
   });
+  test('ticks: the 44 inch sampler remembers only the marked border segments after reopening', () => {
+    const state = fx.framedSampler(false), guide = CP.build(state);
+    const border = g => g.fabrics.flatMap(f => f.rows).find(r => r.recipe?.cutW === 44.5);
+    const row = border(guide);
+    assert.deepEqual([row.width, row.strips, row.join], [40, 3, { fullStrips: 1, endPiece: 5, pieces: 2 }]);
+    const old = row.fabricId + '|rect|rectangle|||44.5x4.5|44x4|plain|0.25';
+    const saved = CP.cutDoneAfter(state, guide, { key: row.key, count: 2 });
+    assert.ok(saved.ok);
+    state.quilt.cutDone = saved.cutDone;
+    const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(state)));
+    const at = (fabricWidth, changes) => border(CP.build({ ...reopened, quilt: { ...reopened.quilt, fabricWidth, ...changes } }));
+    const whole = at(45), shorter = at(22);
+    assert.deepEqual([whole.join, whole.strips, whole.tick.saved], [null, 2, null]);
+    assert.deepEqual([shorter.join, shorter.strips, shorter.tick.saved],
+      [{ fullStrips: 2, endPiece: 1.5, pieces: 3 }, 5, null]);
+    assert.equal(at(41).tick.saved, null, 'the same number of strips but different lengths');
+    assert.equal(at(50).key, whole.key, 'one continuous piece at either width');
+    assert.ok(at(40, { wastePercent: 30 }).tick.ticked);
+    assert.deepEqual(at(40, { copies: 2 }).tick, { count: 4, saved: 2, ticked: false });
+    for (const width of [40, 45]) assert.equal(at(width, { cutDone: { [old]: 2 } }).tick.saved, null);
+  });
+  test('ticks: equal measured cuts ignore spare fabric width but keep the join and trim instructions', () => {
+    const shape = fx.shape('rectangle', { w: 40, h: 2 });
+    const row = firstRow(squaresIn('f1', shape, { fabricWidth: 40 }));
+    assert.deepEqual(row.join, { fullStrips: 0, endPiece: 20.5, pieces: 2 });
+    assert.equal(firstRow(squaresIn('f1', shape, { fabricWidth: 39.75 })).key, row.key);
+    const settings = Q.cutPlan.settings({ fabricWidth: 20 });
+    const joined = Q.yardage.joinLayout(40, 9, 1, settings, { mitred: true, diagonal: true });
+    const key = changes => CP.rowKey({ ...row, width: 20, join: { ...joined.join, ...changes } }, settings);
+    assert.deepEqual(joined.join.middle, [{ count: 1, length: 18 }]);
+    for (const change of [{ diagonal: false }, { trim: 'both' }, { middle: [{ count: 1, length: 17.875 }] }])
+      assert.ok(key(change) !== key({}));
+  });
+  test('ticks: long directional cuts and duplicate numbers fit the saved key limit', () => {
+    const id = 'f'.repeat(64), shapes = [123.275, 123.2751].map(w => fx.shape('rectangle', { w, h: 12.345 }));
+    const state = fx.design(fx.state({ shapes, fabrics: [{ ...fx.fabric('Print', id), directional: true }],
+      pieces: shapes.map((shape, i) => fx.at(shape, 0, 15 * i, { fabricId: id })),
+      quilt: { width: 125, height: 30, seamAllowance: 0.375 } }));
+    // The first width fills the key before numbering. The second exceeds it even without the suffix.
+    for (const fabricWidth of [20.123456789012, 20.123456789012344]) {
+      state.quilt.fabricWidth = fabricWidth;
+      const guide = CP.build(state), [first, second] = guide.fabrics[0].rows;
+      assert.ok(first.join && second.join && first.key !== second.key && second.key.endsWith('#2'));
+      for (const row of [first, second]) {
+        assert.equal(row.tick.saved, null);
+        assert.ok(row.key.length <= Q.cutPlan.tickRules.maxKeyLength);
+        const saved = CP.cutDoneAfter(state, guide, { key: row.key, count: 1 });
+        assert.ok(saved.ok);
+        state.quilt.cutDone = saved.cutDone;
+      }
+      const reopened = fx.viewFile(JSON.parse(Q.store.exportProjectFile(state)));
+      assert.equal(CP.build(reopened).ticks.ticked, 2);
+    }
+  });
   test('ticks: sizes that differ past the third decimal share a key', () => {
     const g = CP.build(navyQuilt()), row = g.fabrics[0].rows[0];
     const sized = (d) => CP.rowKey({ ...row, recipe: { ...row.recipe, key: 'another key', cutW: row.recipe.cutW + d, cutH: row.recipe.cutH - d,

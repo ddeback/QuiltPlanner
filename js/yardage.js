@@ -139,6 +139,11 @@ function joinLayout(length, stripHeight, count, settings, options) {
 // A square cut on the diagonal, before sewing (a triangle's) or after (a sewn square's), cannot be joined from strips.
 const isCutOnTheDiagonal = (recipe) => recipe.kind === 'square-cut' || (!!recipe.sewn && recipe.sewn.cutAfter);
 
+// Even a whole cut can have been pieced from narrower stock in a previous plan.
+const narrowestJoinStock = Math.min(cutPlan.settingRanges.fabricWidth.min,
+  ...Object.values(UNITS).filter(unit => unit.joins).map(unit => unit.width));
+const mayNeedJoin = recipe => recipe.kind === 'rect' && !isCutOnTheDiagonal(recipe) && !fitsWidth(recipe.cutW, narrowestJoinStock);
+
 function isTooBig(recipe, W, directional) {
   if (recipe.kind === 'strip') return cutPlan.perStrip(recipe, W, recipe.cutW) < 1;
   if (fitsWidth(recipe.cutW, W)) return false;
@@ -271,7 +276,8 @@ function takeOneWay(left, wanted, along, across) {
 const MAX_TAKERS_PER_GIVER = 3;
 
 // All give entries on a planned row, in the order they are cut left to right from what is left of its strips.
-const givesOfRow = (row) => (row && row.gives ? [row.gives, ...(row.moreGives || [])] : []);
+const noTransfers = Object.freeze([]);
+const givesOfRow = row => row?.gives ?? noTransfers;
 
 // What taker would take from the remaining strip ends, or null when nothing fits. The cut
 // may lie either way round (unless directional), one way for the whole take: the way that takes more cuts, then the
@@ -349,8 +355,7 @@ function givingOrder(rows) {
 
 // One fabric's planned rows, all in one unit, with smaller cuts taken from what is left of larger rows' strips where
 // that saves each taking row at least one strip (First-Fit Decreasing, up to MAX_TAKERS_PER_GIVER takers per giver).
-// Single-taker givers carry `gives` alone; multi-taker givers carry `gives` for the first taker and `moreGives` for
-// subsequent takers so existing 1-to-1 callers and golden snapshots stay unchanged.
+// Givers carry one ordered list of transfers, regardless of recipient count.
 function shareStrips(rows) {
   const shared = rows.map((row) => ({ ...row }));
   const order = givingOrder(shared);
@@ -358,8 +363,8 @@ function shareStrips(rows) {
     if (shared[giverAt].strips === 0) return;
     let left = stripsLeft(shared[giverAt]);
     const given = [];
-    for (const takerAt of order.slice(place + 1)) {
-      if (!hasRoom(left) || given.length >= MAX_TAKERS_PER_GIVER) break;
+    for (let i = place + 1; i < order.length && hasRoom(left) && given.length < MAX_TAKERS_PER_GIVER; i++) {
+      const takerAt = order[i];
       const taker = shared[takerAt];
       if (taker.takes) continue;
       const take = takeFrom(taker, left);
@@ -373,8 +378,7 @@ function shareStrips(rows) {
       left = leftAfterTake(take);
     }
     if (!given.length) return;
-    const [first, ...more] = given;
-    shared[giverAt] = { ...shared[giverAt], usedWidth: null, gives: first, ...(more.length && { moreGives: more }) };
+    shared[giverAt] = { ...shared[giverAt], usedWidth: null, gives: given };
   });
   return shared;
 }
@@ -719,7 +723,7 @@ function finishing(state, settings, measured) {
 }
 
 export const yardage = {
-  units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, rowsByFabric, planGroups,
+  units: UNITS, unitFor, isPrecutSquare, mayNeedJoin, joinLayout, planRow, planFabric, rowsByFabric, planGroups,
   byStripHeight, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip,
   fabricAmounts, yardsDown, yardsUp, yardPurchase, quiltBox, backingOptions, biasSquareYield, biasBinding,
   binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES,

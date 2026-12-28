@@ -26,29 +26,35 @@
 
   storeTest('addFabric is one undo step, and redo brings the same fabric back', async () => {
     await fresh();
-    const before = ids(S().fabrics);
+    const before = S().fabrics;
     const f = store().addFabric({ name: 'Rust', kind: 'color', color: '#a0522d' });
+    assert.ok(Object.isFrozen(f) && Object.isFrozen(S().fabrics));
+    assert.ok(!before.includes(f));
     assert.ok(store().canUndo());
     store().undo();
-    assert.deepEqual(ids(S().fabrics), before);
+    assert.equal(S().fabrics, before);
     assert.equal(store().canUndo(), false, 'exactly one step');
     store().redo();
-    assert.deepEqual(store().fabricById(f.id), f);
+    assert.equal(store().fabricById(f.id), f);
     await store().saveNow();
   });
 
-  storeTest('updateFabric of name and colour is one undo step', async () => {
+  storeTest('saving the fabric dialog replaces just the edited record in one undo step', async () => {
     await fresh();
-    const solid = S().fabrics.find((f) => f.kind === 'color');
+    const before = S().fabrics, solid = before.find((f) => f.kind === 'color');
     const old = { name: solid.name, color: solid.color };
     store().updateFabric(solid.id, { name: 'Renamed', color: '#000000' });
-    store().undo();
-    const back = store().fabricById(solid.id);
-    assert.deepEqual({ name: back.name, color: back.color }, old);
+    const after = S().fabrics, edited = store().fabricById(solid.id);
+    assert.ok(after !== before && edited !== solid);
+    assert.ok(Object.isFrozen(after) && Object.isFrozen(edited) && Object.isFrozen(solid));
+    assert.deepEqual({ name: solid.name, color: solid.color }, old, 'the dialog still holds the original values');
+    assert.deepEqual(edited, { ...solid, name: 'Renamed', color: '#000000' });
+    assert.ok(before.every((f, i) => after[i] === (f === solid ? edited : f)), 'same positions and unchanged records');
+    assert.deepEqual(store().undo(), APPLIED);
+    assert.equal(S().fabrics, before);
     assert.equal(store().canUndo(), false, 'exactly one step');
-    store().redo();
-    assert.equal(store().fabricById(solid.id).name, 'Renamed');
-    assert.equal(store().fabricById(solid.id).color, '#000000');
+    assert.deepEqual(store().redo(), APPLIED);
+    assert.equal(S().fabrics, after);
     await store().saveNow();
   });
 
@@ -56,13 +62,24 @@
     await fresh();
     const img = imageFabric();
     const { dataUrl, widthIn } = img;
-    const url = store().fabricAsset(img).url;
+    const asset = store().fabricAsset(img);
+    const before = S().fabrics;
+    store().updateFabric(img.id, { dataUrl, widthIn });
+    assert.equal(S().fabrics, before, 'a no-op keeps the library');
+    assert.equal(store().fabricAsset(img), asset, 'resubmitting identical bytes keeps the decoded image');
+    assert.equal(store().canUndo(), false);
     store().updateFabric(img.id, { widthIn: widthIn + 2 });
-    store().undo();
-    const back = store().fabricById(img.id);
-    assert.equal(back.widthIn, widthIn);
-    assert.equal(back.dataUrl, dataUrl);
-    assert.equal(store().fabricAsset(back).url, url, 'same image, same object URL');
+    const edited = store().fabricById(img.id);
+    assert.equal(edited.widthIn, widthIn + 2);
+    assert.equal(edited.dataUrl, dataUrl);
+    assert.equal(img.widthIn, widthIn);
+    assert.equal(store().fabricAsset(edited), asset);
+    assert.deepEqual(store().undo(), APPLIED);
+    assert.equal(store().fabricById(img.id), img);
+    assert.equal(store().fabricAsset(img), asset);
+    assert.deepEqual(store().redo(), APPLIED);
+    assert.equal(store().fabricById(img.id), edited);
+    assert.equal(store().fabricAsset(edited), asset);
     await store().saveNow();
   });
 
@@ -283,16 +300,23 @@
 
   // A move on a quilt with layout shapes keeps the library and the view's shapes: the view's memo and the editor's fast
   // redraw both key on them (task 1.5 review, I3).
-  storeTest('state.shapes is the same array after a move', async () => {
+  storeTest('a move, undo and redo reuse both libraries and the view with layout shapes', async () => {
     await fresh();
     store().importProjectFile(JSON.stringify(fx.projectFile(fx.nine())));
     const repeat = Q.blocks.repeat(S(), S().pieces.map((p) => p.id), { name: '', across: 3, down: 3, layout: 'alternate', plainFabricId: null }, store().uid);
     assert.deepEqual(Q.quiltEdits.applyChange(repeat), APPLIED);
-    const shapes = S().shapes, library = Q.layout.libraryOf(shapes);
+    const { shapes, fabrics } = S(), library = Q.layout.libraryOf(shapes);
     assert.ok(shapes.some((s) => s.layout), 'the plain blocks lay a layout shape');
-    assert.deepEqual(Q.quiltEdits.applyChange(Q.quiltEdits.moveBy(S(), ['n5'], 0.5, 0)), APPLIED);
-    assert.equal(S().shapes, shapes, 'the same view shapes');
-    assert.equal(Q.layout.libraryOf(S().shapes), library, 'the same library');
+    assert.ok(Object.isFrozen(shapes) && Object.isFrozen(library));
+    const check = (result) => {
+      assert.deepEqual(result, APPLIED);
+      assert.equal(S().shapes, shapes, 'the same view shapes');
+      assert.equal(Q.layout.libraryOf(S().shapes), library, 'the same shape library');
+      assert.equal(S().fabrics, fabrics, 'the same fabric library');
+    };
+    check(Q.quiltEdits.applyChange(Q.quiltEdits.moveBy(S(), ['n5'], 0.5, 0)));
+    check(store().undo());
+    check(store().redo());
     await store().saveNow();
   });
 
@@ -577,7 +601,31 @@
     await store().saveNow();
   });
 
-  storeTest('history: structural undo snapshots isolate in-place fabric and quilt edits and share unchanged tree nodes', async () => {
+  storeTest('history: replacing a shape freezes its sizes and every point and shares the other records', async () => {
+    await fresh();
+    const { shapes, fabrics } = S(), square = shapes.find(s => s.type === 'square');
+    const larger = fx.shape('square', { size: square.params.size + 1 }, square.id);
+    // A shallow freeze alone would still allow a point to change in every history entry.
+    larger.points = Object.freeze(larger.points.map(p => [...p]));
+    assert.deepEqual(Q.quiltEdits.applyChange(Q.quiltEdits.replaceShape(S(), square.id, larger)), APPLIED);
+    const after = S().shapes, edited = store().shapeById(square.id);
+    assert.equal(edited.params.size, square.params.size + 1);
+    assert.ok(shapes.every((s, i) => after[i] === (s === square ? edited : s)));
+    assert.equal(S().fabrics, fabrics);
+    assert.ok(Object.isFrozen(shapes) && Object.isFrozen(after));
+    for (const shape of [square, edited]) {
+      assert.ok(Object.isFrozen(shape) && Object.isFrozen(shape.params));
+      assert.ok(Object.isFrozen(shape.points) && shape.points.every(Object.isFrozen));
+      assert.ok(throwsTypeError(() => { shape.points[0][0] = 99; }));
+    }
+    assert.deepEqual(store().undo(), APPLIED);
+    assert.equal(S().shapes, shapes);
+    assert.deepEqual(store().redo(), APPLIED);
+    assert.equal(S().shapes, after);
+    await store().saveNow();
+  });
+
+  storeTest('history: undo isolates fabric and quilt edits and shares unchanged libraries and tree nodes', async () => {
     await fresh();
     const firstPiece = addPiece(S().fabrics[0].id);
     const secondPiece = addPiece(S().fabrics[1].id);
@@ -585,13 +633,17 @@
     const fabId = S().fabrics[0].id;
     const oldColor = S().fabrics[0].color;
 
-    // Mutate fabric in place via updateFabric and toggle quilt setting in place
+    const shapes = S().shapes;
     store().updateFabric(fabId, { color: '#123abc', name: 'Edited Navy' });
+    const fabrics = S().fabrics;
+    assert.equal(S().shapes, shapes);
     S().quilt.showGrid = false;
     store().commit('quilt');
 
-    // Undo quilt toggle, then undo fabric edit: neither in-place mutation corrupted the earlier entry
+    // The quilt toggle does not need new copies of either library.
     assert.deepEqual(store().undo(), APPLIED);
+    assert.equal(S().shapes, shapes);
+    assert.equal(S().fabrics, fabrics);
     assert.equal(S().quilt.showGrid, true);
     assert.equal(store().fabricById(fabId).color, '#123abc');
 

@@ -304,17 +304,13 @@ function initFabricDialog() {
       const changes = { name };
       if (fabricEditing.kind === 'color') changes.color = fabricPicker.get();
       else changes.widthIn = Math.max(0.25, +$('#fabric-width').value || 8);
-      // 'yard' is written only where the fabric names a unit this version knows: an untouched fabric then saves
-      // unchanged (no undo step), and a boughtAs from a newer version stays.
+      // Leave unknown units intact when the list shows their yardage fallback.
       if (boughtAs !== 'yard' || yardage.unitFor(fabricEditing) !== 'yd') changes.boughtAs = boughtAs;
       if (directional) changes.directional = true;
       else if (fabricEditing.directional) changes.directional = undefined;
       store.updateFabric(fabricEditing.id, changes);
     } else {
-      const fabric = { name, kind: 'color', color: fabricPicker.get() };
-      if (boughtAs !== 'yard') fabric.boughtAs = boughtAs;
-      if (directional) fabric.directional = true;
-      const f = store.addFabric(fabric);
+      const f = store.addFabric({ name, kind: 'color', color: fabricPicker.get(), boughtAs, directional });
       if (editor.selection.size) editor.applyFabric(f.id);
     }
     d.close();

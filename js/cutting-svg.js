@@ -26,8 +26,8 @@ function outlineSvg(points, mirrored, wire = null) {
 }
 
 // Each template row's outline is drawn from its first piece's own shape; directional rows draw in upright print space.
-function outlineFinder(state) {
-  const placed = placedPieces(state);
+function outlineFinder(state, fabrics) {
+  const placed = placedPieces(state, fabrics);
   return (row) => {
     if (!isTemplateRow(row)) return '';
     const { piece, shape, fabric } = placed.get(row.pieceIds[0]);
@@ -55,7 +55,13 @@ const hasStripPicture = (row) => !isBindingRow(row) && row.recipe.kind !== 'temp
   row.stripHeight <= MAX_STRIP_PICTURE_HEIGHT;
 
 // The widest band the guide draws: every picture is drawn at one scale, its band's width a share of this one's.
-const widestBand = (guide) => Math.max(0, ...guide.fabrics.flatMap((f) => f.rows.filter(hasStripPicture).map((row) => row.width)));
+function widestBand(guide) {
+  let width = 0;
+  for (const fabric of guide.fabrics) {
+    for (const row of fabric.rows) if (hasStripPicture(row)) width = Math.max(width, row.width);
+  }
+  return width;
+}
 
 const point = (x, y) => svgNumber(x) + ' ' + svgNumber(y);
 const rectSvg = (cls, x, y, w, h) => `<rect class="${cls}" x="${svgNumber(x)}" y="${svgNumber(y)}" width="${svgNumber(w)}" height="${svgNumber(h)}"/>`;

@@ -56,14 +56,33 @@ function outlineWalk(pts, grain = null) {
 // share a rounded blank. Reuse the same arithmetic precision as straight cuts.
 const coordinate = cutMeasures.keySide;
 
-// Changing which vertex comes first cannot change the cut.
+// Compare two candidate starts on the circular walk. A mismatch after k
+// equal steps rules out the losing start and its next k offsets, since
+// shifting both starts by any of those offsets gives the same mismatch.
 function smallestRotation(items) {
-  let best = null;
-  for (let i = 0; i < items.length; i++) {
-    const s = items.slice(i).concat(items.slice(0, i)).join(';');
-    if (best === null || s < best) best = s;
+  const n = items.length;
+  if (!n) return null;
+  // Include the separator when one step prefixes another ("0,10;" < "0,1;").
+  // Every rotation has equal string length, so a final separator preserves the order.
+  const steps = items.map(item => item + ';');
+  let a = 0, b = 1, matched = 0;
+  while (a < n && b < n && matched < n) {
+    const left = steps[(a + matched) % n], right = steps[(b + matched) % n];
+    if (left === right) {
+      matched++;
+      continue;
+    }
+    if (left > right) {
+      a += matched + 1;
+      if (a === b) a++;
+    } else {
+      b += matched + 1;
+      if (b === a) b++;
+    }
+    matched = 0;
   }
-  return best;
+  const first = Math.min(a, b);
+  return items.slice(first).concat(items.slice(0, first)).join(';');
 }
 
 function sameWalkRotated(a, b, lengthSlack = SAME_SIDE, turnSlack = ANGLE_SLACK) {
@@ -315,29 +334,31 @@ function outlineFit(drawnOutline, otherOutline) {
   const box = geo.bounds(drawnOutline), near = FIT_SHARE * Math.max(box.w, box.h);
   for (const mirrored of [false, true]) {
     const from = mirrored ? drawnOutline.map(([x, y]) => [-x, y]) : drawnOutline;
-    const turns = cornerWalks(otherOutline).map((onto) => turnOnto(from, onto, near)).filter((turn) => turn !== null);
-    if (turns.length) return { alpha: Math.min(...turns), mirrored };
+    let best = Infinity;
+    for (const direction of [1, -1]) {
+      for (let start = 0; start < otherOutline.length; start++) {
+        const turn = turnOnto(from, otherOutline, start, direction, near);
+        if (turn === 0) return { alpha: 0, mirrored };
+        if (turn !== null) best = Math.min(best, turn);
+      }
+    }
+    if (best < Infinity) return { alpha: best, mirrored };
   }
   return null;
 }
 
-// The outline walked from each corner, each way round.
-function cornerWalks(points) {
-  const fromCorner = (list, start) => list.slice(start).concat(list.slice(0, start));
-  const reversed = points.slice().reverse();
-  return points.flatMap((_, start) => [fromCorner(points, start), fromCorner(reversed, start)]);
-}
-
-// The turn (0 up to 360) that, with a shift, carries from's first edge onto onto's and every corner of from onto onto's
-// corner of the same place, each within near; null when a corner lands further.
-function turnOnto(from, onto, near) {
-  const turn = edgeAngle(onto[0], onto[1]) - edgeAngle(from[0], from[1]);
-  const shift = [onto[0][0] - from[0][0], onto[0][1] - from[0][1]];
-  const lands = from.every((point, i) => {
-    const [x, y] = geo.rotateAround(point, from[0], turn);
-    return Math.hypot(x + shift[0] - onto[i][0], y + shift[1] - onto[i][1]) <= near;
-  });
-  return lands ? geo.normAngle(turn) : null;
+// Align the first edges, then walk the target from this corner in either
+// direction. Stop as soon as any corner lands outside the fit tolerance.
+function turnOnto(from, onto, start, direction, near) {
+  const n = onto.length, first = onto[start], next = onto[(start + direction + n) % n];
+  const turn = edgeAngle(first, next) - edgeAngle(from[0], from[1]);
+  const dx = first[0] - from[0][0], dy = first[1] - from[0][1];
+  for (let i = 0; i < n; i++) {
+    const [x, y] = geo.rotateAround(from[i], from[0], turn);
+    const target = onto[(start + direction * i + n) % n];
+    if (Math.hypot(x + dx - target[0], y + dy - target[1]) > near) return null;
+  }
+  return geo.normAngle(turn);
 }
 
 // Whether the shape's outline mirrored left to right is the outline turned a quarter turn or none: its mirror line lies at

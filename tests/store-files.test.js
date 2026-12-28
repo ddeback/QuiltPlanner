@@ -388,22 +388,27 @@
     await store().saveNow();
   });
 
-  storeTest('fabric edits: switching kinds validates the new fields and keeps the same library entry', async () => {
+  storeTest('fabric edits: switching kinds replaces only the edited record and keeps its ID and position', async () => {
     await fresh();
-    const fabric = store().addFabric({ name: 'Print', kind: 'color', color: '#225511', boughtAs: 'charm' });
-    const { id } = fabric;
+    const solid = store().addFabric({ name: 'Print', kind: 'color', color: '#225511', boughtAs: 'charm' });
+    const { id } = solid, index = S().fabrics.indexOf(solid);
     store().updateFabric(id, { kind: 'image', dataUrl: PNG, widthIn: 4, imgW: 1, imgH: 1 });
-    assert.equal(store().fabricById(id), fabric);
-    assert.ok(!('color' in fabric));
-    const asset = store().fabricAsset(fabric);
+    const print = store().fabricById(id);
+    assert.equal(S().fabrics[index], print);
+    assert.deepEqual([solid.kind, solid.color], ['color', '#225511']);
+    assert.ok(!('color' in print));
+    const asset = store().fabricAsset(print);
     assert.ok(await asset.ready, 'load the print before replacing its object URL');
     store().updateFabric(id, { kind: undefined, name: 7, imgH: -1, directional: true });
-    assert.equal(store().fabricAsset(fabric), asset);
-    assert.deepEqual([fabric.kind, fabric.name, fabric.imgH, fabric.directional], ['image', 'Print', 1, true]);
+    const directional = store().fabricById(id);
+    assert.equal(store().fabricAsset(directional), asset);
+    assert.deepEqual([directional.kind, directional.name, directional.imgH, directional.directional], ['image', 'Print', 1, true]);
+    assert.ok(!('directional' in print), 'the previous record stays unchanged');
     store().updateFabric(id, { imgH: 0 });
-    assert.equal(fabric.imgH, 0, 'Format 3 allows a zero pixel height for legacy images');
+    assert.equal(store().fabricById(id).imgH, 0, 'Format 3 allows a zero pixel height for legacy images');
     store().updateFabric(id, { kind: 'color', color: '#ace', directional: false });
-    assert.deepEqual({ ...fabric }, { id, kind: 'color', name: 'Print', color: '#aaccee', boughtAs: 'charm' });
+    assert.equal(S().fabrics[index], store().fabricById(id));
+    assert.deepEqual(store().fabricById(id), { id, kind: 'color', name: 'Print', color: '#aaccee', boughtAs: 'charm' });
     await store().saveNow();
   });
 
@@ -435,6 +440,7 @@
     const noDimensions = { kind: 'image', dataUrl: PNG };
     assert.ok(throwsTypeError(() => store().addFabric(noDimensions)));
     assert.ok(throwsTypeError(() => store().updateFabric(sanitized.id, noDimensions)));
+    assert.equal(store().fabricById(sanitized.id), sanitized);
     assert.equal(sanitized.kind, 'color');
     assert.equal(S().fabrics.length, countBefore, 'rejected addFabric calls do not mutate state');
 
@@ -450,6 +456,7 @@
     assert.ok(assetBefore.startsWith('blob:'));
 
     store().updateFabric(solid2.id, JSON.parse('{"id":"hijacked","__proto__":{"polluted":2},"constructor":"bad","prototype":"bad","unknown":1}'));
+    assert.equal(store().fabricById(solid.id), solid2, 'a rejected patch does not replace the record');
     assert.equal(solid2.id, solid.id, 'updateFabric ignores id overwrite');
     assert.equal(Object.prototype.hasOwnProperty.call(solid2, '__proto__'), false);
     assert.equal(Object.prototype.hasOwnProperty.call(solid2, 'constructor'), false);
@@ -459,14 +466,16 @@
     assert.equal(store().canUndo(), false, 'no-op disallowed updateFabric creates no undo step');
 
     store().updateFabric(solid2.id, { color: 'red"><img src=x>' });
-    assert.equal(solid2.color, '#bdbdbd', 'updateFabric sanitizes invalid color immediately');
+    assert.equal(store().fabricById(solid.id).color, '#bdbdbd', 'updateFabric sanitizes invalid color immediately');
     store().updateFabric(solid2.id, { color: '#0aF' });
-    assert.equal(solid2.color, '#00aaFF', 'updateFabric normalizes 3-digit hex');
+    assert.equal(store().fabricById(solid.id).color, '#00aaFF', 'updateFabric normalizes 3-digit hex');
+    assert.equal(solid2.color, '#112233', 'the original record stays unchanged');
 
     const undoCountBefore = store().canUndo();
     assert.equal(throwsTypeError(() => store().updateFabric(img2.id, { name: 'ShouldNotApply', dataUrl: SVG_URL })), true, 'updateFabric rejects SVG dataUrl');
     assert.equal(throwsTypeError(() => store().updateFabric(img2.id, { dataUrl: 'data:image/png;base64,%%%' })), true, 'updateFabric rejects corrupt base64 dataUrl');
     assert.equal(throwsTypeError(() => store().updateFabric(img2.id, { dataUrl: undefined })), true, 'updateFabric rejects missing dataUrl');
+    assert.equal(store().fabricById(img.id), img2, 'failed updateFabric keeps the image record');
     assert.equal(img2.name, 'Photo', 'failed updateFabric does not partially mutate sibling fields');
     assert.equal(img2.dataUrl, PNG, 'failed updateFabric keeps valid dataUrl');
     assert.equal(store().fabricAsset(img2).url, assetBefore, 'failed updateFabric keeps existing blob asset');

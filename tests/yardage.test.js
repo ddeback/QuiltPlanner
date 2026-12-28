@@ -436,10 +436,25 @@
   const layoutOf = (r) => [r.strips, r.lengthUsed, r.usedWidth];
   const EPS = Q.cutPlan.tolerance;
 
+  test('sharing: full-width rows never copy the remaining candidate list', () => {
+    let copied = 0;
+    class Plan extends Array {
+      slice(...args) {
+        const result = super.slice(...args);
+        if (typeof this[0] === 'number') copied += result.length;
+        return result;
+      }
+    }
+    const full = Y.planRow(rowOf(1, settings.width - 0.5, 2), settings);
+    const rows = Y.shareStrips(Plan.from({ length: 128 }, () => full));
+    assert.ok(rows.every(row => row.strips === 1 && !row.takes && !row.gives));
+    assert.equal(copied, 0);
+  });
+
   test('sharing: a full last strip counts as a full strip (case A)', () => {
     const { rows: [big, small], amount } = shared(sharingCase('A'));
     assert.deepEqual([layoutOf(big), big.takes], [[2, 25, null], undefined]);
-    assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 2, perFullEnd: 5, cuts: 10, trimTo: null });
+    assert.deepEqual(big.gives, [{ to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 2, perFullEnd: 5, cuts: 10, trimTo: null }]);
     assert.deepEqual([layoutOf(small), small.takes, small.gives], [[0, 0, null], { from: 0, cuts: 10, ends: 2 }, undefined]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 25, atLeast: false });   // 25 + 2.5 (10%) = 27.5; ÷ 36 = 0.76
     assert.equal(shared({ ...sharingCase('A'), s: noWaste }).amount.value, 0.75);             // 25 + 2 = 27; unshared 27.5 + 2 = 29.5, ⅞ yd
@@ -450,7 +465,7 @@
   });
   test('sharing: a row takes from as few strips as it needs (case C)', () => {
     const { rows: [big, middle, small], amount } = shared(sharingCase('C'));
-    assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 5, cuts: 4, trimTo: null });
+    assert.deepEqual(big.gives, [{ to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 5, cuts: 4, trimTo: null }]);
     assert.deepEqual([layoutOf(middle), middle.takes], [[0, 0, null], { from: 0, cuts: 4, ends: 1 }]);
     assert.deepEqual([layoutOf(small), small.takes, small.gives], [[1, 2, 40], undefined, undefined]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 27, atLeast: false });   // 27 + 2.7 = 29.7; ÷ 36 = 0.825; unshared 29.5, 1 yd
@@ -458,33 +473,33 @@
   test('sharing: a row takes only when it saves a strip (case D)', () => {
     const { rows: [big, passed, small], amount } = shared(sharingCase('D'));
     assert.deepEqual([layoutOf(passed), passed.takes], [[1, 2.5, 40], undefined], 'sixteen 2½″ squares keep their strip after taking ten');
-    assert.deepEqual(big.gives, { to: 2, name: 'square', cutW: 2, cutH: 2, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 6, cuts: 6, trimTo: null });
+    assert.deepEqual(big.gives, [{ to: 2, name: 'square', cutW: 2, cutH: 2, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 6, cuts: 6, trimTo: null }]);
     assert.deepEqual([layoutOf(small), small.takes], [[0, 0, null], { from: 0, cuts: 6, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 27.5, atLeast: false });   // unshared 29.5, 1 yd
   });
   test('sharing: a row that took gives from the strips it has left (case E)', () => {
     const { rows: [big, middle, small], amount } = shared(sharingCase('E'));
-    assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 2, perFullEnd: 5, cuts: 10, trimTo: null });
+    assert.deepEqual(big.gives, [{ to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 2, perFullEnd: 5, cuts: 10, trimTo: null }]);
     assert.deepEqual([layoutOf(middle), middle.takes], [[1, 2.5, null], { from: 0, cuts: 10, ends: 2 }]);
-    assert.deepEqual(middle.gives, { to: 2, name: 'square', cutW: 2, cutH: 2, endW: 0, endH: 2.5, lastEnd: 7, lastEndW: 15, fullEnds: 0, perFullEnd: 0, cuts: 7, trimTo: 2 });
+    assert.deepEqual(middle.gives, [{ to: 2, name: 'square', cutW: 2, cutH: 2, endW: 0, endH: 2.5, lastEnd: 7, lastEndW: 15, fullEnds: 0, perFullEnd: 0, cuts: 7, trimTo: 2 }]);
     assert.deepEqual([layoutOf(small), small.takes], [[0, 0, null], { from: 1, cuts: 7, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.875, usedInches: 27.5, atLeast: false });   // unshared 32, 1 yd
   });
   test('sharing: a rectangle is turned in what is left when that way takes more (case F, Churn Dash navy)', () => {
     const { rows: [triangles, rectangles], amount } = shared(sharingCase('F'));
     assert.deepEqual(layoutOf(triangles), [3, 14.625, null]);
-    assert.deepEqual(triangles.gives, { to: 1, name: 'rectangle', cutW: 2.5, cutH: 4.5, endW: 1, endH: 4.875, lastEnd: 12, lastEndW: 30.25, fullEnds: 0, perFullEnd: 0, cuts: 12, trimTo: 4.5 });
+    assert.deepEqual(triangles.gives, [{ to: 1, name: 'rectangle', cutW: 2.5, cutH: 4.5, endW: 1, endH: 4.875, lastEnd: 12, lastEndW: 30.25, fullEnds: 0, perFullEnd: 0, cuts: 12, trimTo: 4.5 }]);
     assert.deepEqual([layoutOf(rectangles), rectangles.takes, rectangles.cuts, rectangles.perStrip], [[3, 7.5, null], { from: 0, cuts: 12, ends: 1 }, 36, 8]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.75, usedInches: 22.125, atLeast: false });   // 22.125 × 1.1 = 24.34; ÷ 36 = 0.68; unshared 27⅛″, ⅞ yd
   });
   test('sharing: what is left is trimmed only with one row of cuts across', () => {
-    assert.equal(shared(sharingCase('F')).rows[0].gives.trimTo, 4.5);   // 4⅞″ holds one 4½″ row
+    assert.equal(shared(sharingCase('F')).rows[0].gives[0].trimTo, 4.5);   // 4⅞″ holds one 4½″ row
     const sawtoothCream = shared(byYard([trianglesOf('qst', 36, 6), rowOf(36, 3)])).rows[0];   // 7¼″ strips holding two 3½″ rows
-    assert.deepEqual([sawtoothCream.gives.cuts, sawtoothCream.gives.endH, sawtoothCream.gives.trimTo], [8, 7.25, null]);
+    assert.deepEqual([sawtoothCream.gives[0].cuts, sawtoothCream.gives[0].endH, sawtoothCream.gives[0].trimTo], [8, 7.25, null]);
   });
   test('sharing: a fat-quarter fabric shares its strips (case G)', () => {
     const { rows: [big, small], amount } = shared(sharingCase('G'));
-    assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 3.5, cutH: 3.5, endW: 0.5, endH: 6.5, lastEnd: 3, lastEndW: 13.5, fullEnds: 0, perFullEnd: 0, cuts: 3, trimTo: 3.5 });
+    assert.deepEqual(big.gives, [{ to: 1, name: 'square', cutW: 3.5, cutH: 3.5, endW: 0.5, endH: 6.5, lastEnd: 3, lastEndW: 13.5, fullEnds: 0, perFullEnd: 0, cuts: 3, trimTo: 3.5 }]);
     assert.deepEqual([layoutOf(small), small.takes], [[1, 3.5, 10.5], { from: 0, cuts: 3, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'fatQuarter', value: 1, usedInches: 16.5, atLeast: false });   // 13 + 3½ fits one fat quarter's 17½″; unshared 20″, 2
     assert.equal(shared({ ...sharingCase('G'), s: settings }).amount.value, 2);                    // 16.5 × 1.1 = 18.15 > 17½
@@ -492,19 +507,19 @@
   test('sharing: a fat-quarter fabric fallen back to the yard shares by the yard (case H)', () => {
     const { rows: [big, small], amount } = shared(sharingCase('H'));
     assert.deepEqual([big.unit, big.unitMiss, layoutOf(big)], ['yd', true, [1, 18.5, null]]);
-    assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 5.5, cutH: 5.5, endW: 3, endH: 18.5, lastEnd: 1, lastEndW: 21.5, fullEnds: 0, perFullEnd: 0, cuts: 1, trimTo: null });
+    assert.deepEqual(big.gives, [{ to: 1, name: 'square', cutW: 5.5, cutH: 5.5, endW: 3, endH: 18.5, lastEnd: 1, lastEndW: 21.5, fullEnds: 0, perFullEnd: 0, cuts: 1, trimTo: null }]);
     assert.deepEqual([layoutOf(small), small.takes], [[0, 0, null], { from: 0, cuts: 1, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.625, usedInches: 18.5, atLeast: false });   // 18.5 + 2 = 20.5; ÷ 36 = 0.57
   });
   test('sharing: a row of squares cut into triangles takes them as squares (case I)', () => {
     const { rows: [big, triangles], amount } = shared(sharingCase('I'));
-    assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.875, cutH: 2.875, endW: 2.5, endH: 12.5, lastEnd: 4, lastEndW: 15, fullEnds: 0, perFullEnd: 0, cuts: 4, trimTo: null });
+    assert.deepEqual(big.gives, [{ to: 1, name: 'square', cutW: 2.875, cutH: 2.875, endW: 2.5, endH: 12.5, lastEnd: 4, lastEndW: 15, fullEnds: 0, perFullEnd: 0, cuts: 4, trimTo: null }]);
     assert.deepEqual([triangles.recipe.name, layoutOf(triangles), triangles.takes], ['triangle', [0, 0, null], { from: 0, cuts: 4, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.5, usedInches: 12.5, atLeast: false });     // unshared 15⅜″, ½ yd as well
   });
   test('sharing: one full strip gives (case K)', () => {
     const { rows: [big, small], amount } = shared(sharingCase('K'));
-    assert.deepEqual(big.gives, { to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 5, cuts: 5, trimTo: null });
+    assert.deepEqual(big.gives, [{ to: 1, name: 'square', cutW: 2.5, cutH: 2.5, endW: 2.5, endH: 12.5, lastEnd: 0, lastEndW: 0, fullEnds: 1, perFullEnd: 5, cuts: 5, trimTo: null }]);
     assert.deepEqual([layoutOf(small), small.takes], [[0, 0, null], { from: 0, cuts: 5, ends: 1 }]);
     assert.deepEqual(amount, { unit: 'yd', value: 0.5, usedInches: 12.5, atLeast: false });
   });
@@ -656,8 +671,8 @@
     assert.deepEqual([giver, middle].map((r) => [Y.ownCuts(r), Y.cutsInLastStrip(r)]), [[6, 3], [10, 10]], 'a giver; a row that took 10 of its 20');
     const [f] = shared(sharingCase('F')).rows;
     assert.deepEqual([Y.ownCuts(f), Y.cutsInLastStrip(f)], [18, 2]);
-    assert.equal(f.gives.lastEndW, f.width - Y.cutsInLastStrip(f) * Y.alongStrip(f), 'the last strip\'s width left');
-    assert.equal(middle.gives.lastEndW, middle.width - Y.cutsInLastStrip(middle) * Y.alongStrip(middle), 'a row that took');
+    assert.equal(f.gives[0].lastEndW, f.width - Y.cutsInLastStrip(f) * Y.alongStrip(f), 'the last strip\'s width left');
+    assert.equal(middle.gives[0].lastEndW, middle.width - Y.cutsInLastStrip(middle) * Y.alongStrip(middle), 'a row that took');
   });
 
   // ---------------------------------------------------------------- directional fabrics (R8)
@@ -707,7 +722,7 @@
     const takerTurnedOnly = row({ cutW: 7, cutH: 4 }, 1);
     const nonDir = Y.planFabric([giver, takerTurnedOnly], S(), 'yd');
     assert.ok(nonDir[0].gives, 'non-directional shares by turning taker 90°');
-    assert.equal('directional' in nonDir[0].gives, false, 'non-directional gives omits directional');
+    assert.equal('directional' in nonDir[0].gives[0], false, 'non-directional gives omits directional');
 
     const dirRefused = Y.planFabric([giver, takerTurnedOnly], S(), 'yd', { directional: true });
     assert.equal(dirRefused[0].gives, undefined, 'directional refuses 90°-turned take');
@@ -717,7 +732,7 @@
     const takerUpright = row({ cutW: 2.5, cutH: 6.5 }, 1);
     const dirAllowed = Y.planFabric([giver, takerUpright], S(), 'yd', { directional: true });
     assert.ok(dirAllowed[0].gives, 'directional shares upright take');
-    assert.deepEqual([dirAllowed[0].gives.cutW, dirAllowed[0].gives.cutH, dirAllowed[0].gives.directional], [2.5, 6.5, true]);
+    assert.deepEqual([dirAllowed[0].gives[0].cutW, dirAllowed[0].gives[0].cutH, dirAllowed[0].gives[0].directional], [2.5, 6.5, true]);
     assert.equal(dirAllowed[1].strips, 0);
   });
 
@@ -728,7 +743,7 @@
     const twoTakers = shared(byYard([rowOf(2, 12), rowOf(2, 5), rowOf(6, 3.5)]));
     const [giver, t1, t2] = twoTakers.rows;
     assert.equal(Y.givesOfRow(giver).length, 2, 'giver feeds two takers');
-    assert.deepEqual([giver.gives.to, giver.gives.cuts, giver.moreGives[0].to, giver.moreGives[0].cuts], [1, 2, 2, 6]);
+    assert.deepEqual(giver.gives.map(g => [g.to, g.cuts]), [[1, 2], [2, 6]]);
     assert.deepEqual([t1.strips, t1.takes], [0, { from: 0, cuts: 2, ends: 1 }]);
     assert.deepEqual([t2.strips, t2.takes], [0, { from: 0, cuts: 6, ends: 1 }]);
     assert.equal(twoTakers.amount.usedInches, 12.5, 'all three rows cut from the single 12.5″ strip (unshared 22″)');
@@ -746,7 +761,7 @@
     // 1. Non-final taker on same strip must not trim whole tail down to 7.5″ when Taker 2 needs 2 × 5.5″ = 11″ height.
     const trimmed = shared(byYard([rowOf(2, 12), rowOf(1, 7), rowOf(2, 5)]));
     assert.equal(Y.givesOfRow(trimmed.rows[0]).length, 2, 'both takers share the 12.5″ strip tail');
-    assert.equal(trimmed.rows[0].gives.trimTo, null, 'non-final shared-strip give omits whole-tail trimTo');
+    assert.equal(trimmed.rows[0].gives[0].trimTo, null, 'non-final shared-strip give omits whole-tail trimTo');
     assert.deepEqual(layoutProblems(trimmed.rows), []);
 
     // 2. Multi-strip giver: 4 × 14.5″ (cut 15″) = 2 full strips, each leaving 10″ × 15″.
@@ -754,17 +769,17 @@
     const multiStrip = shared(byYard([rowOf(4, 14.5), rowOf(2, 5.5), rowOf(3, 3.5)]));
     const [mg, mt1, mt2] = multiStrip.rows;
     assert.equal(Y.givesOfRow(mg).length, 2);
-    assert.equal(mg.gives.fullStart, undefined);
-    assert.equal(mg.moreGives[0].fullStart, 1);
+    assert.equal(mg.gives[0].fullStart, undefined);
+    assert.equal(mg.gives[1].fullStart, 1);
     assert.deepEqual([mt1.strips, mt2.strips], [0, 0]);
     assert.deepEqual(layoutProblems(multiStrip.rows), []);
 
     // 3. Directional multi-taker: both takers keep directional: true and upright cutW × cutH.
     const dirMulti = Y.planFabric([row({ cutW: 12.5, cutH: 12.5 }, 2), row({ cutW: 3.5, cutH: 6.5 }, 1), row({ cutW: 3.5, cutH: 4.5 }, 2)], S(), 'yd', { directional: true });
     assert.equal(Y.givesOfRow(dirMulti[0]).length, 2);
-    assert.deepEqual([dirMulti[0].gives.cutW, dirMulti[0].gives.cutH, dirMulti[0].gives.directional], [3.5, 6.5, true]);
-    assert.deepEqual([dirMulti[0].moreGives[0].cutW, dirMulti[0].moreGives[0].cutH, dirMulti[0].moreGives[0].directional], [3.5, 4.5, true]);
-    assert.equal(dirMulti[0].gives.trimTo, null, 'non-final directional taker on shared strip omits trimTo');
+    assert.deepEqual([dirMulti[0].gives[0].cutW, dirMulti[0].gives[0].cutH, dirMulti[0].gives[0].directional], [3.5, 6.5, true]);
+    assert.deepEqual([dirMulti[0].gives[1].cutW, dirMulti[0].gives[1].cutH, dirMulti[0].gives[1].directional], [3.5, 4.5, true]);
+    assert.equal(dirMulti[0].gives[0].trimTo, null, 'non-final directional taker on shared strip omits trimTo');
     assert.deepEqual(layoutProblems(dirMulti), []);
 
     // 4. Transitive chain: A gives to B and D; B (after taking 1 from A) still has 1 strip and gives to C.
@@ -778,10 +793,10 @@
     const threeTaker = shared(byYard([rowOf(4, 14.5), rowOf(2, 5.5), rowOf(2, 5), rowOf(3, 3.5)]));
     const [tg] = threeTaker.rows;
     assert.equal(Y.givesOfRow(tg).length, 3);
-    assert.equal(tg.gives.fullStart, undefined);
-    assert.equal(tg.moreGives[0].fullStart, 1);
-    assert.equal(tg.moreGives[1].fullStart, 1);
-    assert.equal(tg.moreGives[0].trimTo, null, 'Taker 2 shares strip 1 with Taker 3 so its trimTo clears');
+    assert.equal(tg.gives[0].fullStart, undefined);
+    assert.equal(tg.gives[1].fullStart, 1);
+    assert.equal(tg.gives[2].fullStart, 1);
+    assert.equal(tg.gives[1].trimTo, null, 'Taker 2 shares strip 1 with Taker 3 so its trimTo clears');
     assert.deepEqual(layoutProblems(threeTaker.rows), []);
   });
 

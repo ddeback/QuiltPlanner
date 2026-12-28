@@ -294,11 +294,14 @@
 
   storeTest('edits: history keeps the original image when a later paste reuses its removed id', async () => {
     await openQuilt({}, [], [], [pastedImage]);
-    const asset = store().fabricAsset(imageFabric());
+    const original = imageFabric();
+    const asset = store().fabricAsset(original);
     await asset.ready;
     removeFabric(pastedImage.id);
+    assert.equal(store().fabricAsset(original), null, 'a deleted photo cannot repopulate the cache');
     const other = { ...pastedImage, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=' };
     Q.quiltEdits.applyChange(piecesChange(S().pieces, { fabrics: [other] }));
+    assert.equal(store().fabricAsset(original), null, 'the old photo cannot take the replacement’s cache slot');
     const replacement = store().fabricAsset(imageFabric());
     assert.ok(replacement !== asset);
     await replacement.ready;

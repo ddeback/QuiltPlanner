@@ -6,6 +6,7 @@ import { blockMath } from './block-math.js';
 import { editCore } from './edit-core.js';
 import { layout } from './layout.js';
 import { measurements } from './measurements.js';
+import { recordChecks } from './record-checks.js';
 import { sameValue } from './record-values.js';
 
 // The caller supplies its own colour test (exact sample hex or a Lab distance).
@@ -26,6 +27,7 @@ function solids(fabrics, uid) {
 }
 
 const sameRecord = (a, b) => sameValue(a, { ...b, id: a.id });
+const sameFabric = (a, b) => sameRecord(recordChecks.withoutDefaultUnit(a), recordChecks.withoutDefaultUnit(b));
 
 // Only the fields scaled by blockMath.scaledDefinitions can accumulate
 // resize noise. Keep part ids, drawing order, print placement, cutting
@@ -112,7 +114,7 @@ function resolve(state, source, uid) {
   const absent = missing(source);
   if (absent) return { ok: false, message: 'Cannot paste. The copied selection is missing a ' + absent + '.' };
   const shapes = resolveShapes(state, source, uid);
-  const fabrics = resolveRecords(source.fabrics, state.fabrics, 'fab', uid);
+  const fabrics = resolveRecords(source.fabrics, state.fabrics, 'fab', uid, sameFabric);
   const remap = (p) => ({
     ...p, shapeId: p.outline ? p.shapeId : shapes.ids.get(p.shapeId),
     fabricId: p.fabricId == null ? null : fabrics.ids.get(p.fabricId),
@@ -129,4 +131,4 @@ function resolve(state, source, uid) {
   return { ok: true, pieces, shapes: shapes.made, fabrics: fabrics.made, blocks: blocks.made };
 }
 
-export const patchLibrary = { capture, missing, resolve, resolveShapes, sameRecord, solids };
+export const patchLibrary = { capture, missing, resolve, resolveShapes, sameRecord, sameFabric, solids };

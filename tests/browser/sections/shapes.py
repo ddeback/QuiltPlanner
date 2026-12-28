@@ -905,6 +905,35 @@ def drawn_edit_follows_the_pieces(run):
               strip is not None and strip["text"] == "", strip=strip)
 
 
+def exact_custom_edit(run):
+    side = 4.00504
+    points = [[0, 0], [side, 0], [side, side], [0, side]]
+    shape = {**DRAWN_L, "points": points}
+    run.js(LOAD_LIBRARY, {"shapes": [shape], "pieces": [{**placed("drawn"), "rotation": 0}]})
+    run.wait_until(OPENED, arg=[1, 1])
+    edit_shape(run, 0)
+    run.page.fill("#shape-name", "New name")
+    run.click("#shape-save")
+    run.wait_until(SHAPE_DIALOG_CLOSED)
+    result = run.js("""() => {
+      Q.store.importProjectFile(Q.store.exportProjectFile());
+      const { name, points } = Q.store.state.shapes[0];
+      const { cutW, trimTo } = Q.production.build(Q.store.state).fabrics[0].rows[0].recipe;
+      return { name, points, cutW, trimTo };
+    }""")
+    run.check("renaming a custom square preserves its exact vertices and cutting policy after reopening",
+              result == {"name": "New name", "points": points, "cutW": 4.625, "trimTo": [4.50504]}, result=result)
+
+    edit_shape(run, 0)
+    run.click("#draw-undo")  # open the polygon
+    run.click("#draw-undo")  # remove the last vertex
+    run.click("#draw-close")
+    run.click("#shape-save")
+    run.wait_until(SHAPE_DIALOG_CLOSED)
+    run.check("an actual redraw still replaces the original outline",
+              run.js("() => Q.store.state.shapes[0].points.length") == 3)
+
+
 def drawn_edit_first_opening(run):
     """The first opening after a page load is Edit on a drawn shape: Basic shape then shows the Square at its default."""
     run.open_app(run.new_context())
@@ -948,6 +977,7 @@ def run_angled_shapes(run):
     drawn_edit_follows_the_seam(run)
     drawn_edit_follows_the_pieces(run)
     drawn_edit_first_opening(run)
+    exact_custom_edit(run)
     default_diamond_edit(run)
 
 

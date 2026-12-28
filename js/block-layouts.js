@@ -50,7 +50,7 @@ function framedSampler(base, { border, sashing }, data) {
   const roles = data.sampler.fabrics;
   function fabric(role) {
     const source = data.files[roles.source]?.fabrics.find(f => f.id === roles[role]);
-    const match = source && base.fabrics.find(f => patchLibrary.sameRecord(f, source));
+    const match = source && base.fabrics.find(f => patchLibrary.sameFabric(f, source));
     if (!match) throw new Error('Missing sampler ' + role + ' fabric from ' + roles.source + '.');
     return match.id;
   }

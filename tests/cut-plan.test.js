@@ -20,6 +20,39 @@
     assert.ok(a.key !== b.key);
   });
 
+  test('cut-plan: directional templates keep the lexical order of the complete key from any corner', () => {
+    // "0,10;" comes before "0,1;" even though "0,1" is the shorter token.
+    const points = [[0, 1], [0, 10], [4, 10], [4, 0], [1, 0]];
+    const fabric = { ...fx.fabric('Print', 'A'), directional: true };
+    for (let i = 0; i < points.length; i++) {
+      const start = points.slice(i).concat(points.slice(0, i));
+      for (const outline of [start, start.slice().reverse()]) {
+        const shape = fx.custom(outline), piece = fx.piece(shape, { fabricId: fabric.id });
+        const state = fx.state({ fabrics: [fabric], shapes: [shape], pieces: [piece] });
+        const [row] = CP.rows(state, S0).rows;
+        assert.equal(row.recipe.key, 'tpl|dir|0,10;0,1;1,0;4,0;4,10|stock|4.5x10.5');
+      }
+    }
+  });
+  test('cut-plan: mirrored outlines walked backwards share grain up to half a degree', () => {
+    const shape = fx.custom([[0, 1], [0, 10], [4, 10], [4, 0], [1, 0]]);
+    const mirror = fx.custom([[0, 10], [4, 10], [4, 1], [3, 0], [0, 0]]);
+    const rows = rotation => CP.rows(fx.state({ shapes: [shape, mirror],
+      pieces: [fx.piece(shape, { rotation: 15 }), fx.piece(mirror, { rotation })] }), S0).rows;
+    const pair = rows(344.5);
+    assert.deepEqual(pair.map(r => [r.hand, r.reversed, r.recipe.drawing.grain.angle]),
+      [[false, false, 15], [true, true, 15]]);
+    assert.equal(pair[0].recipe.key, pair[1].recipe.key);
+    assert.deepEqual(rows(344.499)[0].recipe.drawing.grain, { none: 'angles' });
+  });
+  test('cut-plan: symmetric templates use the smallest face-up turn for grain', () => {
+    const h = Math.sqrt(3), points = [[0, h], [1, 0], [3, 0], [4, h], [3, 2 * h], [1, 2 * h]];
+    const shapes = [fx.custom(points), fx.custom(points.slice(1).concat([points[0]]))];
+    const pieces = shapes.map(shape => fx.piece(shape, { rotation: 17 }));
+    const { rows } = CP.rows(fx.state({ shapes, pieces }), S0);
+    assert.deepEqual(rows.map(r => [r.count, r.recipe.drawing.grain.angle]), [[2, 17]]);
+  });
+
   // ---------------------------------------------------------------- settings
   test('cut-plan: settings from a file are repaired', () => assert.deepEqual(
     CP.settings({ seamAllowance: 0.3, fabricWidth: 0, wastePercent: '80', backingOverage: null, bindingStripWidth: 3, copies: 2.7 }),

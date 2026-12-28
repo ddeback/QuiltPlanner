@@ -138,8 +138,18 @@ function placesOf(grid, definition) {
   return size ? layingApi.cellPlaces(grid, size.w, size.h) : [];
 }
 
-// One shape object per layout shape and the word that names it, so the pieces of one outline share it and the view's
-// shapes stay the same objects from one tree to the next.
+// Border and resize previews can try many dimensions on one library. Keep
+// common outlines and a few recent combinations. Active and undo layouts
+// keep their own answers independently of these limits.
+const RECENT_OUTLINES = 64, RECENT_COMBINATIONS = 4;
+function keepRecent(cache, key, value, limit) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > limit) cache.delete(cache.keys().next().value);
+  return value;
+}
+
+// Match both the exact dimensions and the word that names the outline.
 const layoutShapes = new Map(), exactIds = new WeakMap();
 function layoutShapeOf(spec) {
   const exactId = layingApi.exactShapeId(spec), key = exactId + '|' + spec.word;
@@ -147,9 +157,8 @@ function layoutShapeOf(spec) {
   if (!shape) {
     shape = layingApi.layoutShape(spec.type, spec.params, spec.word, spec);
     exactIds.set(shape, exactId);
-    layoutShapes.set(key, shape);
   }
-  return shape;
+  return keepRecent(layoutShapes, key, shape, RECENT_OUTLINES);
 }
 
 const isSamePose = (a, b) => a.x === b.x && a.y === b.y && a.rotation === b.rotation &&
@@ -523,8 +532,7 @@ const isLayoutShape = (shape) => typeof shape.id === 'string' && shape.id.starts
 
 // The library each view's shapes were made from, so libraryOf hands back the same array the view was given.
 const libraries = new WeakMap();
-// Per library, the view's shapes by the layout shapes after it: the same array while those stay, so the editor's
-// redraw and the view's own memo see an unchanged library.
+// Per library, reuse recent view arrays so a move keeps the editor's fast redraw.
 const shapesByLibrary = new WeakMap();
 
 // The library shapes among `shapes` (§7.6): the library a view was given when `shapes` is that view's, else the
@@ -569,10 +577,9 @@ function viewShapes(library, slots, order, pieces) {
   if (!shapes) {
     shapes = library.concat(laid.map(({ exactId, shape }) =>
       collisions.has(shape.id) && shape.id !== exactId ? { ...shape, id: exactId } : shape));
-    byLaid.set(key, shapes);
     libraries.set(shapes, library);
   }
-  return { pieces, shapes };
+  return { pieces, shapes: keepRecent(byLaid, key, shapes, RECENT_COMBINATIONS) };
 }
 
 // The last answer for each layout object, with the other inputs it was worked out from. Kept by layout so an undo, a

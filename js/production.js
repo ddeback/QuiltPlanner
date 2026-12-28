@@ -94,14 +94,13 @@ function templateCheck(templateRows, templateWhys) {
 // against this final order, including rows that both use a saved end and provide another.
 function takersAfterGivers(rows, fabric) {
   const givesOf = yardage.givesOfRow;
-  const takers = new Set(rows.flatMap((r) => givesOf(r).map((g) => g.to)));
   const order = [];
   const place = (i) => {
     order.push(i);
     for (const g of givesOf(rows[i])) place(g.to);
   };
   rows.forEach((row, i) => {
-    if (!takers.has(i)) place(i);
+    if (!row.takes) place(i);
   });
   // A giver is at least as tall as its recipients. A stable sort keeps
   // equal-height dependencies intact before we assign the final cut references.
@@ -112,11 +111,10 @@ function takersAfterGivers(rows, fabric) {
   const target = (g) => ({ ...g, to: placeOf.get(g.to), ref: ref(placeOf.get(g.to)) });
   moved.forEach((row, from) => {
     if (!row.gives) return;
-    row.gives = target(row.gives);
-    if (row.moreGives) row.moreGives = row.moreGives.map(target);
+    row.gives = row.gives.map(target);
     // Keep the trim and subcut instructions on the receiving row. Only store
     // measurements and references, never a link back to the whole source row.
-    for (const g of givesOf(row)) {
+    for (const g of row.gives) {
       const taker = moved[g.to];
       taker.takes = { ...taker.takes, from, ref: ref(from), strips: row.strips, trimTo: g.trimTo, endH: g.endH, parts: [] };
     }
@@ -260,7 +258,7 @@ function changedAmounts(fabrics, cutFirst) {
 }
 
 // ---------------------------------------------------------------- ticks
-const { keySeparator: KEY_SEPARATOR } = cutPlan.tickRules;
+const { keySeparator: KEY_SEPARATOR, maxKeyLength: MAX_KEY_LENGTH } = cutPlan.tickRules;
 // Sizes are read to 0.001″, so a ruler cut worked out with sines keys alike in every browser (2.6600000000000006 is 2.66).
 const keySize = (x) => String(Math.round(x * 1000) / 1000 + 0);
 
@@ -287,11 +285,21 @@ function recipeKeyParts(r) {
   return r.diagonalJoin ? [...parts, 'diag'] : parts;
 }
 
-// The key a row's tick is saved under, before build tells apart rows that share one: opaque text under 200 characters
-// naming the fabric, the cut, the hand its pieces are cut in and the seam allowance; for the binding row its fabric,
-// both dimensions of the strip (or the bias square size and strip width) and the seam allowance.
+// Earlier marks on long rectangles did not say whether the pieces were
+// joined. Tag whole cuts too. Only full strips depend on the usable width.
+// These lengths are stock readings (or the exact entered width), not computed angles.
+function segmentKeyParts({ join, width, tooBig }) {
+  if (!join) return ['segments2', tooBig ? 'manual' : 'whole'];
+  const parts = ['segments2', join.diagonal ? 'diagonal' : 'straight', join.pieces, join.endPiece, join.fullStrips];
+  if (join.fullStrips) parts.push(width);
+  for (const { count, length } of join.middle || []) parts.push(count + 'x' + length);
+  if (join.trim) parts.push(join.trim);
+  return parts;
+}
+
+// A tick names the fabric, the cut, its hand and the seam allowance.
 // The usable strip length can come from a precut instead of the quilt's width setting.
-function rowKey(row, settings) {
+function cutIdentity(row, settings) {
   const fabric = row.fabricId === null ? '' : row.fabricId;
   const cut = !isBindingRow(row) ? [...recipeKeyParts(row.recipe), row.hand ? 'mirrored' : 'plain']
     : row.bindingGrain === 'bias' ? ['binding', 'bias', keySize(row.squareSide), keySize(row.bindingStrip)]
@@ -301,16 +309,28 @@ function rowKey(row, settings) {
   // A directional rectangle fixes which side runs across the fabric. A
   // previously marked free-turn cut may have used the other strip axis.
   if (row.recipe?.kind === 'rect' && row.directional && row.recipe.cutW !== row.recipe.cutH) cut.push('directional');
+  if (row.recipe && yardage.mayNeedJoin(row.recipe)) cut.push(...segmentKeyParts(row));
   return [fabric, ...cut, keySize(settings.seam)].join(KEY_SEPARATOR);
 }
+
+// A long fabric id, trim targets and a join can fill the saved key.
+// Reserve space for the duplicate number before shortening the identity.
+function tickKey(identity, number = 1) {
+  const suffix = number === 1 ? '' : '#' + number;
+  if (identity.length + suffix.length <= MAX_KEY_LENGTH) return identity + suffix;
+  const tail = '~' + fnv1a(identity) + suffix;
+  return identity.slice(0, MAX_KEY_LENGTH - tail.length) + tail;
+}
+
+const rowKey = (row, settings) => tickKey(cutIdentity(row, settings));
 
 // Gives each row, in turn, its key: a key an earlier row already has gets #2, #3 and on.
 function rowKeyGiver(settings) {
   const given = new Map();
   return (row) => {
-    const key = rowKey(row, settings), n = (given.get(key) || 0) + 1;
+    const key = cutIdentity(row, settings), n = (given.get(key) || 0) + 1;
     given.set(key, n);
-    return n === 1 ? key : key + '#' + n;
+    return tickKey(key, n);
   };
 }
 

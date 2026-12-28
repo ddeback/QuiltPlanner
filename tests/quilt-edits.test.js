@@ -930,6 +930,17 @@
     assert.deepEqual(countsByFabric(), { Navy: 108 });
   });
 
+  storeTest('editor: fabric and print edits accept explicit Set selections', () => {
+    openNinePatch3x4();
+    const ids = new Set([idOf('b5', 'p1')]);
+    assert.equal(Q.editor.applyFabric('cream', new Set()), false);
+    assert.equal(Q.editor.setFill({ zoom: 2 }, new Set()), false);
+    assert.ok(Q.editor.applyFabric('cream', ids));
+    assert.ok(Q.editor.setFill({ zoom: 2 }, ids));
+    assert.ok(piecesOfPart('p1').every(p => p.fabricId === 'cream' && p.fill.zoom === 2));
+    assert.equal(S().pieces.filter(p => p.fill?.zoom === 2).length, 12);
+  });
+
   storeTest('blocks: print placement follows the part', () => {
     openNinePatch3x4();
     const turned = { zoom: 2, rotation: 15 };
@@ -1091,6 +1102,8 @@
     file.fabrics[0] = { ...file.fabrics[1], id: 'navy' };
     Q.store.importProjectFile(JSON.stringify(file));
     const copy = clipboardOf(['n1', 'n2']);
+    // A detached clipboard can spell out the default unit on the exact match.
+    copy.fabrics.find(f => f.id === 'cream').boughtAs = 'yard';
     openNine();
     const change = Q.quiltEdits.paste(S(), copy, theMiddle, Q.store.uid);
     assert.deepEqual(apply(change), { applied: true });
@@ -1361,6 +1374,35 @@
     }
   });
 
+  test('grids: deleting one linked copy leaves every patch of its neighbour intact', () => {
+    const state = repeatedNine(2, 1), first = cellIds(state, 0), second = cellIds(state, 1);
+    const selected = new Set(first.slice().reverse());
+    for (const ids of [first.concat(first[0]), selected]) {
+      const change = untouched(state, () => Q.quiltEdits.removePieces(state, ids));
+      const after = fx.applied(state, change);
+      assert.deepEqual(after.order, second);
+      assert.deepEqual(gridsIn(after)[0].cells, [{ kind: 'empty' }, gridsIn(state)[0].cells[1]]);
+      assert.equal(after.blocks, state.blocks);
+    }
+    const given = new Set([first[0]]);
+    const removal = Q.quiltEdits.piecesChange(state, [], new Set(first.slice(1)), given);
+    assert.deepEqual(removal, { ok: false, message: RESHAPED });
+    assert.deepEqual([...given], [first[0]], 'adding removed ids leaves the caller’s selection intact');
+    assert.deepEqual([...selected], first.slice().reverse());
+  });
+
+  test('grids: a Set can move a whole grid with a part, then delete the grid with a whole copy', () => {
+    const base = repeatedNine(2, 1), copy = cellIds(base, 0), neighbour = cellIds(base, 1);
+    const extra = Q.quiltEdits.duplicate(base, copy, uid), state = fx.applied(base, extra);
+    const ids = new Set([copy[4], ...extra.added]);
+    const moved = fx.applied(state, Q.quiltEdits.moveBy(state, ids, 0.5, 0));
+    assert.equal(gridsIn(moved)[1].left, gridsIn(state)[1].left + 0.5);
+    assert.equal(moved.blocks[0].parts[4].x, state.blocks[0].parts[4].x + 0.5);
+    const after = fx.applied(moved, Q.quiltEdits.removePieces(moved, new Set([...extra.added, ...copy])));
+    assert.deepEqual(after.order, neighbour);
+    assert.equal(gridsIn(after).length, 1);
+  });
+
   test('grids: a press refuses moving by kind, from the selection alone, after the whole-grid rule', () => {
     const laid = repeatedNine(3, 3), sashed = sashedTwo({ pieces: [fx.at(SQ3, 20, 20, { id: 'loose', fill: {} })] });
     const refusal = (state, ids) => untouched(state, () => Q.quiltEdits.moveRefusal(state, ids));
@@ -1384,10 +1426,15 @@
     assert.equal(gridsIn(sashed).length, 2);
     assert.deepEqual(untouched(sashed, () => Q.quiltEdits.moveBy(sashed, withStrip, 1, 0)), { ok: false, message: SASHING_STAYS_REACHED, pieceIds: ['s1'] });
     const laid = repeatedNine(2, 2, 'onPoint'), onPoint = pastedOnce(laid, cellIds(laid, 0));
-    const triangle = onPoint.pieces.find((p) => p.origin.kind === 'triangle' && p.origin.node === gridsIn(onPoint)[0].id).id;
+    const [triangle, other] = idsOf(onPoint.pieces.filter((p) => p.origin.kind === 'triangle' && p.origin.node === gridsIn(onPoint)[0].id));
     const withTriangle = [...wholeOf(onPoint), triangle];
     assert.deepEqual(untouched(onPoint, () => Q.quiltEdits.moveBy(onPoint, withTriangle, 1, 0)), { ok: false, message: BLOCKS_LAY_REACHED, pieceIds: [triangle] });
     assert.deepEqual(untouched(onPoint, () => Q.quiltEdits.removePieces(onPoint, withTriangle)), { ok: false, message: BLOCKS_LAY_REACHED, pieceIds: [triangle] });
+    const reversed = new Set([other, triangle, ...wholeOf(onPoint)]);
+    for (const edit of ['moveBy', 'moveTo', 'removePieces']) {
+      assert.deepEqual(untouched(onPoint, () => Q.quiltEdits[edit](onPoint, reversed, 1, 1)),
+        { ok: false, message: BLOCKS_LAY_REACHED, pieceIds: [triangle, other] }, edit + ' keeps drawing order');
+    }
   });
 
   // Design §9.3, task 2.3: the side panel offers the Change of the node that laid the selection, and none for a drawn
@@ -1409,6 +1456,22 @@
     const onPointGrid = gridsIn(onPoint)[0].id;
     assert.deepEqual(changeable(onPoint, triangles.slice(0, 2)), { kind: 'blocks', node: onPointGrid }, 'setting triangles');
     assert.deepEqual(changeable(onPoint, idsOf(onPoint.pieces)), { kind: 'blocks', node: onPointGrid }, 'its blocks and triangles together');
+  });
+
+  test('grids: strips and cornerstones are one deletion group, separate from plain cells', () => {
+    const nine = fx.design(fx.ninePatch(6));
+    const laid = fx.applied(nine, Q.blocks.repeat(nine, idsOf(nine.pieces), { name: '', across: 3, down: 3, layout: 'alternate' }, uid));
+    const state = fx.applied(laid, Q.borders.addSashing(laid, { width: 1, cornerstones: true, fabricId: null, cornerFabricId: null }, uid));
+    const slots = idsOf(state.pieces.filter(p => ['strip', 'cornerstone'].includes(p.origin.kind)));
+    const plain = idsOf(state.pieces.filter(p => p.origin.kind === 'plain'));
+    const remove = ids => Q.quiltEdits.removePieces(state, new Set(ids));
+    const incomplete = slots.slice(1);
+    assert.ok(plain.length > 1 && slots.length > 4);
+    assert.deepEqual(remove([...incomplete, ...plain]).pieceIds, incomplete, 'Show keeps drawing order for incomplete groups');
+    assert.deepEqual(remove([...slots, plain[0]]).pieceIds, [plain[0]]);
+    const result = fx.applied(state, remove(slots));
+    assert.deepEqual(result.order, laid.order);
+    assert.equal(gridsIn(result)[0].sashing, null);
   });
 
   test('grids: a drawn piece has no node to change: a loose piece, a cell piece of a pieced grid, a piece Unlink freed into its cell', () => {

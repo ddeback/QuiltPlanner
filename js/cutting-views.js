@@ -55,15 +55,15 @@ function headerHtml(guide, state, print) {
       </header>`;
 }
 
-function swatchHtml(fabric, state, swatchStyle) {
-  const f = fabric.fabricId === null ? null : state.fabrics.find((x) => x.id === fabric.fabricId);
+function swatchHtml(fabric, { fabrics, swatchStyle }) {
+  const f = fabrics.get(fabric.fabricId);
   return f ? `<i class="mini-swatch" style="${esc(swatchStyle(f))}"></i>` : '<i class="mini-swatch empty"></i>';
 }
 
-function fabricHeadingHtml(fabric, state, swatchStyle) {
+function fabricHeadingHtml(fabric, packet) {
   const rest = nameAfterLetter(fabric.letter, fabric.name);
   const dir = fabric.directional ? ' <span class="cg-dir">Directional</span>' : '';
-  return `<h2><b class="cg-letter">${esc(fabric.letter)}</b> <span class="cg-name">${rest ? esc(rest) : ''}</span> ${swatchHtml(fabric, state, swatchStyle)}${dir}</h2>`;
+  return `<h2><b class="cg-letter">${esc(fabric.letter)}</b> <span class="cg-name">${rest ? esc(rest) : ''}</span> ${swatchHtml(fabric, packet)}${dir}</h2>`;
 }
 
 // A row's tick and detail, on screen or on paper: boxHtml(row, name, detailId) writes the tick, detailId(fabricIndex,
@@ -115,8 +115,8 @@ const takesClass = (row) => (row.takes ? ' class="cg-takes"' : '');
 
 // medium: SCREEN_ROW or PAPER_ROW, how a row's tick and detail are drawn. The row's strip picture comes last, under its
 // text, on screen and on paper alike.
-function rowItemsHtml(fabric, guide, outlineOf, medium, state) {
-  const fabricIndex = guide.fabrics.indexOf(fabric), widest = widestBand(guide);
+function rowItemsHtml(fabric, fabricIndex, { guide, state, outlineOf, widest, print }) {
+  const medium = print ? PAPER_ROW : SCREEN_ROW;
   const showRefs = guide.assembly || fabric.rows.some(row => row.gives || row.recipe?.trimStrip);
   return fabric.rows.map((row, rowIndex) => {
     const t = rowText(row, guide.settings), changed = changedCountText(row.tick);
@@ -155,21 +155,18 @@ function cutOrderHtml(fabric) {
   return `<p>From the fabric on hand, cut ${andList(stock)}. From the new fabric, cut ${andList(fresh)}.</p>`;
 }
 
-// On screen a fabric's rows are one list, so a screen reader announces them together.
-function sectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
-  return `<section class="cg-fabric">
-        ${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
-        <ul class="cg-rows">${rowItemsHtml(fabric, guide, outlineOf, SCREEN_ROW, state).join('')}</ul>
+// Preserve a single accessible list on screen. On paper keep its first
+// row with the heading, allowing later rows to break across pages.
+function sectionHtml(fabric, index, packet) {
+  const heading = fabricHeadingHtml(fabric, packet) + cutOrderHtml(fabric);
+  const lines = rowItemsHtml(fabric, index, packet);
+  if (!packet.print) return `<section class="cg-fabric">
+        ${heading}
+        <ul class="cg-rows">${lines.join('')}</ul>
       </section>`;
-}
-
-// The heading, any cutting order and the first row print as one unbreakable unit, so no heading sits alone at a page
-// foot: Firefox and Safari ignore break-after on the heading itself. Only paper splits the list: the print area
-// is display: none on screen, so no screen reader reaches it.
-function printSectionHtml(fabric, guide, state, swatchStyle, outlineOf) {
-  const lines = rowItemsHtml(fabric, guide, outlineOf, PAPER_ROW, state), rest = lines.slice(1).join('');
+  const rest = lines.slice(1).join('');
   return `<section class="cg-fabric">
-        <div class="cg-keep">${fabricHeadingHtml(fabric, state, swatchStyle)}${cutOrderHtml(fabric)}
+        <div class="cg-keep">${heading}
         <ul class="cg-rows">${lines[0]}</ul></div>${rest ? `
         <ul class="cg-rows">${rest}</ul>` : ''}
       </section>`;
@@ -244,10 +241,16 @@ function requirementsTotal({ total, counted }) {
 }
 
 // The requirements stay available even if the picture hasn't loaded or can't be drawn.
-function pictureHtml(guide, state, swatchStyle, picture, print = false, materials = guideMaterials.summary(guide)) {
+function pictureHtml(guide, state, swatchStyle, picture, print = false) {
+  return requirementsHtml({ guide, state, swatchStyle, print, fabrics: guideFields.fabricsById(state) },
+    picture, guideMaterials.summary(guide));
+}
+
+function requirementsHtml(packet, picture, materials) {
+  const { guide, state, print } = packet;
   if (!guide.fabrics.length) return '';
   const key = cutAllocation.requirements(state, guide).map(({ fabric: f, roles }) =>
-    `<li>${swatchHtml(f, state, swatchStyle)}
+    `<li>${swatchHtml(f, packet)}
         <span><span class="cg-key-name">${letteredNameHtml(f)}</span><small>${esc(roles.join(' · '))}</small></span>
         <strong>${esc(needed(f.amount))}</strong></li>`).join('');
   const method = !print && triangleMethod(guide);
@@ -276,13 +279,15 @@ function layoutSections(state, guide, print, picture) {
 // the only <thead>, which Chrome repeats on every page.
 function guideHtml(guide, state, swatchStyle, options) {
   const { print = false, picture = '', refusal = null } = options || {};
-  const head = headerHtml(guide, state, print), outlineOf = outlineFinder(state), sectionOf = print ? printSectionHtml : sectionHtml;
+  const head = headerHtml(guide, state, print);
+  const fabrics = guideFields.fabricsById(state);
+  const packet = { guide, state, swatchStyle, print, fabrics, widest: widestBand(guide), outlineOf: outlineFinder(state, fabrics) };
   const materials = guideMaterials.summary(guide);
-  const pictured = pictureHtml(guide, state, swatchStyle, picture, print, materials);
+  const pictured = requirementsHtml(packet, picture, materials);
   const layout = layoutSections(state, guide, print, picture);
   const body = checksHtml(guide, print) + (guide.fabrics.length
     ? pictured + fabricTableHtml(guide, { print, refusal }, materials) + toBuyHtml(guide.settings, materials) + (print ? '' : layout) + progressHtml(guide, print, options?.canUndoClear) +
-      guide.fabrics.map((f) => sectionOf(f, guide, state, swatchStyle, outlineOf)).join('') + sewFirstHtml(guide, print) + advisoriesHtml(guide, print) + (print ? layout : '')
+      guide.fabrics.map((f, i) => sectionHtml(f, i, packet)).join('') + sewFirstHtml(guide, print) + advisoriesHtml(guide, print) + (print ? layout : '')
     : '<p class="cg-empty">Add pieces to the quilt to see what to cut.</p>');
   if (!print) return `<div class="cg-page">${head}${body}</div>`;
   return `<table class="cg-print"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td><div class="cg-page">${body}</div></td></tr></tbody></table>`;

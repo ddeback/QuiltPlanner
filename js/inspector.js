@@ -418,20 +418,21 @@ function linkedSelection(sel) {
     byDefinition.get(block.definition.id).set(block.placedId, block);
   }
   const selectedCount = new Map(); // placed block -> how many of its pieces are selected
-  let plain = 0;
+  let slots = 0, independent = 0;
   for (const piece of sel) {
     const link = piece.block, placed = link && byDefinition.get(link.id);
     const block = placed && placed.get(link.placed);
     if (block) selectedCount.set(block, (selectedCount.get(block) || 0) + 1);
-    // A grid's plain blocks, setting triangles and sashing go with its blocks, as the Grid section says; a border's strips
-    // with their border.
-    else if (!LAID_KINDS.has(piece.origin.kind)) plain++;
+    else if (piece.origin.kind === 'loose' || isCellsOwnPiece(piece)) independent++;
+    else slots++;
   }
-  const touched = [...selectedCount.keys()];
+  const whole = [], partial = [];
+  for (const [block, count] of selectedCount) {
+    if (count === block.pieces.length) whole.push(block);
+    else partial.push({ block, count });
+  }
   return {
-    whole: touched.filter((block) => selectedCount.get(block) === block.pieces.length),
-    partial: touched.filter((block) => selectedCount.get(block) < block.pieces.length),
-    plain,
+    whole, partial, slots, independent,
     placedCountOf: (definition) => byDefinition.get(definition.id).size,
   };
 }
@@ -467,13 +468,20 @@ function blockNote(sel) {
   if (!linked || (!linked.whole.length && !linked.partial.length)) {
     return !S().locked && blocks.hasRepeatablePiece(S(), sel) ? { line: REPEAT_LINE, buttons: [REPEAT_BUTTON] } : null;
   }
-  const { whole, partial, plain, placedCountOf } = linked;
+  const { whole, partial, slots, independent, placedCountOf } = linked;
   if (whole.length) {
     const { definition } = whole[0];
-    const isOneDefinitionOnly = !partial.length && !plain && whole.every((block) => block.definition === definition);
+    const isOneDefinitionOnly = !partial.length && !independent && whole.every((block) => block.definition === definition);
     return isOneDefinitionOnly ? wholeBlocksNote(definition, whole.length, placedCountOf(definition)) : { line: mixedLine(sel), buttons: [UNLINK_BUTTON] };
   }
-  if (partial.length === 1 && !plain) return partOfBlockNote(partial[0], sel.length, placedCountOf(partial[0].definition));
+  if (partial.length === 1 && !independent) {
+    const { block, count } = partial[0];
+    const note = partOfBlockNote(block, count, placedCountOf(block.definition));
+    if (slots) note.line += slots === 1
+      ? ' One other selected piece is outside this block.'
+      : ` ${slots} other selected pieces are outside this block.`;
+    return note;
+  }
   return piecesOfBlocksNote(partial.length);
 }
 
@@ -501,7 +509,6 @@ const borderSectionHtml = (note) => noteSectionHtml(note, 'border', 'Border');
 // A piece a grid lays moves only with its whole grid (design §9.1), so a selection touching a grid offers Select the
 // whole grid, which only selects; one holding every piece of the grids it touches says so. The section is led by what
 // laid the selection, with its Change (design §9.3), when the selection is of one node's pieces.
-const LAID_KINDS = new Set(['plain', 'triangle', 'strip', 'cornerstone', 'border']);
 const selectGridButton = (count) => ({ id: 's-select-grid', label: count === 1 ? 'Select the whole grid' : `Select the ${count} whole grids` });
 
 // The grids the selection holds pieces of, by id, in the centre's order.

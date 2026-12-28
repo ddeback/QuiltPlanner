@@ -139,11 +139,13 @@ function open(shape) {
   renderDraw();
 }
 
+const onBoard = (coordinate) => coordinate + 1;
+
 // The smallest board that holds the outline with a 1″ margin each side (the largest when none does), the outline on it, closed.
 function loadBoard(points) {
   const b = geo.bounds(points);
   draw.board = [6, 12, 24, 48].find((s) => s >= Math.max(b.w, b.h) + 2) || 48;
-  draw.pts = points.map(([x, y]) => [x + 1, y + 1]);
+  draw.pts = points.map(([x, y]) => [onBoard(x), onBoard(y)]);
   draw.closed = true;
 }
 
@@ -470,7 +472,13 @@ function renderDraw() {
 // ------------------------------------------------------------ save
 function currentPoints() {
   if (tab === 'basic') return basicPoints();
-  return draw.closed && draw.pts.length >= 3 ? geo.normalize(draw.pts) : null;
+  if (!draw.closed || draw.pts.length < 3) return null;
+  // Only edited drawings use board precision. Compare in board coordinates
+  // so a rename or a cancelled drag preserves the source vertices exactly.
+  const source = editing?.points;
+  if (source?.length === draw.pts.length && source.every(([x, y], i) =>
+    onBoard(x) === draw.pts[i][0] && onBoard(y) === draw.pts[i][1])) return source;
+  return geo.normalize(draw.pts);
 }
 
 function autoName() {

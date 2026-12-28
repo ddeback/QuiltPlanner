@@ -19,7 +19,7 @@ function maxDpi(quilt) {
 // reuses the store object and can replace the quilt while an export waits.
 function snapshot() {
   const { name, quilt, pieces, shapes, fabrics } = store.state;
-  return { name, quilt: { ...quilt }, pieces, shapes, fabrics: fabrics.map((f) => ({ ...f })) };
+  return { name, quilt: { ...quilt }, pieces, shapes, fabrics };
 }
 
 function fabricAssets(st) {
