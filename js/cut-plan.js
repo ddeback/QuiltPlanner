@@ -334,7 +334,10 @@ function filledRectangle(base, corners) {
   const leg = corners[0].short[0], along = geo.unit([leg[1][0] - leg[0][0], leg[1][1] - leg[0][1]]), across = [-along[1], along[0]];
   const inFrame = (p) => [dot(p, along), dot(p, across)];
   const basePoints = base.pts.map(inFrame), rightAngles = corners.map((t) => inFrame(t.corner));
-  const box = geo.bounds(basePoints.concat(rightAngles));
+  // Each clipped diagonal still has one endpoint on each adjoining
+  // side. Corner placements verify the fit but must never enlarge the
+  // base when their displayed centres land just outside those sides.
+  const box = geo.bounds(basePoints);
   const onX = (x) => Math.abs(x - box.minX) <= REACH || Math.abs(x - box.maxX) <= REACH;
   const onY = (y) => Math.abs(y - box.minY) <= REACH || Math.abs(y - box.maxY) <= REACH;
   const boxCorners = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
@@ -345,8 +348,10 @@ function filledRectangle(base, corners) {
   if (!fills) return null;
   // The clipped base supplies the whole rectangle. Its exact-cut policy
   // survives reconstruction, independently of the triangles sewn onto it.
-  const side = length => measurements.scaledSide(length, 1, base.piece.exactCut);
-  const big = side(Math.max(box.w, box.h)), small = side(Math.min(box.w, box.h));
+  const span = (min, max) => measurements.scaledSide(
+    measurements.calculated(max - min, Math.abs(max) + Math.abs(min)), 1, base.piece.exactCut);
+  const w = span(box.minX, box.maxX), h = span(box.minY, box.maxY);
+  const big = Math.max(w, h), small = Math.min(w, h);
   return measurements.sameSide(big, small) ? [big] : [big, small];
 }
 

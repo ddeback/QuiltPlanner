@@ -1,6 +1,8 @@
 // Independent cutting checks using the same Format 3 boundary as a downloaded quilt.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { blocks } from '../js/blocks.js';
+import { editCore } from '../js/edit-core.js';
 import { templatePlan } from '../js/template-plan.js';
 import { geo } from '../js/geometry.js';
 import { guideFields } from '../js/guide-fields.js';
@@ -200,7 +202,7 @@ test('reusing a polygon in two orientations keeps the on-point cut separate from
   }
 });
 
-function snowballRow(width, count, seamAllowance, triangles, {
+function snowballState(width, count, seamAllowance, triangles, {
   reverse = false, exactBase = true, exactCorners = false, height = width,
 } = {}) {
   const leg = 1.25;
@@ -222,8 +224,38 @@ function snowballRow(width, count, seamAllowance, triangles, {
     { id: 'corner', name: 'Red', kind: 'color', color: '#bb4444' },
   ];
   const settings = { seamAllowance, sewing: { triangles } };
-  return production.build(design(shapes, reverse ? pieces.reverse() : pieces, fabrics, settings, [count * width, height]));
+  return design(shapes, reverse ? pieces.reverse() : pieces, fabrics, settings, [count * width, height]);
 }
+
+const snowballRow = (...args) => production.build(snowballState(...args));
+
+test('a sewn Snowball on point keeps its five charms across unlinking and respects template grain when cut first', () => {
+  let next = 0;
+  const uid = prefix => prefix + '_' + ++next;
+  const changed = (state, edit) => {
+    assert.ok(edit.ok, edit.message);
+    return read(JSON.parse(projectFiles.exportProjectFile(editCore.preview(state, edit))));
+  };
+  for (const method of ['cut', 'sew', 'sewAndTrim']) {
+    const one = snowballState(4.5, 1, 0.25, method);
+    const linked = changed(one, blocks.repeat(one, one.order, {
+      setting: 'onPoint', across: 2, down: 2, triangleFabricId: 'corner',
+    }, uid));
+    const loose = changed(linked, blocks.unlinkGrid(linked, linked.layout.centre.grids[0].id, uid));
+    for (const state of [linked, loose]) {
+      const guide = production.build(state);
+      if (method === 'cut' && state === loose) {
+        // A free template takes its grain from the quilt. Rotating this
+        // clipped octagon by 45° projects the two 1¼″ corners off each end.
+        const [{ recipe }] = guide.fabrics[0].rows;
+        assert.equal(recipe.drawing.grain.angle, 45);
+        checkLength(recipe.exactW, (4.5 - 1.25) * Math.SQRT2 + 0.5, method);
+        assert.equal(recipe.cutW, 5.125);
+      } else checkCharmStock(guide, 5, 5, method);
+      assert.equal(guide.sewnSize.status, 'verified');
+    }
+  }
+});
 
 test('exact Snowball bases retain the unfinished size and purchase in either order and all three methods', () => {
   for (const seam of seams) for (const offset of charmOffsets) for (const reverse of [false, true]) {
@@ -247,15 +279,19 @@ test('exact Snowball bases retain the unfinished size and purchase in either ord
   }
 });
 
-test('a twenty-block Snowball row buys enough for the 90.58″ checkpoint and still warns for rounded bases', () => {
-  for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
-    for (const side of [4.504, 4.506]) {
-      const guide = snowballRow(side, 20, 0.25, triangles, { exactCorners: true });
-      checkCharmStock(guide, 20, side + 0.5, triangles);
-      assert.equal(guide.sewnSize.status, 'verified');
-      checkLength(guide.sewnSize.edges.top.unfinished, 20 * side + 0.5, triangles);
-    }
-    if (triangles === 'cut') continue;
+test('a repeated Snowball uses the clipped base dimensions even between canvas marks', () => {
+  // The side at 4.49999″ still fits a charm. Different absolute positions
+  // can round the right angles above or below their actual sewing lines.
+  for (const side of [4.49999, 4.504, 4.50404, 4.506]) for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+    const guide = snowballRow(side, 20, 0.25, triangles, { exactCorners: true });
+    checkCharmStock(guide, 20, side + 0.5, triangles);
+    assert.equal(guide.sewnSize.status, 'verified');
+    checkLength(guide.sewnSize.edges.top.unfinished, 20 * side + 0.5, triangles);
+  }
+});
+
+test('a twenty-block Snowball row still warns for rounded bases when only the corners are exact', () => {
+  for (const triangles of ['sew', 'sewAndTrim']) {
     const rounded = snowballRow(4.504, 20, 0.25, triangles, { exactBase: false, exactCorners: true });
     checkCharmStock(rounded, 20, 5, triangles);
     assert.equal(rounded.sewnSize.status, 'mismatched');
