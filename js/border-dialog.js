@@ -15,10 +15,6 @@ import { store } from './store.js';
 const { html } = markup, { fabricField } = layoutDialog;
 const $ = (id) => document.getElementById('pieced-' + id);
 const F = cutPlan.formatTarget;
-const styles = {
-  sawtooth: 'Sawtooth (half-square triangles)', geese: 'Flying geese', checkerboard: 'Checkerboard',
-  keys: 'Piano keys', diamond: 'Square in a square',
-};
 
 function open(index) {
   const state = store.state;
@@ -46,7 +42,7 @@ function open(index) {
       <p class="hint" id="pieced-inner"></p>
       <div id="pieced-fields">
       <label class="field"><span>Pattern</span><select id="pieced-style">
-        ${Object.entries(styles).map(([id, label]) => html`<option value="${id}">${label}</option>`)}
+        ${Object.entries(borderPattern.labels).map(([id, { choice }]) => html`<option value="${id}">${choice}</option>`)}
       </select></label>
       <label class="field"><span>Finished border width (in)</span><input id="pieced-width" value="${layer?.width || 4}" autocomplete="off"></label>
       <label class="field"><span>Direction</span><select id="pieced-direction">
@@ -65,7 +61,7 @@ function open(index) {
     const select = $(field);
     select.add(new Option('Choose later', ''), 0);
     if (roles[role] === null) select.value = '';
-    if (mixed.has(role)) select.add(new Option('Keep mixed fabrics', 'mixed:', true, true), 0);
+    if (mixed.has(role)) select.add(new Option('Keep mixed fabrics', quiltTools.MIXED, true, true), 0);
   }
   function show() {
     const action = $('action')?.value || 'edit';
@@ -79,7 +75,7 @@ function open(index) {
     }
     const replace = editing || $('placement')?.value === 'replace';
     const size = replace ? inner : state.quilt;
-    const fabric = id => $(id).value === 'mixed:' ? undefined : $(id).value || null;
+    const fabric = id => quiltTools.listAnswer($(id).value);
     const options = {
       style: $('style').value, direction: $('direction').value, width: quiltTools.parseInches($('width').value),
       fabricId: fabric('main'), accentId: fabric('accent'), cornerId: fabric('corner'), replace, index,

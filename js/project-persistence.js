@@ -84,8 +84,9 @@ function create(storeOptions, snapshot, onStatus) {
 
   // The revision covers both the quilt and its palette. Keep it in a small
   // separate row so even a lock change can check it without reading the tree
-  // or any photos. Existing databases start with no revision.
-  let savedRevision;
+  // or any photos. An unfinished read cannot certify a missing legacy token.
+  const UNKNOWN = Symbol('revision not read');
+  let savedRevision = UNKNOWN;
   async function tx(names, mode, fn) {
     const d = await db();
     return new Promise((resolve, reject) => {
@@ -133,43 +134,46 @@ function create(storeOptions, snapshot, onStatus) {
   }
 
   const writesInFlight = new Set();
-  let writesHeld = false;
 
   function saveStatus() {
     return dirty() ? { ...status, pending: true } : { ...status };
   }
 
   function setSaveStatus(next) {
-    const changed = next.ok !== status.ok || next.reason !== status.reason || next.message !== status.message;
+    const changed = next.ok !== status.ok || next.reason !== status.reason || next.message !== status.message || next.hold !== status.hold;
     status = next;
     if (changed) onStatus();
   }
 
-  const needsReload = (reason) => reason === 'conflict' || reason === 'blocked';
-
-  function reportFailure(err, fallback) {
+  // The underlying failure explains the banner. The hold determines both
+  // whether New/Open must ask about replacement and what can resume writes.
+  function reportFailure(err, fallback, hold) {
     let reason = fallback;
     if (err instanceof SaveConflict) reason = 'conflict';
     if (err instanceof StorageUnavailable) {
       reason = err.cause?.name === 'BlockedError' ? 'blocked' : 'unavailable';
     }
-    if (needsReload(reason)) writesHeld = true;
-    setSaveStatus({ ok: false, reason, message: errorText(err) });
+    if (reason === 'conflict' || reason === 'blocked') hold = 'reload';
+    setSaveStatus({ ok: false, reason, message: errorText(err), ...(hold && { hold }) });
   }
 
   function holdWrites(err, reason = 'unread') {
-    writesHeld = true;
-    reportFailure(err, reason);
+    reportFailure(err, reason, 'replace');
   }
 
   function resumeWrites() {
-    // New/Open can replace an unreadable or incomplete quilt. After a conflict or blocked
-    // upgrade, read the other tab's version before allowing any replacement.
-    if (!needsReload(status.reason)) writesHeld = false;
+    if (status.hold === 'reload') return;
+    // Explicit replacement can start from an unversioned record. Never
+    // adopt an unseen writer's revision when the database becomes available.
+    if (savedRevision === UNKNOWN) savedRevision = undefined;
+    if (status.hold) {
+      const { hold, ...next } = status;
+      setSaveStatus(next);
+    }
   }
 
   function write(storeNames, fn) {
-    if (writesHeld) return Promise.resolve(false);
+    if (status.hold) return Promise.resolve(false);
     const revision = libraryRevision, writing = generation;
     const done = tx(storeNames, 'readwrite', fn).then(
       () => {
@@ -215,7 +219,7 @@ function create(storeOptions, snapshot, onStatus) {
   let generation = 0, persisted = 0;
   // A conflict or unreadable record pauses all writes. The banner then
   // reports the hold, rather than promising a queued save.
-  const dirty = () => !writesHeld && generation !== persisted;
+  const dirty = () => !status.hold && generation !== persisted;
   const pendingListeners = new Set();
   function onPending(fn) {
     pendingListeners.add(fn);
@@ -306,10 +310,7 @@ function create(storeOptions, snapshot, onStatus) {
       // Keep the revision for a confirmed replacement, but never announce a
       // successful load or allow a subscriber to write a partial snapshot.
       if (record.incomplete) holdWrites(record.incomplete, 'incomplete');
-      else if (record.ok) {
-        writesHeld = false;
-        setSaveStatus({ ok: true });
-      }
+      else if (record.ok) setSaveStatus({ ok: true });
     }
     if (!superseded()) accept(record);
   }

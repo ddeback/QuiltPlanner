@@ -381,7 +381,8 @@ function unlinkGrids(state, gridIds, uid) {
 // The sentence of a change that leaves the grid laying nothing, which takes it away.
 const GRID_GOES = 'The grid goes';
 // The setting triangles' answer that leaves deleted ones off.
-const TRIANGLES_OFF = 'off';
+// A colon cannot occur in a project ID. The fabric called “off” is valid.
+const TRIANGLES_OFF = 'off:';
 const ALTERNATE = 'alternate';
 
 const NOT_BLOCKS = 'A grid of drawn pieces has no linked blocks to change: to change its sashing, click Change sashing';

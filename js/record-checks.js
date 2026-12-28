@@ -38,9 +38,7 @@ const STARTER_SHAPES = [
 const starterShape = ([name, type, params]) => ({
   id: uid('shp'),
   name,
-  type,
-  params: { ...params },
-  points: geo.buildShape(type, params),
+  ...geo.typedShape(type, params),
 });
 
 function defaultShapes() {
@@ -478,10 +476,10 @@ function repairShape(shape, repairs) {
   const fields = { ...knownFieldsOf(shape, SHAPE_FIELDS), name: nameOr(shape.name, UNNAMED_SHAPE) };
   if (isOutline(fields.points)) return fields;
   if (geo.isBuiltInType(fields.type) && isPlainObject(fields.params)) {
-    const points = geo.buildShape(fields.type, fields.params);
-    if (isOutline(points)) {
+    const typed = geo.typedShape(fields.type, fields.params);
+    if (isOutline(typed.points)) {
       repairs.shapesRebuilt += 1;
-      return { ...fields, params: geo.shapeParams(fields.type, fields.params), points };
+      return { ...fields, ...typed };
     }
   }
   repairs.shapesRemoved += 1;

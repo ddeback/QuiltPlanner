@@ -15,7 +15,7 @@ const {
 const { templateRecipe } = cutTemplates;
 
 const rectangleKey = (kind, directional, diag, w, h, finished) =>
-  kind + '|' + (directional ? 'dir|' : '') + (diag ? 'diag|' : '') + w + '|' + h + '|' + finished.map(cutMeasures.keySide).join('x');
+  kind + '|' + (directional ? 'dir|' : '') + (diag ? 'diag|' : '') + w + '|' + h + '|' + measurements.dimensionKey(finished);
 
 // Plain fabric can turn so the longer side comes first. A print fixes the width and height.
 function rectRecipe(shape, a, b, seam, directional = false) {
@@ -64,7 +64,8 @@ const rulerAngle = (deg, span) => RULER_ANGLES.find((a) => withinAngleAndDrift(d
 // short edge of a half hexagon between them.
 function stripRecipe(shape, cut) {
   const { cutH, exactH, angle } = cut;
-  const height = cut.singleWidth && cutH > exactH + EPS ? exactH : cutH;
+  const trim = (cut.singleWidth || !cut.alternates) && cutH > exactH + EPS;
+  const height = trim ? exactH : cutH;
   const spacing = cut.singleWidth ? height : cut.spacing;
   const exactSpacing = cut.singleWidth ? exactH : cut.exactSpacing;
   const lead = height / Math.tan(angle * DEG);
@@ -118,12 +119,14 @@ function parallelogramRecipe(shape, rawW, rawH, rawSlant, seam) {
   const angle = rulerAngle(Math.atan2(rawH, rawSlant) / DEG, slopedSide);
   if (!angle) return null;
   if (Math.abs(rawW - slopedSide) <= SAME_SIDE) return sideDiamondRecipe(shape, rawW, angle, seam);
-  const w = snapEighth(rawW), h = snapEighth(rawH), sin = Math.sin(angle * DEG);
-  const exactH = measurements.unfinished(h, seam), cutH = roundUp(exactH, EIGHTH_INCH);
-  const exactSpacing = measurements.unfinished(snapEighth(w * sin), seam), spacing = roundUp(exactSpacing, EIGHTH_INCH);
+  // Stock is bought in eighths. The perpendicular slice and pressed
+  // height must give the original base and rise after sewing.
+  const exactH = measurements.unfinished(rawH, seam), cutH = measurements.stockSide(exactH);
+  const spacing = measurements.unfinished(rawW * Math.sin(angle * DEG), seam);
+  const finished = [rawW, rawH];
   return stripRecipe(shape, {
-    key: 'strip|par|' + cutH + '|' + spacing + '|' + angle + '|' + w + 'x' + h, name: 'parallelogram', finished: [w, h], angle,
-    cutH, exactH, spacing, exactSpacing, chiral: true,
+    key: ['strip', 'par', cutH, angle, measurements.dimensionKey(finished)].join('|'),
+    name: 'parallelogram', finished, angle, cutH, exactH, spacing, exactSpacing: spacing, chiral: true,
   });
 }
 
@@ -220,7 +223,7 @@ function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
   };
 }
 
-function recipeFor(shape, scale, seam, fixed = false) {
+function recipeFor(shape, scale, seam, fixed = false, tilted = false) {
   const clean = cleanOutline(shape.points);
   if (!clean) return null;
   // A typed shape's outline is always the one its sizes build (Format 3 builds it from them, §7.2), so they are its
@@ -228,29 +231,33 @@ function recipeFor(shape, scale, seam, fixed = false) {
   const params = geo.shapeParams(shape.type, shape.params);
   if (shape.mitredBorder === true && shape.type === 'trapezoid' && params) return mitredBorderRecipe(shape, params, scale, seam);
   const typed = params && TYPED_RECIPES[shape.type];
-  const recipe = typed ? typed(shape, params, scale, seam, fixed) : null;
+  // Tilted rectangles need exact dimensions however they were authored.
+  // Triangle parents have a separate policy for trimming after sewing.
+  const exactRectangle = fixed || tilted;
+  const recipe = typed ? typed(shape, params, scale, seam, typed === rectangleFromSides ? exactRectangle : fixed) : null;
   if (recipe) return recipe;
   const pts = clean.map(([x, y]) => [x * scale, y * scale]);
-  return drawnRectRecipe(shape, pts, seam, fixed) || halfDiamondRecipe(shape, clean, scale, seam) || halfHexagonRecipe(shape, clean, scale, seam) ||
+  return drawnRectRecipe(shape, pts, seam, exactRectangle) || halfDiamondRecipe(shape, clean, scale, seam) || halfHexagonRecipe(shape, clean, scale, seam) ||
     templateRecipe(shape, pts, params, scale, seam);
 }
 
 // ---------------------------------------------------------------- directional recipes
 const QUARTER_COS_SIN = [[1, 0], [0, -1], [-1, 0], [0, 1]];
 
-// Which quarter turn (0, 1, 2, 3) deg sits within ANGLE_SLACK of (handling 360° wraparound), else null.
+// The print is placed at this exact angle in assembly. Ruler forgiveness
+// for recognizing a shape cannot also rotate a directional print.
 function quarterTurn(deg) {
   const a = geo.normAngle(deg), q = Math.round(a / 90);
-  return Math.abs(a - q * 90) <= ANGLE_SLACK ? q % 4 : null;
+  return a === q * 90 ? q % 4 : null;
 }
 
 // Piece outline transformed into print space (fabric right-side up: +X across WOF, +Y down the bolt).
 // Inverse of the linear part of geo.fabricMatrix: R(-fillRot) · S(flipX · scale, flipY · scale) · (p - centre).
 function outlineInPrint(clean, scale, flipX, flipY, fillRot = 0) {
   const b = geo.bounds(clean), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
-  const a = geo.normAngle(fillRot || 0), q = Math.round(a / 90);
+  const a = geo.normAngle(fillRot || 0), q = quarterTurn(a);
   let c, s;
-  if (Math.abs(a - q * 90) <= EPS) [c, s] = QUARTER_COS_SIN[q % 4];
+  if (q !== null) [c, s] = QUARTER_COS_SIN[q];
   else { const rad = (-a * Math.PI) / 180; c = Math.cos(rad); s = Math.sin(rad); }
   return clean.map(([px, py]) => {
     const sx = (px - cx) * flipX * scale, sy = (py - cy) * flipY * scale;

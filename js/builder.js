@@ -239,7 +239,7 @@ function basicPoints() {
 const isDrawable = (points) => points.every(([x, y]) => geo.isCoordinate(x) && geo.isCoordinate(y));
 
 function renderBasic() {
-  const pts = basicPoints();
+  const shape = geo.typedShape(basic.type, basic.params), pts = shape.points;
   const box = $('#basic-preview');
   box.innerHTML = '';
   if (!isDrawable(pts)) {
@@ -252,8 +252,7 @@ function renderBasic() {
   box.append(thumb(pts, 220, 'preview'));
   const b = geo.bounds(pts);
   $('#basic-dims').textContent = `${fmtIn(b.w)} wide × ${fmtIn(b.h)} tall`;
-  const shape = { id: editing ? editing.id : undefined, type: basic.type, params: geo.shapeParams(basic.type, basic.params), points: pts };
-  $('#basic-strip').textContent = cuttingPage.stripLine(shape, store.state);
+  $('#basic-strip').textContent = cuttingPage.stripLine({ id: editing?.id, ...shape }, store.state);
   autoName();
   validate();
 }
@@ -515,12 +514,11 @@ function validate() {
 
 function save() {
   if (!validate()) return;
-  const points = currentPoints();
   const name = $('#shape-name').value.trim() || 'Shape';
   const data =
     tab === 'basic'
-      ? { name, type: basic.type, params: geo.shapeParams(basic.type, basic.params), points }
-      : { name, type: 'custom', params: null, points };
+      ? { name, ...geo.typedShape(basic.type, basic.params) }
+      : { name, type: 'custom', params: null, points: currentPoints() };
   const st = store.state;
   const change = editing ? quiltEdits.replaceShape(st, editing.id, data) : quiltEdits.addShape(st, data, store.uid);
   const result = quiltEdits.applyChange(change);

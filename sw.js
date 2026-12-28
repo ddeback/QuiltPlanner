@@ -61,6 +61,7 @@ const CORE = [
   'js/editor-stage.js',
   'js/export.js',
   'js/fabric-assets.js',
+  'js/fabric-stock.js',
   'js/feature-block.js',
   'js/feature-dialog.js',
   'js/geometry.js',

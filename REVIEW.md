@@ -1,5 +1,78 @@
 # QuiltPlanner development review
 
+## Production and data integrity review against b4dad49
+
+This pass addresses the 14 numbered findings and two additional inconsistencies in the [reviewed development build](https://github.com/ddeback/QuiltPlanner/tree/b4dad49351b96960295b551e05a98c736e07d142). The case numbers follow that review. Format 3 remains the only project format. The [system map](ARCHITECTURE.md), [domain rules](DOMAIN.md) and [file contract](QUILT_FORMAT.md) describe the changes.
+
+**Recheck earlier marks on trimmed cuts.** The old key could represent two different targets, even after a resize. The guide leaves those rows unticked. Compare the piece with the current target before ticking it again. No project conversion is required.
+
+### 1. Establish physical dimensions before rounding stock
+
+| Case | Resolution and regression check |
+| --- | --- |
+| 01 · On-point squares changed after saving a drawing | [Recipe selection](js/cut-plan.js) uses the placed edge including the drawing's own tilt and flips. The [31⅞″ Nine Patch](tests/domain-model.test.mjs) keeps all 117 squares at 3⅛″ trimmed to 3.0043″ and the ⅞ yd Cream and ⅝ yd Navy purchases. [Directional checks](tests/guide-direction.test.js) reverse placement order and rotate an on-point drawing back upright. |
+| 06 · Parallel slices cut too wide | [Strip recipes](js/cut-recipes.js) compute the perpendicular spacing separately from stock height. For a 4″ base at 45° with ¼″ seams, spacing is 4 × sin(45°) + ½″, displayed as 3.3284″. Eight fit across 40½″. The [gauge test](tests/guide-templates.test.js) checks 48 pieces, six strips and ½ yd. The [34″ × 12″ panel](tests/angled-coverage.test.mjs) verifies at all four seam allowances. Restoring the old oversized spacing prevents verification. |
+| 12 · Manual Pinwheel lost ⅛″ across the row | [Template sizing](js/cut-templates.js) retains 169.125 ÷ 26 inches per leg. [Printed and manual guides](tests/domain-model.test.mjs) agree on 6.5048″ per leg and the 7.0048″ unfinished unit. For oversized custom polygons the guide gives sewing-line coordinates for up to eight corners, including Snowball. When the pattern cannot print and the outline cannot be drafted from the guide, [size certification](js/edge-fit.js) is withheld. [Tests](tests/guide-templates.test.js) compare the same stepped shape at two scales, then remove a usable cutting line. |
+| 14 · Fractional print angles changed required stock | [Directional recipes](js/cut-recipes.js) preserve the print angle used for placement. The [0.499° and 0.501° cases](tests/guide-direction.test.js) both require a 40⅛″ × 4⅞″ blank and flag the 40″ width shortfall. A straight print still fits. |
+
+### 2. Share physical identity across cutting, shopping and progress
+
+| Case | Resolution and regression check |
+| --- | --- |
+| 02 · Two batches for five units | [Measurements](js/measurements.js) normalize computed dimensions for identity only. [Sewing groups](js/cut-plan.js) retain fabric roles. The [border-detachment test](tests/domain-model.test.mjs) produces one eight-at-a-time batch and three spares whether detached before resizing or kept linked. Two A squares and one B square are needed. The B square on hand covers it. |
+| 03 · A changed cut inherited a tick | [Progress](js/production.js) distinguishes actual trim, print constraints and seam. [Resizing 48 blocks](tests/domain-model.test.mjs) clears the mark on 576 cuts when the target moves from 1.0306″ to 1.0315″. [Progress tests](tests/guide-progress.test.js) cover a rectangular trim on a square blank, a new target equal to an old rounded value, harmless calculation noise and the saved key length limit. |
+| 07 · Drawing order changed the purchase | [Free templates](js/cut-templates.js) choose a stable frame using the [stock limits](js/fabric-stock.js) shared with yardage. A common grain takes priority. Incompatible stocks get separate frames. [Reordering and reopening](tests/domain-model.test.mjs) preserve one 5″ charm, zero to buy and the mark. A charm and jelly roll requiring different frames get two patterns. |
+| 13 · Mirrored cuts counted face up | [Outline matching](js/cut-templates.js) checks face-up symmetry before rounding a typed outline. [Both slants](tests/domain-model.test.mjs), 0.025″ and 0.03″, produce one face-up and one turned-over cut with the correct sewing line. |
+| A · Binding counted two ways | The [assigned row](js/yardage.js) supplies its binding plan to [finishing and the stock summary](js/guide-materials.js). A 12″ top with an assigned fat quarter calls for four 20″ strips throughout. [Tests](tests/guide-materials.test.js) check that the summary uses the same plan. |
+
+### 3. Check pressed units and every layer in its own frame
+
+| Case | Resolution and regression check |
+| --- | --- |
+| 04 · Sew-first Pinwheel lost its on-point assembly | [Pressed edge checks](js/angled-fit.js) now account for rotated sewing units. [Linked and detached Pinwheels](tests/angled-coverage.test.mjs) verify at 42.4264″ finished and 42.9264″ unfinished with ¼″ seams in all three methods. Setting-triangle and grain directions remain visible even when a displaced seam requires a design-target label. |
+| 05 · Linked diamond border failed a valid size | [Border checks](js/border-fit.js) validate each run between corners and each corner in place. All three methods give an 18″ top and ⅜ yd of each fabric for a 12″ Nine Patch with a 3″ border, attached and detached. [Negative controls](tests/angled-coverage.test.mjs) shift seams and whole repeats, shrink a corner and introduce an incompatible cut. |
+
+The [border pattern definitions](js/border-pattern.js) supply the picker and packet with their supported styles and names. Sewing directions remain specific to the technique. Tests exercise each of the five choices in both directions and check the rendered joining instructions.
+
+### 4. Protect an unread browser project
+
+| Case | Resolution and regression check |
+| --- | --- |
+| 08 · A failed initial read allowed replacement without warning | [Persistence](js/project-persistence.js) distinguishes an unknown revision from an unversioned record. [Status](js/storage-status.js) tells New and Open when confirmation is required and when only reload can resume saving. [Chromium upgrade tests](tests/browser/sections/files_and_storage.py) fail the initial open, restore storage, cancel, retry, confirm and race a second writer. The original project and palette survive cancellation. Another tab's newer revision wins. |
+
+### 5. Enforce the same rules in authoring, storage and recovery
+
+| Case | Resolution and regression check |
+| --- | --- |
+| 09 · An unavailable photo created an inaccessible saved block | [My blocks](js/saved-blocks.js) validates the snapshot with the file, photo and block readers before writing. [Browser checks](tests/browser/sections/files_and_storage.py) verify no row is created, and a previously unreadable entry can be downloaded intact or removed without placement or damage to the quilt. |
+| 10 · Deletion refusal was silent | [Library removal](js/app.js) prepares the change before confirmation, checks again on commit and explains the refusal. [Both shapes in a feature grid](tests/browser/sections/shapes.py) give unlink guidance and preserve the file. |
+| 11 · A fabric named off removed setting triangles | [Fabric controls](js/quilt-tools.js) and [block settings](js/blocks.js) use special values outside the identifier alphabet. [Chromium](tests/browser/sections/change_layout.py) leaves all eight triangles alone on an unchanged selection of `off` and assigns them correctly to `mixed`. |
+| B · Typed geometry could change on reopen | [Typed shape construction](js/geometry.js) supplies the builder, edit validation and file reader. [Edit tests](tests/store-edits.test.js) reject unsupported 75° diamonds and 3″ squares supplied with 5″ points before committing. |
+
+### Evidence and remaining limits
+
+
+| Check | Result |
+| --- | --- |
+| [Shipped production plans](tests/sample-production.test.mjs) | 612/612 over all 13 samples and four examples. Each used 100%, 125% and 150% size, seams of ⅛″, ¼″, ⅜″ and ½″, and cut first, sew first and sew first with trim. The suite checks the finished size, patch coverage, cutting, assembly, fabric purchases and finishing. |
+| Edited layouts and alternate stock | 324/324 for longer ends, a feature, two linked layouts and five pieced borders at 40″ usable width with 10% waste. Another 540/540 for the 48″ sampler and loose and linked Sawtooth Star and Pinwheel at 20″/25%, 36″/0% and 42″/15% width/waste. |
+| Totals | 1,476 plans with 282,924 patch placements, 20,184 cut rows, 3,132 assembly rows and 4,140 fabric-purchase records. All four result CSVs matched b4dad49 byte for byte. The 23 review files were separately reopened and their production plans inspected for the changed workflows. |
+| Independent arithmetic | 348 plans at 100%, 106.25% and 137.5%, four seam allowances, zero failed arithmetic assertions. Checks included area, assignment, cut dimensions, parent counts, purchases, assembly, backing and binding. All 16 mismatches were Patchwork Squares at nonstandard scales. Eight 4⅞″ finished squares make 39″ against a 38¼″ design. The other 332 verified. |
+| Linked versus detached | 576 pairs agreed on compared cuts, quantities, trim, fabric totals, sizing status and finishing. Checked 1,728 linked assembly rows. 384 verified, 186 agreed on a mismatch and six agreed on an unmeasured result. A 30.035″ Sawtooth Star still mixes 2½″ snapped parts with unsnapped 5.0058″ units. The [negative control](tests/angled-coverage.test.mjs) keeps that combination uncertified. |
+| Angled and precut stress | Irish Chain on point and diamond Tumbling Blocks each verified 100/100 over 25 widths from 24″ through 144″ with four seams. Another 352 precut plans checked 6,764 strips. All 2,112 marks survived 204 unchanged-settings round trips. |
+| State and scale | [Model tests](tests/domain-model.test.mjs) include a 1,024-copy mixed grid, repeated edits, file and browser round trips and malformed records. Additional probes covered 150 undo entries, 210 array/Set comparisons, 168 batch comparisons, 42 unlink/reopen orders, 9,441 placed patches, 10,000 strip rows and rendering with 1,000 fabrics. |
+| Static and module checks | 93 domain, orientation and angled-coverage tests. 2,212 Chromium module checks. The static suite covers module boundaries, sample synchronization, offline resources and release stamping. |
+| Browser workflows | The first desktop run passed 391 of 392 checks in 12 sections. The one failed assertion tried to change an immutable fabric. The test now replaces that record to exercise the inspector with the intended text. All 165 checks passed on rerunning files and storage, shapes and layout changes. All 30 packet checks passed at 390 px. A separate 79-check run covered the five border choices, feature removal, fabric IDs, block recovery and interrupted upgrade. The selections overlap. |
+
+**Review of the result**
+
+- The dependency check found 95 modules, zero cycles and 32 modules reachable from the production calculation. The import scan counted 568 direct declarations. The canvas, cutting guide, assembly checkpoints and fabric list still derive from one Format 3 project.
+- The most important duplication was in the decisions about stock, cut equivalence, measured seams and replacement. Each now has a shared implementation. The syntax scan still highlights branching in the border dialog, layer resolution, sashing and draft decoding. It also found one small repeated key guard in [the sample picker](js/sample-picker.js) and [UI utilities](js/ui.js). No separate correctness issue was demonstrated in those branches. The square-cube sample and Irish Chain extraction retain their local construction rules.
+- The review caught a regression during implementation. Withholding verification for every oversized custom shape with more than four corners also rejected a correct Snowball. The final guide supplies all eight coordinates. Tests require both an intact, verified Snowball and rejection of displaced corners. The pattern test covers a stepped outline at two scales, a missing cutting line and a more complex shape requiring a source pattern.
+- The sample matrix does not establish that every custom quilt can be certified. Templates with no usable cutting line or insufficient drafting directions still require a full-size pattern. Physical fabric, printer calibration and sewn results were outside the software checks.
+
+**Elapsed times for drift**. On the shared cloud machine the 936-plan matrix took 2m 25.5s. Alternate stock runs took 1m 4.9s, 1m 0.1s and 1m 4.4s. Independent arithmetic took 32.8s and linked comparisons 1m 10.5s. Model tests took 2m 39.3s, browser modules 6m 2.1s, the first desktop selection 20m 48.6s, the three-section rerun 3m 28.1s and the phone packet 31.2s. Several checks ran concurrently. Elapsed times did not determine acceptance.
+
 ## Data structures and state review against 2ab5af9
 
 All twelve findings from [the reviewed revision](https://github.com/ddeback/QuiltPlanner/tree/2ab5af9ef5867f160dd495f12f7df0153f9f8647) have fixes and regression coverage. The design retains one serializable Format 3 document. Ownership of mutable records, selection membership and physical cutting work were the main sources of mistakes.

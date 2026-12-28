@@ -90,8 +90,7 @@ function builtFromSizes(shape) {
   if (shape.type === DRAWN_TYPE) return Object.hasOwn(shape, 'params') && shape.params !== null ? { ...shape, params: null } : shape;
   if (!geo.isBuiltInType(shape.type)) return shape;
   if (!isPlainObject(shape.params)) return { ...shape, points: null };
-  const { type, params } = shape;
-  return { ...shape, params: geo.shapeParams(type, params), points: geo.buildShape(type, params) };
+  return { ...shape, ...geo.typedShape(shape.type, shape.params) };
 }
 
 // Only a cell can supply a block link. A loose piece or definition part cannot.

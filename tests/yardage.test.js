@@ -353,7 +353,7 @@
   test('binding row: strips times the strip width', () => {
     const at42 = S({ width: 42 }), strips = Y.binding(60, 60, at42).strips;   // 2 × 120 + 12 = 252″ in strips of 42″ less a 2½″ join: 7
     assert.equal(strips, 7);
-    assert.deepEqual(Y.bindingRow(QUILT_60, at42, 'A', 'yd'), { fabricId: 'A', binding: true, count: 1, pieceIds: [], reversed: false, recipe: null,
+    assert.deepEqual(Y.bindingRow(QUILT_60, at42, 'A', 'yd'), { fabricId: 'A', binding: true, bindingPlan: Y.binding(60, 60, at42), count: 1, pieceIds: [], reversed: false, recipe: null,
       flags: { template: false, odd: false }, cuts: strips, strips, stripHeight: 2.5, lengthUsed: strips * 2.5, perStrip: null, usedWidth: null, spare: 0,
       join: null, tooBig: false, unit: 'yd', width: 42, unitMiss: false });
     const narrow = Y.bindingRow(QUILT_60, S({ width: 42, bindingStrip: 2.25 }), 'A', 'yd');

@@ -61,6 +61,16 @@ function whyNotPrinted({ cuttingLine, w, h }) {
   return w > PAGE_WIDTH || h > TALLEST_TEMPLATE ? 'tooBig' : '';
 }
 
+// When no page fits, the quilter needs typed dimensions or explicit
+// sewing-line coordinates. A bounding box alone cannot define a pattern.
+// Include an eight-corner Snowball base. Beyond this, require a pattern
+// instead of asking the quilter to recreate a complex outline from a list.
+const MAX_MANUAL_CORNERS = 8;
+function needsPattern({ measures, drawing }) {
+  return !measures.length && !!whyNotPrinted(drawing) &&
+    (!drawing.cuttingLine || drawing.sewWire || drawing.outline.length > MAX_MANUAL_CORNERS || drawing.flats);
+}
+
 function printInfo(templateRows) {
   const templateWhys = new Map(), printGrains = new Map();
   for (const [key, rows] of templateRows) {
@@ -128,29 +138,37 @@ function countLines(prefix, counts, width) {
 // Allow up to 7″ between the end marks. A patch that does not fit across
 // the fabric has no strip cutting instructions in the guide.
 const fitsStripGauge = (width) => Number.isFinite(width) && width > 0 && width <= 7;
-const hasStripGauge = (row) => !row.tooBig && fitsStripGauge(row.recipe?.trimStrip);
+// The strip height and the perpendicular ruler setting are different on
+// a parallelogram. Supply both gauges when the cuts fall between eighths.
+const hasSliceGauge = r => r?.name === 'parallelogram' && fitsStripGauge(r.spacing) &&
+  !cutPlan.isMultiple(r.spacing, cutPlan.eighthInch);
+const hasStripGauge = row => !row.tooBig && (fitsStripGauge(row.recipe?.trimStrip) || hasSliceGauge(row.recipe));
 
 // A single setting on the ruler serves all cuts with the same printed width.
 // Name the shape as well as the row so a loose gauge can be identified at the cutting table.
 function stripGauges(guide) {
   const widths = new Map();
+  function add(value, label, name, ref) {
+    const w = geo.round(value), key = 'gauge|' + label + '|' + w;
+    if (!widths.has(key)) widths.set(key, { key, w, label, shapes: new Map() });
+    const { shapes } = widths.get(key);
+    if (!shapes.has(name)) shapes.set(name, []);
+    shapes.get(name).push(ref);
+  }
   for (const fabric of guide.allocations.fabrics) {
     for (const { ref, source } of fabric.rows) {
       if (!hasStripGauge(source)) continue;
-      const { recipe } = source;
-      const w = geo.round(recipe.trimStrip);
-      if (!widths.has(w)) widths.set(w, new Map());
-      const shapes = widths.get(w);
-      if (!shapes.has(recipe.name)) shapes.set(recipe.name, []);
-      shapes.get(recipe.name).push(fabric.letter === NO_FABRIC_LETTER ? 'no fabric yet' : ref);
+      const { recipe } = source, row = fabric.letter === NO_FABRIC_LETTER ? 'no fabric yet' : ref;
+      if (fitsStripGauge(recipe.trimStrip)) add(recipe.trimStrip, 'strip width', recipe.name, row);
+      if (hasSliceGauge(recipe)) add(recipe.spacing, 'slice width', recipe.name, row);
     }
   }
-  return [...widths].map(([w, shapes]) => {
-    const caption = [cutPlan.formatTarget(w) + ' strip width'];
+  return [...widths.values()].map(({ key, w, label, shapes }) => {
+    const caption = [cutPlan.formatTarget(w) + ' ' + label];
     for (const [name, refs] of shapes) {
       caption.push(...listLines('For ' + name + 's · ', refs, boxWidth({ w })));
     }
-    return { key: 'gauge|' + w, gauge: true, w, h: 0.5, caption, captionLines: caption.length };
+    return { key, gauge: true, w, h: 0.5, caption, captionLines: caption.length };
   });
 }
 
@@ -281,8 +299,10 @@ export const templatePlan = {
   drawnRow,
   templateRowsByKey,
   printInfo,
+  needsPattern,
   fitsStripGauge,
   hasStripGauge,
+  hasSliceGauge,
   stripGauges,
   templates,
   templatePages,

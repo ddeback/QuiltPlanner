@@ -1,5 +1,8 @@
 /* Saved blocks are independent .quilt snapshots. Opening or starting a project
- * never clears them. The block library validates the files when it reads them. */
+ * never clears them. Keep the raw rows available for recovery. */
+
+import { blockLibrary } from './block-library.js';
+import { fabricAssets } from './fabric-assets.js';
 
 const options = globalThis.QUILT_STORE_OPTIONS || {};
 const database = (options.dbName || 'quilt-designer') + '-blocks';
@@ -48,10 +51,14 @@ async function run(mode, action) {
 }
 
 const list = () => run('readonly', (blocks) => blocks.getAll());
+const decode = (text) => blockLibrary.fromBrowserFile(text, fabricAssets.readBrowserFile);
 // Different blocks may have the same name.
 async function add(name, text) {
   if (typeof name !== 'string' || !name.trim()) throw new Error('Give the block a name before saving it.');
   if (typeof text !== 'string' || !text.trim()) throw new Error('The block file is empty.');
+  // Validate the exact serialized snapshot before either the picker or the
+  // block designer can commit it. Decoding images can outlive a transaction.
+  await decode(text);
   return run('readwrite', (blocks) => blocks.add({ name, text }));
 }
 
@@ -75,4 +82,4 @@ async function remove(row) {
   return removed;
 }
 
-export const savedBlocks = { list, add, remove };
+export const savedBlocks = { list, decode, add, remove };

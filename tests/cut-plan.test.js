@@ -393,13 +393,14 @@
       [['diamond', 45, false], ['diamond', 60, false], ['parallelogram', 45, false]]);
   });
   test('cut-plan: parallelogram 4 × 2, slant 2', () => { const r = R('parallelogram', { w: 4, h: 2, slant: 2 });
-    assert.equal(r.cutH, 2.5); assert.equal(r.spacing, 3.375); assert.near(r.lead, 2.5, 1e-9); assert.near(r.advance, 4.772971, 1e-5);
-    assert.equal(r.angle, 45); assert.equal(r.chiral, true); assert.equal(CP.perStrip(r, 40), 7); });
+    assert.equal(r.cutH, 2.5); assert.near(r.spacing, 4 * Math.SQRT1_2 + 0.5, 1e-9); assert.near(r.lead, 2.5, 1e-9); assert.near(r.advance, 4 + Math.SQRT1_2, 1e-9);
+    assert.equal(r.angle, 45); assert.equal(r.chiral, true); assert.equal(CP.perStrip(r, 40), 7);
+    assert.equal(CP.perStrip(r, 40.5), 8); });
   test('cut-plan: a rhombus is its own mirror image, checked before snapping', () => {
     for (const p of [{ w: 2.8284, h: 2, slant: 2 }, { w: 2.1213, h: 1.5, slant: 1.5 }]) {
       const r = R('parallelogram', p); assert.equal(r.kind, 'strip', JSON.stringify(p)); assert.equal(r.chiral, false, JSON.stringify(p)); } });
-  test('cut-plan: a parallelogram whose slices round up is odd, with its exact slice width', () => { const r = R('parallelogram', { w: 4.5, h: 2, slant: 2 });
-    assert.equal(r.cutH, 2.5); assert.equal(r.spacing, 3.75); assert.near(r.exactSpacing, 3.681981, 1e-5); assert.equal(r.odd, true);
+  test('cut-plan: a parallelogram uses exact slice spacing even between ruler marks', () => { const r = R('parallelogram', { w: 4.5, h: 2, slant: 2 });
+    assert.equal(r.cutH, 2.5); assert.equal(r.spacing, r.exactSpacing); assert.near(r.exactSpacing, 3.681981, 1e-5); assert.equal(r.odd, false);
     assert.near(R('diamond', { w: 1.53073, h: 3.69552 }).exactSpacing, 1.914214, 1e-5); });
   test('cut-plan: a parallelogram too long for the fabric gives zero, not a crash', () =>
     assert.equal(CP.perStrip(R('parallelogram', { w: 30, h: 10, slant: 10 }), 40), 0));
@@ -1414,21 +1415,21 @@
     assert.deepEqual([solidRow.recipe.cutW, solidRow.recipe.cutH], [6.5, 2.5]);
 
     const wrapRow = CP.rows(fx.state({ shapes: [h], fabrics: [dirImage()], pieces: [fx.piece(h, { fabricId: 'DI', fill: { rotation: 359.7 } })] }), S0).rows[0];
-    assert.equal(wrapRow.recipe.kind, 'rect', '359.7° within ANGLE_SLACK stays rect');
-    assert.deepEqual([wrapRow.recipe.cutW, wrapRow.recipe.cutH], [6.5, 2.5]);
+    assert.equal(wrapRow.recipe.kind, 'template', 'preserve the requested 359.7° print axis');
+    assert.deepEqual([wrapRow.recipe.cutW, wrapRow.recipe.cutH], [6.625, 2.625]);
 
     const obliqueRow = CP.rows(fx.state({ shapes: [h], fabrics: [dirImage()], pieces: [fx.piece(h, { fabricId: 'DI', fill: { rotation: 45 } })] }), S0).rows[0];
     assert.equal(obliqueRow.recipe.kind, 'template', 'oblique 45° becomes directional template');
     assert.equal(obliqueRow.directional, true);
   });
 
-  test('cut-plan directional: drawn rectangle tilted 0.4° uses edge lengths, not inflated bounds', () => {
+  test('cut-plan directional: drawn rectangle tilted 0.4° includes the print-space overhang', () => {
     const rad = (0.4 * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
     const rot = ([x, y]) => [x * c - y * s, x * s + y * c];
     const tilted = fx.custom([[0, 0], [40, 0], [40, 2], [0, 2]].map(rot));
     const row = CP.rows(fx.state({ shapes: [tilted], fabrics: [dirSolid()], pieces: [fx.piece(tilted, { fabricId: 'D' })] }), S0).rows[0];
-    assert.equal(row.recipe.kind, 'rect');
-    assert.deepEqual([row.recipe.cutW, row.recipe.cutH, row.recipe.odd], [40.5, 2.5, false]);
+    assert.equal(row.recipe.kind, 'template');
+    assert.deepEqual([row.recipe.cutW, row.recipe.cutH], [40.625, 2.875]);
   });
 
   test('cut-plan directional: diamond, angleDiamond, equilateral, hst, qst and parallelogram routing', () => {

@@ -61,7 +61,9 @@ PLANT = """([fabricColour, seamColour, pieceId]) => {
   const s = Q.store.state;
   delete window.__ran;
   Object.assign(s.quilt, { seamColor: seamColour, seams: true });
-  s.fabrics[0].color = fabricColour;
+  // Published fabrics are frozen. Replace the record so the renderer
+  // actually receives the test value even with an indexed library.
+  s.fabrics = s.fabrics.with(0, { ...s.fabrics[0], color: fabricColour });
   s.pieces[0].id = pieceId;
   Q.editor.setSelection([]);
   Q.store.emit('quilt');
@@ -415,10 +417,53 @@ def damaged_picture(run):
               unavailable=unavailable, fabric=fabric, error=error)
 
 
-# Opens the app's database beside the app's own connection, at the version it is at, to write or read the stored quilt
-# past the store.
-OPEN_DATABASE = """const openDatabase = () => new Promise((ok, fail) => {
-    const req = indexedDB.open('quilt-designer');
+def inaccessible_photo(run):
+    page = run.page
+    photo = {**NO_PICTURE, "dataUrl": "data:image/png;base64,YWJj"}
+    open_file(run, quilt_file("Photograph", fabric=photo), "Opened with 1 photo")
+    page.wait_for_function("() => Q.store.state.name === 'Photograph' && Q.store.pictureUnavailable('c1')")
+    before = run.js(FILE)
+    run.js("() => Q.editor.selectAll()")
+    run.click("#s-save-block")
+    page.fill("#bl-title", "Photograph")
+    run.click("#bl-save")
+    page.locator("#bl-status.error").wait_for()
+    error = page.inner_text("#bl-status")
+    run.check("files: My blocks refuses a selection with an unavailable photo before writing it",
+              "photo is unavailable" in error and page.is_enabled("#bl-save")
+              and run.js("() => Q.savedBlocks.list()") == [] and run.js(FILE) == before, error=error)
+
+    # Simulate a row committed by an older build, using the picker’s exact file.
+    with page.expect_download() as original:
+        run.click("#bl-download")
+    text = original.value.path().read_text()
+    page.keyboard.press("Escape")
+    run.js("async text => {" + OPEN_DATABASE + """
+      const db = await openDatabase('quilt-designer-blocks');
+      const t = db.transaction('blocks', 'readwrite');
+      t.objectStore('blocks').add({name: 'Photograph', text});
+      await finished(t);
+      db.close();
+    }""", text)
+    open_library(run)
+    run.click("#bl-saved")
+    page.locator("#block-library[data-source=saved] .bl-card").filter(has_text="Photograph").click()
+    with page.expect_download() as recovered:
+        run.click("#bl-download")
+    run.check("files: an unreadable saved block offers its intact file and cannot be placed",
+              recovered.value.path().read_text() == text and not page.is_visible("#bl-place")
+              and not page.is_visible("#bl-arrange") and run.js("async () => (await Q.blockPicker.savedEntries()).entries.length") == 0)
+    run.click("#bl-remove")
+    run.click("dialog[open] [value=yes]")
+    page.locator("#bl-cards .bl-card").wait_for(state="detached")
+    run.check("files: an unreadable block can be removed without changing the quilt",
+              run.js("() => Q.savedBlocks.list()") == [] and run.js(FILE) == before)
+    page.keyboard.press("Escape")
+
+
+# Read or write stored records directly, leaving the database version unchanged.
+OPEN_DATABASE = """const openDatabase = (name = 'quilt-designer') => new Promise((ok, fail) => {
+    const req = indexedDB.open(name);
     req.onsuccess = () => ok(req.result);
     req.onerror = () => fail(req.error);
   });
@@ -755,6 +800,7 @@ def run_quilt_file_safety(run):
     damaged_layouts_refused(run)
     saved_grid_occupants(run)
     damaged_picture(run)
+    inaccessible_photo(run)
     repaired_at_start_up(run)
     named_5_saves_untitled(run)
     old_library_topped_up(run)
@@ -1031,7 +1077,7 @@ def old_tab_left_open(run):
     failed = old.evaluate(RENAME_AND_SAVE, "Saved by v0.7.1 again")
     shown = old.evaluate(QUILT)
     after = new.evaluate(READ_RECORD)
-    # Cancelling New quilt while unread keeps writesHeld and leaves the v0.7.1 record intact; confirming lifts writesHeld.
+    # Cancelling New quilt leaves the v0.7.1 record intact. Confirming lifts the write hold.
     run.click("#btn-new")
     new.wait_for_selector("dialog[open] [value=no]")
     new.click("dialog[open] [value=no]")
@@ -1079,10 +1125,10 @@ READ_AUTOSAVE = "async () => {" + OPEN_DATABASE + """
 }"""
 
 
-def upgrade_without_revision(run):
+def upgrade_without_revision(run, old_url):
     """The last release without revision checks saved Format 2 quilts in database version 2."""
     context = run.new_context()
-    old = run.open_app(context, old_release_copy(run, PRE_REVISION_RELEASE))
+    old = run.open_app(context, old_url)
 
     # Only the archived app receives Format 2 files.
     def historical_file(name):
@@ -1145,6 +1191,83 @@ def upgrade_without_revision(run):
               saved=saved, failed=failed, after=after)
 
 
+# Fail only startup. The next open reaches the real database, whose pre-upgrade
+# project and palette have no revision token to distinguish them from first use.
+FAIL_FIRST_OPEN = """{
+  let first = true;
+  window.QUILT_STORE_OPTIONS = { indexedDB: { open(...args) {
+    if (first) {
+      first = false;
+      throw new DOMException('Temporary failure', 'UnknownError');
+    }
+    return indexedDB.open(...args);
+  } } };
+}"""
+
+
+def failed_startup_upgrade(run, old_url, action):
+    context = run.new_context()
+    old = run.open_app(context, old_url)
+    original = json.dumps({**json.loads(quilt_file("Existing project")), "version": 2})
+    old.evaluate(IMPORT_AND_SAVE, original)
+    before = old.evaluate(READ_AUTOSAVE)
+    old.close()
+
+    def interrupted_tab():
+        page = context.new_page()
+        page.add_init_script(FAIL_FIRST_OPEN)
+        page.goto(run.app_url)
+        page.wait_for_function(BOOTED)
+        return page
+
+    def ask(page):
+        if action == "New":
+            page.click("#btn-new")
+        else:
+            page.set_input_files("#open-input", str(REPO / "samples" / "nine-patch.quilt"))
+        page.wait_for_function("() => document.querySelector('.confirm-text') || Q.store.state.pieces.length")
+        return page.evaluate("() => document.querySelector('.confirm-text')?.textContent || ''")
+
+    label = f"storage_reconnect: {action} after a failed startup"
+    page = interrupted_tab()
+    warning = ask(page)
+    if warning:
+        page.click("dialog[open] [value=no]")
+        page.wait_for_function(CONFIRM_GONE)
+    held = page.evaluate(RENAME_AND_SAVE, "Unsaved edit") if warning else page.evaluate("() => Q.store.flushPending()")
+    after = page.evaluate(READ_AUTOSAVE)
+    run.check(label + " warns before replacement and preserves both stores on cancel",
+              before["database"] == 2 and before["revision"] is None and before["project"]["order"] == ["p1"]
+              and "saved quilt" in warning and "fabrics" in warning and not held["ok"] and after == before,
+              warning=warning, held=held, project=after["project"]["name"],
+              pieces=len(after["project"]["order"]), fabrics=len(after["fabrics"]))
+    if not warning:
+        return
+
+    # Both tabs decide to replace the same unversioned record. A successful
+    # confirmation in one must invalidate the prompt still open in the other.
+    other = interrupted_tab()
+    prompts = [ask(page), ask(other)]
+    run.check(label + " keeps the warning until confirmed", prompts == [warning, warning])
+    if not all(prompts):
+        return
+    page.click("dialog[open] [value=yes]")
+    page.wait_for_function("() => Q.store.state.name !== 'Unsaved edit'")
+    saved = page.evaluate("() => Q.store.flushPending()")
+    current = page.evaluate(READ_AUTOSAVE)
+    run.check(label + " can replace the project and palette on confirmation",
+              saved == {"ok": True} and current["revision"] and current["project"]["version"] == 3
+              and len(current["project"]["order"]) == (0 if action == "New" else 60)
+              and sorted(current["project"]["fabricOrder"]) == sorted(f["id"] for f in current["fabrics"])
+              and current["fabrics"] != before["fabrics"], saved=saved)
+    generation = other.evaluate("() => Q.store.projectGeneration()")
+    other.click("dialog[open] [value=yes]")
+    other.wait_for_function("(start) => Q.store.projectGeneration() !== start", arg=generation)
+    stale = other.evaluate("() => Q.store.flushPending()")
+    run.check(label + " cannot overwrite the other tab's later save",
+              stale.get("reason") == "conflict" and other.evaluate(READ_AUTOSAVE) == current, stale=stale)
+
+
 # Hold the first connection to an existing database until the test
 # has tried to name the quilt. The original IDB request still reads real data.
 HOLD_STARTUP = """{
@@ -1192,7 +1315,10 @@ def run_storage_reconnect(run):
     delayed_startup(run)
     cleared_site_data(run)
     old_tab_left_open(run)
-    upgrade_without_revision(run)
+    old_url = old_release_copy(run, PRE_REVISION_RELEASE)
+    upgrade_without_revision(run, old_url)
+    for action in ("New", "Open"):
+        failed_startup_upgrade(run, old_url, action)
     upgrade_from_another_tab(run)
 
 

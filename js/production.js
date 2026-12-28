@@ -4,7 +4,7 @@
 import { assemblyPlan } from './assembly-plan.js';
 import { cutAllocation } from './cut-allocation.js';
 import { cutPlan } from './cut-plan.js';
-import { geo } from './geometry.js';
+import { measurements } from './measurements.js';
 import { guideFields } from './guide-fields.js';
 import { guideMaterials } from './guide-materials.js';
 import { productionCuts } from './production-cuts.js';
@@ -84,10 +84,24 @@ function templateCheck(templateRows, templateWhys) {
   const n = rowPieces(rows), names = [...new Set(rows.map((r) => r.recipe.name))].join(', ');
   const recipes = keyRows.map((one) => drawnRow(one).recipe);
   const printed = recipes.filter((recipe) => !templateWhys.get(recipe.key)), notPrinted = recipes.filter((recipe) => templateWhys.get(recipe.key));
-  const notPrintedText = (recipe) => recipe.name + ' (' + templateSize(recipe) + '), ' + NOT_PRINTED_REASONS[templateWhys.get(recipe.key)];
-  return rowCheck('template', 'info', rows, plural(n, 'piece') + (n === 1 ? ' needs' : ' need') + ' a template (' + names + ')' +
+  const allMeasured = notPrinted.every(recipe => recipe.measures.length);
+  const { needsPattern } = templatePlan;
+  const notPrintedText = recipe => {
+    const label = recipe.name + ' (' + templateSize(recipe) + '), ' + NOT_PRINTED_REASONS[templateWhys.get(recipe.key)];
+    if (allMeasured) return label;
+    if (recipe.measures.length) return label + '. Draw it yourself at full size';
+    if (needsPattern(recipe)) return label + '. The box alone cannot show the outline. Obtain a full-size pattern before cutting';
+    const { outline, grain } = recipe.drawing;
+    const points = outline.map(p => '(' + p.map(cutPlan.formatTarget).join(', ') + ')').join(' → ');
+    const align = recipe.directional ? '. Keep the print upright'
+      : grain.angle ? '. Turn the paper ' + grain.angle + '° clockwise to align with the grain' : '';
+    return label + '. From the top left of the paper, mark each point (right, down) at full size ' + points +
+      '. Join them in order and close the sewing line. Add the stated seam allowance outside each edge' + align;
+  };
+  const manual = allMeasured ? ': draw ' + itOrThem(notPrinted.length) + ' yourself at full size' : '';
+  return rowCheck('template', notPrinted.some(needsPattern) ? 'warn' : 'info', rows, plural(n, 'piece') + (n === 1 ? ' needs' : ' need') + ' a template (' + names + ')' +
     (printed.length ? ': print ' + itOrThem(printed.length) + ' at full size with Print templates' : '') +
-    (notPrinted.length ? '; not printed: ' + notPrinted.map(notPrintedText).join('; ') + ': draw ' + itOrThem(notPrinted.length) + ' yourself at full size' : ''));
+    (notPrinted.length ? '; not printed: ' + notPrinted.map(notPrintedText).join('; ') + manual : ''));
 }
 
 // Put each strip's recipients after its source, in cutting order. Resolve every reference
@@ -259,9 +273,7 @@ function changedAmounts(fabrics, cutFirst) {
 
 // ---------------------------------------------------------------- ticks
 const { keySeparator: KEY_SEPARATOR, maxKeyLength: MAX_KEY_LENGTH } = cutPlan.tickRules;
-// Sizes are read to 0.001″, so a ruler cut worked out with sines keys alike in every browser (2.6600000000000006 is 2.66).
-const keySize = (x) => String(Math.round(x * 1000) / 1000 + 0);
-
+const { keySide, dimensionKey } = measurements;
 // FNV-1a, 32 bits, as 8 hex digits: a template's outline, however long, takes 8 characters of its row's key.
 function fnv1a(text) {
   let hash = 0x811c9dc5;
@@ -278,10 +290,10 @@ function fnv1a(text) {
 function recipeKeyParts(r) {
   if (r.kind === 'template') return ['tpl', fnv1a(r.directional ? r.key : r.key + '|grain|' + r.grainKey)];
   if (r.sewn) {
-    const corners = r.sewn.corners ? [String(r.sewn.corners.count), keySize(r.sewn.corners.leg), fnv1a(r.sewn.corners.fabricId)] : [];
-    return ['sewn', r.sewn.set, r.sewn.way, r.sewn.part, keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x'), ...corners];
+    const corners = r.sewn.corners ? [String(r.sewn.corners.count), keySide(r.sewn.corners.leg), fnv1a(r.sewn.corners.fabricId)] : [];
+    return ['sewn', r.sewn.set, r.sewn.way, r.sewn.part, dimensionKey([r.cutW, r.cutH]), dimensionKey(r.finished), ...corners];
   }
-  const parts = [r.kind, r.name, r.angle === undefined ? '' : keySize(r.angle), r.diagonal || '', keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x')];
+  const parts = [r.kind, r.name, r.angle === undefined ? '' : keySide(r.angle), r.diagonal || '', dimensionKey([r.cutW, r.cutH]), dimensionKey(r.finished)];
   return r.diagonalJoin ? [...parts, 'diag'] : parts;
 }
 
@@ -302,15 +314,18 @@ function segmentKeyParts({ join, width, tooBig }) {
 function cutIdentity(row, settings) {
   const fabric = row.fabricId === null ? '' : row.fabricId;
   const cut = !isBindingRow(row) ? [...recipeKeyParts(row.recipe), row.hand ? 'mirrored' : 'plain']
-    : row.bindingGrain === 'bias' ? ['binding', 'bias', keySize(row.squareSide), keySize(row.bindingStrip)]
-    : ['binding', keySize(row.stripHeight), keySize(row.width)];
-  if (row.recipe?.trimTo && !row.asCut) cut.push('trim', row.recipe.trimTo.map(keySize).join('x'));
-  if (row.recipe?.trimStrip) cut.push('strip-trim', String(geo.round(row.recipe.trimStrip)));
-  // A directional rectangle fixes which side runs across the fabric. A
-  // previously marked free-turn cut may have used the other strip axis.
-  if (row.recipe?.kind === 'rect' && row.directional && row.recipe.cutW !== row.recipe.cutH) cut.push('directional');
+    : row.bindingGrain === 'bias' ? ['binding', 'bias', keySide(row.squareSide), keySide(row.bindingStrip)]
+    : ['binding', keySide(row.stripHeight), keySide(row.width)];
+  const recipe = row.recipe, trim = !row.asCut && recipe?.trimTo;
+  // Old marks rounded trim targets to thousandths. A changed target can
+  // equal that rounded value exactly, so it needs a distinct key space.
+  if (trim) cut.push('trim2', dimensionKey(trim));
+  if (recipe?.trimStrip) cut.push('strip-trim2', keySide(recipe.trimStrip));
+  // Even a square blank may be trimmed to a rectangle with a fixed print axis.
+  if (recipe?.kind === 'rect' && row.directional &&
+      (recipe.cutW !== recipe.cutH || (trim?.length === 2 && keySide(trim[0]) !== keySide(trim[1])))) cut.push('directional');
   if (row.recipe && yardage.mayNeedJoin(row.recipe)) cut.push(...segmentKeyParts(row));
-  return [fabric, ...cut, keySize(settings.seam)].join(KEY_SEPARATOR);
+  return [fabric, ...cut, keySide(settings.seam)].join(KEY_SEPARATOR);
 }
 
 // A long fabric id, trim targets and a join can fill the saved key.

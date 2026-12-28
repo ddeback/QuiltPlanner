@@ -7,6 +7,7 @@ import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 import { layout } from './layout.js';
 import { measurements } from './measurements.js';
+import { templatePlan } from './template-plan.js';
 import { definitionUnits, joinedCorners, rectangleCorners } from './unit-geometry.js';
 import { unitMembership } from './unit-membership.js';
 
@@ -24,8 +25,14 @@ function oriented(box, width, height = width) {
 // from the cut or trim target, oriented as placed, regardless of strip direction.
 function unitsOf(state, settings, cut, pieces) {
   const shapes = new Map(state.shapes.map((shape) => [shape.id, shape])), rectangles = new Map();
-  const units = [], slots = layout.slotsByPiece(state), cornerBases = new Map();
+  const units = [], turned = [], remaining = [], unplaced = new Set(pieces.keys());
+  const slots = layout.slotsByPiece(state), cornerBases = new Map();
   function add(ids, width, height, trimTo) {
+    // The legs of a half-square triangle or the long edge of a quarter
+    // triangle give the axes of the pressed unit, even on point. For
+    // stitch-and-flip use a corner triangle, not the clipped base.
+    const corners = cornerBases.get(ids[0]);
+    const turn = ids.length > 1 ? (pieces.get(ids[corners ? 1 : 0]).rotation || 0) % 90 : 0;
     const outlines = ids.map((id) => {
       const piece = pieces.get(id);
       let shape = shapes.get(piece.shapeId);
@@ -36,16 +43,15 @@ function unitsOf(state, settings, cut, pieces) {
         if (!rectangles.has(shape)) rectangles.set(shape, geo.designShape(shape));
         shape = rectangles.get(shape);
       }
-      return geo.pieceWorldPoints(piece, shape);
+      const points = geo.pieceWorldPoints(piece, shape);
+      return turn ? points.map(p => geo.rotateAround(p, [0, 0], -turn)) : points;
     });
     const box = geo.bounds(outlines.flat());
     // An area sum can hide a short edge on a thin template, or a gap
     // compensated by an overlap in a stitch-and-flip unit.
     if (ids.length === 1 && !rectangleCorners(outlines[0], box)) return;
-    const corners = cornerBases.get(ids[0]);
     if (corners && !joinedCorners(outlines, box, corners)) return;
     const area = outlines.reduce((sum, points) => sum + Math.abs(geo.signedArea(points)), 0);
-    // A rotated diamond or a partly filled box has no such straight seam.
     if (!measurements.fillsRectangle(box, area)) return;
     // A rectangular template follows its sewing line at full size. Its
     // stock dimensions are in the print's axes and include extra fabric.
@@ -56,7 +62,9 @@ function unitsOf(state, settings, cut, pieces) {
     const slot = slots.get(ids[0]);
     const sash = ids.length === 1 && slot?.kind === 'strip';
     const trim = trimTo && oriented(box, ...trimTo);
-    units.push({ box, ids, ...oriented(box, width, height), sash, slot, trim });
+    const unit = { box, ids, ...oriented(box, width, height), sash, slot, trim, turn };
+    (turn ? turned : units).push(unit);
+    for (const id of ids) unplaced.delete(id);
   }
   for (const { recipe, pieceIds } of cut.rows) {
     if (recipe.sewn?.corners) {
@@ -80,7 +88,10 @@ function unitsOf(state, settings, cut, pieces) {
     }
     add(pieceIds, width, height);
   }
-  return units;
+  if (unplaced.size) for (const { recipe, pieceIds } of cut.rows) for (const id of pieceIds) {
+    if (unplaced.has(id)) remaining.push({ piece: pieces.get(id), recipe, slot: slots.get(id) });
+  }
+  return { units, turned, remaining, shapes };
 }
 
 // Skip each overlapping group on this side of the seam. A long edge may
@@ -304,31 +315,53 @@ function centreRuns(state, units, seam) {
   return { centre, runs, left, top, width, height };
 }
 
-// A centre assembled on the diagonal can be treated as one rectangle
-// only after checking every inner join and both ends of every outer run.
-// Keep the border units separate for the usual layer-by-layer checks.
-function withAngledCentre(state, units, rows, pieces, seam) {
-  const covered = new Set(units.flatMap(u => u.ids));
-  if (covered.size === pieces.size) return units;
-  const slots = layout.slotsByPiece(state);
-  const remaining = [];
-  for (const { recipe, pieceIds } of rows) for (const id of pieceIds) {
-    if (!covered.has(id) && slots.get(id)?.kind !== 'border') remaining.push({ piece: pieces.get(id), recipe });
-  }
-  if (!remaining.length) return units;
-  const frame = centreFrame(state);
-  const centre = units.filter(u => u.slot?.kind !== 'border');
-  const projected = angledFit.projectCentre(frame, centre, remaining, new Map(state.shapes.map(s => [s.id, s])), seam);
-  if (!projected) return units;
+// A centre or a between-corners border run becomes a rectangle only
+// after every interior seam and the full perimeter have been matched.
+function pressedFrame(frame, { units, remaining, slot }, shapes, seam) {
+  const projected = angledFit.projectFrame(frame, units, remaining, shapes, seam);
+  if (!projected) return;
   let mismatch = false;
   for (const edges of projected.lines) {
-    if (!compareLines(edges, 0, () => true, () => { mismatch = true; }) || mismatch) return units;
+    if (!compareLines(edges, 0, () => true, () => { mismatch = true; }) || mismatch) return;
   }
-  const ids = centre.flatMap(u => u.ids).concat(remaining.map(({ piece }) => piece.id));
-  const angled = { triangles: remaining.some(r => r.recipe.kind === 'square-cut') };
-  const block = { box: projected.box, ids, angled,
+  const ids = units.flatMap(u => u.ids).concat(remaining.map(({ piece }) => piece.id));
+  const block = { box: projected.box, ids,
     width: measurements.unfinished(frame.width, seam), height: measurements.unfinished(frame.height, seam) };
-  return [block, ...units.filter(u => u.slot?.kind === 'border')];
+  if (slot) block.slot = slot;
+  else block.angled = { triangles: remaining.some(r => r.recipe.kind === 'square-cut') };
+  return block;
+}
+
+// Only project the frames with angled or otherwise unaccounted cuts.
+// A failed projection keeps the ordinary rectangles for drift diagnostics,
+// never the local bounding boxes of turned units.
+function withProjectedFrames(state, units, { turned, remaining, shapes }, seam) {
+  if (!turned.length && !remaining.length) return units;
+  const centre = centreFrame(state);
+  const borders = state.layout?.borders?.length ? borderFit.runFrames(state.layout) : [];
+  const frameOf = slot => slot?.kind === 'border' ? borders[slot.border]?.[slot.side] : centre;
+  const groups = new Map();
+  function group(slot) {
+    const frame = frameOf(slot);
+    if (!frame) return; // Corner squares, plain strips and mitres stay independent.
+    if (!groups.has(frame)) groups.set(frame, { units: [], remaining: [], slot: frame === centre ? null : slot });
+    return groups.get(frame);
+  }
+  for (const unit of turned) group(unit.slot)?.units.push(unit);
+  for (const patch of remaining) group(patch.slot)?.remaining.push(patch);
+  if (!groups.size) return units;
+  const result = [];
+  for (const unit of units) {
+    const scope = groups.get(frameOf(unit.slot));
+    if (scope) scope.units.push(unit);
+    else result.push(unit);
+  }
+  for (const [frame, scope] of groups) {
+    const block = pressedFrame(frame, scope, shapes, seam);
+    if (block) result.push(block);
+    else for (const unit of scope.units) if (!unit.turn) result.push(unit);
+  }
+  return result;
 }
 
 function sizeDrift(state, { centre, runs }, pieces, seam, afterTrim) {
@@ -397,7 +430,7 @@ function measureRuns(state, settings, units, pieces, afterTrim = false) {
   const { left, top, width, height } = frame;
   const { worst: horizontal, complete: rows } = worstFit(units, settings.seam, true, top, top + height);
   const { worst: vertical, complete: columns } = worstFit(units, settings.seam, false, left, left + width);
-  const evidence = { runs: frame.runs, complete: rows && columns };
+  const evidence = { runs: frame.runs, complete: rows && columns, angled: frame.centre[0]?.angled };
   const repeated = horizontal && vertical && near(horizontal.long.length, vertical.long.length) && near(horizontal.short.length, vertical.short.length);
   const mismatches = [horizontal, repeated ? null : vertical].filter(Boolean).map((fit) => check(fit, pieces, afterTrim));
   // When adjoining runs disagree, resolve those first. There is no
@@ -448,7 +481,7 @@ function pressedSize({ width, height }, runs, units, seam) {
 // A verified top matches the design after trimming. Keep its status and
 // centre spans together even when only part of the layout is measurable.
 function sewnResult(state, seam, units, result, rows, pieces) {
-  const { checks, runs, complete, asCut } = result;
+  const { checks, runs, complete } = result;
   const border = borderFit.measure(state, rows, seam, units, pieces);
   const mismatch = result.mismatch || border.mismatch;
   if (!result.mismatch && mismatch) checks.push(mismatch);
@@ -456,9 +489,11 @@ function sewnResult(state, seam, units, result, rows, pieces) {
     { status: run.matches ? 'verified' : 'mismatched', unfinished: run.sewn, target: run.target } :
     { status: 'unmeasured' }]));
   const size = quiltSize(state);
-  const resolved = !border.incomplete && complete && Object.values(runs).every(Boolean) && coversPieces(state, units, size);
+  const missingPattern = rows.some(({ recipe }) => recipe.kind === 'template' && templatePlan.needsPattern(recipe));
+  const resolved = !missingPattern && !border.incomplete && complete && Object.values(runs).every(Boolean) && coversPieces(state, units, size);
   const status = mismatch ? 'mismatched' : resolved ? 'verified' : 'unmeasured';
   let measured;
+  const asCut = missingPattern ? undefined : result.asCut;
   if (asCut) measured = { w: asCut.width, h: asCut.height };
   else if (resolved && !result.mismatch && border.layers) {
     const { width: w, height: h } = border.layers.at(-1).outer;
@@ -468,10 +503,11 @@ function sewnResult(state, seam, units, result, rows, pieces) {
   else if (resolved && mismatch?.kind === 'sizeDrift' && !state.layout?.borders?.length)
     measured = pressedSize(size, runs, units, seam);
   const sewnSize = { status, edges, measured, asCut, mismatch };
-  if (resolved && units[0]?.angled) sewnSize.angled = units[0].angled;
+  if (resolved && result.angled) sewnSize.angled = result.angled;
   if (measured && border.layers) sewnSize.layers = border.layers;
-  if (status === 'unmeasured') sewnSize.note =
-    'The cutting list cannot verify every sewn edge. Check the layout and measure a test block first.';
+  if (status === 'unmeasured') sewnSize.note = missingPattern
+    ? 'Obtain a full-size pattern and check the sewing line before cutting. The finished size cannot be verified.'
+    : 'The cutting list cannot verify every sewn edge. Check the layout and measure a test block first.';
   return { checks, sewnSize, measured, asCut, mismatch };
 }
 
@@ -480,10 +516,10 @@ function sewnResult(state, seam, units, result, rows, pieces) {
 // A verified as-cut grid uses its stock whole and has no trim step.
 function analyze(state, settings, cut) {
   const pieces = new Map(state.pieces.map((p) => [p.id, p]));
-  const units = unitsOf(state, settings, cut, pieces);
+  const geometry = unitsOf(state, settings, cut, pieces), { units } = geometry;
   const finish = (pressed, result) => sewnResult(state, settings.seam, pressed, result, cut.rows, pieces);
   const hasTrim = units.some(u => u.trim);
-  const combine = list => withAngledCentre(state, list, cut.rows, pieces, settings.seam);
+  const combine = list => withProjectedFrames(state, list, geometry, settings.seam);
   const raw = hasTrim ? units : combine(units);
   const before = measureRuns(state, settings, raw, pieces);
   if (before.asCut || !hasTrim) return finish(raw, before);

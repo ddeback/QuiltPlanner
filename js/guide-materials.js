@@ -70,10 +70,10 @@ function finishing(state, settings, fabrics, measured) {
     ? 'Backing, binding and batting are left out: the guide can\'t tell how the ' + settings.copies + ' copies will be set together.'
     : '';
   // The fabric whose section holds the binding row: the supplies table's Binding line reads this, never the saved choice.
-  const bound = fabrics.find((f) => f.rows.some(isBindingRow));
+  const binding = fabrics.find(f => f.rows.some(isBindingRow))?.rows.find(isBindingRow);
   return {
-    bindingFabricId: bound ? bound.fabricId : null, packs: packTotals(fabrics),
-    finishing: yardage.finishing(state, settings, measured), finishingNote
+    bindingFabricId: binding?.fabricId ?? null, packs: packTotals(fabrics),
+    finishing: yardage.finishing(state, settings, measured, binding?.bindingPlan), finishingNote
   };
 }
 
@@ -82,7 +82,6 @@ function finishing(state, settings, fabrics, measured) {
 function summary(guide) {
   const { fabrics, finishing, bindingFabricId } = guide;
   const counted = bindingFabricId === null ? undefined : fabrics.find((f) => f.fabricId === bindingFabricId);
-  const row = counted?.rows.find(isBindingRow);
   const binding = finishing?.binding;
   const backing = finishing?.backing;
   const total = fabrics.every((f) => f.amount.unit === 'yd') ? {
@@ -92,7 +91,7 @@ function summary(guide) {
   } : null;
   return {
     total, counted, binding,
-    stock: row?.bindingGrain === 'bias' ? row : binding,
+    stock: counted?.rows.find(isBindingRow) ?? binding,
     bindingInches: binding && (binding.grain === 'bias' ? binding.lengthUsed : binding.strips * binding.stripWidth),
     separateBinding: counted ? undefined : binding,
     backing,

@@ -32,9 +32,11 @@
       ['another seam', squaresIn('f1', square4, { seamAllowance: 0.5 })]]) assert.ok(keyOf(st) !== key, what);
     assert.ok(CP.rowKey({ ...row, hand: true }, g.settings) !== key, 'the other hand');
     assert.equal(keyOf(squaresIn('f1', square4, { fabricWidth: 40, wastePercent: 20, copies: 2 })), key, 'the other settings leave it');
-    // A ruler cut worked out with sines (lead + advance) is read to 0.001″, never written as the engine works it out.
+    // Erase only arithmetic noise in calculated widths, not visible trim differences.
     const par = fx.shape('parallelogram', { w: 4.5, h: 2, slant: 2 }), parRow = firstRow(squaresIn('f1', par));
-    assert.ok(!/\.\d{4}/.test(parRow.key) && /\.\d{4}/.test(String(parRow.recipe.cutW)), parRow.key);
+    assert.ok(parRow.key.includes(String(Q.measurements.keySide(parRow.recipe.cutW))));
+    const recalc = { ...parRow.recipe, cutW: parRow.recipe.cutW + 1e-14 };
+    assert.equal(CP.rowKey({ ...parRow, recipe: recalc }, g.settings), parRow.key);
   });
   test('ticks: a newly fixed print axis requires a fresh mark for the same rectangle', () => {
     const single = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === 'rail-fence'));
@@ -48,6 +50,25 @@
     assert.equal(fixed.tick.count, row.tick.count);
     assert.ok(!fixed.tick.ticked && fixed.key !== row.key);
     assert.ok(firstRow({ ...state, quilt }).tick.ticked);
+  });
+  test('ticks: an old rounded mark never certifies a new trim exactly on a thousandth', () => {
+    const old = 'f1|rect|square|||4.125x4.125|3.531|plain|trim|4.031|0.25';
+    const build = key => firstRow(squaresIn('f1', fx.shape('square', { size: 3.531 }), { cutDone: { [key]: 10 } }));
+    const next = build(old);
+    assert.equal(Q.geo.round(next.recipe.trimTo[0]), 4.031);
+    assert.equal(next.tick.saved, null);
+    assert.ok(build(next.key).tick.ticked);
+  });
+  test('ticks: directional trim fixes the print axis even with a square blank', () => {
+    const shape = fx.shape('rectangle', { w: 3.6, h: 3.52 });
+    const fabric = fx.fabric('Print', 'a');
+    const state = fx.state({ shapes: [shape], pieces: [fx.at(shape, 0, 0, { fabricId: 'a' })],
+      fabrics: [fabric], quilt: { width: 3.6, height: 3.52 } });
+    const row = firstRow(state);
+    assert.deepEqual([row.recipe.cutW, row.recipe.cutH, row.recipe.trimTo], [4.125, 4.125, [4.1, 4.02]]);
+    const quilt = { ...state.quilt, cutDone: { [row.key]: 1 } };
+    assert.ok(firstRow({ ...state, quilt }).tick.ticked);
+    assert.ok(!firstRow({ ...state, quilt, fabrics: [{ ...fabric, directional: true }] }).tick.ticked);
   });
   test('ticks: the 44 inch sampler remembers only the marked border segments after reopening', () => {
     const state = fx.framedSampler(false), guide = CP.build(state);
@@ -82,16 +103,16 @@
     for (const change of [{ diagonal: false }, { trim: 'both' }, { middle: [{ count: 1, length: 17.875 }] }])
       assert.ok(key(change) !== key({}));
   });
-  test('ticks: long directional cuts and duplicate numbers fit the saved key limit', () => {
+  test('ticks: long directional cuts distinguish two precise trims within the saved key limit', () => {
     const id = 'f'.repeat(64), shapes = [123.275, 123.2751].map(w => fx.shape('rectangle', { w, h: 12.345 }));
     const state = fx.design(fx.state({ shapes, fabrics: [{ ...fx.fabric('Print', id), directional: true }],
       pieces: shapes.map((shape, i) => fx.at(shape, 0, 15 * i, { fabricId: id })),
       quilt: { width: 125, height: 30, seamAllowance: 0.375 } }));
-    // The first width fills the key before numbering. The second exceeds it even without the suffix.
+    // Near the length limit a different trim still identifies different work.
     for (const fabricWidth of [20.123456789012, 20.123456789012344]) {
       state.quilt.fabricWidth = fabricWidth;
       const guide = CP.build(state), [first, second] = guide.fabrics[0].rows;
-      assert.ok(first.join && second.join && first.key !== second.key && second.key.endsWith('#2'));
+      assert.ok(first.join && second.join && first.key !== second.key && !second.key.endsWith('#2'));
       for (const row of [first, second]) {
         assert.equal(row.tick.saved, null);
         assert.ok(row.key.length <= Q.cutPlan.tickRules.maxKeyLength);
@@ -103,11 +124,12 @@
       assert.equal(CP.build(reopened).ticks.ticked, 2);
     }
   });
-  test('ticks: sizes that differ past the third decimal share a key', () => {
+  test('ticks: only arithmetic noise in calculated dimensions shares a key', () => {
     const g = CP.build(navyQuilt()), row = g.fabrics[0].rows[0];
     const sized = (d) => CP.rowKey({ ...row, recipe: { ...row.recipe, key: 'another key', cutW: row.recipe.cutW + d, cutH: row.recipe.cutH - d,
       finished: row.recipe.finished.map((x) => x + d) } }, g.settings);
-    assert.deepEqual([sized(0.0004), sized(6e-16)], [row.key, row.key]);
+    assert.equal(sized(6e-16), row.key);
+    assert.ok(sized(0.0004) !== row.key, 'a visible fourth decimal');
     assert.ok(sized(0.002) !== row.key, 'two thousandths apart');
   });
   test('ticks: a template\'s key is short whatever its outline and name, and changes with the seam', () => {
@@ -176,10 +198,10 @@
     assert.deepEqual(rows(pair(75)).map(r => r.tick.ticked), [false, false]);
   });
   test('ticks: a repeated key gets #2', () => {
-    // Two more rows whose recipes differ only past the third decimal, which no quilt of whole eighths makes.
+    // Distinct source rows can still represent the same physical cut.
     const rows = Q.cutPlan.rows;
     Q.cutPlan.rows = (st, settings) => { const made = rows(st, settings), [row] = made.rows;
-      const twin = (n) => ({ ...row, pieceIds: row.pieceIds.slice(n, n + 1), count: 1, recipe: { ...row.recipe, key: row.recipe.key + '|' + n, cutW: row.recipe.cutW + n * 1e-4 } });
+      const twin = (n) => ({ ...row, pieceIds: row.pieceIds.slice(n, n + 1), count: 1, recipe: { ...row.recipe, key: row.recipe.key + '|' + n, cutW: row.recipe.cutW + n * 1e-14 } });
       return { ...made, rows: [row, twin(1), twin(2)] }; };
     try {
       const g = CP.build(navyQuilt()), keys = g.fabrics[0].rows.map((r) => r.key);

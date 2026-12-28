@@ -19,6 +19,9 @@ function formatBytes(n) {
 function bannerText(status) {
   if (!status || status.ok) return '';
   if (status.reason === 'unavailable') {
+    if (status.hold === 'replace') {
+      return "Browser storage is unavailable. Your saved quilt couldn't be read. Reload the page to try again.";
+    }
     return "This browser isn't letting the quilt save itself (private browsing can do this).";
   }
   if (status.reason === 'quota') return "This browser's storage is full, so your latest changes aren't saved.";
@@ -40,13 +43,11 @@ function bannerText(status) {
 // Both actions can release a hold on browser writes. Warn before either
 // replaces a saved quilt or the last surviving copy of its library.
 function replacementWarning(status, action) {
+  if (status.hold !== 'replace') return '';
   if (status.reason === 'incomplete') {
     return `${status.message} ${action} replaces the saved data in this browser. Save a quilt file first to keep the recovered work.`;
   }
-  if (status.reason === 'unread') {
-    return `Your saved quilt couldn't be read. ${action} saves over it, with its shapes and fabrics. To try reading it again, reload the page instead.`;
-  }
-  return '';
+  return `Your saved quilt couldn't be read. ${action} can replace it, including its shapes and fabrics. Reload the page to try reading it again.`;
 }
 
 function renderBanner(el, status, onSave) {

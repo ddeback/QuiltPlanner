@@ -1,6 +1,7 @@
 /* Render the assembly plan for the on-screen guide and the printed packet. */
 
 import { assemblyPlan } from './assembly-plan.js';
+import { borderPattern } from './border-pattern.js';
 import { cutPlan } from './cut-plan.js';
 import { compoundAssembly } from './compound-assembly.js';
 import { draftAssembly } from './draft-assembly.js';
@@ -250,13 +251,6 @@ function borderHtml({ number, width, endWidth, mitred, diagonalJoin, inner, oute
     </div>`;
 }
 
-const borderStyles = {
-  sawtooth: ['Sawtooth', 'half-square triangle units'],
-  geese: ['Flying geese', 'flying geese'],
-  checkerboard: ['Checkerboard', 'pairs of squares'],
-  keys: ['Piano keys', 'keys'],
-  diamond: ['Square in a square', 'square-in-a-square units'],
-};
 
 function borderInstructions({ pattern, sewn, loose, twoFabricRepeat }) {
   const reverse = pattern.direction === 'counterclockwise';
@@ -313,7 +307,7 @@ function runHtml({ usual, others }, style) {
 function piecedBorderHtml(layer, draw) {
   const { number, width, pattern, note, units, groups, drawing, unit, side, end, afterSides, fullEnd, outer, across, down } = layer;
   if (note) return html`<p class="as-note">Border ${number} · ${note}</p>`;
-  const [name, unitName] = borderStyles[pattern.style];
+  const { name, unitName } = borderPattern.labels[pattern.style];
   const layout = layer.twoFabricRepeat ? 'like the top one' : 'to match its own edge in the diagram';
   const counts = groups.map((g) => {
     const patches = g.role === 'corner' ? plural(g.count, 'corner square')
@@ -349,6 +343,7 @@ function planHtml(state, guide, picture = '') {
   if (!plan) return '';
   const { seam, grid, sections, centre, note, borders, sizing } = plan;
   const hasCentre = grid || sections, hasBorders = borders.length > 0;
+  const target = plan.angled && plan.sewnSize.status === 'unmeasured' ? 'Centre design target' : 'Centre target';
   const renderer = (hasCentre || borders.some((b) => b.pattern)) && diagramRenderer(state, picture);
   return String(html`<section class="as-plan${plan.checkpointOnly ? ' as-checkpoint' : ''}">
       <h2>ASSEMBLY PLAN</h2>
@@ -366,10 +361,10 @@ function planHtml(state, guide, picture = '') {
       ${sections && sectionHtml(state, sections, renderer.draw)}
       ${grid && rowsHtml(grid, diagramsHtml(state, grid, renderer))}
       ${note && html`<p class="as-note">${note}</p>`}
-      ${plan.sewnSize.angled && html`<p>Follow the trim targets in the cutting list. Match the seam intersections.
-        ${plan.sewnSize.angled.triangles && 'For setting triangles, keep the straight grain on the outside and centre each bias edge on its block.'}
+      ${plan.angled && html`<p>Follow the trim targets in the cutting list. Match the seam intersections.
+        ${plan.angled.triangles && 'For setting triangles, keep the straight grain on the outside and centre each bias edge on its block.'}
         After sewing, square up the centre, leaving ${F(seam)} beyond the outer points.</p>`}
-      ${(hasCentre || hasBorders || plan.sewnSize.angled) && html`<p class="as-check">Centre target · ${checkpoint(centre)}.</p>`}
+      ${(hasCentre || hasBorders || plan.angled) && html`<p class="as-check">${target} · ${checkpoint(centre)}.</p>`}
       ${hasBorders && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}
       ${borders.map((layer) => layer.pattern ? piecedBorderHtml(layer, renderer.draw) : borderHtml(layer, seam))}
     </section>`);

@@ -178,6 +178,18 @@ function handedness(piece, recipe, plainHands) {
   return hand === plain.hand ? { hand, reversed: false, recipe } : { hand, reversed: true, recipe: plain.recipe };
 }
 
+// Only rectangles use this policy. A drawing may already be on point in
+// its local axes. Flips apply to that edge before the placement rotation.
+function tiltedEdge(shape, piece) {
+  const rotation = piece.rotation || 0;
+  if (shape.type !== 'custom') return rotation % 90 !== 0;
+  const [a, b] = shape.points || [];
+  if (!a || !b) return false;
+  const angle = Math.atan2((b[1] - a[1]) * flipSign(piece.flipY), (b[0] - a[0]) * flipSign(piece.flipX)) * 180 / Math.PI;
+  const world = rotation + angle;
+  return Math.abs(world - Math.round(world / 90) * 90) > EPS;
+}
+
 // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
 // only when a piece of it is asked for; the call goes through cutPlan so a test can count it.
 function recipeLookup(state, seam) {
@@ -190,26 +202,26 @@ function recipeLookup(state, seam) {
     const scale = geo.pieceScale(piece), fabric = fabrics.get(piece.fabricId);
     // A tilted block edge can meet several shorter ones. Snapping each
     // subpatch separately changes the diagonal before the setting pieces fit.
-    const tilted = (shape.type === 'square' || shape.type === 'rectangle') && (piece.rotation || 0) % 90 !== 0;
-    const fixed = piece.exactCut === true || tilted;
-    let memo = piece.shapeId + '|' + scale + (fixed ? '|repeat' : '');
+    const tilted = tiltedEdge(shape, piece);
+    const fixed = piece.exactCut === true;
+    let memo = piece.shapeId + '|' + scale + (fixed ? '|repeat' : tilted ? '|tilted' : '');
     if (fabric) {
-      // Keep the same normalized angle as the recipe, including either side of a quarter-turn threshold.
+      // Print angles use the same precision as the assembly instructions.
       const fillRot = fillRotationFor(piece, fabric);
       memo = 'dir|' + memo + '|' + fillRot + '|' + flipSign(piece.flipX) + '|' + flipSign(piece.flipY) + '|' + fabric.kind;
     }
     if (recipes.has(memo)) return recipes.get(memo);
     const recipe = fabric
-      ? directionalRecipeFor(shape, piece, fabric, seam, fixed)
-      : cutPlan.recipeFor(shape, scale, seam, fixed);
+      ? directionalRecipeFor(shape, piece, fabric, seam, fixed || tilted)
+      : cutPlan.recipeFor(shape, scale, seam, fixed, tilted);
     recipes.set(memo, recipe);
     return recipe;
   };
 }
 
-// A selection can omit the piece that sets the paper orientation or a
-// second angle that rules out sharing a grain arrow. Resolve those drawings
-// in project order so the inspector quotes the same blank as the guide.
+// A selection can omit angles that rule out a shared grain arrow or
+// fabrics that constrain the stock. Use the whole project to size the
+// blank. Project order sets the plain hand only.
 function selectedTemplates(state, templates, lookup, settings) {
   const keys = new Set(templates.filter(e => !e.recipe.directional).map(e => e.recipe.key));
   if (!keys.size || !state.pieces.length) return templates;
@@ -243,7 +255,7 @@ function recipesFor(state, settings, pieces, skip) {
   }
   if (templates.length) {
     const group = pieces === state.pieces ? templates : selectedTemplates(state, templates, lookup, settings);
-    cutTemplates.planStock(group, state);
+    cutTemplates.planStock(group, state, settings);
   }
   return entries;
 }
@@ -613,9 +625,12 @@ function gatheredSets(found, sewing, fabricOrder) {
     const shared = parts.filter((part) => !part.gathered), gathered = parts.filter((part) => part.gathered);
     for (const set of found[kind]) {
       const cutArgs = entry.cutArgsOf ? entry.cutArgsOf(set) : {}, fabricIds = fabricsOfParts(shared, [set]);
-      const key = [kind, way, set.finished.join('x'), ...fabricIds, entry.cutArgsOf ? JSON.stringify(cutArgs) : ''].join('\n');
+      // Use the same physical dimensions as loose cuts and saved marks.
+      // Preserve the full inputs for computing stock and sewing targets.
+      const key = JSON.stringify([kind, way, measurements.dimensionKey(set.finished), fabricIds, cutArgs],
+        (_, v) => typeof v === 'number' ? measurements.keySide(v) : v);
       if (!tallies.has(key)) tallies.set(key, { set: kind, way, finished: set.finished.slice(), cutArgs, fabricIds, sets: [], groups: new Map() });
-      const tally = tallies.get(key), own = gathered.length ? fabricsOfParts(gathered, [set]) : [], groupKey = own.join('\n');
+      const tally = tallies.get(key), own = gathered.length ? fabricsOfParts(gathered, [set]) : [], groupKey = JSON.stringify(own);
       if (!tally.groups.has(groupKey)) tally.groups.set(groupKey, { fabricIds: [...fabricIds, ...own], sets: [] });
       tally.sets.push(set);
       tally.groups.get(groupKey).sets.push(set);
@@ -669,9 +684,9 @@ function sewnTally(gathered, settings, sewing) {
 function sewnRecipe(tally, name) {
   const part = SEWN_WAYS[tally.set][tally.way].parts[name], { cutW, cutH, trimTo } = tally.parts[name];
   const finished = part.finished ? part.finished(tally.cutArgs) : tally.finished, corners = part.corners ? part.corners(tally) : null;
-  const sewnOn = corners ? [corners.count, corners.leg, corners.fabricId] : [];
+  const sewnOn = corners ? [corners.count, measurements.keySide(corners.leg), corners.fabricId] : [];
   return {
-    kind: 'rect', name: cutW === cutH ? 'square' : 'rectangle', key: ['sewn', tally.set, tally.way, name, cutW + 'x' + cutH, finished.join('x'), ...sewnOn].join('|'),
+    kind: 'rect', name: cutW === cutH ? 'square' : 'rectangle', key: ['sewn', tally.set, tally.way, name, measurements.dimensionKey([cutW, cutH]), measurements.dimensionKey(finished), ...sewnOn].join('|'),
     cutW, cutH, piecesPerCut: 1, finished, odd: false, ...(trimTo && { trimTo }),
     sewn: { set: tally.set, way: tally.way, part: name, trimTo: tally.trimTo, trimmed: tally.trimmed, centre: tally.centre,
       cutAfter: SEWN_WAYS[tally.set][tally.way].cutAfter, corners },

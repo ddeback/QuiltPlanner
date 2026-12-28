@@ -613,9 +613,16 @@ function shapeParams(type, params) {
   return p;
 }
 
-function buildShape(type, params = {}, coordinate) {
+// A typed outline is derived from exactly the parameters that survive a
+// file round trip. Only a custom shape stores its own vertices.
+function typedShape(type, params, coordinate) {
   const clean = shapeParams(type, params);
-  return clean ? normalize(SHAPE_TYPES[type].build(clean), coordinate) : null;
+  if (!clean) return null;
+  return { type, params: clean, points: normalize(SHAPE_TYPES[type].build(clean), coordinate) };
+}
+
+function buildShape(type, params = {}, coordinate) {
+  return typedShape(type, params, coordinate)?.points ?? null;
 }
 
 // Measure a typed patch from its dimensions before applying the piece's scale and turn.
@@ -1038,6 +1045,7 @@ export const geo = {
   isIdentifier,
   isPrototypeName,
   isPlainObject,
+  typedShape,
   buildShape,
   designShape,
   shapeParams,

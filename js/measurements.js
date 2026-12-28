@@ -24,6 +24,13 @@ const CANVAS_SIDE = Object.freeze({ min: 1, max: 400 });
 const SAME_LENGTH = 0.001;
 const EPS = 1e-6;
 const EIGHTH_INCH = 0.125;
+
+// Quantize only for physical identity, never for sizing or purchasing.
+// Equivalent placements can differ by floating point noise after scaling.
+/** @param {number} length */
+const keySide = length => Number(length.toFixed(9));
+/** @param {number[]} sides */
+const dimensionKey = sides => sides.map(keySide).join('x');
 const SNAP_REACH = 0.005;
 // One coordinate rounds to four places. Joined edges can combine several
 // rounded placements. Neither allowance is for shrinking a stock purchase.
@@ -147,4 +154,4 @@ function sewnUnit(pieceIds, pressed, base) {
   return { pieceIds, width: target[0], height: target[1] };
 }
 
-export const measurements = { DesignScale, calculated, sameCalculated, SAME_LENGTH, sameSide, sewnUnit, mitredStrip, borderTemplate, CANVAS_SIDE, EPS, POSITION_TOLERANCE, JOIN_TOLERANCE, sameJoin, fillsRectangle, stockSize, EIGHTH_INCH, roundUp, isMultiple, snapEighth, scaledSide, cutSize, unfinished, finished, size, rectangle };
+export const measurements = { keySide, dimensionKey, DesignScale, calculated, sameCalculated, SAME_LENGTH, sameSide, sewnUnit, mitredStrip, borderTemplate, CANVAS_SIDE, EPS, POSITION_TOLERANCE, JOIN_TOLERANCE, sameJoin, fillsRectangle, stockSide, stockSize, EIGHTH_INCH, roundUp, isMultiple, snapEighth, scaledSide, cutSize, unfinished, finished, size, rectangle };

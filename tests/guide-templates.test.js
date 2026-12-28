@@ -125,6 +125,18 @@
     assert.ok(!html.includes('tpl-cut') && !html.includes('Dashed line'));
     assert.ok(templatesHtmlOf(triangleQuilt(2, { seamAllowance: 0.375 })).includes('width="2.8571in"'));
   });
+  test('strip gauge: angled slices use the finished base and fit eight on a 40½″ strip', () => {
+    const par = fx.shape('parallelogram', { w: 4, h: 2, slant: 2 });
+    const quilt = templateQuilt([par], fx.many(48, () => fx.piece(par, { fabricId: 'f1' })), { fabricWidth: 40.5 });
+    const guide = CP.build(quilt), [fabric] = guide.fabrics, [row] = fabric.rows;
+    assert.near((row.recipe.spacing - 0.5) / Math.SQRT1_2, 4);
+    assert.deepEqual([row.perStrip, row.strips, fabric.buy.toBuy], [8, 6, 0.5]);
+    const html = CP.templatesHtml(guide, quilt);
+    assert.ok(html.includes('width="3.3284in"') && html.includes('3.3284″ slice width'));
+    const tall = fx.shape('parallelogram', { w: 4, h: 2.04, slant: 2.04 });
+    const both = templatesHtmlOf(templateQuilt([tall], [fx.piece(tall, { fabricId: 'f1' })]));
+    assert.ok(both.includes('2.54″ strip width') && both.includes('3.3284″ slice width'));
+  });
   test('strip gauge: widths over 7″ are omitted without scaling down the drawing', () => {
     assert.ok(Q.templatePlan.fitsStripGauge(7));
     assert.ok(!Q.templatePlan.fitsStripGauge(7.0001));
@@ -335,13 +347,35 @@
   const templateCheckOf = (st) => CP.build(st).checks.find((c) => c.kind === 'template').text;
   const NOT_PRINTED_BIG = 'not printed: Hexagon (side 3⅜″), too big for one page: draw it yourself at full size';
 
+  test('guide: a stepped layout needs either a printable outline or complete drafting directions', () => {
+    const step = fx.custom([[0, 0], [5, 0], [5, 5], [15, 5], [15, 10], [0, 10]]);
+    const stairs = fx.custom([[0, 0], [5, 0], [5, 2.5], [8, 2.5], [8, 5],
+      [12, 5], [12, 7.5], [15, 7.5], [15, 10], [0, 10]]);
+    for (const [patch, scale] of [[step, 0.25], [step, 1], [stairs, 1]]) {
+      const pieces = [0, 180].map((rotation, i) =>
+        fx.piece(patch, { x: (7.5 + i * 5) * scale, y: 5 * scale, rotation, scale }));
+      const state = fx.state({ shapes: [patch], pieces, quilt: { width: 20 * scale, height: 10 * scale } });
+      const guide = CP.build(state), size = guide.sewnSize;
+      assert.equal(size.status, patch === step ? 'verified' : 'unmeasured');
+      if (patch === stairs) {
+        assert.equal(size.measured, undefined);
+        assert.ok(size.note.includes('full-size pattern') && templateCheckOf(state).includes('full-size pattern'));
+      } else if (scale === 1) {
+        assert.equal(templateCheckOf(state).split(' → ').length, 6);
+        // Lose the usable cutting line while keeping the seam geometry intact.
+        const cut = Q.cutPlan.rows(state, guide.settings);
+        cut.rows[0].recipe.drawing.cuttingLine = null;
+        assert.equal(Q.edgeFit.analyze(state, guide.settings, cut).sewnSize.status, 'unmeasured');
+      } else assert.ok(templateCheckOf(state).includes('Print templates'));
+    }
+  });
   test('guide: the template check covers printable, oversized, overlapping, and multi-template cases', () => {
     const small = fx.shape('hexagon', { side: 3.375 }), large = fx.shape('hexagon', { side: 3.5 });
     const cases = [
       ['printable', twoHexagons(), '2 pieces need a template (Hexagon): print it at full size with Print templates'],
       ['mixed oversized', hexagons(2, 2, 3.375), '3 pieces need a template (Hexagon): print it at full size with Print templates; ' + NOT_PRINTED_BIG],
       ['nothing to print', hexagons(3.375), '1 piece needs a template (Hexagon); ' + NOT_PRINTED_BIG],
-      ['overlapping seam', ringQuilt(), '1 piece needs a template (Ring); not printed: Ring (finished size 4″ × 4″), its seam allowance overlaps itself: draw it yourself at full size'],
+      ['overlapping seam', ringQuilt(), '1 piece needs a template (Ring); not printed: Ring (finished size 4″ × 4″), its seam allowance overlaps itself. The box alone cannot show the outline. Obtain a full-size pattern before cutting'],
       ['two fabrics order', templateQuilt([small, large], [fx.piece(small, { fabricId: 'f1' }), fx.piece(large, { fabricId: 'f2' })]),
         '2 pieces need a template (Hexagon); not printed: Hexagon (side 3⅜″), too big for one page; Hexagon (side 3½″), too big for one page: draw them yourself at full size'],
       ['one fabric size order', hexagons(3.375, 3.5),

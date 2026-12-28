@@ -54,6 +54,8 @@
     const g = CP.build(navyQuilt({ bindingFabricId: 'f1' }));
     assert.deepEqual(CP.rowText(bindingRows(g)[0], g.settings), { main: 'Binding: 7 strips 2½″ × width of fabric' + JOINED, detail: NOT_ON_THE_BIAS });
     const fq = CP.build(navyQuilt({ bindingFabricId: 'f1' }, { boughtAs: 'fatQuarter' }));
+    assert.equal(fq.finishing.binding.strips, 15);
+    assert.equal(fq.finishing.binding, bindingRows(fq)[0].bindingPlan);
     assert.equal(CP.rowText(bindingRows(fq)[0], fq.settings).main, 'Binding: 15 strips 2½″ × 20″ (the long side of a fat quarter)' + JOINED);
     const [navy] = sections(pageOf(navyQuilt({ bindingFabricId: 'f1' })));
     assert.deepEqual(rowMains(navy).slice(1), ['Binding: 7 strips 2½″ × width of fabric' + JOINED], 'last in its fabric\'s section');

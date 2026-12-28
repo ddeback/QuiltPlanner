@@ -229,6 +229,30 @@ def change_blocks_hides_the_makers_words_and_show_selects(run):
               on_point=on_point, straight_grid_hint=straight_grid_hint, repeat=repeat, maker=maker)
 
 
+def literal_fabric_ids(run):
+    run.js(LAY_NINE)
+    run.js("""() => {
+      const file = JSON.parse(Q.store.exportProjectFile());
+      for (const id of ['off', 'mixed']) file.fabrics.push({id, name:id, kind:'color', color:'#228844'});
+      Q.store.importProjectFile(JSON.stringify(file));
+    }""")
+    laid = run.js(REPEAT_NINE_IDS, [NINE_IDS, {"across": 2, "down": 2, "setting": "onPoint", "triangleFabricId": "off"}])
+    open_dialog(run, "changeBlocks", "repeat")
+    before = run.js(DIALOG, "repeat")
+    run.page.select_option("#repeat-triangle-fabric", "mixed")
+    enabled = not run.js(DIALOG, "repeat")["goDisabled"]
+    if enabled:
+        run.page.click("#repeat-go")
+        run.wait_until(DIALOG_IS_CLOSED, arg="repeat")
+    result = run.js("""() => {
+      const {triangles} = Q.store.state.layout.centre.grids[0];
+      return [triangles?.fabric, Object.keys(triangles?.own || {}).length];
+    }""")
+    run.check("change_layout: off and mixed are legal setting-triangle fabric IDs",
+              laid and before["goDisabled"] and before["line"] == "No change yet" and enabled and result == ["mixed", 8],
+              before=before, result=result)
+
+
 def fabric_lists_open_on_mixed_and_deleted(run):
     laid = sashed_nine(run, {"fabricId": "cream"}, {"layout": "alternate", "plainFabricId": "cream"})
     strip, plain = run.js(KIND_IDS, "strip")[0], run.js(KIND_IDS, "plain")[0]
@@ -243,8 +267,8 @@ def fabric_lists_open_on_mixed_and_deleted(run):
     run.page.keyboard.press("Escape")
     run.check("change_layout: when some strips or plain blocks have their own fabric, the list opens on \"Mixed fabrics: keep "
               "them\" and the line reads \"No change yet\"",
-              laid and own and sashing == {"value": "mixed", "text": "Mixed fabrics: keep them"} and sashing_line == "No change yet"
-              and plain_list == {"value": "mixed", "text": "Mixed fabrics: keep them"} and blocks_line == "No change yet",
+              laid and own and sashing == {"value": "mixed:", "text": "Mixed fabrics: keep them"} and sashing_line == "No change yet"
+              and plain_list == {"value": "mixed:", "text": "Mixed fabrics: keep them"} and blocks_line == "No change yet",
               sashing=sashing, plain=plain_list, lines=[sashing_line, blocks_line])
     on_point = lay_grid(run, {"across": 3, "down": 3, "setting": "onPoint"}) > 0
     deleted = run.js(DELETE, run.js(KIND_IDS, "triangle"))
@@ -257,7 +281,7 @@ def fabric_lists_open_on_mixed_and_deleted(run):
     run.page.keyboard.press("Escape")
     run.check("change_layout: on point with its setting triangles deleted, the list opens on \"Deleted: leave them off\" and "
               "reads \"No change yet\"; Choose later lays them again",
-              on_point and deleted and triangles == {"value": "off", "text": "Deleted: leave them off"} and line == "No change yet"
+              on_point and deleted and triangles == {"value": "off:", "text": "Deleted: leave them off"} and line == "No change yet"
               and relaid, triangles=triangles, line=line)
 
 
@@ -734,6 +758,7 @@ CHECKS = [
     change_blocks_to_four_by_four_then_undo,
     change_blocks_hides_the_makers_words_and_show_selects,
     fabric_lists_open_on_mixed_and_deleted,
+    literal_fabric_ids,
     locked_opens_with_only_the_fabric_lists,
     unlink_asks_first_then_applies_in_one_step,
     remove_sashing_applies_at_once,

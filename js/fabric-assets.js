@@ -1,6 +1,7 @@
 /* Each open project owns its decoded images and temporary object URLs. */
 
 import { recordChecks } from './record-checks.js';
+import { projectFiles } from './project-files.js';
 
 // Both the reader and the editor display the same blob, even where the
 // browser blocks inline data URLs. A decode failure says nothing conclusive
@@ -70,6 +71,8 @@ function create(redraw) {
   }
   return { fabricAsset, releaseFabricAsset, clear, unavailable, retry };
 }
-const fabricAssetsApi = { create, checkPictures };
+// File Open and the block library decode the same detached project.
+const readBrowserFile = (data) => checkPictures(projectFiles.readProjectFile(data));
+const fabricAssetsApi = { create, checkPictures, readBrowserFile };
 
 export { fabricAssetsApi as fabricAssets };

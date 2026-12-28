@@ -2,13 +2,12 @@
 
 import { blockMath } from './block-math.js';
 import { cutMeasures } from './cut-measures.js';
+import { fabricStock } from './fabric-stock.js';
 import { geo, M } from './geometry.js';
 import { measurements } from './measurements.js';
 
 const { dist } = geo;
-const {
-  SAME_SIDE, ANGLE_SLACK, snapEighth, turnDegrees, flipSign, isFlipped, fillRotationFor,
-} = cutMeasures;
+const { turnDegrees, flipSign, isFlipped, fillRotationFor } = cutMeasures;
 
 // A template's exact arcs, in the same frame as its polygon. Passing a directional
 // fabric puts the print upright. Otherwise the template can turn with the patch.
@@ -54,7 +53,7 @@ function outlineWalk(pts, grain = null) {
 
 // The drawing key must distinguish sewing lines even when two templates
 // share a rounded blank. Reuse the same arithmetic precision as straight cuts.
-const coordinate = cutMeasures.keySide;
+const coordinate = measurements.keySide;
 
 // Compare two candidate starts on the circular walk. A mismatch after k
 // equal steps rules out the losing start and its next k offsets, since
@@ -85,25 +84,25 @@ function smallestRotation(items) {
   return items.slice(first).concat(items.slice(0, first)).join(';');
 }
 
-function sameWalkRotated(a, b, lengthSlack = SAME_SIDE, turnSlack = ANGLE_SLACK) {
+// A face-up match allows only arithmetic noise in lengths and turns.
+// The ruler tolerance for recognizing a shape can hide a real slant.
+function sameWalkRotated(a, b) {
   if (a.length !== b.length) return false;
   const n = a.length;
   for (let r = 0; r < n; r++) {
     let ok = true;
     for (let i = 0; i < n && ok; i++) {
       const x = a[i], y = b[(i + r) % n];
-      ok = Math.abs(x[0] - y[0]) <= lengthSlack && Math.abs(x[1] - y[1]) <= turnSlack;
+      ok = Math.abs(x[0] - y[0]) <= 1e-9 && Math.abs(x[1] - y[1]) <= 1e-9;
     }
     if (ok) return true;
   }
   return false;
 }
 
-// Only arithmetic noise from turning or reflecting an identical outline
-// is allowed here. The ruler tolerances used to recognise shapes are too wide.
 function sameDrawing(a, b) {
   const walk = outlineWalk(a);
-  const matches = pts => sameWalkRotated(walk, outlineWalk(pts), 1e-9, 1e-9);
+  const matches = pts => sameWalkRotated(walk, outlineWalk(pts));
   return matches(b) || matches(b.map(([x, y]) => [-x, y]));
 }
 
@@ -134,7 +133,7 @@ function templateMeasures(type, params, scale) {
     if (prm.unit === 'deg') return [prm.label.toLowerCase(), drawn[prm.key], false, 'deg'];
     return [
       prm.label.toLowerCase(),
-      prm.integer ? Math.max(3, Math.round(drawn[prm.key])) : snapEighth(drawn[prm.key] * scale),
+      prm.integer ? drawn[prm.key] : drawn[prm.key] * scale,
       !!prm.integer,
     ];
   });
@@ -143,10 +142,15 @@ function templateMeasures(type, params, scale) {
 const walkKey = walk => smallestRotation(walk.map(step => step.map(coordinate).join(',')));
 
 // A free template can turn over, with the plain and reversed hands counted separately.
-function outlineKey(pts) {
+function outlineKey(pts, shape) {
   const walk = outlineWalk(pts), mirrorWalk = outlineWalk(pts.map(([x, y]) => [-x, y]));
   const S = walkKey(walk), Sm = walkKey(mirrorWalk);
-  const chiral = !sameWalkRotated(walk, mirrorWalk);
+  // Rounding a regular polygon's vertices for the canvas can break its
+  // symmetry. Test typed shapes before that rounding, and drawings as placed.
+  const source = shape.params && geo.designShape(shape).points;
+  const chiral = source
+    ? !sameWalkRotated(outlineWalk(source), outlineWalk(source.map(([x, y]) => [-x, y])))
+    : !sameWalkRotated(walk, mirrorWalk);
   return { key: 'tpl|' + (S < Sm ? S : Sm), chiral, ownReversed: chiral && S > Sm };
 }
 
@@ -162,12 +166,12 @@ function templateRecipe(shape, pts, params, scale, seam, print = null) {
   const wire = print ? templateWire(print.piece, shape, print.fabric) : templateWire({ scale }, shape);
   const lines = { outline: pts, sewWire: wire, ...templateLines(pts, seam, wire) };
   const box = geo.bounds(pts), patch = patchSize(lines, seam);
-  const { key, chiral, ownReversed } = print ? printOutlineKey(pts, box) : outlineKey(pts);
+  const { key, chiral, ownReversed } = print ? printOutlineKey(pts, box) : outlineKey(pts, shape);
   const sides = ({ w, h }) => print ? [w, h] : [Math.max(w, h), Math.min(w, h)];
   const [exactW, exactH] = sides(patch);
   return {
     kind: 'template', key, lines, shapeType: shape.type, name: shape.name,
-    finished: sides(box).map(snapEighth),
+    finished: sides(box),
     measures: templateMeasures(shape.type, params, scale),
     ...measurements.stockSize(exactW, exactH), piecesPerCut: 1, odd: false,
     chiral, ownReversed, ...(print ? { directional: true } : {}),
@@ -225,18 +229,44 @@ function grainKey({ outline, grain }, turnedOver) {
     : walkKey(outlineWalk(outline, grain.angle));
 }
 
-// The first piece sets the plain hand, even when a different fabric prints
-// first. A linked block's pieces follow its own edges however it is set.
-// Without a shared arrow, use the blank in the printed frame. A directional
-// template already has fixed axes and cannot swap width with height.
-function planDrawing(entries, turnOf) {
-  const { piece, recipe } = entries[0];
+// Prefer a shorter long side, then a shorter short side. Break ties with
+// a persistent piece id so reordering cannot change the reference angle.
+function preferredFrame(a, b) {
+  const diff = a.recipe.cutW - b.recipe.cutW || a.recipe.cutH - b.recipe.cutH ||
+    a.piece.id.length - b.piece.id.length;
+  return diff < 0 || (!diff && a.piece.id < b.piece.id) ? a : b;
+}
+
+// Without a shared grain, one printed frame can serve every fabric if
+// it fits all their stocks. Otherwise choose once per stock type (there
+// are only four precuts and yardage), sharing matching frames as usual.
+function freeFrames(entries, unitOf, settings) {
+  const units = [...new Set(entries.map(unitOf))];
+  const fits = ({ recipe }, unit) => fabricStock.fitsTemplate(recipe, settings, unit);
+  const common = entries.filter(entry => units.every(unit => fits(entry, unit)));
+  if (common.length) return [[common.reduce(preferredFrame).recipe, entries]];
+  const frames = new Map(), groups = new Map();
+  for (const unit of units) {
+    const choices = entries.filter(entry => fits(entry, unit));
+    // Retain the source recipe even when its piece uses a different frame.
+    frames.set(unit, (choices.length ? choices : entries).reduce(preferredFrame).recipe);
+  }
+  for (const entry of entries) {
+    const frame = frames.get(unitOf(entry));
+    if (!groups.has(frame)) groups.set(frame, []);
+    groups.get(frame).push(entry);
+  }
+  return groups;
+}
+
+// The first piece sets the plain hand even when another outline supplies
+// the paper frame. Reflect the frame to match the first actual cut.
+function mirrorFrame({ piece, recipe }, frame) {
+  return !frame.directional && isFlipped(piece) !== (recipe.ownReversed !== frame.ownReversed);
+}
+
+function applyDrawing(entries, recipe, mirrored, drawing) {
   const { lines, ...base } = recipe;
-  const mirrored = !recipe.directional && isFlipped(piece);
-  const drawing = templateDrawing(lines, mirrored);
-  const angle = recipe.directional ? 0 : sharedGrainAngle(entries, turnOf);
-  drawing.grain = angle === null ? { none: 'angles' }
-    : grainArrow(drawing.outline, angle, recipe.directional) || { none: 'room' };
   const stock = drawing.cuttingLine && drawing.grain.angle ? onGrain(drawing) : null;
   const plan = { ...base, ...stock, drawing };
   plan.key += '|stock|' + plan.cutW + 'x' + plan.cutH;
@@ -247,8 +277,28 @@ function planDrawing(entries, turnOf) {
   }
 }
 
+// A shared arrow fixes the stock axes, even if turning the drawing freely
+// would fit a smaller precut. A directional template is already print-up.
+function planDrawing(entries, turnOf, unitOf, settings) {
+  const drawn = entries.reduce(preferredFrame), { recipe } = drawn;
+  const mirrored = mirrorFrame(entries[0], recipe);
+  const drawing = templateDrawing(recipe.lines, mirrored);
+  const angle = recipe.directional ? 0 : sharedGrainAngle(drawn, entries, turnOf, mirrored);
+  drawing.grain = angle === null ? { none: 'angles' }
+    : grainArrow(drawing.outline, angle, recipe.directional) || { none: 'room' };
+  if (recipe.directional || !drawing.grain.none || entries.every(e => e.recipe === recipe)) {
+    return applyDrawing(entries, recipe, mirrored, drawing);
+  }
+  for (const [frame, group] of freeFrames(entries, unitOf, settings)) {
+    const flip = mirrorFrame(group[0], frame);
+    const paper = templateDrawing(frame.lines, flip);
+    paper.grain = drawing.grain;
+    applyDrawing(group, frame, flip, paper);
+  }
+}
+
 // Group before choosing grain, once per recipe and once per quilt or selection.
-function planStock(entries, state) {
+function planStock(entries, state, settings) {
   const drawings = new Map(), byRecipe = new Map();
   for (const entry of entries) {
     const { recipe } = entry;
@@ -256,8 +306,10 @@ function planStock(entries, state) {
     byRecipe.get(recipe).entries.push(entry);
   }
   const turnOf = blockMath.blockTurnOf(state);
+  const units = new Map(state.fabrics.map(f => [f.id, fabricStock.unitFor(f)]));
+  const unitOf = entry => units.get(entry.piece.fabricId) || 'yd';
   for (const options of drawings.values()) {
-    for (const { entries } of options) planDrawing(entries, turnOf);
+    for (const { entries } of options) planDrawing(entries, turnOf, unitOf, settings);
   }
 }
 
@@ -265,11 +317,10 @@ function planStock(entries, state) {
 // round the 90° circle; else null. Null too when a piece's shape cannot be laid on the drawn shape, and when an achiral
 // shape's pieces come in both hands but its mirror line is not at a multiple of 45° to its up–down: its other hand, cut
 // face up, is the outline turned by other than a quarter turn, so no one arrow lies on the grain of both.
-function sharedGrainAngle(entries, turnOf) {
-  const drawn = entries[0], { chiral } = drawn.recipe;
+function sharedGrainAngle(drawn, entries, turnOf, drawnFlipped) {
+  const { chiral } = drawn.recipe;
   const poses = drawnShapePoses(drawn, entries, turnOf);
   if (!poses) return null;
-  const drawnFlipped = isFlipped(drawn.piece);
   const angleOf = (pose) => grainAngle(pose, chiral, drawnFlipped);
   const angle = angleOf(poseOf(drawn.piece, AS_DRAWN, turnOf(drawn.piece)));
   if (!poses.every((pose) => apartRoundNinety(angleOf(pose), angle) <= SAME_GRAIN)) return null;

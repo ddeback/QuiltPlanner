@@ -1112,7 +1112,7 @@
     const isOnPoint = grid.arrangement === 'onPoint';
     return {
       across: grid.across, down: grid.down, setting: isOnPoint ? 'onPoint' : 'straight', layout: isOnPoint ? 'straight' : grid.arrangement,
-      plainFabricId: undefined, triangleFabricId: isOnPoint && !grid.triangles ? 'off' : undefined, ...over,
+      plainFabricId: undefined, triangleFabricId: isOnPoint && !grid.triangles ? Q.blocks.TRIANGLES_OFF : undefined, ...over,
     };
   }
   const changed = (state, over = {}, grid = gridIn(state)) => B().changeBlocks(state, grid.id, answersOf(state, over, grid), uid2);
@@ -1515,7 +1515,7 @@
   test('change blocks: on point, leaving off the setting triangles of a grid with no block left takes the grid away', () => {
     const { state } = onPointState(6, 2, 2), bare = after(state, Q.quiltEdits.removePieces(state, ids(kindOf(state, 'part'))));
     assert.deepEqual([gridIn(bare).cells.every((cell) => !cell.copy), Boolean(gridIn(bare).triangles)], [true, true], 'the triangles keep the grid');
-    const change = changed(bare, { triangleFabricId: 'off' });
+    const change = changed(bare, { triangleFabricId: Q.blocks.TRIANGLES_OFF });
     assert.deepEqual([change.ok, change.line, change.tree.layout.centre.grids, change.tree.blocks, change.tree.order], [true, 'The grid goes.', [], [], []]);
   });
 

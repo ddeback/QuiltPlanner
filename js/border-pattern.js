@@ -9,6 +9,7 @@ import { geo } from './geometry.js';
 // coordinates. The edge loop handles turning, placement and stable slot ids.
 const styles = {
   sawtooth: {
+    name: 'Sawtooth', choice: 'Sawtooth (half-square triangles)', unitName: 'half-square triangle units',
     pitch: 1, parts: 2,
     lay(patch, unit, reverse) {
       const half = unit / 2;
@@ -17,6 +18,7 @@ const styles = {
     },
   },
   geese: {
+    name: 'Flying geese', unitName: 'flying geese',
     pitch: 2, parts: 3,
     lay(patch, unit, reverse) {
       const half = unit / 2;
@@ -26,6 +28,7 @@ const styles = {
     },
   },
   checkerboard: {
+    name: 'Checkerboard', unitName: 'pairs of squares',
     pitch: 0.5, parts: 2,
     lay(patch, unit, reverse, index) {
       const first = startsWithPrimary(index, reverse), half = unit / 2;
@@ -34,6 +37,7 @@ const styles = {
     },
   },
   keys: {
+    name: 'Piano keys', unitName: 'keys',
     pitch: 0.5, parts: 1,
     lay(patch, unit, reverse, index) {
       const role = startsWithPrimary(index, reverse) ? 'primary' : 'secondary';
@@ -41,6 +45,7 @@ const styles = {
     },
   },
   diamond: {
+    name: 'Square in a square', unitName: 'square-in-a-square units',
     pitch: 1, parts: 5,
     lay(patch, unit, reverse) {
       // Keep the irrational side in the pose to avoid accumulating gaps.
@@ -118,4 +123,9 @@ function entries(width, height, unit, pattern) {
   return patches;
 }
 
-export const borderPattern = { describe, entries, edgeTurn };
+// The picker and packet use the same list as the layout validator.
+// Keep placement functions private to this module.
+const labels = Object.freeze(Object.fromEntries(Object.entries(styles).map(
+  ([key, { name, choice = name, unitName }]) => [key, Object.freeze({ name, choice, unitName })]
+)));
+export const borderPattern = { describe, entries, edgeTurn, labels };

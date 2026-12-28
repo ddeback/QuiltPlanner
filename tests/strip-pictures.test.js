@@ -83,11 +83,11 @@
     for (const row of rows) assert.equal(row.key, CP.rowKey(unshared.find((r) => r.recipe.key === row.recipe.key && r.hand === row.hand), g.settings));
     const taker = rows.find((r) => r.takes), ticked = { ...st, quilt: { ...st.quilt, cutDone: { [taker.key]: taker.count } } };
     assert.equal(CP.build(ticked).fabrics[0].rows.find((r) => r.key === taker.key).tick.ticked, true);
-    // Two rows of one key (their 2½″ squares differ past the third decimal, as in the #2 test): the first, thirty squares,
+    // Two rows of one key (their 2½″ squares differ only by floating-point noise): the first, thirty squares,
     // saves no strip by taking; the second, ten, takes and moves ahead of it. Its key stays the #2 it was planned with.
     const plannedRows = Q.cutPlan.rows;
     Q.cutPlan.rows = (state, settings) => { const made = plannedRows(state, settings), [big, small] = made.rows;
-      const twin = { ...small, count: 30, recipe: { ...small.recipe, key: small.recipe.key + '|twin', cutW: small.recipe.cutW + 1e-4 } };
+      const twin = { ...small, count: 30, recipe: { ...small.recipe, key: small.recipe.key + '|twin', cutW: small.recipe.cutW + 1e-14 } };
       return { ...made, rows: [big, twin, small] }; };
     try {
       const twins = shareState(SHARE.A), built = CP.build(twins), moved = built.fabrics[0].rows, key = CP.rowKey(moved[1], built.settings);

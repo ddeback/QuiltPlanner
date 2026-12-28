@@ -134,8 +134,9 @@ function cutSizeText(name, cutW, cutH, directional) {
   return directional ? F(cutW) + ' × ' + F(cutH) : F(Math.max(cutW, cutH)) + ' × ' + F(Math.min(cutW, cutH));
 }
 function templateSize(recipe) {
-  if (!recipe.measures.length) return 'finished size ' + sizes(recipe.finished);
-  return recipe.measures.map(([label, value, isInteger, unit]) => label + ' ' + (unit === 'deg' ? value + '°' : isInteger ? value : F(value))).join(', ');
+  if (!recipe.measures.length) return 'finished size ' + targetSizes(recipe.finished);
+  return recipe.measures.map(([label, value, isInteger, unit]) =>
+    label + ' ' + (unit === 'deg' ? value + '°' : isInteger ? value : cutPlan.formatTarget(value))).join(', ');
 }
 
 const patches = (n) => plural(n, 'patch', 'patches');

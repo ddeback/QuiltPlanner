@@ -30,6 +30,11 @@
       assert.deepEqual([r.cutW, r.cutH], rotation === 90 ? [2.875, 5.125] : [5.125, 2.875]);
       assert.deepEqual(r.trimTo, rotation === 90 ? [2.752, 5.004] : [5.004, 2.752]);
       assert.equal(cut(drawn, false).trimTo, undefined);
+      for (const shape of [typed, drawn]) {
+        const tilted = lookup(fx.piece(shape, { fabricId: 'blue', rotation: 45, fill: { rotation: rotation ?? 0 } }));
+        assert.equal(tilted.key, r.key);
+        assert.deepEqual(tilted.trimTo, r.trimTo);
+      }
     }
   });
   test('measurements: square stock can still need two different trim dimensions', () => {
@@ -49,7 +54,7 @@
     const state = fx.viewFile(source), guide = Q.cuttingPage.build(state);
     const [row, binding] = guide.fabrics[0].rows;
     assert.deepEqual([row.recipe.cutW, row.recipe.trimTo], [8, [7.9, 7.9]]);
-    assert.ok(!row.asCut && row.key.includes('|trim|'));
+    assert.ok(!row.asCut && row.key.includes('|trim2|'));
     const { cut, measured } = Q.productionCuts.analyze(state);
     assert.deepEqual(cut.sewn.units, [{ pieceIds: state.order, width: 7.9, height: 7.9 }]);
     assert.deepEqual(measured, { w: 7.4, h: 7.4 });

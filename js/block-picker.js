@@ -27,8 +27,6 @@ const F = cutPlan.formatInches;
 const dimensions = (entry) => F(entry.width) + ' × ' + F(entry.height);
 const pieces = (entry) => countText(entry.clipboard.pieces.length, 'piece');
 const stateOf = (entry) => entry.state || blockLibrary.stateOf(entry);
-// Only browser imports need to decode the detached project's pictures.
-const readBlocks = (text) => blockLibrary.fromBrowserFile(text, store.readBrowserFile);
 const narrow = () => window.matchMedia('(max-width: 760px)').matches;
 let dialog, source, items, selected, afterPlace;
 const requests = ui.latestRequest();
@@ -64,10 +62,10 @@ function picture(entry, prefix) {
 
 function card(entry, index) {
   return html`<button class="bl-card ${entry.rows ? 'bl-sampler' : ''}" data-index="${index}" data-block="${entry.slug || ''}" aria-pressed="false">
-      ${picture(entry, 'bl-card-' + index)}
+      ${!entry.unreadable && picture(entry, 'bl-card-' + index)}
       <span>${entry.rows ? html`<small>${entry.rows.flat().length} blocks · ${entry.state.blocks.length} designs</small>` : ''}
         <strong>${entry.name}</strong>
-        <span>${dimensions(entry)} · ${pieces(entry)}</span>
+        <span>${entry.unreadable ? 'Unavailable' : dimensions(entry) + ' · ' + pieces(entry)}</span>
       </span>
     </button>`;
 }
@@ -117,17 +115,20 @@ function note(entry, preview, guide) {
 function show(entry, focus = false) {
   selected = entry;
   const detail = $('bl-detail'), draft = source === 'selection', saved = source === 'saved';
+  const canPlace = !draft && !entry.unreadable;
   for (const b of $('bl-cards').children) b.setAttribute('aria-pressed', String(items[b.dataset.index] === entry));
   const info = $('bl-info');
-  info.innerHTML = html`${picture(entry, 'bl-detail-picture')}
+  info.innerHTML = html`${!entry.unreadable && picture(entry, 'bl-detail-picture')}
       <h3 id="bl-name" tabindex="-1">${entry.name}</h3>
-      ${sewingInfo(entry)}`;
+      ${entry.unreadable
+        ? html`<p>This block could not be read. Download the original file to try opening it separately or remove it from My blocks.</p>`
+        : sewingInfo(entry)}`;
   $('bl-place').textContent = entry.rows ? 'Place sampler' : 'Place block';
-  $('bl-place').hidden = draft;
-  $('bl-arrange').hidden = draft || !!entry.rows || store.state.locked ||
+  $('bl-place').hidden = !canPlace;
+  $('bl-arrange').hidden = !canPlace || !!entry.rows || store.state.locked ||
     !store.state.layout.centre.grids.some(gridEdits.editable);
   $('bl-place').disabled = store.state.locked;
-  $('bl-lock').hidden = draft || !store.state.locked;
+  $('bl-lock').hidden = !canPlace || !store.state.locked;
   $('bl-title').value = entry.name;
   $('bl-name-field').hidden = !draft;
   $('bl-save').hidden = saved || Boolean(entry.rows);
@@ -186,9 +187,12 @@ async function savedEntries() {
   const entries = [], failed = [];
   for (const row of rows.reverse()) {
     try {
-      const [entry] = await readBlocks(row.text);
+      const [entry] = await savedBlocks.decode(row.text);
       entries.push({ ...entry, id: row.id, savedRow: row });
-    } catch { failed.push(row.name); }
+    } catch {
+      // Keep recovery actions in the picker, away from feature/grid choices.
+      failed.push({ name: row.name, id: row.id, savedRow: row, unreadable: true });
+    }
   }
   return { entries, failed };
 }
@@ -206,10 +210,11 @@ const saved = (focusId) => choose((current) => showSaved(current, focusId));
 async function showSaved(current, focusId, notice = '') {
   const { entries, failed } = await savedEntries();
   if (!current()) return;
-  browse('saved', entries, entries.length ? 'Saved in this browser. Download a .quilt file to keep a backup.' :
+  const cards = entries.concat(failed);
+  browse('saved', cards, cards.length ? 'Saved in this browser. Download a .quilt file to keep a backup.' :
     'Select the pieces of a block on the quilt and choose Save as block. You can also save a sample or import from a .quilt file.',
-  Math.max(0, entries.findIndex((e) => e.id === focusId)));
-  const warning = failed.length ? 'Could not read saved blocks: ' + failed.join(', ') : '';
+  Math.max(0, cards.findIndex((e) => e.id === focusId)));
+  const warning = failed.length ? 'Select an unavailable block to download its original file or remove it.' : '';
   if (notice || warning) status([notice, warning].filter(Boolean).join(' '), true);
 }
 
@@ -219,13 +224,14 @@ async function importFile(current) {
   if (!file) return;
   const text = await file.text();
   if (!current()) return;
-  const entries = await readBlocks(text);
+  const entries = await savedBlocks.decode(text);
   if (!current()) return;
   const description = entries[0].fromLoose ? 'Loose pieces grouped into one block.' : 'One copy per linked design.';
   browse('import', entries, file.name + ' · ' + description + ' Your open quilt is unchanged.');
 }
 
 function snapshot() {
+  if (selected.unreadable) return selected.savedRow;
   const name = source === 'selection' ? $('bl-title').value.trim() : selected.name;
   const text = selected.rows ? store.exportProjectFile(selected.state) : blockLibrary.toFile({ ...selected, name });
   return { name, text };
@@ -254,7 +260,7 @@ async function remove(current) {
 
 function place() {
   const entry = selected;
-  if (!entry || store.state.locked) return;
+  if (!entry || entry.unreadable || store.state.locked) return;
   pastePreview.open(entry.clipboard, (change) => {
     dialog.close();
     afterPlace();

@@ -110,8 +110,8 @@ storage is separate from the project at another address.
     When adding sashing to loose patches, keep each patch within one block.
   - **Resize the quilt**: type a new width. The height follows and every piece grows or shrinks to
     match, while library shapes keep their size. The dialog says when finished sizes are off the ⅛″
-    ruler (template pieces are not checked). Resize and the cutting guide also compare adjoining
-    straight rows and columns using the rounded cuts, seam allowances and any trim targets.
+    ruler for rotary cuts. Resize and the cutting guide also compare adjoining seams, including
+    supported angled units and pieced borders, using the cuts, seam allowances and trim targets.
     When the unfinished lengths differ, measure the sewn row before cutting sashing to length.
     For a regular grid of identical rectangles the guide can also calculate the sewn size
     from the listed cuts. It uses that measurement for assembly, backing, batting and binding.
@@ -173,10 +173,14 @@ storage is separate from the project at another address.
     borders and loose patches that use it. Use the combined fabric totals so a shared square or
     reused strip end is counted once.
   - **Templates**: **Print templates** prints each template piece at full size, with its solid
-    cutting line, dashed sewing line, a grain arrow and a 1″ square on every page to measure before
+    cutting line, dashed sewing line, a grain arrow where possible and a 1″ square to measure before
     cutting (print with Scale and Margins at Default). A reversed piece is cut with the template
     turned over. Read the fabric counts on both faces and any continuation sheets.
     A template blank is the stock to cut from. Use the printed outline for the actual patch.
+    For a piece too large to print, follow the dimensions or sewing-line coordinates in the guide.
+    If the guide calls for a full-size pattern, obtain it before cutting. For a parallelogram, check
+    both the strip height and the distance between slices, measured perpendicular to the angled cuts.
+    Use the printed strip and slice gauges when a measurement falls between ruler marks.
     If you open an older project, recheck template rows. The saved checkmark now includes the
     required blank size so that a change in size cannot mark a new cut complete.
   - **Strips drawn and shared**: each row shows its strip drawn to scale, with its cuts, any trim
@@ -207,7 +211,8 @@ storage is separate from the project at another address.
     *Clear ticks* confirms the number of saved marks on the current rows. Other rows keep their ticks.
     *Undo clear* restores the marks until you change another tick or close the guide.
     Changing the grain relative to a template can clear its tick even when the blank stays the
-    same size. Recheck any older template cut whose mark no longer appears.
+    same size. Older marks on trimmed cuts may disappear because the previous guide saved less
+    precise measurements. Check the actual cut and trim against the current row before marking it again.
     Laying a sample quilt clears all marks.
   - **Binding fabric**: choose one of your fabrics in the guide's settings, and the binding strips
     become a row in its section, counted in its amount (not for charm or layer cake squares, which

@@ -18,7 +18,8 @@ const { isCuttingFirst } = cutPlan;
 // The finished size as the guide words it: after "finish" in a row and after "finishes" in the side panel's cut line.
 // Not for a template: its row words its size by templateSize, and its cut line gives none.
 function finishedText(r) {
-  if (r.kind === 'rect' || r.name === 'parallelogram') return sizes(r.finished);
+  if (r.name === 'parallelogram') return targetSizes(r.finished);
+  if (r.kind === 'rect') return sizes(r.finished);
   if (r.kind === 'square-cut') return cutPlan.formatTarget(r.finished[0]) + (r.diagonal === 'once' ? ' on the short sides' : ' on the long side');
   if (r.name === 'half diamond') return cutPlan.formatTarget(r.finished[0]) + ' on the short sides';
   if (r.name === 'half hexagon') return F(r.finished[0]) + ' on the short sides, ' + F(r.finished[1]) + ' on the long side';
@@ -124,14 +125,12 @@ function handText(row) {
   return row.recipe.kind === 'template' ? ', reversed: turn the template over' : ', reversed';
 }
 
-// The second ruler measure of the strips that have one: a parallelogram's slice width, a half hexagon's long side.
-const SECOND_MEASURE = { parallelogram: 'slice width', 'half hexagon': 'long side' };
-
 // Angled strips name the measure that is off the ruler; lead + advance is never printed.
 function oddText(r) {
   if (!r.odd || r.trimTo || r.trimStrip) return '';
   if (r.kind === 'strip') {
-    const second = SECOND_MEASURE[r.name], strip = offRuler(r.cutH, r.exactH), other = second && offRuler(r.spacing, r.exactSpacing);
+    const strip = offRuler(r.cutH, r.exactH);
+    const second = 'long side', other = r.name === 'half hexagon' && offRuler(r.spacing, r.exactSpacing);
     if (strip && other) return ' — odd size: the exact strip, ' + F(r.exactH) + ', and ' + second + ', ' + F(r.exactSpacing) + ', are not ruler sizes';
     if (other) return ' — odd size: the exact ' + second + ', ' + F(r.exactSpacing) + ', is not a ruler size';
     return ' — odd size: the exact strip, ' + F(r.exactH) + ', is not a ruler size';
@@ -238,7 +237,8 @@ function angledText(row, settings) {
     return 'trim the strip end at ' + r.angle + '°; from the sharp point measure ' + F(r.spacing) + ' along that edge and cut at ' + r.angle
       + '° the other way; turn the strip around for the next one';
   }
-  const slices = 'then cut slices ' + cutPlan.formatTarget(r.spacing) + ' wide, measured square to the angled edge';
+  const gauge = templatePlan.hasSliceGauge(r) ? ' using the slice gauge in Print templates' : '';
+  const slices = 'then cut slices ' + cutPlan.formatTarget(r.spacing) + ' wide, measured square to the angled edge' + gauge;
   const direction = stripLean(row);
   if (!direction) return r.name === 'diamond' ? 'trim the strip end at ' + r.angle + '°, ' + slices : '';
   const lean = direction === 'left' ? 'leaning left ( \\ )' : 'leaning right ( / )';

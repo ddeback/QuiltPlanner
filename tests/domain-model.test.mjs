@@ -375,6 +375,17 @@ function snowball({ adjacent = true, shift = 0, leg = 2.5, tip = leg } = {}) {
     quilt: { ...quilt, width, height: 10, sewing: { triangles: 'sew' }, copies: adjacent ? 8 : 1 } });
 }
 
+test('an oversized custom Snowball supplies all eight sewing-line corners for hand drafting', () => {
+  const state = snowball({ adjacent: false });
+  state.quilt.sewing = { triangles: 'cut' };
+  const guide = production.build(state);
+  const pattern = guide.checks.find(c => c.kind === 'template');
+  assert.equal(guide.sewnSize.status, 'verified');
+  assert.match(pattern.text, /mark each point/);
+  assert.equal(pattern.text.split(' → ').length, 8);
+  assert.match(pattern.text, /Add the stated seam allowance/);
+});
+
 test('a nearby Snowball corner can suggest a batch but cannot certify a seam or an exact size', () => {
   const target = { width: 24, height: 24 };
   const border = { across: 2, down: 2, width: 2, gap: 0 };
@@ -698,6 +709,107 @@ test('edit and file boundaries require string tags even for a one-element array'
   assert.deepEqual(fileOf(state), before);
 });
 
+test('sending a congruent template to the back preserves precuts, printed stock and progress', () => {
+  const { quilt, fabrics } = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  const shapes = [
+    [[0, 0], [2.5, 0], [0, 1.875]],
+    [[1.125, 0], [3.125, 1.5], [0, 1.5]],
+  ].map((points, i) => ({ id: 's' + i, name: 'Triangle', type: 'custom', params: null, points }));
+  // The long side of these congruent triangles runs along different axes.
+  // With half-inch seams, only the first drawing fits a 5″ square. At
+  // 82%, the second drawing also fits the 2½″ strip, but no frame fits both.
+  for (const [scale, unit, blanks] of [
+    [1, 'yd', [[4.5, 3.375], [4.5, 3.375]]],
+    [0.82, 'jellyRoll', [[4.125, 3.125], [5.125, 2.5]]],
+  ]) {
+    const tree = layout.emptyTree(5.625, 1.875);
+    tree.layout.centre.pieces = shapes.map(({ id }, i) => ({
+      id: 'p' + i, shapeId: id, x: i ? 4.0625 : 1.25, y: i ? 1.125 : 0.9375, rotation: 0,
+      flipX: 1, flipY: 1, scale, fabricId: fabrics[unit === 'yd' ? i : 1 - i].id, fill: {},
+    }));
+    tree.order = ['p0', 'p1'];
+    const state = reopen({ ...tree, name: 'Triangles', locked: false, ...layout.view(tree, shapes),
+      fabrics: [{ ...fabrics[0], boughtAs: 'charm' }, { ...fabrics[1], ...(unit === 'yd' ? {} : { boughtAs: unit }) }],
+      quilt: { ...quilt, width: 5.625, height: 1.875, seamAllowance: 0.5,
+        onHand: { [fabrics[0].id]: { unit: 'charm', amount: 1 } } } });
+    const guide = production.build(state), [row] = guide.fabrics[0].rows;
+    state.quilt.cutDone = cuttingPage.cutDoneAfter(state, guide, { key: row.key, count: 1 }).cutDone;
+    const moved = reopen(apply(state, quiltEdits.reorder(state, ['p1'], 'back')));
+    assert.deepEqual(moved.order, ['p1', 'p0']);
+    for (const project of [state, moved]) {
+      const plan = production.build(project), [a, b] = plan.fabrics;
+      assert.deepEqual([a.amount.unit, a.amount.value, a.buy.toBuy, b.amount.unit], ['charm', 1, 0, unit]);
+      assert.equal(a.rows[0].key, row.key);
+      assert.ok(a.rows[0].tick.ticked);
+      const templates = cuttingPage.templates(plan);
+      assert.equal(templates.length, unit === 'yd' ? 1 : 2);
+      for (const [i, { rows: [{ recipe }] }] of plan.fabrics.entries()) {
+        assert.deepEqual([recipe.cutW, recipe.cutH], blanks[i]);
+        const t = templates.find(t => t.key === recipe.key);
+        assert.equal(t.grain.none, 'angles');
+        assert.ok(Math.max(t.w, t.h) <= recipe.cutW && Math.min(t.w, t.h) <= recipe.cutH);
+      }
+    }
+  }
+});
+
+test('scaled Pinwheel templates give the same sewing line on paper and when drafted by hand', () => {
+  const base = blockLibrary.stateOf(samples.find(s => s.slug === 'pinwheel'));
+  const row = apply(base, blocks.changeBlocks(base, grid(base).id, { across: 13, down: 1 }, nextId));
+  row.fabrics = row.fabrics.map(({ id, name }) => ({ ...print, id, name }));
+  for (const [width, why] of [[169.125, 'tooBig'], [143.125, '']]) {
+    const state = reopen(apply(row, resizeDesign.resize(row, width)));
+    const guide = production.build(state), [template] = cuttingPage.templates(guide);
+    const leg = width / 26, target = leg.toFixed(4) + '″';
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.equal(template.why, why);
+    assert.equal(template.size, 'size ' + target);
+    assert.ok(Math.abs(template.outline[1][0] - template.outline[0][0] - leg) < 1e-9);
+    for (const page of pictureFreeGuide(state).pages) {
+      assert.ok(page.includes('size ' + target));
+      assert.ok(page.includes('Check each unit measures ' + (leg + 0.5).toFixed(4) + '″ square'));
+      if (why) assert.ok(page.includes('(size 6.5048″), too big for one page: draw it yourself at full size'));
+    }
+    const html = cuttingPage.templatesHtml(guide, state);
+    if (why) assert.equal(html, '');
+    else assert.ok(html.includes('class="tpl-sew" d="M0.25 0.25 L5.7548 0.25 L0.25 5.7548 Z"'));
+  }
+  // A rotated custom triangle cannot be reconstructed from its box.
+  const large = apply(row, resizeDesign.resize(row, 169.125)), [shape] = large.shapes;
+  const custom = apply(large, quiltEdits.replaceShape(large, shape.id,
+    { name: 'Triangle', type: 'custom', params: null, points: shape.points }));
+  const rotated = reopen(apply(custom, quiltEdits.setFill(custom, custom.order, { rotation: 27 })));
+  for (const page of pictureFreeGuide(rotated).pages) {
+    assert.ok(page.includes('(right, down) at full size (0.3362″, 3.4499″) → (6.1321″, 0.4968″) → (3.2894″, 9.2457″)'));
+    assert.ok(page.includes('Add the stated seam allowance outside each edge. Keep the print upright'));
+  }
+});
+
+test('a small slant still needs one face-up and one turned-over template cut after resizing', () => {
+  const { quilt, fabrics } = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  for (const slant of [0.125, 0.15]) {
+    const params = { w: 25, h: 30, slant }, width = 2 * (25 + slant);
+    const shapes = [{ id: 'p', name: 'Slant', type: 'parallelogram', params, points: geo.buildShape('parallelogram', params) }];
+    const tree = layout.emptyTree(width, 30);
+    for (const [i, flipX] of [1, -1].entries()) {
+      const id = nextId('patch');
+      tree.order.push(id);
+      tree.layout.centre.pieces.push({ id, shapeId: 'p', x: width * (0.25 + i / 2), y: 15, rotation: 0,
+        flipX, flipY: 1, scale: 1, fabricId: fabrics[0].id, fill: {} });
+    }
+    const base = reopen({ ...tree, name: 'Pair', locked: false, fabrics, ...layout.view(tree, shapes),
+      quilt: { ...quilt, width, height: 30 } });
+    const state = reopen(apply(base, resizeDesign.resize(base, width / 5)));
+    const guide = production.build(state), [template] = cuttingPage.templates(guide);
+    assert.deepEqual(template.plain, [{ letter: 'A', count: 1 }]);
+    assert.deepEqual(template.turned, template.plain);
+    const html = cuttingPage.templatesHtml(guide, state);
+    assert.ok(html.includes('Turned over: 1 in A'));
+    const [top, , , bottom] = html.match(/class="tpl-sew" d="([^"]+)"/)[1].match(/[ML][\d.]+/g).map(x => Number(x.slice(1)));
+    assert.ok(Math.abs(top - bottom - slant / 5) < 1e-9);
+  }
+});
+
 test('linked Nine Patch checks the whole seam when every small join is within tolerance', () => {
   const base = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
   for (const across of [true, false]) {
@@ -979,4 +1091,58 @@ test('screen and print use one fabric index and a shared scale across fabric sec
     return [ids / count, widths / count];
   }
   for (const print of [false, true]) assert.deepEqual(measure(10, print), measure(20, print));
+});
+
+test('saving the identical outline of a tilted square preserves all 117 trims and both purchases', () => {
+  const base = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  const gridState = apply(base, blocks.changeBlocks(base, grid(base).id,
+    { across: 3, down: 3, setting: 'onPoint', triangleFabricId: base.fabrics[0].id }, nextId));
+  const typed = reopen(apply(gridState, resizeDesign.resize(gridState, 31.875)));
+  const square = typed.shapes.find(s => s.type === 'square');
+  const drawn = reopen(apply(typed, quiltEdits.replaceShape(typed, square.id,
+    { type: 'custom', name: square.name, params: null, points: square.points })));
+  for (const state of [typed, drawn]) {
+    const guide = production.build(state);
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.deepEqual(guide.fabrics.map(f => f.buy.toBuy), [0.875, 0.625]);
+    const rows = guide.fabrics.flatMap(f => f.rows).filter(r => r.recipe.kind === 'rect');
+    assert.deepEqual(rows.map(r => r.count), [52, 65]);
+    for (const { recipe } of rows) {
+      assert.equal(recipe.cutW, 3.125);
+      assert.equal(geo.round(recipe.trimTo[0]), 3.0043);
+    }
+  }
+});
+
+test('detaching before resizing keeps five matching half-square triangles in one batch', () => {
+  const fabrics = ['a', 'b'].map(id => ({ id, name: id, color: '#007777', kind: 'color', boughtAs: 'layerCake' }));
+  const state = blockLibrary.stateOf(blockDraft.entry({ name: 'Blue HST', size: 7, across: 1,
+    cells: [{ type: 'hst', rotation: 0, primary: 'a', secondary: 'b' }], fabrics }));
+  state.quilt = { ...state.quilt, sewing: { triangles: 'sew', triangleSquares: 'eightAtATime' },
+    onHand: { b: { amount: 1, unit: 'layerCake' } } };
+  const linked = apply(state, piecedBorders.change(state,
+    { style: 'sawtooth', width: 7, fabricId: 'a', accentId: 'b', cornerId: 'a' }, nextId));
+  for (const source of [linked, apply(linked, borders.unlinkBorder(linked, 0, nextId))]) {
+    const guide = production.build(reopen(apply(source, resizeDesign.resize(source, 10.875))));
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.deepEqual(guide.sewing.groups.map(g => [g.needed, g.made, g.spare]), [[5, 8, 3]]);
+    assert.deepEqual(guide.fabrics.map(f => [f.amount.value, f.buy.toBuy]), [[2, 2], [1, 0]]);
+  }
+});
+
+test('saved progress follows a precise trim target across 48 blocks and a file round trip', () => {
+  const base = repeat(samples.find(s => s.slug === 'nine-patch'), 2);
+  const small = reopen(apply(base, resizeDesign.resize(base, 4)));
+  const net = apply(small, blocks.changeBlocks(small, grid(small).id, { across: 48, down: 3 }, nextId));
+  const framed = apply(net, borders.addBorder(net, { width: 1, fabricId: net.fabrics[1].id }, nextId));
+  const sized = reopen(apply(framed, resizeDesign.resize(framed, 78)));
+  const guide = production.build(sized), row = guide.fabrics[0].rows[0];
+  assert.equal(row.tick.count, 576);
+  const { cutDone } = cuttingPage.cutDoneAfter(sized, guide, { key: row.key, count: row.tick.count });
+  const saved = reopen({ ...sized, quilt: { ...sized.quilt, cutDone } });
+  assert.ok(production.build(saved).fabrics[0].rows[0].tick.ticked);
+  const next = production.build(reopen(apply(saved, resizeDesign.resize(saved, 78.125)))).fabrics[0].rows[0];
+  assert.equal(row.recipe.cutW, next.recipe.cutW);
+  assert.deepEqual([row, next].map(r => geo.round(r.recipe.trimTo[0])), [1.0306, 1.0315]);
+  assert.equal(next.tick.saved, null);
 });

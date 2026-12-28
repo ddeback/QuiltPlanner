@@ -76,7 +76,7 @@ function templateInstructions(seam, hasDirectional) {
 const GAUGE_INSTRUCTIONS = [
   'Line up the cutting edge of your ruler with one end mark.',
   'Place tape on the ruler with its edge at the other mark.',
-  'Align the tape with the fabric edge and trim the strip before cutting shapes.',
+  'Align the tape with the fabric edge for a strip or the angled edge for a slice.',
 ];
 
 // Every page has the 1″ test square. Keep ruler settings on their own sheets

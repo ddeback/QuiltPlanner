@@ -13,7 +13,7 @@ Read [Domain rules](DOMAIN.md) for ownership and invariants, [Project files](QUI
 
 Start with the [module directory by domain aspect](#modules-by-domain-aspect) to locate a change. Use the maps below to find its callers and dependencies. The [runtime diagram](#runtime-and-data-flow) follows a quilt through the application.
 
-**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 94 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
+**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 95 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
 
 ### Application, editing and storage
 
@@ -30,6 +30,9 @@ flowchart TD
     block_studio --> quilt_edits
     block_studio --> block_draft["block-draft.js"]
     block_studio --> saved_blocks["saved-blocks.js"]
+    saved_blocks --> block_library["block-library.js"]
+    saved_blocks --> fabric_assets["fabric-assets.js"]
+    fabric_assets --> project_files
     block_draft --> grid_edits["grid-edits.js"]
     grid_edits --> edit_core["edit-core.js"]
     quilt_edits --> edit_core
@@ -65,6 +68,7 @@ flowchart TD
     target_size --> grid_edits
     block_library --> project_files["project-files.js"]
     border_dialog["border-dialog.js"] --> pieced_borders["pieced-borders.js"]
+    border_dialog --> border_pattern
     pieced_borders --> borders["borders.js"]
     target_size --> borders
     target_size --> laying
@@ -90,7 +94,7 @@ flowchart TD
 
 The inspector asks each tool whether it can use a complete linked grid. A feature replaces cells inside the existing frame. Finished-size search can adjust only plain borders. Both tools use the centre and spacing from `gridEdits.completeGrid`.
 
-A stored block definition describes one design. Each grid cell gives a copy its pose and patch IDs. A feature covers several cells. Sashing fills the remaining spaces. The same `layout.js` placements supply the drawing and the production calculation.
+A stored block definition describes one design. Each grid cell gives a copy its pose and patch IDs. A feature covers several cells. Sashing fills the remaining spaces. The same `layout.js` placements supply the drawing and the production calculation. The [pieced-border patterns](js/border-pattern.js) supply style choices and assembly labels. Instructions for sewing each technique remain in [assembly views](js/assembly-views.js).
 
 ### Cutting, purchasing and assembly
 
@@ -124,6 +128,10 @@ flowchart TD
     production_cuts --> cut_plan["cut-plan.js"]
     production_cuts --> yardage["yardage.js"]
     guide_materials --> yardage
+    yardage --> fabric_stock["fabric-stock.js"]
+    cut_templates --> fabric_stock
+    edge_fit --> template_plan
+    assembly_views --> border_pattern["border-pattern.js"]
     edge_fit --> angled_fit["angled-fit.js"]
     edge_fit --> border_fit["border-fit.js"]
     cut_plan --> unit_geometry["unit-geometry.js"]
@@ -141,7 +149,7 @@ For example, a wrong strip count starts in `yardage.js`. A correct strip count s
 
 ## Modules by domain aspect
 
-Each module has one primary home below. **Bold module links** identify the 31 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
+Each module has one primary home below. **Bold module links** identify the 32 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
 
 [Quilt construction](#quilt-construction) · [Cutting, sewing and purchases](#cutting-sewing-and-purchases) · [Editing and project storage](#editing-and-project-storage) · [Application and example content](#application-and-example-content)
 
@@ -196,7 +204,8 @@ Each module has one primary home below. **Bold module links** identify the 31 mo
 |  | **[`cut-recipes.js`](js/cut-recipes.js)** | Select straight, angled, directional or template cuts |
 |  | **[`cut-triangles.js`](js/cut-triangles.js)** | Determine starting squares and yields for sewn triangle methods |
 |  | **[`cut-templates.js`](js/cut-templates.js)** | Construct seam outlines and grain lines |
-| Fabric and yardage | **[`yardage.js`](js/yardage.js)** | Plan strips, join trims, precuts, purchase increments, backing, batting and binding |
+| Fabric and yardage | **[`fabric-stock.js`](js/fabric-stock.js)** | Supply usable widths, precut sizes and blank fit to templates and yardage |
+|  | **[`yardage.js`](js/yardage.js)** | Plan strips, join trims, precuts, purchase increments, backing, batting and binding |
 |  | **[`guide-materials.js`](js/guide-materials.js)** | Compare stock on hand with requirements and purchases |
 |  | **[`cut-allocation.js`](js/cut-allocation.js)** | Trace grouped cuts to physical patches and border strips |
 |  | **[`guide-fields.js`](js/guide-fields.js)** | Share fabric labels, placed outlines and strip measurements |
@@ -340,7 +349,7 @@ The result carries `asCut` separately from the list of warnings. Suppressing a m
 
 The layout view keys generated shapes by exact dimensions and construction flags. A display label cannot determine which recipe to use. [Measurements](js/measurements.js) keeps the precision of a single drawn coordinate separate from the allowance for aligning several joined edges. A single rounded position can extend half a drawing step past the canvas. Backing uses the canvas edge in that case and includes larger overhangs.
 
-Rectangles, mitred strips and templates all use `measurements.stockSize` to round outward from exact stock dimensions. Directional lookups use the normalized print angle. Each grouped template key includes its stock dimensions, even when there is only one drawing. Free templates normalize the axes. If the stock dimensions differ, only a congruent rotated or mirrored free outline can share a drawing. A directional print keeps its own axes. Placement instructions use the precision of the trim target.
+Rectangles, mitred strips and templates all use `measurements.stockSize` to round outward from exact stock dimensions. Directional lookups use the normalized print angle. Each grouped template key includes its stock dimensions, even when there is only one drawing. Free templates normalize the axes. If the stock dimensions differ, only a congruent rotated or mirrored free outline can share a drawing. A directional print keeps its own axes. The common grain fixes the cutting orientation. When no grain is required, the choice among congruent paper frames depends on fit and dimensions and remains stable across changes in drawing order. The stock planner and template selector use [the same precut limits](js/fabric-stock.js). Mirror symmetry uses the original typed geometry or actual drawn outline. A precise manual pattern needs scaled dimensions or the sewing-line coordinates of a simple polygon with at most eight corners. A template that cannot print and lacks sufficient drafting information prevents size certification.
 
 [Cut recipes](js/cut-recipes.js) describe ruler cuts, diagonal cuts, strips and templates. [Cut plan](js/cut-plan.js) groups compatible patches and recognizes units that can be sewn together. The selected method determines starting shapes, batch counts, spares and trim instructions. A geometric triangle in the quilt may use a share of a larger starting square. When the inspector measures a shared template, it excludes the patches already assigned to sewing units across the quilt. Only the remaining outlines determine the grain and blank size.
 
@@ -348,15 +357,17 @@ Rectangles, mitred strips and templates all use `measurements.stockSize` to roun
 
 The [typed measurement rules](js/measurements.js) allow measurements within 0.005″ of a ruler eighth to snap to that mark where applicable. A rounded rectangle requiring an exact trim carries a target in its recipe. On-point setting triangles and pieced-border patches carry `exactCut` through unlinking, copying, saving and reuse in a block. Block Studio retains this policy for each surviving part. A replacement unit fills the same exact cell. A new grid starts with ordinary ruler cuts. The same library shape can still be rounded normally elsewhere. [Border sizes](js/laying.js) retain full intermediate dimensions for every layer so proportional scaling preserves whole repeats. [Edge fit](js/edge-fit.js) checks the accumulated length of adjoining runs. A uniform repeat can supply a size from untrimmed cuts. Other top measurements require consistent opposing runs and supporting units. [Border fit](js/border-fit.js) checks the two pressed sides against the inner height, both ends against the extended width, and every layer against the layer inside it. A difference between the measured strips and their design can change the checkpoints and backing estimate without rescaling the centre. A centre patch extending into a border prevents certification. An unresolved mismatch needs a visible warning. Preserve the distinction between the design target and the measured edge in the inspector, guide and assembly plan.
 
-For tilted squares and rectangles, keep the placed dimensions when calculating trims. A square instruction requires both equal stock sides and equal sewing targets. Setting triangles keep their block diagonal. For a diamond with finished side `a`, acute angle `θ` and seam `s`, the perpendicular cutting width on both axes is `a × sin(θ) + 2s`. A diamond by diagonals, one by side and angle, and an equal-sided parallelogram share this calculation. A directional print still distinguishes opposite slants. [Strip recipes](js/cut-recipes.js) round stock outward for purchasing. Capacity and strip diagrams use the trimmed height for the first angled cut and the perpendicular slice width for each subsequent cut. [Template planning](js/template-plan.js) groups printable gauges by trim width and references the affected rows. The gauge sets the ruler before the strip is sliced.
+For squares and rectangles the physical direction of the edge after mirroring and rotation determines whether the trim must retain exact dimensions. This includes a square drawn on point in its own local coordinates. A square instruction requires both equal stock sides and equal sewing targets. Setting triangles keep their block diagonal. For a diamond with finished side `a`, acute angle `θ` and seam `s`, the perpendicular cutting width on both axes is `a × sin(θ) + 2s`. A diamond by diagonals, one by side and angle, and an equal-sided parallelogram share this calculation. A directional print still distinguishes opposite slants. [Strip recipes](js/cut-recipes.js) round stock outward for purchasing. Capacity and strip diagrams use the trimmed height for the first angled cut and the perpendicular slice width for each subsequent cut. [Template planning](js/template-plan.js) groups printable gauges by trim width and references the affected rows. A parallelogram with base `b` requires perpendicular spacing `b × sin(θ) + 2s`, independently of the strip height. Separate gauges can set these two measurements.
 
 Before measuring a template as a rectangle, [edge fit](js/edge-fit.js) requires all four distinct corners to match its bounding box. For stitch-and-flip units, each clipped edge of the base must meet one triangle at both endpoints. Its legs must match the cutting recipe and run along the boundary. A batch suggestion alone cannot establish the finished size. The block preview and cutting packet use the same `sewnSize` status and display the measurement warning for unmeasured layouts.
 
-When rectangular units leave patches unaccounted for, [angled fit](js/angled-fit.js) projects the pressed edges and the reversed centre boundary onto lines at multiples of 15°. It checks each cut against its placed outline. [Edge fit](js/edge-fit.js) compares opposing runs between common endpoints, including one long edge joined to several shorter ones. At shared endpoints, the difference between the two accumulated sewn lengths gives the drift. The range of that drift measures the worst mismatch between any two shared endpoints, even if the ends of the row align. Gaps and overlapping pieces interrupt the run. Every interior seam and all four outer runs must agree within the existing 0.0005″ join tolerance. The verified centre then enters the same layer checks as a rectangular grid. Unsupported directions, curves, gaps or ambiguous overlaps leave the centre uncertified. A loose layout gets a centre checkpoint without inferred block rows.
+When rectangular units leave patches unaccounted for, [angled fit](js/angled-fit.js) projects the pressed edges and the reversed centre boundary onto lines at multiples of 15°. It checks each cut against its placed outline. [Edge fit](js/edge-fit.js) compares opposing runs between common endpoints, including one long edge joined to several shorter ones. At shared endpoints, the difference between the two accumulated sewn lengths gives the drift. The range of that drift measures the worst mismatch between any two shared endpoints, even if the ends of the row align. Gaps and overlapping pieces interrupt the run. Every interior seam and all four outer runs must agree within the existing 0.0005″ join tolerance. The same projection checks individual pressed units, the centre and the four runs between the corners of each pieced layer. Each frame accounts for its patches exactly once. The corners must fill their own squares. The verified centre then enters the same layer checks as a rectangular grid. Unsupported directions, curves, gaps or ambiguous overlaps leave the centre uncertified. A loose layout gets a centre checkpoint without inferred block rows.
 
 For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares after snapping. A cut-first plan may have triangles interrupting every outer edge. In that case the app warns about the smaller patches without predicting a complete sewn size. Make a test block before cutting the rest.
 
 ### Yardage and stock
+
+An assigned binding row carries its plan from [yardage](js/yardage.js) into finishing and the stock summary. Binding in an assigned fat quarter uses its usable length even when full-width yardage is available elsewhere.
 
 [The production calculation](js/production.js) supplies each fabric's rows to [yardage](js/yardage.js). The planner accounts for usable width, directional fabric, precut dimensions, reusable strip ends and any required joins. Mitred joins need clearance at both ends after redistribution. A precut that cannot supply that length triggers a new estimate for the whole fabric by the yard. A free print can be turned down the bolt. An impossible directional cut carries a warning.
 
@@ -406,7 +417,7 @@ Opening a quilt, browsing blocks and replacing a pattern photo each use a separa
 
 [Design change notifications](js/store.js) invalidate open previews whenever their layout or libraries change. Each block draft owns its save handler. A delayed success or failure can only affect the draft that initiated the save. Palette additions refresh draft choices by fabric ID. Updating a linked definition requires the original source to remain current.
 
-Cutting progress lives in `quilt.cutDone`. Each opaque key identifies a physical cut and the value records the count. The template blank, grain relative to the sewing outline, trim target and usable binding length all participate in matching. For a joined row, the planner includes the physical segments, join style and trimming. Changing the bolt width preserves a mark only when the required cuts stay the same. A free template uses the resolved grain direction along its edges, accounting for which hand supplies the drawing. A quarter-turn along the other fabric axis preserves the mark. A directional template already records the fixed print axes. Saving and reopening use the same key and count limits. If an older mark lacks required measurements, recheck the cut. Undoing a design edit can bring an earlier matching mark back. The guide provides its own undo for clearing marks.
+Cutting progress lives in `quilt.cutDone`. Each opaque key identifies a physical cut and the value records the count. [Measurement keys](js/measurements.js) remove floating-point noise at nine decimal places for grouping cuts, sewing batches and progress. Calculations keep the source dimensions. A square blank trimmed to a rectangle still carries the print constraint. Earlier trim keys rounded to thousandths can match a changed cut, so the new keys distinguish them explicitly. The template blank, grain relative to the sewing outline, trim target and usable binding length all participate in matching. For a joined row, the planner includes the physical segments, join style and trimming. Changing the bolt width preserves a mark only when the required cuts stay the same. A free template uses the resolved grain direction along its edges, accounting for which hand supplies the drawing. A quarter-turn along the other fabric axis preserves the mark. A directional template already records the fixed print axes. Saving and reopening use the same key and count limits. If an older mark lacks required measurements, recheck the cut. Undoing a design edit can bring an earlier matching mark back. The guide provides its own undo for clearing marks.
 
 The store publishes frozen fabric and shape libraries, including parameters and outline coordinates. Passing records to an accepted edit transfers ownership. Make a new record for later changes. Readers resolve the current record by ID through an index held weakly by its library. An older photo with the same ID and different bytes cannot populate the current image cache. Undo and redo share unchanged libraries across up to 150 steps and copy the editable quilt settings separately. Cutting progress stays with the active quilt.
 
@@ -416,9 +427,9 @@ The store publishes frozen fabric and shape libraries, including parameters and 
 
 [Persistence](js/project-persistence.js) tracks the newest edit separately from the last completed save. An earlier write cannot mark a later edit saved. Loading flushes pending edits first and preserves the open design if the flush fails. Hiding the app starts a pending save, though a browser that is forcibly terminated can interrupt the transaction.
 
-The persistence module writes the project and any changed fabrics in one IndexedDB transaction. It compares the saved revision before writing. A stale tab pauses autosave so the quilter can download its work before reloading. IndexedDB version 3 requires a revision check. Its number is independent of the project file version. A blocked upgrade holds writes through New and Open until reload. Download any unsaved work before closing older tabs.
+The persistence module writes the project and any changed fabrics in one IndexedDB transaction. It compares the saved revision before writing. A stale tab pauses autosave so the quilter can download its work before reloading. IndexedDB version 3 requires a revision check. Its number is independent of the project file version. A failed initial read leaves the revision unknown. A replacement hold makes New and Open ask before releasing writes. Confirmation permits replacing an unversioned record while a newly saved revision still causes a conflict. A blocked upgrade or conflict holds writes through New and Open until reload. Download any unsaved work before closing older tabs.
 
-The separate [My blocks database](js/saved-blocks.js) survives New and Open. Removal compares the selected key, name and file contents in the same transaction as the deletion. A key reused for another block causes a list refresh. Clearing browser site data can remove both databases. A project download includes the quilt's own blocks and fabrics, while separately saved library entries need their own backups.
+The separate [My blocks database](js/saved-blocks.js) survives New and Open. New entries go through the same detached file, photo and block checks as placement before any database write. Unreadable rows stay available for download and removal. Removal compares the selected key, name and file contents in the same transaction as the deletion. A key reused for another block causes a list refresh. Clearing browser site data can remove both databases. A project download includes the quilt's own blocks and fabrics, while separately saved library entries need their own backups.
 
 The [Format 3 reader](js/project-files.js) serves downloaded projects, saved library blocks and browser records. An unsupported version is refused. Only a database without a project, revision or fabrics is empty. A missing project with surviving records opens a blank quilt for recovering the library. A missing fabric listed in the project opens the surviving design with a warning. Incomplete and unreadable saves hold writes until the quilter confirms New or successfully opens a replacement. Revision checks still protect work saved in another tab. No migration runs in the browser. See [validation and repair](QUILT_FORMAT.md#validation-repair-and-compatibility).
 

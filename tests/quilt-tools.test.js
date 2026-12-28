@@ -445,7 +445,7 @@
     const sashed = laidNine({ across: 3, down: 3 }, { width: 2, fabricId: 'cream' });
     const strip = sashed.pieces.find((p) => p.origin.kind === 'strip');
     const state = fx.applied(sashed, Q.quiltEdits.assignFabric(sashed, [strip.id], 'navy'));
-    const line = sashingLineOf(state, { width: '2', cornerstones: false, fabricId: 'mixed', cornerFabricId: '' });
+    const line = sashingLineOf(state, { width: '2', cornerstones: false, fabricId: Q.quiltTools.MIXED, cornerFabricId: '' });
     assert.deepEqual(line(), NO_CHANGE_LINE);
     assert.deepEqual(line({ fabricId: 'cream' }), applicable('1 strip with its own fabric will take this one too. Cut sashing 2½″ wide.'));
     assert.equal(line({ fabricId: '' }).canApply, true, 'Choose later takes the strip\'s own fabric too');
@@ -637,7 +637,7 @@
 
   test('change border line: Mixed fabrics keeps each strip\'s own, a fabric takes it and the line says so first; while locked only a fabric applies', () => {
     const state = framedFull(4), own = fx.applied(state, Q.quiltEdits.assignFabric(state, stripIds(state, 0).slice(0, 1), 'navy'));
-    const mixed = borderLineOf(own, 0, { width: '4″', fabricId: 'mixed' });
+    const mixed = borderLineOf(own, 0, { width: '4″', fabricId: Q.quiltTools.MIXED });
     assert.deepEqual(mixed(), NO_CHANGE_LINE);
     assert.deepEqual(mixed({ fabricId: 'cream' }), applicable('1 strip with its own fabric will take this one too. Cut strips 4½″ wide.'));
     const locked = borderLineOf({ ...state, locked: true }, 0, { width: '4″', fabricId: 'cream' });

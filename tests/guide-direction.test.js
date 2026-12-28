@@ -7,6 +7,22 @@
 
 
   // ---------------------------------------------------------------- directional fabrics (R8)
+  test('guide: the placed edge of a drawn square determines exact trimming for plain and directional cuts', () => {
+    const d = 1.7708, shape = fx.custom([[d, 0], [2*d, d], [d, 2*d], [0, d]]);
+    for (const directional of [false, true]) for (const flipX of [1, -1]) {
+      const fabric = { ...fx.fabric('Print', 'f1'), kind: 'image', directional };
+      const pieces = [0, 45].map(rotation => fx.piece(shape, { fabricId: 'f1', rotation, flipX, fill: { rotation: flipX * 45 } }));
+      for (const order of [pieces, [...pieces].reverse()]) {
+        const state = fx.state({ shapes: [shape], fabrics: [fabric], pieces: order });
+        const { rows } = CP.build(state).fabrics[0];
+        assert.equal(rows.length, 2);
+        const tilted = rows.find(r => r.pieceIds.includes(pieces[0].id)).recipe;
+        assert.deepEqual([tilted.cutW, Q.geo.round(tilted.trimTo[0])], [3.125, 3.0043]);
+        assert.equal(rows.find(r => r.pieceIds.includes(pieces[1].id)).recipe.cutW, 3);
+      }
+    }
+  });
+
   test('guide directional: fabric heading shows Directional badge, keeps .cg-name clean, and leaves non-directional unchanged', () => {
     const rect = fx.shape('rectangle', { w: 6, h: 3 });
     const fDir = { ...fx.fabric('Floral', 'f1'), directional: true };
@@ -41,20 +57,24 @@
     assert.ok(!main.includes('120″') && !main.includes('60″'), 'angle never scaled or formatted in inches: ' + main);
   });
 
-  test('guide directional: reversing pieces across the 0.5° threshold preserves cuts and yardage', () => {
+  test('guide directional: the full print width is needed even below half a degree', () => {
     const shape = fx.shape('rectangle', { w: 39.5, h: 4 });
     const fabric = { ...fx.fabric('Print'), kind: 'image', directional: true };
-    const [straight, tilted] = [0.499, 0.501].map((rotation, i) =>
-      fx.at(shape, 0, 4 * i, { fabricId: fabric.id, fill: { rotation } }));
-    for (const pieces of [[straight, tilted], [tilted, straight]]) {
-      const state = fx.state({ shapes: [shape], fabrics: [fabric], pieces, quilt: { width: 39.5, height: 8 } });
-      const guide = CP.build(state), [{ rows, amount }] = guide.fabrics;
-      assert.equal(rows.length, 2);
-      assert.deepEqual(rows.find((row) => row.recipe.kind === 'rect').pieceIds, [straight.id]);
-      assert.deepEqual(rows.find((row) => row.recipe.kind === 'template').pieceIds, [tilted.id]);
-      assert.deepEqual([amount.value, amount.atLeast], [0.5, true]);
-      assert.deepEqual(guide.checks.find((c) => c.kind === 'tooBig').pieceIds, [tilted.id]);
-      assert.equal(CP.cutLine(state, pieces), '', 'the selection mixes two cuts');
+    for (const angle of [0.499, 0.501]) {
+      const [straight, tilted] = [0, angle].map((rotation, i) =>
+        fx.at(shape, 0, 4 * i, { fabricId: fabric.id, fill: { rotation } }));
+      for (const pieces of [[straight, tilted], [tilted, straight]]) {
+        const state = fx.state({ shapes: [shape], fabrics: [fabric], pieces, quilt: { width: 39.5, height: 8 } });
+        const guide = CP.build(state), [{ rows, amount }] = guide.fabrics;
+        assert.equal(rows.length, 2);
+        assert.deepEqual(rows.find((row) => row.recipe.kind === 'rect').pieceIds, [straight.id]);
+        const template = rows.find(row => row.recipe.kind === 'template');
+        assert.deepEqual(template.pieceIds, [tilted.id]);
+        assert.deepEqual([template.recipe.cutW, template.recipe.cutH], [40.125, 4.875]);
+        assert.deepEqual([amount.value, amount.atLeast], [0.5, true]);
+        assert.deepEqual(guide.checks.find((c) => c.kind === 'tooBig').pieceIds, [tilted.id]);
+        assert.equal(CP.cutLine(state, pieces), '', 'the selection mixes two cuts');
+      }
     }
   });
 

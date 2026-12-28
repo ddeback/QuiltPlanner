@@ -107,13 +107,13 @@
     assert.deepEqual(one(fx.shape('diamond', { w: 2, h: 3.4641 }), 28), { main: '28 diamonds (60°), finish 2″ on each side',
       detail: '2 strips 2¼″ × width of fabric. 1 strip × 15 + last strip × 13 = 28 diamonds; trim each strip to 2.2321″ using the gauge in Print templates before slicing; trim the strip end at 60°, then cut slices 2.2321″ wide, measured square to the angled edge' });
     assert.ok(!one(fx.shape('equilateral', { size: 4 }), 30, {}, { seamAllowance: 0.5 }).detail.includes('blunt-tip')); });
-  test('guide: odd sizes on angled strips name the strip or the slice width', () => {
+  test('guide: off-ruler slices have a printable ruler setting', () => {
     assert.equal(one(fx.shape('diamond', { w: 1.53073, h: 3.69552 }), 1).main, '1 diamond (45°), finish 2″ on each side');
-    assert.equal(one(fx.shape('parallelogram', { w: 4.5, h: 2, slant: 2 }), 1).main, '1 parallelogram, finish 4½″ × 2″ — odd size: the exact slice width, about 3⅝″, is not a ruler size'); });
+    assert.ok(one(fx.shape('parallelogram', { w: 4.5, h: 2, slant: 2 }), 1).detail.includes('cut slices 3.682″ wide')); });
   // Plan fixture one(par, 7, { flipX: -1 }) changed for the T9 rule (only flipped parallelograms never say reversed); see the build log, Go back.
   test('guide: parallelograms, and reversed', () => { const par = fx.shape('parallelogram', { w: 4, h: 2, slant: 2 });
     assert.deepEqual(one(par, 7), { main: '7 parallelograms, finish 4″ × 2″',
-      detail: '1 strip 2½″ × width of fabric; open the strip flat, right side up, one layer; trim the end at 45° leaning right ( / ), then cut slices 3⅜″ wide, measured square to the angled edge' });
+      detail: '1 strip 2½″ × width of fabric; open the strip flat, right side up, one layer; trim the end at 45° leaning right ( / ), then cut slices 3.3284″ wide, measured square to the angled edge using the slice gauge in Print templates' });
     const flipped = one(par, 7, { flipX: -1 }); assert.equal(flipped.main, '7 parallelograms, finish 4″ × 2″'); assert.ok(flipped.detail.includes('leaning left ( \\ )'));
     const st = fx.state({ shapes: [par], fabrics: [fx.fabric('Navy', 'A')], pieces: [fx.piece(par, { fabricId: 'A' }), ...fx.many(7, () => fx.piece(par, { fabricId: 'A', flipX: -1 }))] });
     const g = CP.build(st), r = CP.rowText(g.fabrics[0].rows[1], g.settings);

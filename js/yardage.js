@@ -2,6 +2,7 @@
  * Pure functions of cutting rows and settings; no DOM, no store. All lengths are in inches. */
 
 import { cutPlan } from './cut-plan.js';
+import { fabricStock } from './fabric-stock.js';
 import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
 
@@ -13,20 +14,7 @@ const EIGHTH_YARD = 0.125;
 const SQUARING_INCHES = 2;
 const EPS = cutPlan.tolerance;
 
-// The units a fabric may be bought in besides the yard, each one piece of it at its usable size: a fat quarter
-// squared and without selvage, a precut used whole. A strip may be pieced from several only where joins is true;
-// the waste percentage is added only where waste is true. perPack is the pieces in one pack.
-const UNITS = {
-  fatQuarter: { width: 20, length: 17.5, joins: true, waste: true, perPack: 0 },
-  charm: { width: 5, length: 5, joins: false, waste: false, perPack: 42 },
-  layerCake: { width: 10, length: 10, joins: false, waste: false, perPack: 42 },
-  jellyRoll: { width: 42, length: 2.5, joins: true, waste: false, perPack: 40 },
-};
-
-const precutOf = (unit) => (Object.prototype.hasOwnProperty.call(UNITS, unit) ? UNITS[unit] : null);
-
-// A fabric is bought by the yard unless it names a unit this version knows.
-const unitFor = (fabric) => (fabric && precutOf(fabric.boughtAs) ? fabric.boughtAs : 'yd');
+const { UNITS, precutOf, unitFor, usableWidth, fitsWidth } = fabricStock;
 
 // Charm and layer cake squares, which strips are cut across.
 const isPrecutSquare = (unit) => unit === 'charm' || unit === 'layerCake';
@@ -64,8 +52,6 @@ function chooseLayout(recipe, cuts, W, precut, directional) {
   const ways = [turned, upright].filter((way) => way.stripHeight <= length + EPS);
   return ways.length ? ways.sort(byPrecuts)[0] : shorter;
 }
-
-const fitsWidth = (x, W) => x <= W + EPS;
 
 // Minimum clear margin past a 45° mitred border's corner triangle + safety tail before a join seam is allowed.
 const MITRE_SEAM_CLEARANCE = 2;
@@ -177,7 +163,6 @@ function layoutFor(recipe, cuts, count, settings, precut, directional) {
 }
 
 const fitsPrecut = (layout, precut) => layout.stripHeight <= precut.length + EPS && (precut.joins || !layout.join);
-const usableWidth = (settings, precut) => precut ? Math.min(precut.width, settings.width) : settings.width;
 
 // A precut row is planned across the precut's width, never wider than the quilt's fabric width setting (a jelly
 // roll strip is the width of its fabric). A too-big row keeps the figures of its layout.
@@ -685,29 +670,29 @@ function bindingRow(box, settings, fabricId, unit, grain = 'straight') {
     const b = biasBinding(box.w, box.h, { ...settings, width }, maxSide);
     if (!b) return null;
     return {
-      fabricId, binding: true, bindingGrain: 'bias', squares: b.squares, squareSide: b.squareSide, bindingStrip: b.stripWidth,
+      fabricId, binding: true, bindingPlan: b, bindingGrain: 'bias', squares: b.squares, squareSide: b.squareSide, bindingStrip: b.stripWidth,
       count: 1, pieceIds: [], reversed: false, recipe: null, flags: { template: false, odd: false },
       cuts: b.squares, strips: b.strips, stripHeight: b.squareSide, lengthUsed: b.lengthUsed,
       perStrip: b.perStrip, usedWidth: b.strips === 1 ? b.squares * b.squareSide : null, spare: 0,
       join: null, tooBig: false, unit, width, unitMiss: false,
     };
   }
-  const { strips, stripWidth } = binding(box.w, box.h, { ...settings, width });
+  const bindingPlan = binding(box.w, box.h, { ...settings, width });
+  const { strips, stripWidth } = bindingPlan;
   return {
-    fabricId, binding: true, count: 1, pieceIds: [], reversed: false, recipe: null, flags: { template: false, odd: false },
+    fabricId, binding: true, bindingPlan, count: 1, pieceIds: [], reversed: false, recipe: null, flags: { template: false, odd: false },
     cuts: strips, strips, stripHeight: stripWidth, lengthUsed: strips * stripWidth, perStrip: null, usedWidth: null, spare: 0,
     join: null, tooBig: false, unit, width, unitMiss: false,
   };
 }
 
 // Several copies may be finished differently, so the guide leaves finishing out for them.
-function finishing(state, settings, measured) {
+function finishing(state, settings, measured, assignedBinding) {
   if (settings.copies > 1) return null;
   const box = measured || quiltBox(state);
   const needW = cutPlan.roundUp(box.w + 2 * settings.backingExtra, cutPlan.eighthInch);
   const needH = cutPlan.roundUp(box.h + 2 * settings.backingExtra, cutPlan.eighthInch);
   const standard = backingOptions(needW, needH, settings.width)[0];
-  const grain = cutPlan.bindingGrainOf(state.quilt);
   return {
     box,
     backing: {
@@ -717,7 +702,8 @@ function finishing(state, settings, measured) {
       wide: backingOptions(needW, needH, WIDE_BACKING_WIDTH)[0],
       fewer: fewerBacking(box, needW, needH, settings.width, standard),
     },
-    binding: binding(box.w, box.h, settings, grain),
+    // A precut can supply a different usable width than the bolt.
+    binding: assignedBinding || binding(box.w, box.h, settings, cutPlan.bindingGrainOf(state.quilt)),
     batting: { w: needW, h: needH, size: battingSize(needW, needH) },
   };
 }

@@ -4,6 +4,7 @@
   'use strict';
 
   const { list, add, remove } = Q.savedBlocks;
+  const star = () => JSON.stringify(Q.sampleQuiltFiles.files['ohio-star']);
 
   async function withFactory(factory, check) {
     const options = window.QUILT_STORE_OPTIONS;
@@ -71,7 +72,7 @@
       await add(name, JSON.stringify(Q.sampleQuiltFiles.files.pinwheel));
       const [shown] = await list();
       await reset();
-      const text = JSON.stringify(Q.sampleQuiltFiles.files['ohio-star']);
+      const text = star();
       assert.equal(await add(name, text), shown.id);
       assert.equal(await remove(shown), false);
       const current = await list();
@@ -85,6 +86,13 @@
   test.each('saved blocks reject invalid input before opening storage', [
     { label: 'blank name', operation: () => add('   ', '{}'), message: 'name' },
     { label: 'empty file', operation: () => add('Star', ''), message: 'empty' },
+    { label: 'invalid project', operation: () => add('Star', '{}'), message: 'project' },
+    { label: 'unavailable photo', operation() {
+      const file = JSON.parse(star());
+      const { id, name } = file.fabrics[0];
+      file.fabrics[0] = { id, name, kind: 'image', widthIn: 4, imgW: 10, imgH: 10, dataUrl: 'data:image/png;base64,YWJj' };
+      return add('Star', JSON.stringify(file));
+    }, message: 'photo is unavailable' },
     { label: 'bare key', operation: () => remove(1), message: 'Select' },
     { label: 'missing text', operation: () => remove({ id: 1, name: 'Star' }), message: 'Select' },
     { label: 'missing name', operation: () => remove({ id: 1, text: '{}' }), message: 'Select' },
@@ -103,9 +111,11 @@
   test('saved blocks: a late blocked open cannot write', async () => {
     let closed = false, wrote = false;
     const request = { result: { close() { closed = true; }, transaction() { wrote = true; } } };
-    await withFactory({ open: () => request }, async () => {
-      const saving = add('Star', '{}');
-      request.onblocked();
+    await withFactory({ open() {
+      queueMicrotask(() => request.onblocked());
+      return request;
+    } }, async () => {
+      const saving = add('Star', star());
       await refusal(saving, 'Close other');
       request.onsuccess();
       assert.ok(closed && !wrote);
@@ -131,7 +141,7 @@
         return request;
       },
     };
-    await withFactory(factory, () => refusal(add('Star', '{}'), 'storage is full'));
+    await withFactory(factory, () => refusal(add('Star', star()), 'storage is full'));
     assert.ok(closed);
   });
 })();

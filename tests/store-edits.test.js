@@ -366,6 +366,27 @@
     assert.equal(S().shapes, library, label);
     assert.equal(store().canUndo(), false, label);
   }
+  storeTest.each('edits: typed geometry must survive saving and reopening', [
+    { label: 'unsupported angle', type: 'angleDiamond', params: { side: 2, angle: 75 } },
+    { label: 'inconsistent square', type: 'square', params: { size: 3 }, points: [[0, 0], [5, 0], [5, 5], [0, 5]] },
+  ], async ({ type, params, points = Q.geo.buildShape(type, params) }) => {
+    const sq = fx.shape('square', { size: 3 });
+    await openQuilt({ width: 6, height: 6 }, [sq], [fx.at(sq, 0, 0)]);
+    await store().flushPending();
+    const before = await stored();
+    const bad = { name: 'Bad', type, params, points };
+    for (const edit of [Q.quiltEdits.addShape(S(), bad, store().uid), Q.quiltEdits.replaceShape(S(), sq.id, bad)]) {
+      assert.equal(Q.quiltEdits.applyChange(edit).reason, 'refused');
+      assert.equal(store().canUndo(), false);
+      assert.deepEqual(await store().flushPending(), { ok: true });
+      assert.deepEqual(await stored(), before);
+    }
+    const valid = fx.shape('angleDiamond', { side: 2, angle: 45 }, sq.id);
+    assert.ok(Q.quiltEdits.applyChange(Q.quiltEdits.replaceShape(S(), sq.id, valid)).applied);
+    await store().flushPending();
+    await store().load();
+    assert.deepEqual(store().shapeById(sq.id), valid);
+  });
   storeTest('edits: a piece placed past 100,000″ or scaled past 1000 is refused, and the quilt is left as it was', async () => {
     const sq = fx.shape('square', { size: 3 });
     await openQuilt({ width: 36, height: 48 }, [sq], [fx.at(sq, 0, 0)]);

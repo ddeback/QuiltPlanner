@@ -238,7 +238,7 @@ function repeatLine(state, pieceIds, form) {
 
 const ON_POINT = 'onPoint', PIECED = 'pieced';
 // A fabric list's value that keeps what each piece has (ruling 2: the answer left undefined).
-const MIXED = 'mixed';
+const MIXED = 'mixed:'; // Outside the alphabet of a fabric ID.
 const LOCKED_LINE = 'The layout is locked: only fabrics can change';
 const LOCKED_NO_FABRIC_LINE = 'The layout is locked: these blocks have no fabric to change here';
 
@@ -859,6 +859,6 @@ function init({ select, afterChange }) {
 }
 
 export const quiltTools = {
-  parseInches, parseCount, borderText, resizeText, sashingText, repeatText, changeBorderLine, changeSashingLine, changeBlocksLine,
+  MIXED, listAnswer, parseInches, parseCount, borderText, resizeText, sashingText, repeatText, changeBorderLine, changeSashingLine, changeBlocksLine,
   doneText, selectionChange, changeList, open, init,
 };

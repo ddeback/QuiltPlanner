@@ -9,6 +9,28 @@ const near = measurements.sameJoin;
 const { finished, calculated } = measurements;
 const format = cutPlan.formatTarget;
 
+// Each pieced run fits between two independent corner squares. Locate
+// its expected sewing lines from the inner layer, before rounding the view.
+function runFrames({ centre, borders }) {
+  const sizes = laying.borderSizes({ centre, borders });
+  let left = 0, top = 0;
+  const frames = [];
+  for (let i = borders.length - 1; i >= 0; i--) {
+    const border = borders[i], depth = border.width;
+    left += depth;
+    top += laying.borderWidth(border, 'y');
+    if (!border.pattern) continue;
+    const { width, height } = sizes[i];
+    frames[i] = {
+      top: { left, top: top - depth, width, height: depth },
+      bottom: { left, top: top + height, width, height: depth },
+      left: { left: left - depth, top, width: depth, height },
+      right: { left: left + width, top, width: depth, height },
+    };
+  }
+  return frames;
+}
+
 function warning(text, ids, pieces) {
   return { kind: 'sizeDrift', level: 'warn', text, pieceIds: ids,
     fabricIds: [...new Set(ids.map(id => pieces.get(id).fabricId))] };
@@ -82,6 +104,13 @@ function extensions(border, items, ids, inner, target, context) {
   // Edge fit already checks the runs between corners. Also check each
   // pressed repeat’s depth and the corner squares against the band.
   if (items.reduce((n, u) => n + u.ids.length, 0) !== ids.length) return { incomplete: true };
+  // A cut and a misplaced or undersized corner can agree with each
+  // other while leaving a gap between the adjoining runs.
+  for (const { slot, box } of items) if (slot.role === 'corner') {
+    const { left, top } = slot.box;
+    if (!near(box.minX, left) || !near(box.minY, top) ||
+        !near(box.maxX, left + border.width) || !near(box.maxY, top + border.width)) return { incomplete: true };
+  }
   if (items.some(u => !near(finished(u.width, seam), u.box.w) || !near(finished(u.height, seam), u.box.h)))
     return problem('Check the pressed pieces and corners of border ' + number + '. They do not match the drawn band.');
   return { width: border.width, endWidth: border.width };
@@ -115,4 +144,4 @@ function measure(state, rows, seam, units, pieces) {
   return { layers, mismatch: drift };
 }
 
-export const borderFit = { measure };
+export const borderFit = { measure, runFrames };

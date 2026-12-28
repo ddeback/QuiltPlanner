@@ -528,6 +528,7 @@
     assert.equal(status.ok, false);
     assert.equal(status.reason, 'unavailable');
     assert.ok(status.message, 'has a message');
+    assert.equal(Q.storageStatus.replacementWarning(status, 'Opening a file'), '', 'a write failure after a read has no replacement hold');
     assert.ok(store().fabricById(added.id), 'fabric still added');
     await store().saveNow();
   });
@@ -546,6 +547,7 @@
     assert.deepEqual(store().saveStatus(), {
       ok: false,
       reason: 'unavailable',
+      hold: 'replace',
       message: 'The user denied permission to access the database.',
     });
     assert.ok(S().fabrics.length > 0 && S().shapes.length > 0, 'a working project in memory');

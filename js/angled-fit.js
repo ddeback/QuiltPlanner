@@ -1,5 +1,5 @@
 /* Project pressed edges onto their seam lines. A closed perimeter alone
- * cannot establish that the diagonal joins inside the centre also fit. */
+ * cannot establish that the diagonal joins inside the frame also fit. */
 import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
 
@@ -9,14 +9,15 @@ const byLength = (a, b) => a - b;
 
 // The allowance is perpendicular to a seam. Check that the stock actually
 // supplies the width used by the cutting directions, including both pairs
-// of parallel sides of a diamond.
+// of parallel sides of a diamond or parallelogram.
 function stripSides(r, seam) {
   const width = r.trimStrip ?? r.cutH;
   if (width > r.cutH + EPS || !sameJoin(width, r.exactH)) return;
-  if (r.name === 'diamond') {
-    if (width > r.spacing + EPS || !sameJoin(width, r.exactSpacing)) return;
-    const side = finished(width, seam) / Math.sin(r.angle * Math.PI / 180);
-    return rectangle(side, side);
+  if (r.name === 'diamond' || r.name === 'parallelogram') {
+    if (!sameJoin(r.spacing, r.exactSpacing)) return;
+    if (r.name === 'diamond' && !sameJoin(width, r.spacing)) return;
+    const sine = Math.sin(r.angle * Math.PI / 180);
+    return rectangle(finished(width, seam) / sine, finished(r.spacing, seam) / sine);
   }
   if (r.name === 'triangle') {
     const side = (width - 3 * seam) * 2 / Math.sqrt(3);
@@ -81,25 +82,29 @@ function addOutline(lines, points, recipe, seam, outside = false) {
 
 const corners = ({ minX, minY, maxX, maxY }) => [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]];
 
-function projectCentre(frame, units, remaining, shapes, seam) {
+function projectFrame(frame, units, remaining, shapes, seam) {
   const { left: minX, top: minY, width, height } = frame;
   const box = { minX, minY, maxX: minX + width, maxY: minY + height, w: width, h: height };
   const lines = axes.map(() => []);
   if (!addOutline(lines, corners(box), null, seam, true)) return;
+  const inside = points => points.every(([x, y]) => x >= minX - JOIN_TOLERANCE && x <= box.maxX + JOIN_TOLERANCE &&
+    y >= minY - JOIN_TOLERANCE && y <= box.maxY + JOIN_TOLERANCE);
   for (const u of units) {
     if (!sameJoin(finished(u.width, seam), u.box.w) || !sameJoin(finished(u.height, seam), u.box.h)) return;
     const rect = { kind: 'rect', cutW: u.width, cutH: u.height };
-    if (!addOutline(lines, corners(u.box), rect, seam)) return;
+    // Check the pressed dimensions in the unit's own axes. Only its
+    // four exposed sides participate in the joins with adjacent units.
+    const outline = corners(u.box);
+    const points = u.turn ? outline.map(p => geo.rotateAround(p, [0, 0], u.turn)) : outline;
+    if (!inside(points) || !addOutline(lines, points, rect, seam)) return;
   }
   for (const { piece, recipe } of remaining) {
     const shape = shapes.get(piece.shapeId);
     if (!shape || geo.shapeBulgeWire(shape)) return;
     const points = geo.pieceWorldPoints(piece, shape);
-    if (points.some(([x, y]) => x < minX - JOIN_TOLERANCE || x > box.maxX + JOIN_TOLERANCE ||
-        y < minY - JOIN_TOLERANCE || y > box.maxY + JOIN_TOLERANCE)) return;
-    if (!addOutline(lines, points, recipe, seam)) return;
+    if (!inside(points) || !addOutline(lines, points, recipe, seam)) return;
   }
   return { box, lines };
 }
 
-export const angledFit = { projectCentre };
+export const angledFit = { projectFrame };

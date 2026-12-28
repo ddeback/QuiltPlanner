@@ -36,6 +36,7 @@ for group in static production modules ui; do
       ;;
     production) node tests/domain-model.test.mjs
       node tests/assembly-orientation.test.mjs
+      node tests/angled-coverage.test.mjs
       node tests/sample-production.test.mjs ;;
     modules)
       npm run check:types

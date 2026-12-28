@@ -59,8 +59,12 @@ function rowLayout(state) {
   if (!grid) return { note: 'The centre has no linked rows. Check the layout and piece the centre before adding borders.' };
   if (centre.grids.length !== 1 || centre.pieces.length || grid.arrangement === 'pieced')
     return { note: 'The centre includes separate grids or loose pieces. Check their placement by eye before joining rows.' };
-  if (grid.arrangement === 'onPoint')
-    return { note: 'These blocks are on point. Check the diagonal rows and how you will fill the edges before sewing.' };
+  if (grid.arrangement === 'onPoint') {
+    // Construction remains known even if an interior seam misses.
+    const note = grid.triangles ? 'These blocks are on point. Check the diagonal rows before sewing.' :
+      'These blocks are on point. Check the diagonal rows and how you will fill the edges before sewing.';
+    return { note, ...(grid.triangles && { angled: { triangles: true } }) };
+  }
 
   const { across, down } = grid;
   const definitions = new Map(state.blocks.map((d) => [d.id, d]));
@@ -250,7 +254,7 @@ function build(state, guide) {
   const names = blockMath.blockNames(state.blocks);
   const measure = centreMeasure(layout.centre, sewnSize, seam);
   const stock = guide || { settings, fabrics: [{ rows: result.planned }] };
-  const { grid = null, sections, framed, note = '' } = !layout.centre.grids.length && sewnSize.angled
+  const { grid = null, sections, framed, note = '', angled = sewnSize.angled } = !layout.centre.grids.length && sewnSize.angled
     ? {} : blockRows(combined || state, fabric, measure, names, stock.fabrics);
   const sizing = sewnSize.mismatch || edgeFit.sizing(result.checks);
   const centre = measure(layout.centre.width, layout.centre.height);
@@ -276,7 +280,8 @@ function build(state, guide) {
     return layer;
   });
   const changedSize = sewnSize.status === 'mismatched' && sewnSize.measured;
-  return { seam, sewnSize, centre, grid, borders, note, ...(checkpointOnly && { checkpointOnly }), ...(changedSize && { asCut: true }), ...(sections && { sections }),
+  return { seam, sewnSize, centre, grid, borders, note, ...(angled && { angled }), ...(checkpointOnly && { checkpointOnly }),
+    ...(changedSize && { asCut: true }), ...(sections && { sections }),
     ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
 }
 

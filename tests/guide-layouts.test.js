@@ -54,7 +54,7 @@
     assert.equal(straight.length, 1);
     const [kite] = straight;
     assert.deepEqual([kite.plain, kite.turned, kite.grain.angle, kite.captionLines], [[{ letter: 'A', count: 9 }], [], 0, 2]);
-    assert.deepEqual(captionOf(st), ['kite (finished size about 2⅝″ × 2″)', 'Cut 9 in A']);
+    assert.deepEqual(captionOf(st), ['kite (finished size 2.6″ × 2″)', 'Cut 9 in A']);
     const flipped = Q.quiltEdits.flip(st, st.pieces.filter((p) => p.origin.cell === 1).map((p) => p.id), 'h');
     assert.equal(flipped.ok, true, 'the second copy mirrored whole is applied');
     const mirrored = fx.applied(st, flipped);
@@ -99,7 +99,7 @@
     return g.fabrics.find((f) => f.fabricId === 'teal').rows.map((row) => [row.key, row.count, CP.rowText(row, g.settings).main]); };
   const SIDE_6 = '8 triangles from 2 squares 10″ (finish 8.4853″ on the long side) — cut large and trim after sewing';
   const CORNER_6 = '4 triangles from 2 squares 5¼″ (finish 4.2426″ on the short sides) — cut large and trim after sewing';
-  const TEAL_6 = [['teal|square-cut|triangle||twice|10x10|8.485|plain|0.25', 8, SIDE_6], ['teal|square-cut|triangle||once|5.25x5.25|4.243|plain|0.25', 4, CORNER_6]];
+  const TEAL_6 = [['teal|square-cut|triangle||twice|10x10|8.485281374|plain|0.25', 8, SIDE_6], ['teal|square-cut|triangle||once|5.25x5.25|4.242640687|plain|0.25', 4, CORNER_6]];
 
   test('guide: 6″ on point cuts side squares 10″ and corner squares 5¼″', () => {
     const st = onPoint(fx.ninePatch(6), 3, 3);

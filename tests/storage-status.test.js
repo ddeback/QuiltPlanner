@@ -83,7 +83,7 @@
   });
 
   test('incomplete saves explain the loss and warn before New or Open replaces the saved data', () => {
-    const status = { ok: false, reason: 'incomplete', message: '1 fabric is missing from the saved library.' };
+    const status = { ok: false, reason: 'incomplete', hold: 'replace', message: '1 fabric is missing from the saved library.' };
     const banner = S().bannerText(status);
     assert.ok(banner.includes(status.message) && /autosave is paused/i.test(banner));
     for (const action of ['Starting a new quilt', 'Opening a file']) {

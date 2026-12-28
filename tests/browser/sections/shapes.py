@@ -72,6 +72,30 @@ def open_shapes_project(run, with_tilted=False):
     run.wait_until(OPENED, arg=[opened["pieces"], opened["shapes"]])
 
 
+def feature_shape_removal(run):
+    """A shape used by a spanning block cannot be removed independently."""
+    shapes = [{"id": name, "type": "square", "name": name, "params": {"size": size}}
+              for name, size in (("base", 3), ("feature", 2))]
+    run.js(LOAD_LIBRARY, {"shapes": shapes, "pieces": [{**placed("feature"), "rotation": 0}]})
+    run.js("() => { window.featureEntry = Q.blockLibrary.fromSelection(Q.store.state, ['p0'], 'Feature'); }")
+    run.js(LOAD_LIBRARY, {"shapes": shapes, "pieces": [{**placed("base"), "rotation": 0}]})
+    ready = run.js("""() => {
+      const {store, blocks, quiltEdits, featureBlock} = Q;
+      const entry = window.featureEntry;
+      delete window.featureEntry;
+      return quiltEdits.applyChange(blocks.repeat(store.state, ['p0'], {across: 3, down: 2}, store.uid)).applied &&
+        quiltEdits.applyChange(featureBlock.change(store.state, {index: 0, across: 2, down: 2, entry}, store.uid)).applied;
+    }""")
+    run.wait_until(PIECE_COUNT_IS, arg=3)
+    before = run.js("() => Q.store.exportProjectFile()")
+    for i in range(2):
+        run.js(CLEAR_TOAST)
+        run.library_button(i, "delete").click()
+        toast = run.wait_until(TOAST_IS, arg="That change would break a feature block. Unlink the grid first.")
+        run.check(f"shapes: removing {shapes[i]['name']} from a feature grid explains the refusal before confirmation",
+                  ready and toast and not run.js(CONFIRM_OPEN) and run.js("() => Q.store.exportProjectFile()") == before)
+
+
 def shapes_delete(run):
     open_shapes_project(run)
     run.library_button(0, "delete").click()
@@ -434,6 +458,7 @@ def clicked_row_shows_no_buttons(run):
 def run_shapes(run):
     run.open_app()
     shapes_delete(run)
+    feature_shape_removal(run)
     shapes_edit(run)
     shapes_edit_count_limit(run)
     shapes_builder_refusal(run)

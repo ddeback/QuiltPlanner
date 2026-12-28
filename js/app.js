@@ -7,6 +7,7 @@ import { blockStudio } from './block-studio.js';
 import { builder } from './builder.js';
 import { colourPicker } from './colour-picker.js';
 import { cuttingGuide } from './cutting-guide.js';
+import { editCore } from './edit-core.js';
 import { editor } from './editor.js';
 import { exporter } from './export.js';
 import { geo } from './geometry.js';
@@ -110,17 +111,29 @@ function editShape(shape) {
   builder.open(shape);
 }
 
+// Preview and commit the same edit. The writer checks its revision again
+// after confirmation in case the project changed while the dialog was open.
+async function confirmRemoval(change, question, button) {
+  const preview = editCore.prepare(S(), change);
+  if (!preview.ok) {
+    ui.toast(preview.message);
+    return false;
+  }
+  if (!await ui.confirm(question, button, true)) return false;
+  const result = quiltEdits.applyChange(change);
+  if (!result.applied) ui.toast(result.message || 'The layout is locked. Unlock it before removing this item.');
+  return result.applied;
+}
+
 // The confirmation counts every piece that goes: those cut from the shape, and all a linked block's grid lays when the
 // block is left with no piece.
 async function deleteShape(shape) {
   const giveFocusBack = shapeLibraryFocusKeeper();
-  const used = quiltEdits.removeShape(S(), shape.id).removedCount;
+  const change = quiltEdits.removeShape(S(), shape.id), used = change.removedCount;
   const msg = used
     ? `Remove “${shape.name}” from the library? ${used} piece${used > 1 ? 's' : ''} using it will also be removed from the quilt.`
     : `Remove “${shape.name}” from the library?`;
-  if ((await ui.confirm(msg, 'Remove', true)) && quiltEdits.applyChange(quiltEdits.removeShape(S(), shape.id)).applied) {
-    ui.toast('Shape removed — Ctrl+Z to undo');
-  }
+  if (await confirmRemoval(change, msg, 'Remove')) ui.toast('Shape removed — Ctrl+Z to undo');
   giveFocusBack();
 }
 
@@ -320,7 +333,7 @@ function initFabricDialog() {
     const used = S().pieces.filter((p) => p.fabricId === f.id).length;
     d.close();
     const msg = used ? `Delete “${f.name}”? ${used} piece${used > 1 ? 's' : ''} will lose this fabric.` : `Delete “${f.name}”?`;
-    if (await ui.confirm(msg, 'Delete', true)) quiltEdits.applyChange(quiltEdits.removeFabric(S(), f.id));
+    await confirmRemoval(quiltEdits.removeFabric(S(), f.id), msg, 'Delete');
     giveFabricFocusBack();
   });
 }

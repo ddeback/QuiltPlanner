@@ -70,7 +70,7 @@
       assert.deepEqual([S().name, S().pieces.length], ['Untitled quilt', 0], 'a blank quilt in memory');
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored project and fabrics are unchanged');
-      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', message: READ_ERROR });
+      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', hold: 'replace', message: READ_ERROR });
     });
   });
 
@@ -113,7 +113,12 @@
     await loadThrough(failingFirstOpen(db()), async () => {
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored project and fabrics are unchanged');
-      assert.equal(store().saveStatus().reason, 'unavailable');
+      const status = store().saveStatus();
+      assert.equal(status.reason, 'unavailable');
+      assert.ok(Q.storageStatus.replacementWarning(status, 'Opening a file').includes('fabrics'));
+      await store().load();
+      assert.deepEqual([S().name, store().saveStatus()], [saved.project.name, { ok: true }]);
+      assert.deepEqual(await stored(), saved, 'a successful retry reads the original project and palette');
     });
   });
 
@@ -137,7 +142,7 @@
       assert.deepEqual([S().name, S().pieces.length], ['Untitled quilt', 0], 'a blank quilt in memory');
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored record and fabrics are unchanged');
-      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', message: 'The saved project holds no quilt.' });
+      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', hold: 'replace', message: 'The saved project holds no quilt.' });
     } finally {
       await fresh();
     }
@@ -154,7 +159,7 @@
       assert.deepEqual(inMemory, ['Untitled quilt', 0, false], 'a blank quilt and the default library in memory');
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored record and fabrics are unchanged');
-      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', message: UNREADABLE }, 'the plain message');
+      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', hold: 'replace', message: UNREADABLE }, 'the plain message');
     } finally {
       await fresh();
     }
@@ -225,7 +230,7 @@
       assert.deepEqual([S().name, S().pieces.length], ['Untitled quilt', 0], 'a blank quilt in memory');
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored record and fabrics are unchanged');
-      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', message: NEWER });
+      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', hold: 'replace', message: NEWER });
     } finally {
       await fresh();
     }

@@ -37,6 +37,7 @@ export * from '../js/editor.js';
 export * from '../js/editor-stage.js';
 export * from '../js/export.js';
 export * from '../js/fabric-assets.js';
+export * from '../js/fabric-stock.js';
 export * from '../js/feature-block.js';
 export * from '../js/geometry.js';
 export * from '../js/grid-cells.js';

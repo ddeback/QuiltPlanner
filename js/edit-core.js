@@ -277,6 +277,20 @@ function shapeChangeRefusal(library, { shapes = [], replacedShapes = [], removed
   return null;
 }
 
+// The file reader repairs damaged input. Edits must already match the
+// geometry it would rebuild, including the sizes omitted from the outline.
+function typedShapeRefusal({ shapes = [], replacedShapes = [] }) {
+  for (const changes of [shapes, replacedShapes]) {
+    for (const shape of changes) {
+      if (shape.type === 'custom') continue;
+      const typed = geo.typedShape(shape.type, shape.params);
+      if (!sameValue(typed.params, shape.params)) return 'That shape has unsupported sizes or angles.';
+      if (!sameValue(typed.points, shape.points)) return 'That outline does not match the shape’s sizes.';
+    }
+  }
+  return null;
+}
+
 // Damaged files can already contain missing references. Keep those pieces
 // editable, but never introduce a new missing reference in a library edit.
 function libraryRefusal(state, seen, fabrics) {
@@ -457,7 +471,7 @@ function prepare(state, change) {
   const seen = layoutApi.view(tree, library);
   if (seen.pieces.length !== tree.order.length || seen.pieces.some((piece, i) => piece.id !== tree.order[i]))
     return refused('The visible patches must match the drawing order.');
-  const message = reachRefusal(change, tree, seen, state) || countRefusal(seen, state);
+  const message = reachRefusal(change, tree, seen, state) || typedShapeRefusal(change) || countRefusal(seen, state);
   if (message) return refused(message);
 
   let fabrics;

@@ -241,7 +241,7 @@ function newProject(keepLibrary) {
 
 // The synchronous reader also runs in Node. Browser file pickers must
 // finish decoding the detached file before publishing any of its records.
-const readBrowserFile = (data) => fabricAssets.checkPictures(readProjectFile(data));
+const { readBrowserFile } = fabricAssets;
 const importProjectFile = (text) => openFile(readProjectFile(JSON.parse(text)));
 
 async function openBrowserFile(file, isCurrent, approveReplacement, finishEditing) {

@@ -32,7 +32,9 @@
       assert.equal(list.counted.name, 'Cream');
       assert.equal(list.separateBinding, undefined);
       assert.ok(!requirements(guide).has('Binding'));
-      if (grain === 'bias') assert.ok(list.counted.rows.includes(list.stock));
+      assert.ok(list.counted.rows.includes(list.stock));
+      assert.equal(list.stock.bindingPlan, list.binding);
+      assert.equal(list.stock.strips, list.binding.strips);
     }
   });
 
