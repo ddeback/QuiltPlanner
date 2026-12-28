@@ -345,6 +345,16 @@ test('inverse turns and reflections preserve every detached patch and the enlarg
   }
 });
 
+test('dragging a detached group out and back preserves its source units through reopen', () => {
+  const { ids, state } = detachedStar(15.75);
+  const moved = reopen(apply(state, quiltEdits.moveBy(state, ids, -1, 0)));
+  const back = reopen(apply(moved, quiltEdits.moveBy(moved, ids, 1, 0)));
+  assert.deepEqual(grid(back).cells[1].pieces, grid(state).cells[1].pieces);
+  const saved = blockLibrary.fromSelection(back, ids);
+  assert.equal(blockDraft.read(saved.clipboard.blocks[0], saved.clipboard.shapes).across, 3);
+  assert.ok(gridEdits.place(back, grid(back).id, 0, saved, nextId).ok);
+});
+
 test('a genuinely oversize detached block still fails grid placement', () => {
   const { ids, state } = detachedStar(15.75);
   const edge = grid(state).cells[1].pieces.find(p => p.x === 6.5625);

@@ -450,13 +450,13 @@ function withoutGrids(tree, gridIds) {
 }
 
 // The tree with these grids moved by (dx, dy), its centre grown to take them in.
-function withGridsMoved(tree, gridIds, dx, dy, mark) {
+function withGridsMoved(tree, gridIds, dx, dy) {
   const { centre } = tree.layout, moved = [];
   const grids = centre.grids.map((grid) => {
     if (!gridIds.has(grid.id)) return grid;
-    const shifted = { ...grid, left: mark(grid.left + dx), top: mark(grid.top + dy) };
-    moved.push(shifted);
-    return shifted;
+    const next = { ...grid, left: shifted(grid.left, dx), top: shifted(grid.top, dy) };
+    moved.push(next);
+    return next;
   });
   return { ...tree, layout: { ...tree.layout, centre: grownCentre({ ...centre, grids }, moved, tree.blocks) } };
 }
@@ -928,21 +928,21 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
 
 // Whole grids move by their origin. Grow the centre to fit, up to the size limit.
 function moveBy(state, ids, dx, dy, { exact = false } = {}) {
-  const mark = exact ? measurements.calculated : geo.roundWithoutMinusZero;
-  const direct = editPlainLooseCentre(state, ids, p => {
-    if (exact) return dx || dy ? displaced(p, dx, dy) : null;
-    const nx = mark(p.x + dx), ny = mark(p.y + dy);
-    if (nx === p.x && ny === p.y) return null;
-    return { ...p, x: nx, y: ny };
-  });
+  // One gesture moves every selected patch by the same distance.
+  // Round the pointer displacement once, never the resulting centres.
+  if (!exact) {
+    dx = geo.roundWithoutMinusZero(dx);
+    dy = geo.roundWithoutMinusZero(dy);
+  }
+  if (!dx && !dy) return changeWith(state, {});
+  const move = p => displaced(p, dx, dy);
+  const direct = editPlainLooseCentre(state, ids, move);
   if (direct) return direct;
   const whole = wholeGridIds(state, ids);
   const other = whole.size ? idsOutside(state, ids, whole) : ids;
-  const change = editPieces(state, other, given => exact
-    ? given.map(p => displaced(p, dx, dy))
-    : movePieces(given, dx, dy), ids);
-  if (!whole.size || !change.ok || (!dx && !dy)) return change;
-  const tree = withGridsMoved(change.tree, whole, dx, dy, mark), { centre } = tree.layout, was = state.layout.centre;
+  const change = editPieces(state, other, given => given.map(move), ids);
+  if (!whole.size || !change.ok) return change;
+  const tree = withGridsMoved(change.tree, whole, dx, dy), { centre } = tree.layout, was = state.layout.centre;
   const tooBig = (centre.width !== was.width || centre.height !== was.height) && editCore.quiltTooBig(tree.layout);
   return tooBig || { ...change, tree };
 }
