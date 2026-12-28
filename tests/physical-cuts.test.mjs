@@ -17,8 +17,8 @@ function read(file) {
   return { ...opened, ...opened.tree, ...view, quilt: { ...opened.quilt, width: view.width, height: view.height } };
 }
 
-function design(shapes, pieces, fabric = {}, settings = {}) {
-  const tree = layout.emptyTree(30, 30);
+function design(shapes, pieces, fabric = {}, settings = {}, [width, height] = [30, 30]) {
+  const tree = layout.emptyTree(width, height);
   tree.layout.centre.pieces = pieces.map((part, i) => ({
     id: 'p' + i, shapeId: 's' + i, x: 6 + 9 * i, y: 6, rotation: 0, flipX: 1, flipY: 1,
     scale: 1, fabricId: 'cloth', fill: {}, ...part,
@@ -26,7 +26,7 @@ function design(shapes, pieces, fabric = {}, settings = {}) {
   tree.order = tree.layout.centre.pieces.map(p => p.id);
   return read({ app: 'quilt-designer', version: 3, name: 'Cut check', locked: false, ...tree,
     quilt: { ...recordChecks.defaultQuilt(), ...settings },
-    fabrics: [{ id: 'cloth', name: 'Blue', kind: 'color', color: '#345678', ...fabric }],
+    fabrics: Array.isArray(fabric) ? fabric : [{ id: 'cloth', name: 'Blue', kind: 'color', color: '#345678', ...fabric }],
     shapes: shapes.map((shape, i) => ({ id: 's' + i, name: shape.type, ...shape })) });
 }
 const rows = state => production.build(state).fabrics.flatMap(f => f.rows);
@@ -49,6 +49,40 @@ test('cleanup measures distances and area in placed inches, including shared out
       assert.equal(rows(s)[0].count, 1);
     }
   }
+});
+
+// A rotated print makes even a square use a template. Calculate the actual
+// sewing width first, then the number of panels with 4″ extra on each side.
+function templateField(cols, rows, pitch, height, shape, scale, displacement = 0) {
+  const print = { id: 'cloth', name: 'Stripe', kind: 'image', directional: true,
+    widthIn: 1, imgW: 1, imgH: 1, dataUrl: 'data:image/png;base64,AAAA' };
+  const pieces = Array.from({ length: cols * rows }, (_, i) => ({
+    shapeId: 's0', scale, x: (i % cols + 0.5) * pitch + (i === cols + 1 ? displacement : 0),
+    y: (Math.floor(i / cols) + 0.5) * height, fill: { rotation: 45 },
+  }));
+  return production.build(design([shape], pieces, [print], {}, [cols * pitch, rows * height]));
+}
+
+test('equivalent template scales agree on sewn length and backing across the 40″ threshold', () => {
+  for (const side of [4, 4.00008]) for (const scale of [1, 2, 10]) {
+    const square = { type: 'square', params: { size: side / scale } };
+    const plan = templateField(8, 8, side, side, square, scale);
+    assert.equal(plan.fabrics[0].rows[0].recipe.kind, 'template');
+    assert.equal(plan.sewnSize.status, 'verified');
+    for (const edge of Object.values(plan.sewnSize.edges))
+      assert.ok(Math.abs(edge.unfinished - (8 * side + 0.5)) < 1e-9);
+    const { panels, yards } = plan.finishing.backing.standard;
+    assert.deepEqual([panels, yards], side === 4 ? [1, 1.25] : [2, 2.25]);
+    assert.notEqual(templateField(8, 8, side, side, square, scale, 0.125).sewnSize.status, 'verified');
+  }
+});
+
+test('scale cannot round forty 3.96″ templates up to a gapless 160″ row', () => {
+  const shape = { type: 'rectangle', params: { w: 0.00396, h: 0.003 } };
+  const plan = templateField(40, 1, 4, 3, shape, 1000);
+  assert.equal(plan.fabrics[0].rows[0].recipe.kind, 'template');
+  assert.notEqual(plan.sewnSize.status, 'verified');
+  assert.equal(plan.sewnSize.measured, undefined);
 });
 
 test('analytic and straight templates never exchange stock, drawings or saved marks', () => {

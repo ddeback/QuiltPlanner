@@ -24,7 +24,7 @@ function oriented(box, width, height = width) {
 // A unit occupies its finished box on the drawing. Its edges for sewing come
 // from the cut or trim target, oriented as placed, regardless of strip direction.
 function unitsOf(state, settings, cut, pieces) {
-  const shapes = new Map(state.shapes.map((shape) => [shape.id, shape])), rectangles = new Map();
+  const shapes = geo.designShapesById(state.shapes);
   const units = [], turned = [], remaining = [], unplaced = new Set(pieces.keys());
   const slots = layout.slotsByPiece(state), cornerBases = new Map();
   function add(ids, width, height, trimTo) {
@@ -35,15 +35,7 @@ function unitsOf(state, settings, cut, pieces) {
     const turn = ids.length > 1 ? (pieces.get(ids[corners ? 1 : 0]).rotation || 0) % 90 : 0;
     const outlines = ids.map((id) => {
       const piece = pieces.get(id);
-      let shape = shapes.get(piece.shapeId);
-      // A rotary-cut square or rectangle uses its typed sides. Enlarging the
-      // rounded drawing would magnify errors at every seam of a detached border.
-      // Templates (no supplied width) still follow their printed outlines.
-      if (ids.length === 1 && width !== undefined && (shape.type === 'square' || shape.type === 'rectangle')) {
-        if (!rectangles.has(shape)) rectangles.set(shape, geo.designShape(shape));
-        shape = rectangles.get(shape);
-      }
-      const points = geo.pieceWorldPoints(piece, shape);
+      const points = geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
       return turn ? points.map(p => geo.rotateAround(p, [0, 0], -turn)) : points;
     });
     const box = geo.bounds(outlines.flat());

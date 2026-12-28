@@ -364,7 +364,7 @@ function filledRectangle(base, corners) {
 // the library (bases a corner can be sewn on). Each with its world points and its fabric (null when none in the library).
 function placedPieces(state, settings, fabricOrder) {
   const recipeOf = recipeLookup(state, settings.seam);
-  const shapes = new Map(state.shapes.map((s) => [s.id, s]));
+  const shapes = geo.designShapesById(state.shapes);
   const triangles = [], bases = [];
   for (const piece of state.pieces) {
     const recipe = recipeOf(piece);
@@ -499,7 +499,7 @@ function shapeRadius(shape) {
 // theirs. r is the largest piece radius in the quilt: each shape a piece uses, at the largest scale a piece gives it,
 // so the side panel stays quick on a big quilt with no radius worked out per piece.
 function piecesNear(state, ids) {
-  const shapes = new Map(state.shapes.map((s) => [s.id, s])), wanted = new Set(ids), boxes = [], largestScaleOf = new Map();
+  const shapes = geo.designShapesById(state.shapes), wanted = new Set(ids), boxes = [], largestScaleOf = new Map();
   for (const p of state.pieces) {
     const shape = shapes.get(p.shapeId);
     if (!shape) continue;

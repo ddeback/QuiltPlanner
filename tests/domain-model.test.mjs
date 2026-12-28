@@ -290,6 +290,72 @@ test('turning or mirroring a complete Ohio Star quarter-square unit keeps the ch
   }
 });
 
+function detachedStar(width) {
+  const star = blockLibrary.stateOf(samples.find(s => s.slug === 'ohio-star'));
+  const pair = apply(star, blocks.changeBlocks(star, grid(star).id, { across: 2, down: 1 }, nextId));
+  const resized = width === pair.quilt.width ? pair : apply(pair, resizeDesign.resize(pair, width));
+  const ids = Object.values(grid(resized).cells[1].ids);
+  return { ids, state: reopen(apply(resized, quiltEdits.unlinkPieces(resized, ids, nextId))) };
+}
+
+test('a detached Ohio Star keeps its draft and fits the grid after a turn, Undo, Redo and enlargement', () => {
+  const { ids, state } = detachedStar(15.75);
+  assert.equal(ids.length, 21);
+  const check = (current, side) => {
+    const entry = blockLibrary.fromSelection(current, ids);
+    const [saved] = blockLibrary.fromFile(blockLibrary.toFile(entry));
+    assert.deepEqual([saved.width, saved.height], [side, side]);
+    const draft = blockDraft.read(saved.clipboard.blocks[0], saved.clipboard.shapes);
+    assert.equal(draft.across, 3);
+    assert.equal(draft.cells.filter(c => c.type === 'qst').length, 4);
+    const placed = reopen(apply(current, gridEdits.place(current, grid(current).id, 0, saved, nextId)));
+    for (const quilt of [current, placed]) assert.equal(production.build(quilt).sewnSize.status, 'verified');
+  };
+  check(state, 7.875);
+  const history = projectHistory.create(state);
+  history.reset();
+  const before = fileOf(state);
+  Object.assign(state, apply(state, quiltEdits.rotate(state, ids, 90)));
+  assert.ok(history.record());
+  const after = fileOf(state);
+  for (const [step, file] of [[history.undo, before], [history.redo, after]]) {
+    const { applied, entry } = step();
+    assert.ok(applied);
+    Object.assign(state, entry, layout.view(entry, entry.shapes));
+    assert.deepEqual(fileOf(state), file);
+    check(reopen(state), 7.875);
+  }
+  check(reopen(apply(state, resizeDesign.resize(state, 96))), 48);
+});
+
+test('inverse turns and reflections preserve every detached patch and the enlarged sewing plan', () => {
+  for (const width of [15.75, 24]) {
+    const { ids, state } = detachedStar(width);
+    const patches = state => grid(state).cells[1].pieces;
+    const enlarged = state => requirements(reopen(apply(state, resizeDesign.resize(state, 96))), 0.25, 'sewAndTrim');
+    const expected = enlarged(state);
+    assert.equal(expected.status, 'verified');
+    for (const op of [90, 'h', 'v']) {
+      let current = state;
+      const edit = op === 90 ? quiltEdits.rotate : quiltEdits.flip;
+      for (let i = 0; i < (op === 90 ? 4 : 2); i++) current = reopen(apply(current, edit(current, ids, op)));
+      assert.deepEqual(patches(current), patches(state));
+      assert.deepEqual(enlarged(current), expected);
+    }
+  }
+});
+
+test('a genuinely oversize detached block still fails grid placement', () => {
+  const { ids, state } = detachedStar(15.75);
+  const edge = grid(state).cells[1].pieces.find(p => p.x === 6.5625);
+  const wider = reopen(apply(state, quiltEdits.moveBy(state, [edge.id], 0.00005, 0, { exact: true })));
+  const saved = blockLibrary.fromSelection(wider, ids);
+  assert.equal(saved.width, 7.87505);
+  const placement = gridEdits.place(wider, grid(wider).id, 0, saved, nextId);
+  assert.equal(placement.ok, false);
+  assert.match(placement.message, /to fit this grid/);
+});
+
 test('linked flips keep the centre and a real displacement follows the copy axes', () => {
   const diagonal = 0.125 / Math.SQRT2;
   for (const [arrangement, index, right, dx, dy] of [

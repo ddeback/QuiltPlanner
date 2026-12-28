@@ -373,10 +373,14 @@
   test('edits: rotate turns the group about the middle of its box', () => {
     const state = two(), both = [a.id, b.id];
     assert.deepEqual(centrePieces(untouched(state, () => Q.quiltEdits.rotate(state, both, 90)).tree).map(spotAndAngle), [[3, 0, 90], [3, 3, 90]]);
-    assert.deepEqual(centrePieces(untouched(state, () => Q.quiltEdits.rotate(state, both, 45)).tree).map(spotAndAngle), [
+    const turned = untouched(state, () => Q.quiltEdits.rotate(state, both, 45));
+    assert.deepEqual(shown(turned, state).map(spotAndAngle), [
       [1.9393, 0.4393, 45],
       [4.0607, 2.5607, 45],
     ]);
+    const [left, right] = centrePieces(turned.tree);
+    assert.ok(Math.abs(left.x - (3 - 1.5 / Math.SQRT2)) < 1e-12);
+    assert.ok(Math.abs(right.y - (1.5 + 1.5 / Math.SQRT2)) < 1e-12);
   });
   test('edits: setRotation sets the angle from 0 up to 360; with nothing given it changes nothing', () => {
     const state = two();
@@ -399,12 +403,33 @@
       [4.5, 1.5, 0, -1, 1],
       [1.5, 1.5, 0, -1, 1],
     ]);
-    // today's flipSelected gives these (run by review A)
     const hst = fx.shape('hst', { size: 3 }), t = fx.piece(hst, { x: 10, y: 10, rotation: 45 });
     const tilted = two({ shapes: [sq, hst], pieces: [t] });
-    const mirrored = (axis) => centrePieces(untouched(tilted, () => Q.quiltEdits.flip(tilted, [t.id], axis)).tree)[0];
-    assert.deepEqual(flipOf(mirrored('h')), [10, 10, 315, -1, 1]);
-    assert.deepEqual(flipOf(mirrored('v')), [10, 7.8787, 315, 1, -1]);
+    const mirrored = (axis) => untouched(tilted, () => Q.quiltEdits.flip(tilted, [t.id], axis));
+    assert.deepEqual(flipOf(centrePieces(mirrored('h').tree)[0]), [10, 10, 315, -1, 1]);
+    const vertical = mirrored('v');
+    assert.deepEqual(flipOf(shown(vertical, tilted)[0]), [10, 7.8787, 315, 1, -1]);
+    assert.ok(Math.abs(centrePieces(vertical.tree)[0].y - (10 - 3 / Math.SQRT2)) < 1e-12);
+  });
+  test('edits: a precise move onto the previous canvas mark still changes the stored centre', () => {
+    const pair = two({ pieces: [{ ...a, x: 1.50004 }, { ...b, x: 1.5, y: 4.5 }] });
+    for (const state of [pair, withBorder(pair, 1.375)]) {
+      const flipped = Q.quiltEdits.flip(state, [a.id, b.id], 'h');
+      assert.deepEqual(centrePieces(flipped.tree).map(spot), [[1.5, 1.5], [1.50004, 4.5]]);
+      const moved = Q.quiltEdits.moveBy(state, [a.id], -0.00004, 0, { exact: true });
+      assert.deepEqual(spot(storedPiece(moved.tree, a.id)), [1.5, 1.5]);
+    }
+  });
+  test('edits: turns and mirrors use the typed sewing widths for the group centre', () => {
+    // Two adjoining squares span 6.00008 inches. The first draws 3.0001 inches wide.
+    const wide = fx.shape('square', { size: 3.00008 });
+    const pair = two({ shapes: [wide, sq], pieces: [
+      { ...a, shapeId: wide.id, x: 1.50004 }, { ...b, x: 4.50008 },
+    ] });
+    const ids = [a.id, b.id];
+    for (const edit of [Q.quiltEdits.rotate(pair, ids, 180), Q.quiltEdits.flip(pair, ids, 'h')]) {
+      assert.deepEqual(centrePieces(edit.tree).map(p => p.x), [4.50004, 1.5]);
+    }
   });
   test("edits: setScale sets each given piece's scale; a scale not above 0 changes nothing", () => {
     const state = two();

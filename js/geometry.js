@@ -633,6 +633,10 @@ function designShape(shape) {
   return points ? { ...shape, points } : shape;
 }
 
+// Sewing, joins and material estimates use the same source vertices at
+// every scale. Canvas outlines are rounded before the patch is placed.
+const designShapesById = shapes => new Map(shapes.map(shape => [shape.id, designShape(shape)]));
+
 // Points within this of each other, each way, make the same outline.
 const OUTLINE_TOLERANCE = 1e-3;
 const sameOutline = (a, b) =>
@@ -1048,6 +1052,7 @@ export const geo = {
   typedShape,
   buildShape,
   designShape,
+  designShapesById,
   shapeParams,
   sameOutline,
   sameOutlineFromAnyCorner,

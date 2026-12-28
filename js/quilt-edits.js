@@ -140,8 +140,11 @@ function selectPieces(pieces, ids) {
 
 // For placement, measure each whole linked copy by its finished frame. A
 // partial selection and loose pieces still use their own patch outlines.
-function boxOf(shapes, pieces, frames = []) {
-  const shapeById = new Map(shapes.map((s) => [s.id, s]));
+function boxOf(shapes, pieces, frames) {
+  return pieceBounds(new Map(shapes.map(s => [s.id, s])), pieces, frames);
+}
+
+function pieceBounds(shapeById, pieces, frames = []) {
   const points = [], framed = frames.length ? new Set() : null;
   for (const { box, pieces: block } of frames) {
     points.push([box.minX, box.minY], [box.maxX, box.maxY]);
@@ -155,8 +158,7 @@ function boxOf(shapes, pieces, frames = []) {
   return points.length ? geo.bounds(points) : null;
 }
 
-// Round for canvas gestures. A linked group still needs the unrounded
-// displacement of each member to write back to its source definition.
+// Round canvas previews. Group edits keep each patch's precise displacement.
 const movePieces = (pieces, dx, dy, mark = geo.round) => pieces.map((p) => ({ ...p, x: mark(p.x + dx), y: mark(p.y + dy) }));
 
 // The pieces turned deg degrees about centre, as new objects with their positions rounded and their angles brought
@@ -763,9 +765,25 @@ function writtenLoose(layout, stored, edited) {
   return writtenPosition(stored, edited, layoutApi.bordersWidth(borders), layoutApi.bordersWidth(borders, 'y'));
 }
 
-// A displayed position cannot reconstruct its exact source. Convert only
-// the axes actually moved, including when painting an independent cell.
+// The block editor measures displacement from the displayed part. Loose
+// pieces and independent cells share the centre's axes, so pass the same
+// motion to their local writer on the transient origin.
+function displaced(view, dx, dy, pose = view) {
+  const { origin } = view;
+  const local = origin.kind === LOOSE || origin.kind === CELL;
+  return { ...pose, x: view.x + dx, y: view.y + dy,
+    origin: local && (dx || dy) ? { ...origin, motion: { dx, dy } } : origin };
+}
+
+const shifted = (value, delta) => delta === 0 ? value :
+  measurements.calculated(value + delta, Math.abs(value) + Math.abs(delta));
+
+// Apply exact motion even when its destination is the old canvas mark.
+// For ordinary view edits keep the stored position on each untouched axis.
 function writtenPosition(stored, edited, left, top) {
+  const motion = edited.origin?.motion;
+  if (motion) return { ...withoutOrigin(edited),
+    x: shifted(stored.x, motion.dx), y: shifted(stored.y, motion.dy) };
   return { ...withoutOrigin(edited),
     x: laying.localPosition(edited.x, left, stored.x), y: laying.localPosition(edited.y, top, stored.y) };
 }
@@ -841,21 +859,23 @@ function editPieces(state, ids, edit, selectedIds) {
 
 // Turning a sewing unit around the bounds of its rounded canvas marks
 // moves each triangle by a different rounding error. Measure the group
-// and the motion in the centre, then apply those deltas to the view.
+// and the motion in the centre, regardless of who owns each patch.
 const editGroup = (state, ids, edit) =>
   editPieces(state, ids, (given) => {
     // A generated slot cannot be transformed. Let the normal selection
     // check report its owner before looking for editable source positions.
-    const linked = given.some(p => p.origin.kind === PART) && !given.some(isSlot);
-    const source = linked ? layoutApi.piecesInCentre(state, given) : given;
-    const box = boxOf(state.shapes, source);
+    const fixed = given.some(isSlot);
+    const source = fixed ? given : layoutApi.piecesInCentre(state, given);
+    const shapes = geo.designShapesById(state.shapes);
+    const box = pieceBounds(shapes, source);
     if (!box) return null;
-    if (!linked) return edit(source, box, geo.round);
-    return edit(source, box, n => n).map((p, i) => ({
-      ...p,
-      x: given[i].x + measurements.calculated(p.x - source[i].x, Math.abs(p.x) + Math.abs(source[i].x)),
-      y: given[i].y + measurements.calculated(p.y - source[i].y, Math.abs(p.y) + Math.abs(source[i].y)),
-    }));
+    const transformed = edit(source, box, fixed ? geo.round : n => n, shapes);
+    if (fixed) return transformed;
+    return transformed.map((p, i) => {
+      const dx = measurements.calculated(p.x - source[i].x, Math.abs(p.x) + Math.abs(source[i].x));
+      const dy = measurements.calculated(p.y - source[i].y, Math.abs(p.y) + Math.abs(source[i].y));
+      return displaced(given[i], dx, dy, p);
+    });
   });
 
 const middleOf = (box) => [box.minX + box.w / 2, box.minY + box.h / 2];
@@ -884,9 +904,8 @@ function isPlainLooseCentre(state) {
   return true;
 }
 
-// Single-pass edit for a plain loose centre: calls `editOne(viewPiece)` on each selected piece, expecting null when
-// unchanged or the new stored piece (without `origin`) when changed. Returns null when `state` is not a plain loose
-// centre so the caller falls back to editPieces.
+// Single-pass edit for a plain loose centre. editOne returns a changed
+// piece or null. Other layouts fall back to editPieces.
 function editPlainLooseCentre(state, ids, editOne, extra) {
   if (!isPlainLooseCentre(state)) return null;
   const view = state.pieces, stored = state.layout.centre.pieces, n = view.length;
@@ -895,7 +914,7 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
   let out;
   for (let i = 0; i < n; i++) {
     if (selected && !selected(view[i])) continue;
-    const next = editOne(view[i], stored[i]);
+    const next = editOne(view[i]);
     if (next === null) continue;
     // A no-op never needs a copy of the centre.
     out ??= stored.slice();
@@ -907,37 +926,21 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
   return changeWith(state, { tree: { blocks: state.blocks, layout, order: state.order }, ...(extra || {}) });
 }
 
-// Keyboard increments can be finer than the four-place drawing coordinates.
-// Move loose and independent pieces from their stored positions. Linked edits
-// are deltas from the view and are applied to the source by the block editor.
-function translated(state, given, dx, dy, exact) {
-  if (!exact) return movePieces(given, dx, dy);
-  if (!given.length) return [];
-  const source = layoutApi.piecesInCentre(state, given);
-  const { borders } = state.layout;
-  const left = layoutApi.bordersWidth(borders), top = layoutApi.bordersWidth(borders, 'y');
-  return given.map((p, i) => {
-    const local = p.origin.kind === LOOSE || p.origin.kind === CELL;
-    return { ...p,
-      x: dx ? measurements.calculated((local ? source[i].x + left : p.x) + dx) : p.x,
-      y: dy ? measurements.calculated((local ? source[i].y + top : p.y) + dy) : p.y,
-    };
-  });
-}
-
 // Whole grids move by their origin. Grow the centre to fit, up to the size limit.
 function moveBy(state, ids, dx, dy, { exact = false } = {}) {
   const mark = exact ? measurements.calculated : geo.roundWithoutMinusZero;
-  const direct = editPlainLooseCentre(state, ids, (v, stored) => {
-    const p = exact ? stored : v;
+  const direct = editPlainLooseCentre(state, ids, p => {
+    if (exact) return dx || dy ? displaced(p, dx, dy) : null;
     const nx = mark(p.x + dx), ny = mark(p.y + dy);
     if (nx === p.x && ny === p.y) return null;
-    return { ...withoutOrigin(v), x: nx, y: ny };
+    return { ...p, x: nx, y: ny };
   });
   if (direct) return direct;
   const whole = wholeGridIds(state, ids);
   const other = whole.size ? idsOutside(state, ids, whole) : ids;
-  const change = editPieces(state, other, given => translated(state, given, dx, dy, exact), ids);
+  const change = editPieces(state, other, given => exact
+    ? given.map(p => displaced(p, dx, dy))
+    : movePieces(given, dx, dy), ids);
   if (!whole.size || !change.ok || (!dx && !dy)) return change;
   const tree = withGridsMoved(change.tree, whole, dx, dy, mark), { centre } = tree.layout, was = state.layout.centre;
   const tooBig = (centre.width !== was.width || centre.height !== was.height) && editCore.quiltTooBig(tree.layout);
@@ -962,9 +965,9 @@ function setRotation(state, ids, deg) {
 // Pure: the given pieces mirrored across the middle of their box, left to right ('h') or top to bottom ('v'). The
 // group then goes back to its box's top left corner: rounding a turned piece's mirrored place can shift the box.
 const flip = (state, ids, axis) =>
-  editGroup(state, ids, (given, box, mark) => {
+  editGroup(state, ids, (given, box, mark, shapes) => {
     const flipped = mirrored(given, box, axis, mark);
-    const after = boxOf(state.shapes, flipped);
+    const after = pieceBounds(shapes, flipped);
     return movePieces(flipped, box.minX - after.minX, box.minY - after.minY, mark);
   });
 
