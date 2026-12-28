@@ -545,7 +545,7 @@ function quiltBox(state) {
   const points = [[0, 0], [width, height]];
   for (const piece of state.pieces) {
     const shape = shapes.get(piece.shapeId);
-    if (shape && cutPlan.cleanOutline(shape.points)) points.push(...geo.pieceWorldPoints(piece, shape));
+    if (shape && cutPlan.cleanOutline(shape.points, geo.pieceScale(piece))) points.push(...geo.pieceWorldPoints(piece, shape));
   }
   const { minX, minY, maxX, maxY } = geo.bounds(points);
   return { w: canvasEdge(maxX, width) - canvasEdge(minX, 0), h: canvasEdge(maxY, height) - canvasEdge(minY, 0) };

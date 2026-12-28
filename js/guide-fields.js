@@ -77,7 +77,7 @@ function placedPieces(state, fabrics = fabricsById(state)) {
 }
 
 function pieceOutlineInPrint(piece, shape, fabric) {
-  const clean = shape && cutPlan.cleanOutline(shape.points);
+  const clean = shape && cutPlan.cleanOutline(shape.points, geo.pieceScale(piece));
   if (!clean) return null;
   return cutPlan.outlineInPrint(
     clean, geo.pieceScale(piece), cutPlan.flipSign(piece.flipX), cutPlan.flipSign(piece.flipY),

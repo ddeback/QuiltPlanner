@@ -13,9 +13,10 @@ const ANGLE_SLACK = 0.5;
 // Maximum perpendicular vertex drift (in inches) allowed when snapping an off-angle outline edge onto a rotary cut.
 const MAX_ANGLE_DRIFT = 0.015;
 
-const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= SAME_LENGTH;
-
-function cleanOutline(points) {
+// Keep local coordinates for transforms and template wires. Only the
+// physical size of a placed edge determines whether it can be discarded.
+function cleanOutline(points, scale = 1) {
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) * scale <= SAME_LENGTH;
   if (!Array.isArray(points)) return null;
   const kept = [];
   for (const p of points) {
@@ -23,7 +24,7 @@ function cleanOutline(points) {
     if (!kept.length || !near(p, kept[kept.length - 1])) kept.push([p[0], p[1]]);
   }
   if (kept.length > 1 && near(kept[0], kept[kept.length - 1])) kept.pop();
-  if (kept.length < 3 || geo.polygonArea(kept) < EPS) return null;
+  if (kept.length < 3 || geo.polygonArea(kept) * scale * scale < EPS) return null;
   return kept;
 }
 

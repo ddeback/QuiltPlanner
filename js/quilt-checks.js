@@ -23,14 +23,18 @@ function fabricsOf(items, fabricIds) {
 // Splits the pieces into those whose shape can be read and those it cannot.
 function prepare(state) {
   const shapes = new Map((state.shapes || []).map((s) => [s.id, s]));
-  const outlineOk = new Map();
+  const outlines = new Map();
   const readable = [], unreadable = [];
   for (const piece of state.pieces || []) {
-    const shape = shapes.get(piece.shapeId);
-    if (shape && !outlineOk.has(shape)) outlineOk.set(shape, cutPlan.cleanOutline(shape.points) !== null);
-    if (!shape || !outlineOk.get(shape)) { unreadable.push({ piece }); continue; }
+    const shape = shapes.get(piece.shapeId), scale = geo.pieceScale(piece);
+    if (!shape) { unreadable.push({ piece }); continue; }
+    if (!outlines.has(shape)) outlines.set(shape, new Map());
+    const byScale = outlines.get(shape);
+    if (!byScale.has(scale)) byScale.set(scale, cutPlan.cleanOutline(shape.points, scale));
+    const outline = byScale.get(scale);
+    if (!outline) { unreadable.push({ piece }); continue; }
     const points = geo.pieceWorldPoints(piece, shape);
-    readable.push({ piece, shape, points, box: geo.bounds(points), scale: geo.pieceScale(piece) });
+    readable.push({ piece, shape, points, outline, box: geo.bounds(points), scale });
   }
   return { readable, unreadable };
 }
@@ -139,18 +143,17 @@ function triangles(points, sign) {
 }
 
 // A shape's convex parts as index lists into its clean outline: one part when it is convex.
-function convexParts(shape) {
-  const points = cutPlan.cleanOutline(shape.points);
+function convexParts(points) {
   const sign = Math.sign(geo.signedArea(points));
   const parts = isConvex(points, sign) ? [points.map((_, i) => i)] : triangles(points, sign);
   return { points, parts };
 }
 
 // The world points of an item's convex parts, worked out the first time they are needed.
-function worldParts(it, partsByShape) {
+function worldParts(it, partsByOutline) {
   if (it.parts) return it.parts;
-  let local = partsByShape.get(it.shape);
-  if (!local) partsByShape.set(it.shape, (local = convexParts(it.shape)));
+  let local = partsByOutline.get(it.outline);
+  if (!local) partsByOutline.set(it.outline, (local = convexParts(it.outline)));
   const m = geo.pieceMatrix(it.piece, it.shape);
   const world = local.points.map((p) => M.apply(m, p));
   it.parts = local.parts.map((idx) => { const pts = idx.map((i) => world[i]); return { pts, box: geo.bounds(pts) }; });
@@ -191,10 +194,10 @@ const boxesMeet = (a, b) => a.minX < b.maxX && b.minX < a.maxX && a.minY < b.max
 
 // Deeper than NEAR: some clipped part is wider than NEAR, or, when the overlap is split over
 // several parts, its area over the diagonal of its box (a mean thickness) is.
-function outlinesOverlap(a, b, partsByShape) {
+function outlinesOverlap(a, b, partsByOutline) {
   let area = 0, minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const pa of worldParts(a, partsByShape)) {
-    for (const pb of worldParts(b, partsByShape)) {
+  for (const pa of worldParts(a, partsByOutline)) {
+    for (const pb of worldParts(b, partsByOutline)) {
       if (!boxesMeet(pa.box, pb.box)) continue;
       const common = clipConvex(pa.pts, pb.pts);
       if (common.length < 3) continue;
@@ -218,10 +221,10 @@ function overlappingItems(items, skipPair) {
   const half = NEAR / 2;
   const boxes = items.map(({ box }) => ({ minX: box.minX + half, minY: box.minY + half, maxX: box.maxX - half, maxY: box.maxY - half }));
   const cell = Math.max(1, median(items.map(({ box }) => Math.max(box.w, box.h))));
-  const partsByShape = new Map(), hit = new Uint8Array(items.length), buckets = new Map(), large = [];
+  const partsByOutline = new Map(), hit = new Uint8Array(items.length), buckets = new Map(), large = [];
   const test = (i, j) => {
     if ((hit[i] && hit[j]) || skipPair(i, j) || !boxesMeet(boxes[i], boxes[j])) return;
-    if (outlinesOverlap(items[i], items[j], partsByShape)) hit[i] = hit[j] = 1;
+    if (outlinesOverlap(items[i], items[j], partsByOutline)) hit[i] = hit[j] = 1;
   };
   boxes.forEach((b, i) => {
     if (b.maxX <= b.minX || b.maxY <= b.minY) return;   // thinner than NEAR: cannot overlap deeper than that

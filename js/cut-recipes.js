@@ -224,7 +224,7 @@ function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
 }
 
 function recipeFor(shape, scale, seam, fixed = false, tilted = false) {
-  const clean = cleanOutline(shape.points);
+  const clean = cleanOutline(shape.points, scale);
   if (!clean) return null;
   // A typed shape's outline is always the one its sizes build (Format 3 builds it from them, §7.2), so they are its
   // measures; a drawn shape has none.
@@ -266,9 +266,9 @@ function outlineInPrint(clean, scale, flipX, flipY, fillRot = 0) {
 }
 
 function directionalRecipeFor(shape, piece, fabric, seam, fixed = false) {
-  const clean = cleanOutline(shape.points);
-  if (!clean) return null;
   const scale = geo.pieceScale(piece), fx = flipSign(piece.flipX), fy = flipSign(piece.flipY);
+  const clean = cleanOutline(shape.points, scale);
+  if (!clean) return null;
   const fillRot = fillRotationFor(piece, fabric), qt = quarterTurn(fillRot);
   const params = geo.shapeParams(shape.type, shape.params);
   if (shape.mitredBorder === true && shape.type === 'trapezoid' && params && qt !== null) {

@@ -31,7 +31,7 @@ function outlineFinder(state, fabrics) {
   return (row) => {
     if (!isTemplateRow(row)) return '';
     const { piece, shape, fabric } = placed.get(row.pieceIds[0]);
-    const points = shape && cutPlan.cleanOutline(shape.points);
+    const points = shape && cutPlan.cleanOutline(shape.points, geo.pieceScale(piece));
     if (!points) return '';
     if (row.directional) return outlineSvg(pieceOutlineInPrint(piece, shape, fabric), false, cutPlan.templateWire(piece, shape, fabric));
     return outlineSvg(points, isFlipped(piece), geo.shapeBulgeWire(shape));
