@@ -489,7 +489,12 @@ function initMoreMenu() {
 
 // ---------------------------------------------------------------- export dialog
 function initExport() {
-  const d = $('#export-dialog');
+  const d = $('#export-dialog'), btn = $('#export-go');
+  const sessions = ui.latestRequest();
+  function setBusy(busy) {
+    btn.disabled = busy;
+    btn.classList.toggle('busy', busy);
+  }
   const selectedFormat = () => $('#export-format input:checked').value;
   const update = () => {
     const format = selectedFormat();
@@ -505,10 +510,13 @@ function initExport() {
   };
   $('#export-format').addEventListener('change', update);
   $('#export-dpi').addEventListener('change', update);
-  $('#export-go').addEventListener('click', async () => {
-    const btn = $('#export-go');
-    btn.disabled = true;
-    btn.classList.add('busy');
+  btn.addEventListener('click', async () => {
+    if (!d.open || btn.disabled) return;
+    // The exporter owns the submitted snapshot. Only this opening may
+    // change the dialog or announce that download.
+    const session = sessions.current(), project = store.projectGeneration();
+    const current = () => session() && d.open && project === store.projectGeneration();
+    setBusy(true);
     const format = selectedFormat();
     const opts = {
       format,
@@ -520,17 +528,24 @@ function initExport() {
     try {
       if (format === 'pdf') await exporter.exportPdf(opts);
       else await exporter.exportImage(opts);
-      d.close();
-      ui.toast('Export ready');
     } catch (err) {
+      if (!current()) return;
       console.error(err);
       ui.toast('Export failed: ' + err.message);
+      return;
     } finally {
-      btn.disabled = false;
-      btn.classList.remove('busy');
+      if (current()) setBusy(false);
     }
+    if (!current()) return;
+    d.close();
+    ui.toast('Export ready');
+  });
+  d.addEventListener('close', () => {
+    if (!d.open) sessions.cancel(); // A queued close can follow a new opening.
   });
   $('#btn-export').addEventListener('click', () => {
+    sessions.start();
+    setBusy(false);
     update();
     d.showModal();
   });
