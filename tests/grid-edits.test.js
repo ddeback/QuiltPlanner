@@ -154,6 +154,52 @@
       assert.deepEqual(copies.map((p) => p.fabricId), [fabric.id, fabric.id]);
     });
 
+  test.each('grid edits: equivalent file encodings keep one Nine Patch and one Cream stock', [
+    { label: 'hex case', custom: false },
+    { label: 'custom shape with omitted parameters', custom: true },
+  ], ({ custom }) => {
+    const pair = repeat(fx.sampleBlocks().find(b => b.slug === 'nine-patch'), 2, 1);
+    const cream = fx.cloth(pair, 'Cream'), file = JSON.parse(exportProjectFile(pair));
+    file.quilt.onHand = { [cream]: { amount: 1, unit: 'yard' } };
+    const swatch = file.fabrics.find(f => f.id === cream);
+    if (custom) {
+      const { id, name, points } = pair.shapes[0];
+      file.shapes[0] = { id, name, type: 'custom', points };
+      delete file.blocks[0].construction;
+    } else swatch.color = '#F3EAD8';
+
+    const source = JSON.stringify(file), [saved] = fromFile(source);
+    const original = fx.viewFile(file);
+    assert.ok(place(original, grid(original).id, 1, saved, uid).unchanged);
+    // A different writer (including the editor) can spell the same record differently.
+    if (custom) file.shapes[0].params = null;
+    else swatch.color = '#f3ead8';
+    const state = fx.viewFile(file), before = exportProjectFile(state);
+    const change = place(state, grid(state).id, 1, fromFile(source)[0], uid);
+    assert.ok(change.unchanged);
+    const reused = reopen(Q.editCore.preview(state, change));
+    assert.equal(exportProjectFile(reused), before);
+    assert.equal(reused.blocks.length, 1);
+    assert.deepEqual(reused.order, pair.order);
+    const rows = Q.cuttingPage.build(reused).fabrics.filter(f => f.name === 'Cream');
+    assert.deepEqual(rows.map(f => [f.fabricId, f.amount.value, f.have, f.buy.toBuy]), [[cream, 0.25, 1, 0]]);
+
+    const first = reused.pieces.find(p => p.fabricId !== cream);
+    const edited = reopen(apply(reused, Q.quiltEdits.assignFabric(reused, [first.id], cream)));
+    assert.deepEqual(edited.pieces.filter(p => p.block.part === first.block.part).map(p => p.fabricId), [cream, cream]);
+    assert.equal(edited.pieces.length, 18);
+    assert.deepEqual(edited.order, pair.order);
+  });
+
+  test('grid edits: short hex matches the same solid only with the same name, grain and stock', () => {
+    const short = { id: 'a', kind: 'color', color: '#aBc', name: 'Blue', boughtAs: 'yard' };
+    const full = { id: 'b', kind: 'color', color: '#AABBCC', name: 'Blue' };
+    assert.ok(Q.patchLibrary.sameFabric(short, full));
+    assert.equal(Q.sameValue(short, { ...short, color: full.color }), false);
+    for (const change of [{ color: '#AABBCD' }, { name: 'Sky' }, { directional: true }, { boughtAs: 'charm' }])
+      assert.equal(Q.patchLibrary.sameFabric(short, { ...full, ...change }), false);
+  });
+
   test('grid edits: returning to yardage keeps a saved Nine Patch linked to its original stock', async () => {
     const pair = repeat(fx.sampleBlocks().find((b) => b.slug === 'nine-patch'), 2, 1);
     const { state } = Q.store;

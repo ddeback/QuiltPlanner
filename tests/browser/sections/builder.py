@@ -188,7 +188,7 @@ THREE_CORNERS = [(0.2, 0.2), (0.6, 0.2), (0.4, 0.6)]
 # A library of a 4″ square at its sizes and a drawn 8″ L, with one piece of the square at (2, 2).
 LIBRARY = """(drawnL) => {
   const square = { id: 'sq', name: 'Square 4', type: 'square', params: { size: 4 }, points: Q.geo.buildShape('square', { size: 4 }) };
-  const drawn = { id: 'drawn', name: 'Drawn L', type: 'custom', params: null, points: drawnL };
+  const drawn = { id: 'drawn', name: 'Drawn L', type: 'custom', points: drawnL };
   const piece = { id: 'p0', shapeId: 'sq', x: 2, y: 2, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {} };
   Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Builder dialog', quilt: { gridSize: 1 },
     shapes: [square, drawn], fabrics: [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }], blocks: [],
@@ -240,6 +240,7 @@ def new_drawing_with_three_corners(run):
 # ------------------------------------------------------------ finding 1: Enter on a control in drawing mode
 
 def enter_on_save(run):
+    before = run.js(SNAPSHOT)
     run.js(CLEAR_TOAST)
     edit(run, DRAWN)
     run.wait_until(DRAWING_MODE_OPEN)
@@ -249,6 +250,8 @@ def enter_on_save(run):
     toast = run.toast()
     run.check("builder_dialog: Enter on Save changes saves a drawn shape and closes the dialog",
               focused == "shape-save" and closed and toast == "Shape updated", focused=focused, closed=closed, toast=toast)
+    run.check("builder_dialog: saving an untouched drawing preserves omitted params and adds no undo step",
+              run.js(SNAPSHOT) == before and not run.js("() => Q.store.canUndo()"))
     close_builder(run)
 
 

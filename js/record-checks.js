@@ -226,6 +226,9 @@ function pieceAsStored(piece) {
 const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const sixDigits = (hex) => hex.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
 const colourOr = (value, fallback) => (typeof value === 'string' && HEX_COLOUR.test(value) ? sixDigits(value) : fallback);
+// Compare valid solid colours without changing the spelling kept in a file.
+// Invalid input must not match a different swatch through a fallback colour.
+const colourKey = (value) => colourOr(value, null)?.toLowerCase() ?? value;
 const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
 
 const MAX_STORED_SIDE = 1000;
@@ -569,6 +572,7 @@ export const recordChecks = {
   UNNAMED_FABRIC,
   nameOr,
   colourOr,
+  colourKey,
   FALLBACK_FABRIC_COLOUR,
   DEFAULT_PICTURE_WIDTH,
   listOf,

@@ -515,10 +515,12 @@ function validate() {
 function save() {
   if (!validate()) return;
   const name = $('#shape-name').value.trim() || 'Shape';
-  const data =
-    tab === 'basic'
-      ? { name, ...geo.typedShape(basic.type, basic.params) }
-      : { name, type: 'custom', params: null, points: currentPoints() };
+  // Preserve omitted params on an existing drawing. Inserting null alone
+  // would otherwise turn an untouched Save into an undo step.
+  const drawn = editing?.type === 'custom' ? editing : { type: 'custom', params: null };
+  const data = tab === 'basic'
+    ? { name, ...geo.typedShape(basic.type, basic.params) }
+    : { ...drawn, name, points: currentPoints() };
   const st = store.state;
   const change = editing ? quiltEdits.replaceShape(st, editing.id, data) : quiltEdits.addShape(st, data, store.uid);
   const result = quiltEdits.applyChange(change);

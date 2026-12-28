@@ -27,7 +27,19 @@ function solids(fabrics, uid) {
 }
 
 const sameRecord = (a, b) => sameValue(a, { ...b, id: a.id });
-const sameFabric = (a, b) => sameRecord(recordChecks.withoutDefaultUnit(a), recordChecks.withoutDefaultUnit(b));
+
+// Project only the interchangeable Format 3 spellings for comparison. Keep
+// each original record for insertion, including its name, stock and outline.
+function fabricForMatch(fabric) {
+  const fields = recordChecks.withoutDefaultUnit(fabric);
+  return fields.kind === 'color' ? { ...fields, color: recordChecks.colourKey(fields.color) } : fields;
+}
+
+const shapeForMatch = (shape) =>
+  shape.type === 'custom' && shape.params === undefined ? { ...shape, params: null } : shape;
+
+const sameFabric = (a, b) => sameRecord(fabricForMatch(a), fabricForMatch(b));
+const sameShape = (a, b) => sameRecord(shapeForMatch(a), shapeForMatch(b));
 
 // Only the fields scaled by blockMath.scaledDefinitions can accumulate
 // resize noise. Keep part ids, drawing order, print placement, cutting
@@ -44,7 +56,7 @@ function sameBlock({ width, height, parts, ...a }, { width: w, height: h, parts:
 
 // A record's local id isn't its identity across projects. Prefer the original
 // id on a tie so duplicate, deliberately separate swatches stay separate.
-function resolveRecords(source, destination, prefix, uid, matches = sameRecord) {
+function resolveRecords(source, destination, prefix, uid, matches) {
   const known = new Map(destination.map((entry) => [entry.id, entry])), ids = new Map(), made = [];
   // Reserve exact id matches first. Two identical prints can represent two
   // independent stocks, and two identical definitions can be edited separately.
@@ -107,7 +119,7 @@ function missing(source) {
 }
 
 function resolveShapes(state, source, uid) {
-  return resolveRecords(source.shapes, layout.libraryOf(state.shapes), 'shp', uid);
+  return resolveRecords(source.shapes, layout.libraryOf(state.shapes), 'shp', uid, sameShape);
 }
 
 function resolve(state, source, uid) {
