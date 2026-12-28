@@ -24,7 +24,12 @@ const $ = (key) => document.getElementById('draft-' + key);
 const F = cutPlan.formatTarget;
 const types = { square: 'Square', hst: 'Half-square triangle', qst: 'Hourglass' };
 
+let disposeDraft;
 function open() {
+  const dialog = $('dialog');
+  if (dialog.open) return;
+  // Native close is queued. Retire a previous draft before reusing its DOM.
+  disposeDraft?.();
   const state = store.state;
   if (!state.fabrics.length) {
     document.getElementById('bl-status').textContent = 'Add a fabric to your quilt before designing a block.';
@@ -35,7 +40,10 @@ function open() {
   const sources = state.blocks.filter((d) => linked.has(d.id))
     .map((d) => ({ d, draft: blockDraft.read(d, state.shapes) })).filter((s) => s.draft);
   const board = $('board'), status = $('status'), save = $('apply'), count = $('count');
-  const one = $('first'), two = $('second'), dialog = $('dialog');
+  const one = $('first'), two = $('second');
+  const controller = new AbortController();
+  const on = (node, event, handler) => node.addEventListener(event, handler, { signal: controller.signal });
+  const current = () => dialog.open && !controller.signal.aborted;
   function refreshFabrics(first, second) {
     const { fabrics } = state;
     one.innerHTML = two.innerHTML = html`${fabrics.map((f) => html`<option value="${f.id}">${f.name}</option>`)}`;
@@ -121,31 +129,30 @@ function open() {
     cells = i === null ? cells.map(() => u) : blockDraft.paint(cells, across, i, u, $('sym').value);
     render();
   }
-  board.onclick = (event) => {
+  on(board, 'click', (event) => {
     const target = event.target.closest('[data-cell]');
     if (!target) return;
     focus = Number(target.dataset.cell);
     paint(focus);
     board.querySelector('[data-cell="' + focus + '"]')?.focus({ preventScroll: true });
-  };
-  $('fill').onclick = () => paint(null);
-  $('undo').onclick = () => { if (history.length) { cells = history.pop(); render(); } };
-  $('swap').onclick = () => { [one.value, two.value] = [two.value, one.value]; };
-  $('source').onchange = begin;
-  $('action').onchange = $('name').oninput = render;
-  $('size').oninput = () => resize(across);
-  count.onchange = () => {
+  });
+  on($('fill'), 'click', () => paint(null));
+  on($('undo'), 'click', () => { if (history.length) { cells = history.pop(); render(); } });
+  on($('swap'), 'click', () => { [one.value, two.value] = [two.value, one.value]; });
+  on($('source'), 'change', begin);
+  on($('action'), 'change', render);
+  on($('name'), 'input', render);
+  on($('size'), 'input', () => resize(across));
+  on(count, 'change', () => {
     across = Number(count.value);
     history = [];
     focus = 0;
     cells = Array(across * across).fill({ ...unit(), type: 'square' });
     layoutDialog.arrows(board, across);
     render();
-  };
+  });
   const controls = dialog.querySelector('.modal-body');
   controls.inert = false;
-  // The same dialog can reopen before a previous IndexedDB request settles.
-  const current = () => dialog.open && save.onclick === submit;
   async function submit() {
     if (!current() || save.disabled) return;
     save.disabled = true;
@@ -177,7 +184,7 @@ function open() {
       message(err.message, true);
     }
   }
-  save.onclick = submit;
+  on(save, 'click', submit);
   // An upload can finish while this draft or its save is in progress. The
   // painted cells and their history reference fabrics by id, not by position.
   const stop = store.onDesignChange((reason) => {
@@ -191,7 +198,19 @@ function open() {
     render();
     if (onBoard) board.querySelector('[data-cell="' + focus + '"]')?.focus({ preventScroll: true });
   });
-  dialog.addEventListener('close', stop, { once: true });
+  function dispose() {
+    if (dialog.open || controller.signal.aborted) return;
+    controller.abort();
+    stop();
+    board.onkeydown = null; // layoutDialog.arrows
+    for (const node of [board, one, two, count, $('source'), $('scale'), status]) node.replaceChildren();
+    $('name').value = $('size').value = '';
+    sources.length = 0;
+    cells = history = source = null;
+    disposeDraft = null;
+  }
+  disposeDraft = dispose;
+  on(dialog, 'close', dispose);
   begin();
   dialog.showModal();
 }

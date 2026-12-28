@@ -214,12 +214,15 @@ function jumpToSection(event) {
   scrollSheetTo(target);
 }
 
+function expandedSections() {
+  return new Set(Array.from(ui.page.querySelectorAll('.cg-layout[open]'), (el) => el.dataset.section));
+}
+
 // Draws the page, and brings the binding fabric and sewing lists and Print templates up to date with it, from the quilt
 // as it is now. Returns false, after telling the quilter, when the guide could not be built.
-function drawPage() {
+function drawPage(expanded = expandedSections()) {
   try {
     const state = store.state;
-    const expanded = new Set(Array.from(ui.page.querySelectorAll('.cg-layout[open]'), (el) => el.dataset.section));
     ui.guide = cuttingPage.build(state);
     ui.page.innerHTML = cuttingPage.guideHtml(ui.guide, state, ui.swatchStyle, {
       picture: ui.picture, refusal: ui.refusal, canUndoClear: canUndoClear(),
@@ -238,18 +241,41 @@ function drawPage() {
   }
 }
 
-// Opening draws the page at once, with no refusal left from the last opening.
-function openGuide() {
-  ui.project = store.projectGeneration();
+// A queued close event may arrive after the next guide has already opened.
+function disposeGuide() {
+  if (ui.dialog.open) return;
   ui.opening++;
+  ui.pictures.cancel();
   ui.prints.cancel();
+  dropRedraws();
+  if (ui.packet) printArea.clear();
   dropPicture();
-  clearSettingMessages(ui.settingInputs);
-  ui.refusal = null;
-  ui.handledBox = null;
+  if (ui.guide) ui.expanded = expandedSections();
+  ui.guide = ui.picturePending = ui.lastClear = null;
+  ui.refusal = ui.handledBox = null;
   ui.focusFirstTick = false;
+  ui.page.replaceChildren();
+  ui.bindingList?.replaceChildren();
+  if (ui.methods) {
+    ui.methods.hidden = true;
+    ui.methods.open = false;
+    ui.methods.querySelector('div').replaceChildren();
+  }
+  if (ui.jumps) {
+    ui.jumps.hidden = true;
+    ui.jumps.querySelector('[data-jump="cut"] span').replaceChildren();
+    ui.toggle.querySelector('small').replaceChildren();
+  }
+}
+
+function openGuide() {
+  if (ui.dialog.open) return;
+  if (ui.guide) disposeGuide();
+  const expanded = sameProject() ? ui.expanded : new Set();
+  ui.project = store.projectGeneration();
+  clearSettingMessages(ui.settingInputs);
   showSettings(cutPlan.settings(store.state.quilt));
-  if (!drawPage()) return;
+  if (!drawPage(expanded)) return disposeGuide();
   ui.toggle?.setAttribute('aria-expanded', 'false');
   ui.dialog.showModal();
   if (ui.jumps) ui.dialog.querySelector('.cutting-body').scrollTop = 0;
@@ -754,7 +780,7 @@ function init({ select, swatchStyle }) {
     sewingLists: sewingListsOf(), methods: $('cg-methods'),
     jumps: $('cg-jumps'), toggle: $('cg-settings-toggle'),
     chartDialog: $('chart-dialog'), chartPage: $('chart-page'),
-    guide: null, picture: '', picturePending: Promise.resolve(''), opening: 0,
+    guide: null, picture: '', picturePending: null, opening: 0, expanded: new Set(),
     project: store.projectGeneration(), pictures: uiApi.latestRequest(), prints: uiApi.latestRequest(), packet: null,
     // The HAVE box refused last ({ fabricId, message }), and the one whose text its handler has just saved; whether the
     // next redraw puts the focus on the first tick box (after Clear ticks).
@@ -769,16 +795,7 @@ function init({ select, swatchStyle }) {
   ui.dialog.addEventListener('change', e => {
     if (!sameProject()) e.stopPropagation();
   }, true);
-  ui.dialog.addEventListener('close', () => {
-    if (ui.dialog.open) return;
-    dropRedraws();
-    ui.lastClear = null;
-    ui.opening++;
-    ui.pictures.cancel();
-    ui.prints.cancel();
-    if (ui.packet) printArea.clear();
-    dropPicture();
-  });
+  ui.dialog.addEventListener('close', disposeGuide);
   ui.printBtn.addEventListener('click', () => print().catch(reportError));
   // The test page's mock dialog has none until its helper adds it.
   if (ui.templatesBtn) ui.templatesBtn.addEventListener('click', () => printTemplates().catch(reportError));

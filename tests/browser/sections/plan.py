@@ -331,6 +331,80 @@ def picker_drafts_during_open(run):
         run.close_sheet()
 
 
+def dialog_cleanup(run):
+    page = run.open_app()
+    run.js("s => Q.store.importProjectFile(s)", SAMPLER)
+    open_library(run)
+    counts = run.js("""async () => {
+      const $ = id => document.getElementById(id);
+      const close = dialog => new Promise(resolve => {
+        dialog.addEventListener('close', () => resolve(), { once: true });
+        dialog.close();
+      });
+      const subscribe = Q.store.onDesignChange;
+      let active = 0, studio = 0, guide = 0, printed = 0;
+      Q.store.onDesignChange = fn => {
+        const stop = subscribe(fn);
+        active++;
+        return () => { active--; stop(); };
+      };
+      const draft = $('draft-dialog'), cuts = $('cutting-dialog');
+      const print = window.print;
+      try {
+        for (let i = 0; i < 20; i++) {
+          $('bl-draft').click();
+          if (i === 0) {
+            $('draft-fill').click();
+            const oldClose = close(draft);
+            $('bl-draft').click();
+            await oldClose;
+          }
+          const live = $('draft-board').querySelector('[data-cell]');
+          const subscribed = active === 1;
+          live?.click();
+          const painted = !$('draft-undo').disabled;
+          $('draft-undo').click();
+          const restored = $('draft-undo').disabled;
+          await close(draft);
+          $('draft-fill').click();
+          if (live && subscribed && painted && restored && active === 0 && !$('draft-board').onkeydown &&
+              !document.querySelector('#draft-board *, #draft-count option, #draft-source option, #draft-first option, #draft-second option')) studio++;
+        }
+        await close($('block-library'));
+        window.print = () => {
+          if ($('print-area').querySelector('.cg-page')) printed++;
+          window.dispatchEvent(new Event('afterprint'));
+        };
+        for (let i = 0; i < 20; i++) {
+          $('btn-cutting').click();
+          if (i === 0) {
+            $('cutting-page').querySelector('[data-section="assembly"]').open = true;
+            const oldClose = close(cuts);
+            $('btn-cutting').click();
+            await oldClose;
+            await Q.cuttingGuide.print();
+          }
+          const live = $('cutting-page').querySelector('[data-section="assembly"][open]') &&
+            $('cutting-page').querySelector('[data-row]') && $('cg-binding-fabric').options.length;
+          await close(cuts);
+          if (live && $('cg-jumps').hidden && !$('cg-jumps').querySelector('span').textContent &&
+              !document.querySelector('#cutting-page *, #cg-binding-fabric option, #cg-methods div *, #print-area *')) guide++;
+        }
+        return { studio, guide, printed };
+      } finally {
+        window.print = print;
+        Q.store.onDesignChange = subscribe;
+      }
+    }""")
+    run.check("plan: twenty Studio sessions release their listeners, sources and boards",
+              counts["studio"] == 20, counts=counts)
+    run.check("plan: twenty guides release their pages and a same-task reopen can print",
+              counts["guide"] == 20 and counts["printed"] == 1, counts=counts)
+    run.js("s => Q.store.importProjectFile(s)", PINWHEEL.read_text(encoding="utf-8"))
+    run.check("plan: replacing the sampler leaves no retired guide or draft",
+              not page.locator("#cutting-page *, #draft-board *, #draft-source option").count())
+
+
 def drawing_during_open(run):
     page = run.open_app()
     original = run.js(FILE)
@@ -579,4 +653,4 @@ def plan_tools(run):
 
 def run(run):
     run.isolated_groups(plan_tools, delayed_open, block_save_receipts, delayed_picker_saves, delayed_draft_saves, draft_during_reads,
-                        picker_drafts_during_open, drawing_during_open, preview_purchase)
+                        picker_drafts_during_open, dialog_cleanup, drawing_during_open, preview_purchase)
