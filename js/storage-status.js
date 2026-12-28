@@ -69,6 +69,17 @@ function renderBanner(el, status, onSave) {
 // Fabrics already in the library when this starts (the sample prints) don't count.
 function makePersistAsker({ storage, memory, initialFabrics }) {
   const known = new Set(initialFabrics.filter((f) => f.kind === 'image').map((f) => f.id));
+  let pending = null;
+  async function request() {
+    try {
+      if (await storage.persisted() || memory.getItem(ASKED_KEY)) return false;
+      memory.setItem(ASKED_KEY, '1');
+      await storage.persist();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
   return async function maybeAsk(fabrics) {
     let added = false;
     for (const f of fabrics) {
@@ -78,14 +89,8 @@ function makePersistAsker({ storage, memory, initialFabrics }) {
       }
     }
     if (!added || !storage || typeof storage.persist !== 'function' || memory.getItem(ASKED_KEY)) return false;
-    try {
-      if (await storage.persisted()) return false;
-      memory.setItem(ASKED_KEY, '1');
-      await storage.persist();
-      return true;
-    } catch (e) {
-      return false;
-    }
+    pending ??= request().finally(() => { pending = null; });
+    return pending;
   };
 }
 

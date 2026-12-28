@@ -93,6 +93,33 @@
     }
   });
 
+  test('persistence requests share a status check, including rejection and a marker written while waiting', async () => {
+    for (const mode of ['request', 'persisted', 'marked', 'reject']) {
+      const storage = fakeStorage(), memory = fakeMemory();
+      const ask = S().makePersistAsker({ storage, memory, initialFabrics: [] });
+      let queries = 0, finish;
+      storage.persisted = () => {
+        queries++;
+        return new Promise((resolve, reject) => {
+          finish = () => mode === 'reject' ? reject(Error('unavailable')) : resolve(mode === 'persisted');
+        });
+      };
+      const burst = [ask([img('a')]), ask([img('a'), img('b')])];
+      assert.equal(queries, 1);
+      if (mode === 'marked') memory.setItem('quilt-designer.persist-asked', '1');
+      finish();
+      const requested = mode === 'request';
+      assert.deepEqual(await Promise.all(burst), [requested, requested], mode);
+      assert.equal(storage.calls, Number(requested), mode);
+      assert.equal(await ask([img('b')]), false, 'both photo IDs were recorded');
+      if (mode === 'reject') {
+        storage.persisted = async () => false;
+        assert.equal(await ask([img('c')]), true, 'a failed query can be retried for a new photo');
+        assert.equal(storage.calls, 1);
+      }
+    }
+  });
+
   test('persist asker ignores image fabrics that were there at start', async () => {
     const storage = fakeStorage();
     const ask = S().makePersistAsker({ storage, memory: fakeMemory(), initialFabrics: [img('sample1'), solid('s')] });
