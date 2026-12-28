@@ -69,6 +69,68 @@ HOLD_BLOCK_SAVE = """() => {
 }"""
 
 
+def block_save_receipts(run):
+    page = run.open_app()
+    open_library(run)
+    rows = "async () => (await Q.savedBlocks.list()).map(row => row.name)"
+    run.click("#bl-draft")
+    page.fill("#draft-name", "First")
+    # A successful request can still roll back. Abort the actual transaction.
+    run.js("""() => {
+      const add = IDBObjectStore.prototype.add;
+      IDBObjectStore.prototype.add = function (...args) {
+        const request = add.apply(this, args);
+        if (this.name === 'blocks') {
+          IDBObjectStore.prototype.add = add;
+          request.onsuccess = () => this.transaction.abort();
+        }
+        return request;
+      };
+    }""")
+    run.click("#draft-apply")
+    page.locator("#draft-status.plan-error").wait_for()
+    run.check("plan: transaction abort leaves the draft editable without a receipt",
+              page.input_value("#draft-name") == "First" and page.is_enabled("#draft-apply")
+              and not page.inner_text("#bl-status") and run.js(rows) == [])
+
+    for name, submit, expected in [("First", "#draft-apply", ["First"]), ("Churn Dash", "#bl-save", ["First", "Churn Dash"])]:
+        if submit == "#bl-save":
+            run.click("#bl-samples")
+            run.click("[data-block=churn-dash]")
+        run.js("""() => {
+          const list = Q.savedBlocks.list;
+          Q.savedBlocks.list = async () => {
+            Q.savedBlocks.list = list;
+            throw new Error('List failed');
+          };
+        }""")
+        run.click(submit)
+        retry = page.locator("#bl-status button")
+        retry.wait_for()
+        notice = page.inner_text("#bl-status")
+        run.check(f"plan: {name} has a receipt even if the first refresh fails",
+                  f"Saved “{name}”" in notice and "refresh" in notice and run.js(rows) == expected
+                  and not page.is_visible("#draft-dialog") and not page.is_visible("#bl-save"), notice=notice)
+        retry.click()
+        page.locator("#bl-cards [aria-pressed=true]").wait_for()
+        run.check(f"plan: retrying the list selects {name} without another Add",
+                  page.inner_text("#bl-cards [aria-pressed=true] strong") == name and run.js(rows) == expected)
+
+    run.click("#bl-draft")
+    page.fill("#draft-name", "Later")
+    run.js(HOLD_BLOCK_SAVE)
+    run.click("#draft-apply")
+    # Invalidate just the parent while the child is still waiting for commit.
+    run.js("""() => {
+      document.querySelector('#block-library').close();
+      document.querySelector('#btn-blocks').click();
+    }""")
+    run.js("() => window.finishBlockSave(false)")
+    run.check("plan: a committed draft does not notify a reopened parent",
+              page.is_visible("#block-library[data-source=samples]") and not page.inner_text("#bl-status")
+              and run.js(rows) == ["First", "Churn Dash", "Later"])
+
+
 def delayed_draft_saves(run):
     page = run.open_app()
     open_library(run)
@@ -410,4 +472,4 @@ def plan_tools(run):
 
 
 def run(run):
-    run.isolated_groups(plan_tools, delayed_open, delayed_draft_saves, draft_during_reads, drawing_during_open, preview_purchase)
+    run.isolated_groups(plan_tools, delayed_open, block_save_receipts, delayed_draft_saves, draft_during_reads, drawing_during_open, preview_purchase)

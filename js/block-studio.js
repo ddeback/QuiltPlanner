@@ -163,11 +163,12 @@ function open() {
         ui.toast('Linked blocks updated');
       } else {
         const next = blockDraft.entry(draft(), source?.draft);
+        const parent = blockPicker.startRequest();
         message('Saving block…');
         const id = await savedBlocks.add(next.name, blockLibrary.toFile(next));
         if (!current()) return;
         dialog.close();
-        await blockPicker.saved(id);
+        await blockPicker.saved(parent, id, next.name);
       }
     } catch (err) {
       if (!current()) return;

@@ -199,23 +199,47 @@ async function savedEntries() {
 
 // A late error belongs to the same choice as a late result. A save or
 // removal and its list refresh share one check until the view changes.
+function startRequest() {
+  const latest = requests.start();
+  return () => dialog.open && latest();
+}
+
 async function choose(work) {
-  const current = requests.start();
+  const current = startRequest();
   try { await work(current); }
   catch (error) { if (current()) throw error; }
 }
 
-const saved = (focusId) => choose((current) => showSaved(current, focusId));
-
-async function showSaved(current, focusId, notice = '') {
+async function showSaved(current, { receipt, notice } = {}) {
   const { entries, failed } = await savedEntries();
   if (!current()) return;
   const cards = entries.concat(failed);
   browse('saved', cards, cards.length ? 'Saved in this browser. Download a .quilt file to keep a backup.' :
     'Select the pieces of a block on the quilt and choose Save as block. You can also save a sample or import from a .quilt file.',
-  Math.max(0, cards.findIndex((e) => e.id === focusId)));
+  Math.max(0, cards.findIndex((e) => e.id === receipt?.id)));
   const warning = failed.length ? 'Select an unavailable block to download its original file or remove it.' : '';
-  if (notice || warning) status([notice, warning].filter(Boolean).join(' '), true);
+  status([receipt?.message, notice, warning].filter(Boolean).join(' '), Boolean(notice || warning));
+}
+
+// Add has committed. Retire the form before the first read and keep the
+// acknowledgement visible even if this or a subsequent refresh fails.
+async function saved(current, id, name) {
+  if (!current()) return;
+  const receipt = { id, message: 'Saved “' + name + '” in My blocks.' };
+  browse('saved', [], 'Loading My blocks…');
+  status(receipt.message);
+  try {
+    await showSaved(current, { receipt });
+  } catch {
+    if (!current()) return;
+    $('bl-about').textContent = '';
+    status(receipt.message + ' Could not refresh the list. ', true);
+    const retry = document.createElement('button');
+    retry.className = 'link-btn';
+    retry.textContent = 'Retry refresh';
+    retry.onclick = () => choose((next) => saved(next, id, name));
+    $('bl-status').append(retry);
+  }
 }
 
 async function importFile(current) {
@@ -242,9 +266,7 @@ async function save(current) {
   $('bl-save').disabled = true;
   try {
     const id = await savedBlocks.add(name, text);
-    if (!current()) return;
-    await showSaved(current, id);
-    if (current() && dialog.open && selected?.id === id) status('Saved “' + name + '” in My blocks.');
+    await saved(current, id, name);
   } finally { $('bl-save').disabled = false; }
 }
 
@@ -254,8 +276,8 @@ async function remove(current) {
   if (!await ui.confirm('Remove “' + entry.name + '” from My blocks? Blocks already in quilts will stay there.', 'Remove', true)) return;
   if (!dialog.open || !current() || selected !== entry) return;
   const removed = await savedBlocks.remove(entry.savedRow);
-  if (current()) await showSaved(current, undefined, removed ? '' :
-    'My blocks changed. Nothing was removed. The list has been refreshed.');
+  if (current()) await showSaved(current, { notice: removed ? '' :
+    'My blocks changed. Nothing was removed. The list has been refreshed.' });
 }
 
 function place() {
@@ -291,7 +313,7 @@ function init(options) {
     samples();
   });
   action('bl-samples', samples);
-  action('bl-saved', () => saved());
+  action('bl-saved', () => choose(showSaved));
   action('bl-import', () => $('bl-file').click());
   action('bl-file', () => choose(importFile), 'change');
   action('bl-cards', (e) => {
@@ -332,9 +354,10 @@ function init(options) {
     requests.cancel();
     selected = null;
     items = [];
+    status();
     $('bl-cards').replaceChildren();
     $('bl-info').replaceChildren();
   });
 }
 
-export const blockPicker = { init, saveSelection, picture, sampleBlocks, saved, savedEntries };
+export const blockPicker = { init, saveSelection, picture, sampleBlocks, startRequest, saved, savedEntries };
