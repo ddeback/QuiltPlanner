@@ -288,7 +288,11 @@ function fnv1a(text) {
 // A part sewn first is known by its kind, way and part as well as its cut, so it never shares the key of a plain square;
 // a base also by the corners sewn on it, their fabric's id hashed as a template's outline is, so the key stays short.
 function recipeKeyParts(r) {
-  if (r.kind === 'template') return ['tpl', fnv1a(r.directional ? r.key : r.key + '|grain|' + r.grainKey)];
+  if (r.kind === 'template') {
+    // Older marks could mean either a curved template or its straight chords.
+    const drawing = r.directional ? r.key : r.key + '|grain|' + r.grainKey;
+    return ['tpl', fnv1a('boundary2|' + drawing)];
+  }
   if (r.sewn) {
     const corners = r.sewn.corners ? [String(r.sewn.corners.count), keySide(r.sewn.corners.leg), fnv1a(r.sewn.corners.fabricId)] : [];
     return ['sewn', r.sewn.set, r.sewn.way, r.sewn.part, dimensionKey([r.cutW, r.cutH]), dimensionKey(r.finished), ...corners];

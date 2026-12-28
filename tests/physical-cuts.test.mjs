@@ -47,3 +47,29 @@ test('cleanup measures distances and area in placed inches, including shared out
     }
   }
 });
+
+test('analytic and straight templates never exchange stock, drawings or saved marks', () => {
+  for (const d of [4.5, 4.49]) for (const directional of [false, true]) {
+    const circle = { type: 'circle', params: { d } };
+    const polygon = { type: 'custom', points: geo.buildShape('circle', circle.params) };
+    const cloth = { directional, boughtAs: 'charm' };
+    for (const order of [[circle, polygon], [polygon, circle]]) {
+      const state = design(order, [{}, {}], cloth);
+      const cuts = rows(state);
+      assert.equal(cuts.length, 2);
+      const arc = cuts.find(r => r.recipe.drawing.cutWire);
+      const straight = cuts.find(r => !r.recipe.drawing.cutWire);
+      assert.equal(arc.recipe.drawing.notches.length, 4);
+      assert.equal(arc.recipe.cutW, 5);
+      assert.equal(straight.recipe.cutW, d === 4.5 ? 5.125 : 5);
+      assert.equal(!!straight.unitMiss, d === 4.5);
+      assert.notEqual(arc.key, straight.key);
+    }
+    const source = design([circle], [{}], cloth);
+    const marked = { [rows(source)[0].key]: 1 };
+    for (const [shape, ticked] of [[circle, true], [polygon, false]]) {
+      const s = design([shape], [{}], cloth, { cutDone: marked });
+      assert.equal(rows(read(JSON.parse(projectFiles.exportProjectFile(s))))[0].tick.ticked, ticked);
+    }
+  }
+});

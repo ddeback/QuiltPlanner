@@ -161,6 +161,27 @@ function printOutlineKey(pts, box) {
   return { key: 'tpl|dir|' + smallestRotation(items), chiral: false, ownReversed: false };
 }
 
+// The polygon walk alone cannot distinguish an arc from straight chords
+// drawn through its samples. Free curves arrive in their unturned source
+// frame and directional curves arrive print-up. A reversed traversal moves
+// each outgoing arc to the preceding vertex and reverses its sweep.
+function boundaryKey({ sewWire, cutBulge, box }) {
+  if (!sewWire) return '';
+  const point = ([x, y]) => [coordinate(x - box.minX), coordinate(y - box.minY)].join(',');
+  function segments(wire) {
+    const reversed = geo.signedBulgeArea(wire) < 0;
+    const steps = wire.map(({ p, bulge }, i) => {
+      const sweep = reversed ? -wire.at(i - 1).bulge : bulge;
+      return point(p) + ',' + coordinate(sweep);
+    });
+    return smallestRotation(reversed ? steps.reverse() : steps);
+  }
+  const sewing = '|arc|' + segments(sewWire);
+  if (!cutBulge) return sewing + '|polygon-offset';
+  const notches = cutBulge.notches.map(pair => pair.map(point).join(':')).sort();
+  return sewing + '|' + segments(cutBulge.wire) + '|' + notches.join(';');
+}
+
 // pts is the scaled outline, already in print coordinates for directional fabric.
 function templateRecipe(shape, pts, params, scale, seam, print = null) {
   const wire = print ? templateWire(print.piece, shape, print.fabric) : templateWire({ scale }, shape);
@@ -170,7 +191,7 @@ function templateRecipe(shape, pts, params, scale, seam, print = null) {
   const sides = ({ w, h }) => print ? [w, h] : [Math.max(w, h), Math.min(w, h)];
   const [exactW, exactH] = sides(patch);
   return {
-    kind: 'template', key, lines, shapeType: shape.type, name: shape.name,
+    kind: 'template', key: key + boundaryKey(lines), lines, shapeType: shape.type, name: shape.name,
     finished: sides(box),
     measures: templateMeasures(shape.type, params, scale),
     ...measurements.stockSize(exactW, exactH), piecesPerCut: 1, odd: false,
