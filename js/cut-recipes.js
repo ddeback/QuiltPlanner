@@ -101,11 +101,10 @@ function sideDiamondRecipe(shape, side, angle, seam) {
 // w and h: the diagonals as the shape stores them, not yet scaled. Equal diagonals once scaled make a square on point.
 // The side is read to 4 places before the scale, as a diamond by side and angle stores it, so the two types of one
 // size and fabric share a row at every scale.
-function diamondRecipe(shape, w, h, scale, seam) {
+function diamondRecipe(shape, { w, h }, scale, seam, fixed) {
   const scaledW = w * scale, scaledH = h * scale;
   if (Math.abs(scaledW - scaledH) <= SAME_LENGTH) {
-    const L = snapEighth(Math.hypot(scaledW, scaledH) / 2);
-    return rectRecipe(shape, L, L, seam);
+    return rectangleFromSides(shape, { size: Math.hypot(w, h) / 2 }, scale, seam, fixed);
   }
   const side = Math.hypot(w, h) / 2;
   const angle = rulerAngle(2 * Math.atan(Math.min(w, h) / Math.max(w, h)) / DEG, side * scale);
@@ -191,7 +190,7 @@ const TYPED_RECIPES = {
   rectangle: rectangleFromSides,
   ...cutTriangles.typedRecipes,
   equilateral: (shape, p, scale, seam) => equilateralRecipe(shape, p.size * scale, seam),
-  diamond: (shape, p, scale, seam) => diamondRecipe(shape, p.w, p.h, scale, seam),
+  diamond: diamondRecipe,
   angleDiamond: (shape, p, scale, seam) => sideDiamondRecipe(shape, p.side * scale, p.angle, seam),
   parallelogram: (shape, p, scale, seam) => parallelogramRecipe(shape, p.w * scale, p.h * scale, p.slant * scale, seam),
 };
@@ -223,7 +222,7 @@ function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
   };
 }
 
-function recipeFor(shape, scale, seam, fixed = false, tilted = false) {
+function recipeFor(shape, scale, seam, fixed = false, tilted = shape.type === 'diamond') {
   const clean = cleanOutline(shape.points, scale);
   if (!clean) return null;
   // A typed shape's outline is always the one its sizes build (Format 3 builds it from them, §7.2), so they are its
@@ -234,7 +233,8 @@ function recipeFor(shape, scale, seam, fixed = false, tilted = false) {
   // Tilted rectangles need exact dimensions however they were authored.
   // Triangle parents have a separate policy for trimming after sewing.
   const exactRectangle = fixed || tilted;
-  const recipe = typed ? typed(shape, params, scale, seam, typed === rectangleFromSides ? exactRectangle : fixed) : null;
+  const squarePath = typed === rectangleFromSides || typed === diamondRecipe;
+  const recipe = typed ? typed(shape, params, scale, seam, squarePath ? exactRectangle : fixed) : null;
   if (recipe) return recipe;
   const pts = clean.map(([x, y]) => [x * scale, y * scale]);
   return drawnRectRecipe(shape, pts, seam, exactRectangle) || halfDiamondRecipe(shape, clean, scale, seam) || halfHexagonRecipe(shape, clean, scale, seam) ||

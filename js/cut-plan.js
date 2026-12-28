@@ -178,15 +178,17 @@ function handedness(piece, recipe, plainHands) {
   return hand === plain.hand ? { hand, reversed: false, recipe } : { hand, reversed: true, recipe: plain.recipe };
 }
 
-// Only rectangles use this policy. A drawing may already be on point in
-// its local axes. Flips apply to that edge before the placement rotation.
-function tiltedEdge(shape, piece) {
-  const rotation = piece.rotation || 0;
-  if (shape.type !== 'custom') return rotation % 90 !== 0;
-  const [a, b] = shape.points || [];
-  if (!a || !b) return false;
-  const angle = Math.atan2((b[1] - a[1]) * flipSign(piece.flipY), (b[0] - a[0]) * flipSign(piece.flipX)) * 180 / Math.PI;
-  const world = rotation + angle;
+// Use the first edge the rectangle reader keeps. A duplicated starting
+// corner or an edge too short to cut cannot set the placement policy.
+function localEdgeAngle(shape, scale) {
+  if (shape.type !== 'custom' && shape.type !== 'diamond') return 0;
+  const [a, b] = cleanOutline(geo.designShape(shape).points, scale) || [];
+  return a && b ? Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI : 0;
+}
+
+function tiltedEdge(angle, piece) {
+  // Modulo a quarter turn, either single flip negates the local angle.
+  const world = (piece.rotation || 0) + (isFlipped(piece) ? -angle : angle);
   return Math.abs(world - Math.round(world / 90) * 90) > EPS;
 }
 
@@ -194,7 +196,7 @@ function tiltedEdge(shape, piece) {
 // only when a piece of it is asked for; the call goes through cutPlan so a test can count it.
 function recipeLookup(state, seam) {
   const shapes = new Map(state.shapes.map((s) => [s.id, s]));
-  const recipes = new Map();
+  const recipes = new Map(), edgeAngles = new Map();
   const fabrics = new Map(state.fabrics.filter((f) => f.directional).map((f) => [f.id, f]));
   return (piece) => {
     const shape = shapes.get(piece.shapeId);
@@ -202,9 +204,11 @@ function recipeLookup(state, seam) {
     const scale = geo.pieceScale(piece), fabric = fabrics.get(piece.fabricId);
     // A tilted block edge can meet several shorter ones. Snapping each
     // subpatch separately changes the diagonal before the setting pieces fit.
-    const tilted = tiltedEdge(shape, piece);
+    const base = piece.shapeId + '|' + scale;
     const fixed = piece.exactCut === true;
-    let memo = piece.shapeId + '|' + scale + (fixed ? '|repeat' : tilted ? '|tilted' : '');
+    if (!fixed && !edgeAngles.has(base)) edgeAngles.set(base, localEdgeAngle(shape, scale));
+    const tilted = !fixed && tiltedEdge(edgeAngles.get(base), piece);
+    let memo = base + (fixed ? '|repeat' : tilted ? '|tilted' : '');
     if (fabric) {
       // Print angles use the same precision as the assembly instructions.
       const fillRot = fillRotationFor(piece, fabric);

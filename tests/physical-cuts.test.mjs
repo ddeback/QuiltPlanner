@@ -73,3 +73,23 @@ test('analytic and straight templates never exchange stock, drawings or saved ma
     }
   }
 });
+
+test('equal-diagonal diamonds follow the same exact-cut and placement policy as squares', () => {
+  const size = 6.37 / Math.SQRT2, params = { w: 6.37, h: 6.37 };
+  const points = geo.buildShape('diamond', params);
+  const shapes = [{ type: 'diamond', params }, { type: 'custom', points }, { type: 'square', params: { size } },
+    { type: 'custom', points: [points[0], ...points] }];
+  for (const seamAllowance of [0.125, 0.25, 0.375, 0.5]) for (const flipX of [-1, 1]) {
+    for (const [rotation, exactCut] of [[0, true], [0, false], [45, true], [45, false]]) {
+      const pieces = shapes.map((_, i) => ({ rotation: rotation + (i === 2 ? 45 : 0), flipX, exactCut }));
+      const cuts = rows(design(shapes, pieces, { boughtAs: 'charm' }, { seamAllowance }));
+      const target = (exactCut || !rotation ? size : 4.5) + 2 * seamAllowance;
+      assert.equal(cuts.length, 1);
+      const [cut] = cuts;
+      assert.equal(cut.count, shapes.length);
+      assert.ok(Math.abs(cut.recipe.exactW - target) < 1e-9);
+      assert.equal(cut.recipe.cutW, Math.ceil(target * 8) / 8);
+      assert.equal(!!cut.unitMiss, target > 5);
+    }
+  }
+});

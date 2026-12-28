@@ -279,9 +279,14 @@
   test('cut-plan: a 60° diamond with 2″ sides, 15 per strip', () => { const r = R('diamond', { w: 2, h: 3.4641 });
     assert.equal(r.cutH, 2.25); assert.near(r.lead, 1 + 0.5 / Math.sqrt(3)); assert.near(r.advance, 2 + 1 / Math.sqrt(3));
     assert.deepEqual(r.finished, [2]); assert.equal(r.angle, 60); assert.equal(CP.perStrip(r, 40), 15); assert.equal(r.odd, false); });
-  // guard: Task 2's drawn-rectangle rule already makes this a square; it pins the typed diamond path once Task 9 adds one
-  test('cut-plan: a square drawn as a diamond is a plain square', () => { const r = R('diamond', { w: 3, h: 3 });
-    assert.equal(r.kind, 'rect'); assert.equal(r.name, 'square'); assert.equal(r.cutW, 2.625); assert.deepEqual(r.finished, [2.125]); });
+  test('cut-plan: a square on point buys ruler stock and retains its exact sewn side', () => {
+    const r = R('diamond', { w: 3, h: 3 });
+    assert.equal(r.kind, 'rect');
+    assert.equal(r.name, 'square');
+    assert.equal(r.cutW, 2.625);
+    assert.near(r.finished[0], 3 / Math.SQRT2);
+    assert.near(r.trimTo[0], 3 / Math.SQRT2 + 0.5);
+  });
   test('cut-plan: a 45° diamond rounds up by more than 1/16″ and is odd', () => { const r = R('diamond', { w: 1.53073, h: 3.69552 });
     assert.equal(r.cutH, 2); assert.equal(r.odd, true); assert.equal(r.angle, 45); });
   test('cut-plan: angles no ruler carries are templates', () => {
