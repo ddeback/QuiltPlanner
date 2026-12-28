@@ -31,10 +31,15 @@ function outlineFinder(state, fabrics) {
   return (row) => {
     if (!isTemplateRow(row)) return '';
     const { piece, shape, fabric } = placed.get(row.pieceIds[0]);
-    const points = shape && cutPlan.cleanOutline(shape.points, geo.pieceScale(piece));
-    if (!points) return '';
-    if (row.directional) return outlineSvg(pieceOutlineInPrint(piece, shape, fabric), false, cutPlan.templateWire(piece, shape, fabric));
-    return outlineSvg(points, isFlipped(piece), geo.shapeBulgeWire(shape));
+    if (row.directional) {
+      const points = pieceOutlineInPrint(piece, shape, fabric);
+      return points ? outlineSvg(points, false, cutPlan.templateWire(piece, shape, fabric)) : '';
+    }
+    const scale = geo.pieceScale(piece);
+    const clean = shape && cutPlan.cleanOutline(geo.designShape(shape).points, scale);
+    if (!clean) return '';
+    const points = clean.map(([x, y]) => [x * scale, y * scale]);
+    return outlineSvg(points, isFlipped(piece), cutPlan.templateWire({ scale }, shape));
   };
 }
 

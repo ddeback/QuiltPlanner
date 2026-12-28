@@ -40,7 +40,9 @@ function shapesFor(state, file, uid) {
 
 // The tree a sample lays: its pieces loose in an empty centre of the sample's size, in file order.
 function sampleTree(file, pieces) {
-  const { width, height } = layout.quiltSize(file.layout);
+  // Sample files contain a loose centre. Its dimensions retain more
+  // precision than the size displayed on the card.
+  const { width, height } = file.layout.centre;
   const tree = layout.emptyTree(width, height);
   return { ...tree, layout: { ...tree.layout, centre: { ...tree.layout.centre, pieces } }, order: pieces.map((p) => p.id) };
 }

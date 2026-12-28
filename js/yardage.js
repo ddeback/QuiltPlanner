@@ -540,7 +540,7 @@ const canvasEdge = (position, edge) => Math.abs(position - edge) <= measurements
 
 // The canvas, grown to take in every piece that reaches past it; a piece with an unreadable shape is left out.
 function quiltBox(state) {
-  const shapes = new Map(state.shapes.map((s) => [s.id, s]));
+  const shapes = new Map(state.shapes.map((s) => [s.id, geo.designShape(s)]));
   const { width, height } = state.quilt;
   const points = [[0, 0], [width, height]];
   for (const piece of state.pieces) {

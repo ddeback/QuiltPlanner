@@ -51,7 +51,7 @@ Run `node scripts/sync-samples.mjs` to regenerate `js/sample-quilt-files.js`. It
 
 The static checks compare the four example quilts with the library downloads and verify that every example and capture fixture, including Repeat starting quilts, opens and saves unchanged.
 
-Run `node tests/domain-model.test.mjs` to check repeated edits of the same quilt, file and browser persistence, a 1,024-instance mixed grid and damaged inputs. Run `node tests/assembly-orientation.test.mjs` to compare assembly directions with the placements of rotated, mirrored and recoloured blocks. Run `node tests/angled-coverage.test.mjs` for rotated sewing units, border styles and checks against shifted or missing seams. The production group runs all three before checking the sample quilts. Files, autosaves and My blocks use Format 3 only.
+Run `node tests/domain-model.test.mjs` to check repeated edits of the same quilt, file and browser persistence, a 1,024-instance mixed grid and damaged inputs. Run `node tests/assembly-orientation.test.mjs` to compare assembly directions with the placements of rotated, mirrored and recoloured blocks. Run `node tests/angled-coverage.test.mjs` for rotated sewing units, border styles and checks against shifted or missing seams. Run `node tests/physical-cuts.test.mjs` for scale, curved templates, strip capacity, half hexagons and exact stock thresholds. The production group runs all four before checking the sample quilts. Files, autosaves and My blocks use Format 3 only.
 
 ## Reproduce a cutting list
 

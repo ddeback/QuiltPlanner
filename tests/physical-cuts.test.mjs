@@ -1,7 +1,10 @@
 // Independent cutting checks using the same Format 3 boundary as a downloaded quilt.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { templatePlan } from '../js/template-plan.js';
 import { geo } from '../js/geometry.js';
+import { guideFields } from '../js/guide-fields.js';
+import { yardage } from '../js/yardage.js';
 import { layout } from '../js/layout.js';
 import { production } from '../js/production.js';
 import { projectFiles } from '../js/project-files.js';
@@ -115,4 +118,146 @@ test('equivalent angled cuts pool before strip planning and progress assignment'
     }
     assert.equal(rows(design([shape(3.3), shape(3.31)], [{}, {}])).length, 2);
   }
+});
+
+test('half-hexagon strip and long edge reconstruct the four sewn edges and usable strip capacity', () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + ' vs ' + b);
+  for (const side of [2.25, 2.75, 3.25]) for (const seamAllowance of [0.125, 0.25, 0.375, 0.5]) {
+    const guide = production.build(design([{ type: 'halfHexagon', params: { side } }], [{}], {}, { seamAllowance }));
+    const [row] = guide.fabrics[0].rows;
+    const { trimStrip, cutH, spacing } = row.recipe;
+    const rise = (trimStrip ?? cutH) - 2 * seamAllowance;
+    const base = spacing - 2 * seamAllowance * Math.sqrt(3);
+    near(base, 2 * side);
+    near(base - 2 * rise / Math.sqrt(3), side);
+    near(rise / Math.sin(Math.PI / 3), side);
+    const lead = (trimStrip ?? cutH) / Math.sqrt(3);
+    const needed = n => lead + n * (spacing - lead);
+    assert.ok(needed(row.perStrip) <= 40 && needed(row.perStrip + 1) > 40);
+    assert.equal(cutH, Math.ceil(trimStrip * 8) / 8);
+    const gauges = templatePlan.stripGauges(guide);
+    const gauge = label => gauges.find(g => g.caption[0].endsWith(label));
+    assert.equal(gauge('strip width').w, geo.round(trimStrip));
+    assert.equal(gauge('long edge')?.w, spacing <= 7 ? geo.round(spacing) : undefined);
+  }
+});
+
+test('typed and drawn half shapes share the placed length, trim and saved cut at any source scale', () => {
+  for (const side of [2.923, 3.44567]) for (const type of ['halfDiamond', 'halfHexagon']) {
+    const triangle = type === 'halfDiamond';
+    const rise = side * (triangle ? 1 : Math.sqrt(3)) / 2;
+    const base = side * (triangle ? Math.sqrt(3) : 2);
+    const pts = triangle ? [[0, 0], [base, 0], [base / 2, rise]] : [[side / 2, 0], [1.5 * side, 0], [base, rise], [0, rise]];
+    const exact = rise + (triangle ? 0.25 * (1 + 2 / Math.sqrt(3)) : 0.5);
+    let marked;
+    for (const scale of [1, 250, 1000]) {
+      const shapes = [
+        { type, params: { side: side / scale } },
+        { type: 'custom', points: pts.map(p => p.map(v => v / scale)) },
+        triangle ? { type: 'isoTriangle', params: { w: base / scale, h: rise / scale } }
+          : { type: 'trapezoid', params: { top: side / scale, bottom: base / scale, h: rise / scale } },
+      ];
+      const cuts = rows(design(shapes, [{ scale }, { scale, flipX: -1 }, { scale, rotation: 90 }], {}, { cutDone: marked }));
+      assert.equal(cuts.length, 1, type + ' × ' + scale);
+      const [{ recipe, count, tick, key }] = cuts;
+      assert.equal(count, 3);
+      assert.equal(recipe.kind, 'strip');
+      assert.ok(Math.abs(recipe.finished[0] - side) < 1e-9);
+      assert.ok(Math.abs(recipe.trimStrip - exact) < 1e-9);
+      assert.equal(recipe.cutH, Math.ceil(8 * exact) / 8);
+      if (marked) assert.equal(tick.ticked, true);
+      else marked = { [key]: count };
+    }
+  }
+});
+
+test('an unequal side or wrong base ratio in placed inches cannot borrow a half-shape strip or its tick', () => {
+  const rise = 1.5 * Math.sqrt(3);
+  const cases = [
+    ['halfDiamond', [[0, 0], [2 * rise, 0], [rise + 0.004, 1.5]]],
+    ['halfHexagon', [[1.504, 0], [4.504, 0], [6, rise], [0, rise]]],
+    ['halfHexagon', [[2, 0], [5, 0], [7, 2 * Math.sqrt(3)], [0, 2 * Math.sqrt(3)]]],
+  ];
+  for (const [type, points] of cases) {
+    const half = { type, params: { side: 3 } };
+    const [original] = rows(design([half], [{}]));
+    for (const scale of [1, 250, 1000]) {
+      const other = { type: 'custom', points: points.map(p => p.map(v => v / scale)) };
+      const cuts = rows(design([half, other], [{}, { scale }], {}, { cutDone: { [original.key]: 1 } }));
+      assert.equal(cuts.length, 2);
+      const template = cuts.find(c => c.recipe.kind === 'template');
+      assert.equal(template.count, 1);
+      assert.equal(template.tick.ticked, false);
+      assert.equal(cuts.find(c => c.recipe.kind === 'strip').tick.ticked, true);
+    }
+  }
+});
+
+test('template stock includes the full offset of typed edges before drawing precision is applied', () => {
+  for (const scale of [1, 1000]) for (const directional of [false, true]) {
+    const side = 1.4434;
+    const [hex] = rows(design([{ type: 'hexagon', params: { side: side / scale } }], [{ scale }], { directional }));
+    const acrossFlats = side * Math.sqrt(3) + 0.5;
+    assert.ok(Math.abs(hex.recipe.exactH - acrossFlats) < 1e-9);
+    assert.equal(hex.recipe.cutH, 3.125);
+
+    const length = 1.0879;
+    const [quarter] = rows(design([{ type: 'quarterDiamond', params: { side: length / scale } }], [{ scale }], { directional }));
+    // Left edge moves one seam. The acute tip moves seam × cot(15°).
+    const width = length * Math.sqrt(3) / 2 + 0.25 * (1 + 1 / Math.tan(Math.PI / 12));
+    assert.ok(Math.abs(quarter.recipe.exactW - width) < 1e-9);
+    assert.equal(quarter.recipe.cutW, 2.25);
+  }
+});
+
+test('readability, backing and print space use the placed design dimensions', () => {
+  const shape = { type: 'rectangle', params: { w: 0.00004, h: 0.004 } };
+  const state = design([shape], [{ scale: 1000, x: 30 }], { directional: true });
+  const plan = production.build(state);
+  assert.equal(plan.checks.some(c => c.kind === 'missingShape'), false);
+  assert.deepEqual(plan.fabrics[0].rows[0].recipe.finished, [0.04, 4]);
+  assert.deepEqual(yardage.quiltBox(state), { w: 30.02, h: 30 });
+  const points = guideFields.pieceOutlineInPrint(state.pieces[0], state.shapes[0], state.fabrics[0]);
+  assert.equal(geo.bounds(points).w, 0.04);
+});
+
+test('analytic arcs at different source scales agree on a charm fit, notches and saved progress', () => {
+  for (const directional of [false, true]) for (const d of [4.5, 4.50001]) {
+    const circle = scale => ({ type: 'circle', params: { d: d / scale } });
+    const cloth = { directional, boughtAs: 'charm' };
+    const [single] = rows(design([circle(1)], [{}], cloth));
+    const cuts = rows(design([circle(1), circle(1000)], [{}, { scale: 1000 }], cloth, { cutDone: { [single.key]: 2 } }));
+    assert.equal(cuts.length, 1);
+    const [cut] = cuts;
+    assert.equal(cut.count, 2);
+    assert.equal(cut.tick.ticked, true);
+    assert.equal(cut.recipe.drawing.notches.length, 4);
+    assert.ok(Math.abs(cut.recipe.exactW - (d + 0.5)) < 1e-9);
+    assert.equal(cut.recipe.cutW, d > 4.5 ? 5.125 : 5);
+    assert.equal(!!cut.unitMiss, d > 4.5);
+  }
+});
+
+test('diagonal and side-defined rhombuses agree across a stock boundary at any source scale', () => {
+  for (const scale of [1, 250, 1000]) {
+    const side = 2.025 / scale;
+    const shapes = [
+      { type: 'diamond', params: { w: side, h: Math.sqrt(3) * side } },
+      { type: 'angleDiamond', params: { side, angle: 60 } },
+    ];
+    const cuts = rows(design(shapes, [{ scale }, { scale }]));
+    assert.equal(cuts.length, 1);
+    assert.equal(cuts[0].recipe.cutH, 2.375);
+    assert.ok(Math.abs(cuts[0].recipe.exactH - (2.025 * Math.sqrt(3) / 2 + 0.5)) < 1e-12);
+  }
+});
+
+test('a rounded diagonal stays distinct when magnification changes the required strip', () => {
+  const shapes = [
+    { type: 'diamond', params: { w: 0.00202, h: 0.00350 } },
+    { type: 'angleDiamond', params: { side: 0.002021, angle: 60 } },
+  ];
+  const cuts = rows(design(shapes, [{ scale: 1000 }, { scale: 1000 }]));
+  assert.equal(cuts.length, 2);
+  assert.deepEqual(cuts.map(r => r.recipe.cutH).sort(), [2.25, 2.375]);
 });

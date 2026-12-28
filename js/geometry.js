@@ -751,7 +751,7 @@ function shapeBulgeWire(shape) {
   const params = shapeParams(shape.type, shape.params);
   if (!params) return null;
   if (shape.type === 'circle') {
-    const d = roundWithoutMinusZero(params.d), r = roundWithoutMinusZero(params.d / 2);
+    const d = params.d, r = d / 2;
     return Object.freeze([
       Object.freeze({ p: Object.freeze([d, r]), bulge: BULGE_90 }),
       Object.freeze({ p: Object.freeze([r, d]), bulge: BULGE_90 }),
@@ -760,7 +760,7 @@ function shapeBulgeWire(shape) {
     ]);
   }
   if (shape.type === 'quarterCircle') {
-    const r = roundWithoutMinusZero(params.r);
+    const r = params.r;
     return Object.freeze([
       Object.freeze({ p: Object.freeze([0, 0]), bulge: 0 }),
       Object.freeze({ p: Object.freeze([r, 0]), bulge: BULGE_90 }),
@@ -768,7 +768,7 @@ function shapeBulgeWire(shape) {
     ]);
   }
   if (shape.type === 'drunkardsPath') {
-    const size = roundWithoutMinusZero(params.size), rr = roundWithoutMinusZero(Math.min(params.r, params.size));
+    const size = params.size, rr = Math.min(params.r, size);
     const vertices = rr < size
       ? [[[rr, 0], 0], [[size, 0], 0], [[size, size], 0], [[0, size], 0], [[0, rr], -BULGE_90]]
       : [[[size, 0], 0], [[size, size], 0], [[0, size], -BULGE_90]];

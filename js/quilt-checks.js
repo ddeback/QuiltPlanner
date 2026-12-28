@@ -22,19 +22,21 @@ function fabricsOf(items, fabricIds) {
 
 // Splits the pieces into those whose shape can be read and those it cannot.
 function prepare(state) {
-  const shapes = new Map((state.shapes || []).map((s) => [s.id, s]));
-  const outlines = new Map();
+  // Keep the published library record for identity. Calculate a precise
+  // design outline once per used shape, then clean it at each placed scale.
+  const shapes = new Map((state.shapes || []).map(shape => [shape.id, { shape, design: null, byScale: null }]));
   const readable = [], unreadable = [];
   for (const piece of state.pieces || []) {
-    const shape = shapes.get(piece.shapeId), scale = geo.pieceScale(piece);
-    if (!shape) { unreadable.push({ piece }); continue; }
-    if (!outlines.has(shape)) outlines.set(shape, new Map());
-    const byScale = outlines.get(shape);
-    if (!byScale.has(scale)) byScale.set(scale, cutPlan.cleanOutline(shape.points, scale));
+    const entry = shapes.get(piece.shapeId);
+    if (!entry) { unreadable.push({ piece }); continue; }
+    const scale = geo.pieceScale(piece);
+    const design = entry.design ??= geo.designShape(entry.shape);
+    const byScale = entry.byScale ??= new Map();
+    if (!byScale.has(scale)) byScale.set(scale, cutPlan.cleanOutline(design.points, scale));
     const outline = byScale.get(scale);
     if (!outline) { unreadable.push({ piece }); continue; }
-    const points = geo.pieceWorldPoints(piece, shape);
-    readable.push({ piece, shape, points, outline, box: geo.bounds(points), scale });
+    const points = geo.pieceWorldPoints(piece, design);
+    readable.push({ piece, shape: entry.shape, design, points, outline, box: geo.bounds(points), scale });
   }
   return { readable, unreadable };
 }
@@ -154,7 +156,7 @@ function worldParts(it, partsByOutline) {
   if (it.parts) return it.parts;
   let local = partsByOutline.get(it.outline);
   if (!local) partsByOutline.set(it.outline, (local = convexParts(it.outline)));
-  const m = geo.pieceMatrix(it.piece, it.shape);
+  const m = geo.pieceMatrix(it.piece, it.design);
   const world = local.points.map((p) => M.apply(m, p));
   it.parts = local.parts.map((idx) => { const pts = idx.map((i) => world[i]); return { pts, box: geo.bounds(pts) }; });
   return it.parts;
@@ -316,7 +318,7 @@ function inspect(state) {
 function coverageOf({ readable, unreadable, stackOf, overlapping }, w, h, edgeSlack = 0) {
   const events = [], hits = new Set(overlapping);
   let otherArea = 0, uncertain = unreadable.length > 0, hasOverlap = hits.size > 0;
-  readable.forEach(({ points, shape, box, scale }, i) => {
+  readable.forEach(({ points, design: shape, box, scale }, i) => {
     const stacked = stackOf[i] !== i;
     if (stacked) hasOverlap = true;
     if (!axisRectangle(points, box)) {
@@ -361,7 +363,7 @@ function uncovered(checked, w, h, settings) {
 function tooSmall(items, settings, fabricIds) {
   const min = 2 * settings.seam;
   const small = items.filter((it) => {
-    const b = geo.shapeBounds(it.shape);
+    const b = geo.shapeBounds(it.design);
     return b.w * it.scale < min || b.h * it.scale < min;
   });
   if (!small.length) return null;

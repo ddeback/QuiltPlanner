@@ -9,7 +9,7 @@ import { measurements } from './measurements.js';
 const { dist } = geo;
 const {
   EPS, EIGHTH_INCH, SAME_LENGTH, SAME_SIDE, ANGLE_SLACK,
-  roundUp, snapEighth, overCut, cleanOutline, turnDegrees, withinAngleAndDrift,
+  roundUp, overCut, cleanOutline, turnDegrees, withinAngleAndDrift,
   flipSign, fillRotationFor,
 } = cutMeasures;
 const { templateRecipe } = cutTemplates;
@@ -64,10 +64,10 @@ const rulerAngle = (deg, span) => RULER_ANGLES.find((a) => withinAngleAndDrift(d
 // short edge of a half hexagon between them.
 function stripRecipe(shape, cut) {
   const { cutH, exactH, angle } = cut;
-  const trim = (cut.singleWidth || !cut.alternates) && cutH > exactH + EPS;
+  const trim = cutH > exactH + EPS;
   const height = trim ? exactH : cutH;
   const spacing = cut.singleWidth ? height : cut.spacing;
-  const exactSpacing = cut.singleWidth ? exactH : cut.exactSpacing;
+  const exactSpacing = cut.singleWidth ? exactH : spacing;
   const lead = height / Math.tan(angle * DEG);
   const advance = cut.alternates ? (cut.singleWidth ? lead : spacing - lead) : spacing / Math.sin(angle * DEG);
   const cutW = lead + advance;
@@ -79,7 +79,7 @@ function stripRecipe(shape, cut) {
     kind: 'strip', key, shapeType: shape.type, name: cut.name, finished: cut.finished, measures: [],
     cutW, cutH, exactW: cutW, exactH, piecesPerCut: 1,
     ...(height < cutH && { trimStrip: height }),
-    odd: !cut.extraOnLongEdge && (overCut(cutH, exactH) || overCut(spacing, exactSpacing)),
+    odd: !cut.extraOnLongEdge && overCut(cutH, exactH),
     lead, advance, spacing, exactSpacing, angle, chiral: cut.chiral, alternates: !!cut.alternates,
   };
 }
@@ -103,16 +103,15 @@ function sideDiamondRecipe(shape, side, angle, seam) {
 }
 
 // w and h: the diagonals as the shape stores them, not yet scaled. Equal diagonals once scaled make a square on point.
-// The side is read to 4 places before the scale, as a diamond by side and angle stores it, so the two types of one
-// size and fabric share a row at every scale.
+// Infer the actual side in placed inches. Pre-scaling ruler rounding can lose a whole stock increment.
 function diamondRecipe(shape, { w, h }, scale, seam, fixed) {
   const scaledW = w * scale, scaledH = h * scale;
   if (Math.abs(scaledW - scaledH) <= SAME_LENGTH) {
     return rectangleFromSides(shape, { size: Math.hypot(w, h) / 2 }, scale, seam, fixed);
   }
-  const side = Math.hypot(w, h) / 2;
-  const angle = rulerAngle(2 * Math.atan(Math.min(w, h) / Math.max(w, h)) / DEG, side * scale);
-  return angle ? sideDiamondRecipe(shape, geo.round(side) * scale, angle, seam) : null;
+  const side = Math.hypot(scaledW, scaledH) / 2;
+  const angle = rulerAngle(2 * Math.atan(Math.min(w, h) / Math.max(w, h)) / DEG, side);
+  return angle ? sideDiamondRecipe(shape, side, angle, seam) : null;
 }
 
 // w, h and slant: scaled, not yet snapped. The angle and the rhombus test use them as they are,
@@ -128,15 +127,13 @@ function parallelogramRecipe(shape, rawW, rawH, rawSlant, seam) {
   const spacing = measurements.unfinished(rawW * Math.sin(angle * DEG), seam);
   const finished = [rawW, rawH];
   return stripRecipe(shape, {
-    name: 'parallelogram', finished, angle, cutH, exactH, spacing, exactSpacing: spacing, chiral: true,
+    name: 'parallelogram', finished, angle, cutH, exactH, spacing, chiral: true,
   });
 }
 
 // ---------------------------------------------------------------- half diamonds and half hexagons, by outline
-// They are read from the outline, whatever type drew it. The outline is the shape's clean one, before the piece's
-// scale: resizing a piece must not turn its strip row into a template row.
-// The side as the shape stores it (4 places), then scaled and read to the ruler.
-const scaledSide = (side, scale) => snapEighth(geo.round(side) * scale);
+// Read both typed and drawn outlines in placed inches. A ruler tolerance
+// applies to the finished patch, independent of how its vertices were stored.
 const isAngle = (deg, want) => Math.abs(deg - want) <= ANGLE_SLACK;
 
 // The inside angle at each corner, or null when the corners do not all turn the same way.
@@ -147,14 +144,19 @@ function insideAngles(pts) {
 
 // Three corners: two of 30° and one wide corner with equal sides; the side is the equal sides' mean.
 // Cut from a strip with alternating 30° cuts; trim excess from the long edge before slicing.
-function halfDiamondRecipe(shape, clean, scale, seam) {
-  const angles = clean.length === 3 ? insideAngles(clean) : null;
+function halfDiamondRecipe(shape, pts, seam) {
+  const angles = pts.length === 3 ? insideAngles(pts) : null;
   if (!angles) return null;
   const wide = angles.indexOf(Math.max(...angles)), [first, second] = [0, 1, 2].filter((i) => i !== wide);
-  const sideA = dist(clean[wide], clean[first]), sideB = dist(clean[wide], clean[second]);
-  if (!withinAngleAndDrift(angles[first], 30, sideA * scale) || !withinAngleAndDrift(angles[second], 30, sideB * scale)) return null;
+  const sideA = dist(pts[wide], pts[first]), sideB = dist(pts[wide], pts[second]);
+  if (!withinAngleAndDrift(angles[first], 30, sideA) || !withinAngleAndDrift(angles[second], 30, sideB)) return null;
   if (Math.abs(sideA - sideB) > SAME_SIDE) return null;
-  const a = geo.round((sideA + sideB) / 2) * scale, exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
+  // Only an approximate drawing needs its inferred side read to four places.
+  // Never round the local vertices or an exact side before sizing stock.
+  const mean = (sideA + sideB) / 2;
+  const exact = measurements.sameSide(angles[first], 30) && measurements.sameSide(angles[second], 30);
+  const a = exact ? measurements.calculated(mean) : geo.round(mean);
+  const exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
     name: 'half diamond', finished: [a], angle: 30, singleWidth: true,
     cutH, exactH, chiral: false, alternates: true, extraOnLongEdge: true,
@@ -163,20 +165,23 @@ function halfDiamondRecipe(shape, clean, scale, seam) {
 
 // Four corners: two neighbours of 60° and two of 120°; the slanted sides equal and the side between the 60° corners
 // twice the side between the 120° corners. The side is the short parallel one.
-function halfHexagonRecipe(shape, clean, scale, seam) {
-  const angles = clean.length === 4 ? insideAngles(clean) : null;
+function halfHexagonRecipe(shape, pts, seam) {
+  const angles = pts.length === 4 ? insideAngles(pts) : null;
   if (!angles) return null;
   const first = [0, 1, 2, 3].find((i) => [60, 60, 120, 120].every((want, n) => isAngle(angles[(i + n) % 4], want)));
   if (first === undefined) return null;
-  const at = (n) => clean[(first + n) % 4], long = dist(at(0), at(1)), short = dist(at(2), at(3));
-  const slantA = dist(at(1), at(2)), slantB = dist(at(3), at(0)), maxSlant = Math.max(slantA, slantB) * scale;
+  const at = (n) => pts[(first + n) % 4], long = dist(at(0), at(1)), short = dist(at(2), at(3));
+  const slantA = dist(at(1), at(2)), slantB = dist(at(3), at(0)), maxSlant = Math.max(slantA, slantB);
   if (![60, 60, 120, 120].every((want, n) => withinAngleAndDrift(angles[(first + n) % 4], want, maxSlant))) return null;
   if (Math.abs(slantA - slantB) > SAME_SIDE || Math.abs(long - 2 * short) > 2 * SAME_SIDE) return null;
-  const a = scaledSide(short, scale), exactH = measurements.unfinished(snapEighth((a * Math.sqrt(3)) / 2), seam), cutH = roundUp(exactH, EIGHTH_INCH);
-  const exactSpacing = 2 * a + 2 * seam * Math.sqrt(3), spacing = roundUp(exactSpacing, EIGHTH_INCH);
+  // Offsetting the two 60° corners extends the base by seam·√3 per end.
+  // Rounding either the working height or the base shortens the opposite flat.
+  const a = measurements.calculated(short);
+  const exactH = measurements.unfinished(a * Math.sqrt(3) / 2, seam);
+  const spacing = 2 * a + 2 * seam * Math.sqrt(3);
   return stripRecipe(shape, {
     name: 'half hexagon', finished: [a, 2 * a], angle: 60,
-    cutH, exactH, spacing, exactSpacing, chiral: false, alternates: true,
+    cutH: measurements.stockSide(exactH), exactH, spacing, chiral: false, alternates: true,
   });
 }
 
@@ -226,7 +231,7 @@ function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
 }
 
 function recipeFor(shape, scale, seam, fixed = false, tilted = shape.type === 'diamond') {
-  const clean = cleanOutline(shape.points, scale);
+  const clean = cleanOutline(geo.designShape(shape).points, scale);
   if (!clean) return null;
   // A typed shape's outline is always the one its sizes build (Format 3 builds it from them, §7.2), so they are its
   // measures; a drawn shape has none.
@@ -240,7 +245,7 @@ function recipeFor(shape, scale, seam, fixed = false, tilted = shape.type === 'd
   const recipe = typed ? typed(shape, params, scale, seam, squarePath ? exactRectangle : fixed) : null;
   if (recipe) return recipe;
   const pts = clean.map(([x, y]) => [x * scale, y * scale]);
-  return drawnRectRecipe(shape, pts, seam, exactRectangle) || halfDiamondRecipe(shape, clean, scale, seam) || halfHexagonRecipe(shape, clean, scale, seam) ||
+  return drawnRectRecipe(shape, pts, seam, exactRectangle) || halfDiamondRecipe(shape, pts, seam) || halfHexagonRecipe(shape, pts, seam) ||
     templateRecipe(shape, pts, params, scale, seam);
 }
 
@@ -270,7 +275,7 @@ function outlineInPrint(clean, scale, flipX, flipY, fillRot = 0) {
 
 function directionalRecipeFor(shape, piece, fabric, seam, fixed = false) {
   const scale = geo.pieceScale(piece), fx = flipSign(piece.flipX), fy = flipSign(piece.flipY);
-  const clean = cleanOutline(shape.points, scale);
+  const clean = cleanOutline(geo.designShape(shape).points, scale);
   if (!clean) return null;
   const fillRot = fillRotationFor(piece, fabric), qt = quarterTurn(fillRot);
   const params = geo.shapeParams(shape.type, shape.params);

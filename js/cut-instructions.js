@@ -9,7 +9,7 @@ import { sewingInstructions } from './sewing-instructions.js';
 import { templatePlan } from './template-plan.js';
 import { yardage } from './yardage.js';
 
-const { fabricWords, BINDING_GRAIN, UNIT_WORDS, isPrecutSquare, EPS, F, stripLean, templateSize, plural, andList, sizes, targetSizes, offRuler, isBindingRow } = guideFields;
+const { fabricWords, BINDING_GRAIN, UNIT_WORDS, isPrecutSquare, EPS, F, stripLean, templateSize, plural, andList, sizes, targetSizes, isBindingRow } = guideFields;
 const { geeseText, hourglassText, fabricsWords, withOn, trimmedSize, withArticle, prepareParts, preparedWords, baseShape, itOrEach } = sewingInstructions.words;
 const { isCuttingFirst } = cutPlan;
 
@@ -22,7 +22,7 @@ function finishedText(r) {
   if (r.kind === 'rect') return sizes(r.finished);
   if (r.kind === 'square-cut') return cutPlan.formatTarget(r.finished[0]) + (r.diagonal === 'once' ? ' on the short sides' : ' on the long side');
   if (r.name === 'half diamond') return cutPlan.formatTarget(r.finished[0]) + ' on the short sides';
-  if (r.name === 'half hexagon') return F(r.finished[0]) + ' on the short sides, ' + F(r.finished[1]) + ' on the long side';
+  if (r.name === 'half hexagon') return cutPlan.formatTarget(r.finished[0]) + ' on the short sides, ' + cutPlan.formatTarget(r.finished[1]) + ' on the long side';
   return cutPlan.formatTarget(r.finished[0]) + ' on each side';
 }
 
@@ -128,13 +128,7 @@ function handText(row) {
 // Angled strips name the measure that is off the ruler; lead + advance is never printed.
 function oddText(r) {
   if (!r.odd || r.trimTo || r.trimStrip) return '';
-  if (r.kind === 'strip') {
-    const strip = offRuler(r.cutH, r.exactH);
-    const second = 'long side', other = r.name === 'half hexagon' && offRuler(r.spacing, r.exactSpacing);
-    if (strip && other) return ' — odd size: the exact strip, ' + F(r.exactH) + ', and ' + second + ', ' + F(r.exactSpacing) + ', are not ruler sizes';
-    if (other) return ' — odd size: the exact ' + second + ', ' + F(r.exactSpacing) + ', is not a ruler size';
-    return ' — odd size: the exact strip, ' + F(r.exactH) + ', is not a ruler size';
-  }
+  if (r.kind === 'strip') return ' — odd size: the exact strip, ' + F(r.exactH) + ', is not a ruler size';
   const exact = r.name === 'square' ? F(r.exactW) : F(r.exactW) + ' × ' + F(r.exactH);
   return ' — odd size: the exact cut, ' + exact + ', is not a ruler size';
 }
@@ -234,7 +228,9 @@ function angledText(row, settings) {
   }
   if (r.name === 'half diamond') return 'cut with the ' + r.angle + '° line of a straight ruler (not the 60° line), turning the ruler after each cut';
   if (r.name === 'half hexagon') {
-    return 'trim the strip end at ' + r.angle + '°; from the sharp point measure ' + F(r.spacing) + ' along that edge and cut at ' + r.angle
+    const gauge = templatePlan.hasSliceGauge(r) ? ' using the long-edge gauge in Print templates' : '';
+    return 'trim the strip end at ' + r.angle + '°; from the sharp point measure ' + cutPlan.formatTarget(r.spacing) +
+      ' along the long edge' + gauge + ' and cut at ' + r.angle
       + '° the other way; turn the strip around for the next one';
   }
   const gauge = templatePlan.hasSliceGauge(r) ? ' using the slice gauge in Print templates' : '';
@@ -384,6 +380,10 @@ function cutInstruction(r) {
 function finishInstruction(r, seam) {
   if (r.trimTo) return 'To match the design, ' + trimInstruction(r) + '.';
   const finished = finishedText(r), seams = F(seam) + ' seams';
+  if (r.name === 'half hexagon') {
+    const trim = r.trimStrip ? 'Trim the strip to ' + cutPlan.formatTarget(r.trimStrip) + '. ' : '';
+    return trim + 'Measure ' + cutPlan.formatTarget(r.spacing) + ' along the long edge between the 60° cuts. It finishes ' + finished + '.';
+  }
   if (r.trimStrip) return 'Trim the strip to ' + cutPlan.formatTarget(r.trimStrip) + ' before slicing. It finishes ' + finished + '.';
   if (r.odd) return 'Odd size: it is drawn ' + finished + ' and finishes a little larger than drawn.';
   if (r.trim) return 'Cut large: each finishes ' + finished + '. After sewing, trim ' + F(seam) + ' outside the seam points.';

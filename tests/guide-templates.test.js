@@ -291,8 +291,9 @@
     assert.deepEqual([entry.why, entry.grain.angle], ['tooBig', 0]);
   });
   test('templates: pieces of two shapes under one template are read in the drawn shape\'s frame', () => {
-    const qd = fx.shape('quarterDiamond', { side: 2 }), qd30 = fx.custom(turned(qd.points, 30), 'Quarter diamond turned');
-    const qdMirror = fx.custom(qd.points.map(([x, y]) => [2 - x, y]), 'Quarter diamond mirrored');
+    const qd = fx.shape('quarterDiamond', { side: 2 }), points = [[0, 0], [Math.sqrt(3), 0], [0, 1]];
+    const qd30 = fx.custom(turned(points, 30), 'Quarter diamond turned');
+    const qdMirror = fx.custom(points.map(([x, y]) => [2 - x, y]), 'Quarter diamond mirrored');
     const hex = fx.shape('hexagon', { side: 2 }), hexagon6 = fx.shape('polygon', { sides: 6, side: 2 });
     assert.deepEqual(angleOf([qd, qd30], [[qd, 0], [qd30, 0]]), { none: 'angles' });
     assert.equal(angleOf([qd, qd30], [[qd, 0], [qd30, 330]]), 0);

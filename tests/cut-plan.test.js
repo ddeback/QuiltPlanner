@@ -149,16 +149,18 @@
     assert.equal(R('drunkardsPath', { size: 3, r: 3 }).cutW, 3.5); assert.equal(R('drunkardsPath', { size: 4, r: 4 }).cutW, 4.5);
     const r = C([[0, 0], [3, 0], [3, 0], [3, 2], [1, 3], [0, 3], [0, 0]]); assert.equal(r.cutW, 3.5); assert.equal(r.cutH, 3.5); });
   test('cut-plan: a template\'s patch is the box of its cutting line', () => {
-    const r = R('hexagon', { side: 2 }), box = Q.geo.bounds(Q.geo.offsetOutline(Q.geo.buildShape('hexagon', { side: 2 }), 0.25).points);
-    assert.near(box.w, 4.5774, 1e-4); assert.near(box.h, 3.9641, 1e-4);
-    assert.equal(r.exactW, box.w); assert.equal(r.exactH, box.h); assert.equal(r.cutW, 4.625); assert.equal(r.cutH, 4); });
+    const r = R('hexagon', { side: 2 });
+    // Each tip extends the seam divided by sin(60°). Each flat gains the seam.
+    assert.near(r.exactW, 4 + 1 / Math.sqrt(3), 1e-9);
+    assert.near(r.exactH, 2 * Math.sqrt(3) + 0.5, 1e-9);
+    assert.equal(r.cutW, 4.625); assert.equal(r.cutH, 4); });
   test('cut-plan: a template whose seam allowance overlaps itself gets a patch four seam allowances round', () => {
     const r = C(fx.ring(1.85, 2.15));
     assert.equal(r.kind, 'template'); assert.equal(r.exactW, 6); assert.equal(r.cutW, 6); assert.equal(r.cutH, 6); });
   test('cut-plan: a 4″ circle is cut 4½″, not 4⅝″', () => assert.equal(R('circle', { d: 4 }).cutW, 4.5));
   test('cut-plan: a notch does not grow the box', () => assert.equal(C([[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]]).cutW, 2.5));
   test('cut-plan: templates carry their measurements', () => { const r = R('hexagon', { side: 2 });
-    assert.equal(r.cutW, 4.625); assert.equal(r.cutH, 4); assert.deepEqual(r.measures, [['side', 2, false]]); assert.equal(r.finished[0], 4);
+    assert.equal(r.cutW, 4.625); assert.equal(r.cutH, 4); assert.deepEqual(r.measures, [['side', 2, false]]); assert.near(r.finished[0], 4, 1e-9);
     assert.deepEqual(R('hexagon', { side: 2 }, 2).measures, [['side', 4, false]]); assert.deepEqual(C([[0, 0], [3, 0], [0, 3]]).measures, []); });
   test('cut-plan: template measures are the values the shape is drawn with', () => {
     assert.deepEqual(R('drunkardsPath', { size: 3, r: 5 }).measures, [['square size', 3, false], ['curve radius', 3, false]]);
@@ -276,7 +278,7 @@
   test('cut-plan: 60° triangle, side 4″', () => { const r = R('equilateral', { size: 4 });
     assert.equal(r.kind, 'strip'); assert.equal(r.cutH, 4.25); assert.near(r.lead, 2 + Math.sqrt(3) / 4); assert.near(r.advance, r.lead);
     assert.equal(r.angle, 60); assert.equal(CP.perStrip(r, 40), 15); assert.equal(r.odd, false); });
-  test('cut-plan: a 60° diamond with 2″ sides, 15 per strip', () => { const r = R('diamond', { w: 2, h: 3.4641 });
+  test('cut-plan: a 60° diamond with 2″ sides, 15 per strip', () => { const r = R('diamond', { w: 2, h: 2 * Math.sqrt(3) });
     assert.equal(r.cutH, 2.25); assert.near(r.lead, 1 + 0.5 / Math.sqrt(3)); assert.near(r.advance, 2 + 1 / Math.sqrt(3));
     assert.deepEqual(r.finished, [2]); assert.equal(r.angle, 60); assert.equal(CP.perStrip(r, 40), 15); assert.equal(r.odd, false); });
   test('cut-plan: a square on point buys ruler stock and retains its exact sewn side', () => {
@@ -309,10 +311,14 @@
 
   test('cut-plan: three ways of drawing a rhombus share one cutting recipe at every scale', () => {
     for (const angle of [30, 45, 60]) for (const side of [2, 3, 3.3]) for (const scale of [1, 1.1547, 1.25]) {
-      const half = (angle * Math.PI) / 360, w = round4(2 * side * Math.sin(half)), h = round4(2 * side * Math.cos(half));
+      const half = (angle * Math.PI) / 360, w = 2 * side * Math.sin(half), h = 2 * side * Math.cos(half);
       const note = angle + '° side ' + side + ' × ' + scale, made = R('angleDiamond', { side, angle }, scale);
       assert.equal(made.kind, 'strip', note);
-      assert.deepEqual(same(made), same(R('diamond', { w, h }, scale)), note);
+      const inferred = R('diamond', { w, h }, scale);
+      assert.equal(inferred.key, made.key, note);
+      assert.equal(inferred.cutH, made.cutH, note);
+      assert.near(inferred.exactH, made.exactH, 1e-12);
+      assert.near(inferred.advance, made.advance, 1e-12);
       const rise = round4(side * Math.sin(2 * half)), slant = round4(side * Math.cos(2 * half));
       const rhombus = R('parallelogram', { w: side, h: rise, slant }, scale);
       assert.deepEqual(same(made), same(rhombus), note);
@@ -332,7 +338,7 @@
   });
 
   test('cut-plan: diamonds of both types and one size share a row at each scale, the larger cut first', () => {
-    const old = fx.shape('diamond', { w: 2, h: 3.4641 }), made = fx.shape('angleDiamond', { side: 2, angle: 60 }), navy = fx.fabric('Navy', 'A');
+    const old = fx.shape('diamond', { w: 2, h: 2 * Math.sqrt(3) }), made = fx.shape('angleDiamond', { side: 2, angle: 60 }), navy = fx.fabric('Navy', 'A');
     const place = (shape, plain, large) => [...fx.many(plain, () => fx.piece(shape, { fabricId: 'A' })), ...fx.many(large, () => fx.piece(shape, { fabricId: 'A', scale: 1.25 }))];
     const { rows } = CP.rows(fx.state({ shapes: [old, made], fabrics: [navy], pieces: [...place(old, 3, 2), ...place(made, 5, 2)] }), S0);
     assert.deepEqual(rows.map((r) => [r.recipe.kind, r.count]), [['strip', 4], ['strip', 8]]);
@@ -361,17 +367,17 @@
 
   test('cut-plan: a half hexagon is cut from a strip, whatever drew it', () => {
     const a = C(HALF_HEXAGON);
-    assert.deepEqual(cut(a), ['strip', 'half hexagon', 2.25, 4.875, 60, false, false, [2, 4], false]);
-    assert.near(a.lead, 2.25 / Math.sqrt(3), 1e-9); assert.near(a.advance, 4.875 - 2.25 / Math.sqrt(3), 1e-9);
+    assert.deepEqual(cut(a), ['strip', 'half hexagon', 2.25, 4 + Math.sqrt(3) / 2, 60, false, true, [2, 4], false]);
+    assert.near(a.lead, 1 + 0.5 / Math.sqrt(3), 1e-9); assert.near(a.advance, 3 + 1 / Math.sqrt(3), 1e-9);
     assert.equal(CP.perStrip(a, 40), 10);
     assert.equal(R('trapezoid', { top: 2, bottom: 4, h: 1.7321 }).key, a.key);
     assert.equal(C(fromCorner(HALF_HEXAGON.slice().reverse(), 2)).key, a.key);
     for (const pts of [trap(2, 4, 1.75), trap(4, 8, 3.46), trap(2.3125, 4.625, 2)]) assert.equal(C(pts).name, 'half hexagon');
     assert.deepEqual([C(HALF_HEXAGON, 1.25).name, C(HALF_HEXAGON, 1.1547).name], ['half hexagon', 'half hexagon']);
     const jelly = C(trap(2.3125, 4.625, 2)), small = C(trap(1.5, 3, 1.299)), wideSeam = C(HALF_HEXAGON, 1, 0.375);
-    assert.deepEqual([jelly.cutH, jelly.odd], [2.5, false]);
+    assert.deepEqual([jelly.cutH, jelly.odd], [2.625, true]);
     assert.deepEqual([small.odd, CP.overCut(small.cutH, small.exactH), CP.overCut(small.spacing, small.exactSpacing)], [true, true, false]);
-    assert.deepEqual([wideSeam.odd, CP.overCut(wideSeam.cutH, wideSeam.exactH), CP.overCut(wideSeam.spacing, wideSeam.exactSpacing)], [true, false, true]);
+    assert.deepEqual([wideSeam.odd, CP.overCut(wideSeam.cutH, wideSeam.exactH), CP.overCut(wideSeam.spacing, wideSeam.exactSpacing)], [false, false, false]);
   });
 
   // GUARD: passes before the cuts exist. Each is a custom outline so that it reaches the two recognisers.

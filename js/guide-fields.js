@@ -52,8 +52,6 @@ const sizes = (list) => list.map(F).join(' × ');
 const targetSizes = (list) => list.map(cutPlan.formatTarget).join(' × ');
 const yards = (x) => cutPlan.formatYards(x);
 const isFlipped = (piece) => cutPlan.isFlipped(piece);
-// The plan's odd-size rule, for naming which strip measure is off the ruler.
-const offRuler = (cut, exact) => cutPlan.overCut(cut, exact);
 
 // 0 -> A, 25 -> Z, 26 -> AA, 27 -> AB.
 function letterFor(index) {
@@ -77,7 +75,7 @@ function placedPieces(state, fabrics = fabricsById(state)) {
 }
 
 function pieceOutlineInPrint(piece, shape, fabric) {
-  const clean = shape && cutPlan.cleanOutline(shape.points, geo.pieceScale(piece));
+  const clean = shape && cutPlan.cleanOutline(geo.designShape(shape).points, geo.pieceScale(piece));
   if (!clean) return null;
   return cutPlan.outlineInPrint(
     clean, geo.pieceScale(piece), cutPlan.flipSign(piece.flipX), cutPlan.flipSign(piece.flipY),
@@ -165,7 +163,6 @@ export const guideFields = {
   targetSizes,
   yards,
   isFlipped,
-  offRuler,
   letterFor,
   nameAfterLetter,
   fabricWords,

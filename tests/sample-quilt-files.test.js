@@ -178,6 +178,12 @@
 
   test('sample quilt files: Irish Chain On Point has on-point squares and setting triangles with no quilt checks', () => {
     const file = data().files['irish-chain-on-point'];
+    // Three 10″ block diagonals span the centre. Half the base of
+    // each side setting triangle must also meet the corner exactly.
+    const diagonal = 10 * Math.SQRT2;
+    for (const side of ['width', 'height']) assert.near(file.layout.centre[side], 3 * diagonal, 1e-12);
+    assert.near(file.shapes.find(s => s.type === 'qst').params.size, diagonal, 1e-12);
+    assert.near(file.shapes.find(s => s.type === 'hst').params.size, diagonal / 2, 1e-12);
     const shapes = byId(file.shapes);
     const counts = {};
     for (const p of piecesOf(file)) {

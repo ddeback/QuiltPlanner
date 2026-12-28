@@ -124,7 +124,7 @@
   const HH = fx.custom([[1, 0], [3, 0], [4, 1.7321], [0, 1.7321]], 'Half hexagon');
   const SMALL_HH = fx.custom([[0.75, 0], [2.25, 0], [3, 1.299], [0, 1.299]], 'Half hexagon');
   const HALF_DIAMOND_CUT = 'cut with the 30° line of a straight ruler (not the 60° line), turning the ruler after each cut';
-  const HALF_HEXAGON_CUT = 'trim the strip end at 60°; from the sharp point measure 4⅞″ along that edge and cut at 60° the other way; turn the strip around for the next one';
+  const HALF_HEXAGON_CUT = 'trim the strip end at 60°; from the sharp point measure 4.866″ along the long edge using the long-edge gauge in Print templates and cut at 60° the other way; turn the strip around for the next one';
   // The first row of the guide of n pieces of shape, with its words.
   const wordedRow = (shape, n, quilt) => { const g = guideOf(shape, n, {}, quilt), row = g.fabrics[0].rows[0]; return { row, text: CP.rowText(row, g.settings) }; };
   test('guide: half diamonds are trimmed before the angled cuts', () => {
@@ -133,13 +133,12 @@
     assert.ok(!one(HD, 18).main.includes('odd size')); });
   test('guide: half hexagons are cut from strips, the long side measured along the trimmed end', () => {
     assert.deepEqual(one(HH, 10), { main: '10 half hexagons (60°), finish 2″ on the short sides, 4″ on the long side',
-      detail: '1 strip 2¼″ × width of fabric; ' + HALF_HEXAGON_CUT }); });
-  test('guide: a half hexagon off the ruler names its long side, or the strip and the long side', () => {
-    const seam = { seamAllowance: 0.375 }, F = Q.cutPlan.formatInches, long = wordedRow(HH, 10, seam), both = wordedRow(SMALL_HH, 10, seam);
-    assert.equal(long.text.main, '10 half hexagons (60°), finish 2″ on the short sides, 4″ on the long side'
-      + ' — odd size: the exact long side, ' + F(long.row.recipe.exactSpacing) + ', is not a ruler size');
-    assert.equal(both.text.main, '10 half hexagons (60°), finish 1½″ on the short sides, 3″ on the long side'
-      + ' — odd size: the exact strip, ' + F(both.row.recipe.exactH) + ', and long side, ' + F(both.row.recipe.exactSpacing) + ', are not ruler sizes'); });
+      detail: '1 strip 2¼″ × width of fabric; trim each strip to 2.2321″ using the gauge in Print templates before slicing; ' + HALF_HEXAGON_CUT }); });
+  test('guide: a half hexagon at a wider seam names both working dimensions', () => {
+    const { text } = wordedRow(HH, 10, { seamAllowance: 0.375 });
+    assert.ok(text.detail.includes('trim each strip to 2.4821″'));
+    assert.ok(text.detail.includes('measure 5.299″ along the long edge'));
+  });
   test('guide: a strip the guide has no words for adds no cutting sentence and no stray "; "', () => {
     const g = guideOf(fx.shape('diamond', { w: 2, h: 3.4641 }), 28), row = g.fabrics[0].rows[0];
     const detail = CP.rowText({ ...row, recipe: { ...row.recipe, name: 'kite strip', trimStrip: undefined } }, g.settings).detail;
@@ -148,10 +147,11 @@
   test('guide: even a small excess on a half diamond gets a trim gauge', () => {
     const { row, text } = wordedRow(fx.custom([[0, 1.0625], [1.8403, 0], [3.6806, 1.0625]], 'Half diamond'), 18);
     assert.equal(row.recipe.name, 'half diamond'); assert.ok(text.detail.includes('using the gauge in Print templates')); });
-  test('guide: a half hexagon off the ruler on its strip only keeps the strip sentence (guard)', () => {
+  test('guide: a small half hexagon gives a trim and a long-edge gauge', () => {
     const { row, text } = wordedRow(SMALL_HH, 10, { seamAllowance: 0.25 });
     assert.equal(row.recipe.name, 'half hexagon');
-    assert.ok(text.main.endsWith(' — odd size: the exact strip, ' + Q.cutPlan.formatInches(row.recipe.exactH) + ', is not a ruler size'), text.main); });
+    assert.ok(text.detail.includes('trim each strip to 1.799″'));
+    assert.ok(text.detail.includes('measure 3.866″ along the long edge')); });
   test('guide: a half diamond too wide for the fabric is a row and a warning that are too big (guard)', () => {
     const g = guideOf(fx.custom([[0, 0], [43.3013, 0], [21.6506, 12.5]], 'Half diamond'), 1), row = g.fabrics[0].rows[0];   // a 25″ side on 40″ fabric
     assert.equal(row.recipe.name, 'half diamond'); assert.equal(row.tooBig, true); assert.ok(g.checks.some((c) => c.kind === 'tooBig')); });
@@ -418,7 +418,7 @@
     assert.equal(lineOf(fx.shape('equilateral', { size: 4 })), 'Cut from a 4¼″ strip: see the cutting guide. Trim the strip to 4.2141″ before slicing. It finishes 4″ on each side.');
     assert.equal(lineOf(fx.shape('parallelogram', { w: 4, h: 2, slant: 2 })), 'Cut from a 2½″ strip: see the cutting guide. It finishes 4″ × 2″; the strip includes the ¼″ seams.'); });
   test('panel cut line: a half hexagon gives both measures', () => {
-    assert.equal(lineOf(HH), 'Cut from a 2¼″ strip: see the cutting guide. It finishes 2″ on the short sides, 4″ on the long side; the strip includes the ¼″ seams.'); });
+    assert.equal(lineOf(HH), 'Cut from a 2¼″ strip: see the cutting guide. Trim the strip to 2.2321″. Measure 4.866″ along the long edge between the 60° cuts. It finishes 2″ on the short sides, 4″ on the long side.'); });
   test('panel cut line: an odd strip', () => {
     assert.equal(lineOf(fx.shape('diamond', { w: 1.53073, h: 3.69552 })),
       'Cut from a 2″ strip: see the cutting guide. Trim the strip to 1.9142″ before slicing. It finishes 2″ on each side.'); });

@@ -138,9 +138,8 @@ function countLines(prefix, counts, width) {
 // Allow up to 7″ between the end marks. A patch that does not fit across
 // the fabric has no strip cutting instructions in the guide.
 const fitsStripGauge = (width) => Number.isFinite(width) && width > 0 && width <= 7;
-// The strip height and the perpendicular ruler setting are different on
-// a parallelogram. Supply both gauges when the cuts fall between eighths.
-const hasSliceGauge = r => r?.name === 'parallelogram' && fitsStripGauge(r.spacing) &&
+// Only cuts with a second, independent ruler measurement need another gauge.
+const hasSliceGauge = r => (r?.name === 'parallelogram' || r?.name === 'half hexagon') && fitsStripGauge(r.spacing) &&
   !cutPlan.isMultiple(r.spacing, cutPlan.eighthInch);
 const hasStripGauge = row => !row.tooBig && (fitsStripGauge(row.recipe?.trimStrip) || hasSliceGauge(row.recipe));
 
@@ -160,7 +159,7 @@ function stripGauges(guide) {
       if (!hasStripGauge(source)) continue;
       const { recipe } = source, row = fabric.letter === NO_FABRIC_LETTER ? 'no fabric yet' : ref;
       if (fitsStripGauge(recipe.trimStrip)) add(recipe.trimStrip, 'strip width', recipe.name, row);
-      if (hasSliceGauge(recipe)) add(recipe.spacing, 'slice width', recipe.name, row);
+      if (hasSliceGauge(recipe)) add(recipe.spacing, recipe.name === 'half hexagon' ? 'long edge' : 'slice width', recipe.name, row);
     }
   }
   return [...widths.values()].map(({ key, w, label, shapes }) => {

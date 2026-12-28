@@ -85,6 +85,8 @@
       const c = changeFrom(state, file), pieces = piecesOf(c);
       assert.equal(c.ok, true);
       assert.equal(pieces.length, sample.pieces);
+      for (const axis of ['width', 'height'])
+        assert.equal(c.tree.layout.centre[axis], file.layout.centre[axis], 'source centre ' + axis);
       assert.deepEqual(sizeOf(c), { width: sample.width, height: sample.height });
       assert.deepEqual(c.quilt, {}, 'only the size changes, and that is the tree\'s');
       assert.deepEqual(c.added, pieces.map((p) => p.id));
@@ -96,7 +98,9 @@
         const { id, shapeId, fabricId, ...rest } = p;
         const { id: fileId, shapeId: fileShapeId, fabricId: fileFabricId, ...fileRest } = filePieces(file)[i];
         assert.ok(id.startsWith('pc-new') && id !== fileId, `piece ${i} has a new id`);
-        assert.deepEqual(rest, fileRest, `piece ${i}`);
+        const stored = c.tree.layout.centre.pieces[i];
+        assert.deepEqual(stored, { ...fileRest, id, shapeId, fabricId }, `stored piece ${i}`);
+        assert.deepEqual(rest, { ...fileRest, x: Q.geo.round(fileRest.x), y: Q.geo.round(fileRest.y) }, `displayed piece ${i}`);
         assert.pointsNear(shapes.get(shapeId).points, fileOutline(fileShapes.get(fileShapeId)), 1e-3, `piece ${i}'s outline`);
         assert.equal(fabrics.get(fabricId).color.toLowerCase(), fileFabrics.get(fileFabricId).color.toLowerCase(), `piece ${i}'s colour`);
       });

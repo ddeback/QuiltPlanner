@@ -16,7 +16,7 @@ function templateWire(piece, shape, fabric = null) {
   if (!wire) return null;
   const scale = geo.pieceScale(piece);
   if (!fabric) return geo.transformBulgeWire(wire, M.scale(isFlipped(piece) ? -scale : scale, scale));
-  const b = geo.shapeBounds(shape), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
+  const b = geo.shapeBounds(geo.designShape(shape)), cx = b.minX + b.w / 2, cy = b.minY + b.h / 2;
   const matrix = M.chain(M.rotate(-fillRotationFor(piece, fabric)),
     M.scale(flipSign(piece.flipX) * scale, flipSign(piece.flipY) * scale), M.translate(-cx, -cy));
   return geo.transformBulgeWire(wire, matrix);

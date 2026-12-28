@@ -77,6 +77,7 @@ const GAUGE_INSTRUCTIONS = [
   'Line up the cutting edge of your ruler with one end mark.',
   'Place tape on the ruler with its edge at the other mark.',
   'Align the tape with the fabric edge for a strip or the angled edge for a slice.',
+  'For a long-edge gauge, transfer both marks along the strip from the sharp point.',
 ];
 
 // Every page has the 1″ test square. Keep ruler settings on their own sheets
@@ -100,7 +101,7 @@ function templatesHtml(guide, state) {
   return pages.map((spots, i) => {
     const header = i < pieces.length
       ? templateHeadHtml(state, i + 1, pages.length, 'templates', templateInstructions(guide.settings.seam, hasDirectional))
-      : templateHeadHtml(state, i + 1, pages.length, 'strip width gauges', GAUGE_INSTRUCTIONS);
+      : templateHeadHtml(state, i + 1, pages.length, 'strip cutting gauges', GAUGE_INSTRUCTIONS);
     const body = spots.map((spot) => templateBoxHtml(byKey.get(spot.key), spot)).join('');
     return `<section class="tpl-page">${header}<div class="tpl-body">${body}</div></section>`;
   }).join('');
