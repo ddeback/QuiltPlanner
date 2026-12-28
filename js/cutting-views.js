@@ -142,11 +142,10 @@ function progressHtml(guide, print, canUndoClear) {
   return `<div class="cg-progress"><p>${t.ticked} of ${plural(t.rows, 'row')} cut</p>${clear}${undo}</div>`;
 }
 
-// A fabric whose rows share their squares (the sharesPrecuts flag of yardage.fabricAmounts) is cut in the order
-// yardage fitted its strips in.
+// Match first-fit packing on both the screen and the printed cutting list.
 function cutOrderHtml(fabric) {
   if (fabric.sharesPrecuts) return `
-        <p>Cut the widest strips first, and cut each strip from what is left of ${UNIT_WORDS[fabric.amount.unit].withArticle} before you start a new one.</p>`;
+        <p>Cut the widest strips first, in the order shown. For each strip, use the first ${UNIT_WORDS[fabric.amount.unit].one} with enough room left. Start a new one only if none fits.</p>`;
   const { split } = fabric.buy;
   if (!split || fabric.amount.atLeast) return '';
   const list = (key) => split.filter((s) => s[key]).map((s) => plural(s[key], 'strip') + ' at ' + F(s.height));

@@ -210,12 +210,17 @@ function recipeLookup(state, seam) {
 // A selection can omit the piece that sets the paper orientation or a
 // second angle that rules out sharing a grain arrow. Resolve those drawings
 // in project order so the inspector quotes the same blank as the guide.
-function selectedTemplates(state, templates, lookup) {
+function selectedTemplates(state, templates, lookup, settings) {
   const keys = new Set(templates.filter(e => !e.recipe.directional).map(e => e.recipe.key));
   if (!keys.size || !state.pieces.length) return templates;
+  // Only loose cuts share a template. A matching outline in a sewing unit
+  // already has its stock assigned by the production plan.
+  const sewing = sewingOf(state.quilt);
+  const sewn = isCuttingFirst(sewing) ? null : wholeQuiltGathered(state, settings, sewing).pieceIds;
   const selected = new Map(templates.map(e => [e.piece.id, e]));
   const group = [];
   for (const piece of state.pieces) {
+    if (sewn?.has(piece.id)) continue;
     if (selected.has(piece.id)) {
       group.push(selected.get(piece.id));
       selected.delete(piece.id);
@@ -227,8 +232,8 @@ function selectedTemplates(state, templates, lookup) {
   return group.concat([...selected.values()]);
 }
 
-function recipesFor(state, seam, pieces, skip) {
-  const lookup = recipeLookup(state, seam);
+function recipesFor(state, settings, pieces, skip) {
+  const lookup = recipeLookup(state, settings.seam);
   const entries = [], templates = [];
   for (const piece of pieces) {
     if (skip?.has(piece.id)) continue;
@@ -237,7 +242,7 @@ function recipesFor(state, seam, pieces, skip) {
     if (entry.recipe?.kind === 'template') templates.push(entry);
   }
   if (templates.length) {
-    const group = pieces === state.pieces ? templates : selectedTemplates(state, templates, lookup);
+    const group = pieces === state.pieces ? templates : selectedTemplates(state, templates, lookup, settings);
     cutTemplates.planStock(group, state);
   }
   return entries;
@@ -267,7 +272,7 @@ function rows(state, settings, sewing) {
 function cutRows(state, settings, sewnPieceIds) {
   const fabricOrder = fabricOrderOf(state);
   const groups = new Map(), plainHands = new Map(), missing = [];
-  for (const { piece, recipe } of recipesFor(state, settings.seam, state.pieces, sewnPieceIds)) {
+  for (const { piece, recipe } of recipesFor(state, settings, state.pieces, sewnPieceIds)) {
     if (!recipe) {
       missing.push(piece.id);
       continue;
@@ -619,7 +624,8 @@ function gatheredSets(found, sewing, fabricOrder) {
   return [...tallies.values()].map((tally) => {
     const groups = [...tally.groups.values()].map((group) => ({ ...group, pieceIds: group.sets.flatMap(piecesOfSet) }));
     const gatheredIds = [...new Set(groups.flatMap((group) => group.fabricIds.slice(tally.fabricIds.length)))];
-    return { ...tally, fabricIds: [...tally.fabricIds, ...inLibraryOrder(fabricOrder, gatheredIds)], groups };
+    const pieceIds = groups.flatMap((group) => group.pieceIds);
+    return { ...tally, fabricIds: [...tally.fabricIds, ...inLibraryOrder(fabricOrder, gatheredIds)], groups, pieceIds };
   });
 }
 
@@ -654,7 +660,7 @@ function sewnTally(gathered, settings, sewing) {
     const from = fabricsOfParts([part], groups.map((group) => group.sets[0]));
     return [name, { fabricId: from.length === 1 ? from[0] : null, ...cut.parts[name] }];
   }));
-  return { set, way, finished, cutArgs, fabricIds, pieceIds: groups.flatMap((group) => group.pieceIds), needed, sewings, made, spare, parts,
+  return { set, way, finished, cutArgs, fabricIds, pieceIds: gathered.pieceIds, needed, sewings, made, spare, parts,
     trimTo: cut.trimTo, trimmed: cut.trimmed, centre: cut.centre };
 }
 
@@ -757,7 +763,8 @@ function sewnRows(state, settings, sewing) {
   const fabricOrder = fabricOrderOf(state);
   const fabricOf = new Map(state.pieces.map((p) => [p.id, p.fabricId]));
   const rowsByKey = new Map(), units = [];
-  const sets = wholeQuiltGathered(state, settings, sewing).map((gathered) => {
+  const { tallies, pieceIds } = wholeQuiltGathered(state, settings, sewing);
+  const sets = tallies.map((gathered) => {
     const tally = sewnTally(gathered, settings, sewing);
     // Keep each unit on one quilt top, independent of copies and batch spares.
     // Stitch and flip keeps the base size. Other methods use the pressed target.
@@ -774,7 +781,7 @@ function sewnRows(state, settings, sewing) {
     return tally;
   });
   const rows = [...rowsByKey.values()].map((row) => sewnRow(row, fabricOrder));
-  return { rows, sewn: { sets, units, stillCut: found.stillCut }, pieceIds: new Set(sets.flatMap((tally) => tally.pieceIds)) };
+  return { rows, sewn: { sets, units, stillCut: found.stillCut }, pieceIds };
 }
 
 // Past this share of a quilt's pieces, the side panel takes the whole quilt's sets (sewnSets' kept answer) rather than
@@ -807,15 +814,17 @@ const isSameSelection = (a, b) => a.length === b.length && a.every((id, i) => id
 function wholeQuiltGathered(state, settings, sewing) {
   const record = keptSearch(state, settings);
   if (!isKeptUnder(record.gathered, sewing)) {
-    record.gathered = { sewing: { ...sewing }, tallies: gatheredSets(record.answer, sewing, fabricOrderOf(state)) };
+    const tallies = gatheredSets(record.answer, sewing, fabricOrderOf(state));
+    const pieceIds = new Set(tallies.flatMap((tally) => tally.pieceIds));
+    record.gathered = { sewing: { ...sewing }, tallies, pieceIds };
   }
-  return record.gathered.tallies;
+  return record.gathered;
 }
 
 // sewnAsByPiece for every piece of the whole quilt, kept under the last choice asked: a big selection asks at every
 // side panel render.
 function wholeQuiltSewnAs(state, settings, sewing) {
-  const tallies = wholeQuiltGathered(state, settings, sewing), record = keptFor(state, settings);
+  const { tallies } = wholeQuiltGathered(state, settings, sewing), record = keptFor(state, settings);
   if (!isKeptUnder(record.whole, sewing)) record.whole = { sewing: { ...sewing }, byPiece: sewnAsByPiece(tallies, settings, sewing, () => true) };
   return record.whole.byPiece;
 }

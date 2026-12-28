@@ -20,7 +20,7 @@ const checkpoint = (s) => unfinished(s) + ' unfinished (' + dimensions(s.width, 
 
 function itemLabel(item) {
   const label = item.kind === 'strip' || item.kind === 'cornerstone' ? item.name + ' ' + item.kind : item.name;
-  const detail = item.kind === 'block' ? poseText(item) : cutText(item);
+  const detail = item.kind === 'block' ? [poseText(item), patchText(item)].filter(Boolean).join(' · ') : cutText(item);
   return label + (detail ? ' (' + detail + ')' : '');
 }
 
@@ -116,17 +116,21 @@ function mapHtml({ width, height }, parts) {
 }
 
 function frameHtml(frame) {
+  const marked = (groups, poses) => groups.length > 1 &&
+    html`For copies marked ${poses.map(p => poseText(p) || 'upright').join(' or ')} · `;
   const frameStep = (pair, edges) => pair && html`<p>Sew the ${edges.join(' and ')} frame strips
       (${pair.names[0] === pair.names[1] ? pair.names[0] : pair.names.join(' and ')}, ${unfinished(pair.strip)} each).
       ${pair.placements.map(({ strips, poses }) => strips.some(s => s.ref || s.print != null) && html`<br>
-        ${pair.placements.length > 1 && html`For copies marked ${poses.map(p => poseText(p) || 'upright').join(' or ')} · `}
+        ${marked(pair.placements, poses)}
         ${strips.map((strip, i) => placementText({ key: edges[i], ...strip })).join(' / ')}.`)}
       Check for ${unfinished(pair.after)} unfinished.</p>`;
   const layers = [...(frame.inner || []), frame];
   const placements = layers.flatMap(layer => [layer.sides, layer.ends].flatMap(pair => pair ? pair.placements : []));
   const directional = placements.some(p => p.strips.some(s => s.print != null));
   const mirrored = placements.some(p => p.poses.some(pose => pose.mirror));
-  return html`<p>Piece the inner block to ${unfinished(layers[0].core)} unfinished.</p>
+  const core = frame.corePlacements;
+  return html`<p>${core ? 'Check the inner patch at' : 'Piece the inner block to'} ${unfinished(layers[0].core)} unfinished.
+      ${core?.map(({ patch, poses }) => html`<br>${marked(core, poses)}${patchText(patch)}.`)}</p>
       ${mirrored && html`<p>For mirrored copies, reverse the strip positions along the axis marked in the layout before sewing.</p>`}
       ${directional && html`<p>Strip positions refer to the upright block before mirroring or turning.
         Measure print angles clockwise from the top edge of the completed quilt.</p>`}
@@ -213,6 +217,10 @@ function mitreAlignment(templates) {
 
 function cutText({ ref, print }) {
   return [ref, print != null && 'print ' + print + '° clockwise from upright'].filter(Boolean).join(' · ');
+}
+
+function patchText(patch) {
+  return cutText(patch) + (patch.print != null ? ' in the completed quilt' : '');
 }
 
 const locations = { topLeft: 'Top left', topRight: 'Top right', bottomLeft: 'Bottom left', bottomRight: 'Bottom right' };
@@ -336,7 +344,7 @@ function piecedBorderHtml(layer, draw) {
 }
 
 function planHtml(state, guide, picture = '') {
-  if (!guide && state.layout?.borders.length) guide = production.build(state);
+  if (!guide && (state.layout?.centre.grids.length || state.layout?.borders.length)) guide = production.build(state);
   const plan = guide && 'assembly' in guide ? guide.assembly : assemblyPlan.build(state, guide);
   if (!plan) return '';
   const { seam, grid, sections, centre, note, borders, sizing } = plan;

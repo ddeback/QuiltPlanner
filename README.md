@@ -206,6 +206,8 @@ storage is separate from the project at another address.
     saved with the quilt and printed, a row whose count has changed since you ticked it says so, and
     *Clear ticks* confirms the number of saved marks on the current rows. Other rows keep their ticks.
     *Undo clear* restores the marks until you change another tick or close the guide.
+    Changing the grain relative to a template can clear its tick even when the blank stays the
+    same size. Recheck any older template cut whose mark no longer appears.
     Laying a sample quilt clears all marks.
   - **Binding fabric**: choose one of your fabrics in the guide's settings, and the binding strips
     become a row in its section, counted in its amount (not for charm or layer cake squares, which
@@ -218,8 +220,11 @@ storage is separate from the project at another address.
   - **Fat-quarter counts** plan on 17½″ × 20″ of usable fabric (they are sold as 18″ × 21″ or 22″)
     and include your extra for waste: measure yours before you cut.
   - **Precut counts** use the whole square or strip, with no trimming room and nothing extra for
-    waste. A jelly roll strip counts as long as your fabric width setting, 42″ at most. Where
-    different cuts share a square, the guide says to cut the widest strips first.
+    waste. A jelly roll strip counts as long as your fabric width setting, 42″ at most.
+  - **When cutting shared precuts**, follow the listed order, widest strips first. Keep the
+    fat quarters, squares or jelly roll strips in the order you opened them. Take each
+    strip from the first piece with enough room. For example, cut a 12″ strip from each of two
+    fat quarters before cutting a 3½″ strip from each remainder.
   - **Packs**: the guide adds up each kind, at 42 squares to a charm pack or layer cake and 40 strips
     to a jelly roll. Packs differ by maker, so count yours. One fabric can stand for a whole assorted
     pack. If you buy a pack of each colour, mark each colour's fabric: the guide then gives both

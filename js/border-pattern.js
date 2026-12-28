@@ -92,7 +92,7 @@ function entries(width, height, unit, pattern) {
   const patches = [], { lay } = styles[pattern.style];
   function add(key, role, type, params, x, y, rotation, scale = 1) {
     const shape = { type, params, word: 'Border' };
-    const pose = { x: geo.round(x), y: geo.round(y), rotation: geo.normAngle(rotation), flipX: 1, flipY: 1, scale };
+    const pose = { x, y, rotation: geo.normAngle(rotation), flipX: 1, flipY: 1, scale };
     patches.push([key, { shape, pose, role }]);
   }
 

@@ -103,6 +103,9 @@ function takersAfterGivers(rows, fabric) {
   rows.forEach((row, i) => {
     if (!takers.has(i)) place(i);
   });
+  // A giver is at least as tall as its recipients. A stable sort keeps
+  // equal-height dependencies intact before we assign the final cut references.
+  if (rows[0]?.sharesPrecuts) order.sort((a, b) => yardage.byStripHeight(rows[a], rows[b]));
   const placeOf = new Map(order.map((was, now) => [was, now]));
   const moved = order.map((i) => ({ ...rows[i] }));
   const ref = (i) => cutAllocation.reference(fabric, i);
@@ -268,13 +271,14 @@ function fnv1a(text) {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-// A template is known by its outline and required stock (both in its grouped recipe key), never
-// by its shape's name, so renaming a shape keeps its tick. A ruler cut is known by what the guide says of it, never by
+// A template needs its outline, stock and resolved grain. A directional
+// template already fixes the axes in its outline key. Renaming keeps the tick.
+// A ruler cut is known by what the guide says of it, never by
 // its recipe key, whose numbers differ between browsers.
 // A part sewn first is known by its kind, way and part as well as its cut, so it never shares the key of a plain square;
 // a base also by the corners sewn on it, their fabric's id hashed as a template's outline is, so the key stays short.
 function recipeKeyParts(r) {
-  if (r.kind === 'template') return ['tpl', fnv1a(r.key)];
+  if (r.kind === 'template') return ['tpl', fnv1a(r.directional ? r.key : r.key + '|grain|' + r.grainKey)];
   if (r.sewn) {
     const corners = r.sewn.corners ? [String(r.sewn.corners.count), keySize(r.sewn.corners.leg), fnv1a(r.sewn.corners.fabricId)] : [];
     return ['sewn', r.sewn.set, r.sewn.way, r.sewn.part, keySize(r.cutW) + 'x' + keySize(r.cutH), r.finished.map(keySize).join('x'), ...corners];

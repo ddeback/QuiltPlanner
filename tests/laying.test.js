@@ -195,8 +195,19 @@
 
   test('laying: round the view once after adding both border widths', () => {
     const quilt = { width: 169.5517, height: 120.25, pieces: [], grids: [] };
-    const laid = L().borderStrips({ centre: quilt, borders: [border(1.9089), border(3.5)] });
-    assert.deepEqual(laid.map((s) => [s.pose.x, s.pose.y, s.pose.rotation]), [
+    const layout = { centre: quilt, borders: [border(1.9089), border(3.5)] };
+    const laid = L().borderStrips(layout);
+    assert.deepEqual(laid.map(s => [s.pose.x, s.pose.y]), [
+      [4.45445, 65.5339], [175.91505, 65.5339], [90.18475, 4.45445], [90.18475, 126.61335],
+      [1.75, 65.5339], [178.6195, 65.5339], [90.18475, 1.75], [90.18475, 129.3178],
+    ]);
+    const order = laid.map(({ border, key }, i) => {
+      const id = 'strip' + i;
+      layout.borders[border].own[key] = { id };
+      return id;
+    });
+    const { pieces } = Q.layout.view({ blocks: [], layout, order }, []);
+    assert.deepEqual(pieces.map(p => [p.x, p.y, p.rotation]), [
       [4.4544, 65.5339, 90], [175.9151, 65.5339, 90], [90.1847, 4.4544, 0], [90.1847, 126.6134, 0],
       [1.75, 65.5339, 90], [178.6195, 65.5339, 90], [90.1847, 1.75, 0], [90.1847, 129.3178, 0],
     ]);

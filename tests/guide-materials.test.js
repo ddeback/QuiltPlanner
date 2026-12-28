@@ -9,7 +9,10 @@
     const id = s.fabrics[0].id;
     s.quilt.onHand = { [id]: { unit: 'yard', amount: 1.25 } };
     const guide = Q.cuttingPage.build(s), list = summary(guide);
-    assert.deepEqual([...requirements(guide)], [...before]);
+    const withStock = requirements(guide);
+    assert.deepEqual(withStock.get('buy:' + id), ['Cream · to buy', guide.fabrics.find((f) => f.fabricId === id).buy.text]);
+    withStock.delete('buy:' + id);
+    assert.deepEqual([...withStock], [...before]);
     assert.deepEqual(list.total, { unit: 'yd', value: 3.5, atLeast: false });
     assert.equal(list.separateBinding.yards, 0.5);
     assert.equal(list.backing.standard.yards, 3.25);

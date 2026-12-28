@@ -83,7 +83,10 @@ function blockItem({ blockId, box, ids, index }, plan) {
     if (!plan.copies.has(blockId)) plan.copies.set(blockId, []);
     plan.copies.get(blockId).push({ ids: cell.ids, ...orientation });
   }
-  return { kind: 'block', name: names.get(blockId), ...orientation };
+  // A single patch needs no piecing chart. Keep its final print direction
+  // alongside the cell pose so the row can identify the cut without a picture.
+  const patch = ids.length === 1 && plan.placement(ids[0]);
+  return { kind: 'block', name: names.get(blockId), ...orientation, ...patch };
 }
 
 function slotItem(slot, plan) {

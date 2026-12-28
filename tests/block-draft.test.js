@@ -15,6 +15,9 @@
   const corners = () => paint(Array(9).fill(square), 3, 0, half, 'four');
   const draft = (over = {}) => ({ name: 'Four corners', size: 12, across: 3, cells: corners(), fabrics, ...over });
   const decoded = (block) => read(block.clipboard.blocks[0], block.clipboard.shapes);
+  const reopen = (s) => fx.viewFile(JSON.parse(Q.store.exportProjectFile(s)));
+  const repeat = (s, across, down) => Q.editCore.preview(s, Q.blocks.changeBlocks(s,
+    s.layout.centre.grids[0].id, { across, down }, Q.store.uid));
 
   test('draft: offer only grids with exact eighth-inch units and reject incomplete designs', () => {
     assert.deepEqual(divisions(12), [1, 2, 3, 4, 6, 8, 12]);
@@ -200,7 +203,6 @@
 
   test('draft: linked edits and saved variations keep a 40⅛″ checkerboard at its trimmed size', () => {
     const { uid } = Q.store, { preview } = Q.editCore;
-    const reopen = (s) => fx.viewFile(JSON.parse(Q.store.exportProjectFile(s)));
     const row = (s) => preview(s, Q.blocks.changeBlocks(s, s.layout.centre.grids[0].id, { across: 20, down: 1 }, uid));
     const base = stateOf(fx.sampleBlocks().find((b) => b.slug === 'nine-patch'));
     const [primary, secondary] = base.fabrics.map((f) => f.id);
@@ -296,10 +298,112 @@
     assert.deepEqual(fx.viewFile(JSON.parse(Q.store.exportProjectFile(next))).pieces, next.pieces);
   });
 
+  test('draft: splitting and rejoining one unit leaves interleaved copies and a loose patch in place', () => {
+    const { uid } = Q.store, { preview } = Q.editCore;
+    const cells = [square, square, square, { ...square, primary: 'cream' }];
+    const block = entry(draft({ across: 2, cells }));
+    block.clipboard.blocks[0].parts.reverse();
+    const pair = repeat(stateOf(block), 2, 1);
+    const loose = preview(pair, Q.quiltEdits.addPiece(pair, pair.shapes[0].id, { at: [3, 3] }, uid));
+    const overlay = loose.order.at(-1);
+    const coloured = preview(loose, Q.quiltEdits.assignFabric(loose, [overlay], 'cream'));
+    const [a, b, c, d, e, f, g, h] = pair.order;
+    const original = reopen({ ...coloured, order: [h, b, e, c, d, overlay, f, a, g] });
+    const [source] = original.blocks, before = read(source, original.shapes);
+    const update = (s, cells) => Q.blockDraft.updateLinked(s, source.id, { ...before, name: source.name, cells }, uid);
+    const split = update(original, paint(cells, 2, 3, half));
+    const next = reopen(preview(original, split));
+    const [left1, left2, right1, right2] = split.added;
+    assert.equal(split.added.length, 4);
+    assert.deepEqual(next.order, [right1, right2, b, e, c, left1, left2, overlay, f, a, g]);
+    assert.deepEqual(next.blocks[0].construction.units.slice(0, 3), source.construction.units.slice(0, 3));
+    assert.deepEqual(next.blocks[0].parts.slice(2), source.parts.slice(1));
+    assert.deepEqual(next.pieces.filter((p) => original.order.includes(p.id)), original.pieces.filter((p) => p.id !== d && p.id !== h));
+    assert.deepEqual(next.pieces.filter((p) => p.x === 3 && p.y === 3).map((p) => p.fabricId), ['cream', 'navy']);
+
+    // Each pair loses one of its own slots even when the other copy sits between them.
+    const crossed = reopen({ ...next, order: [right2, b, e, c, left1, overlay, f, right1, a, left2, g] });
+    const join = update(crossed, cells), back = reopen(preview(crossed, join));
+    const [left, right] = join.added;
+    assert.equal(join.added.length, 2);
+    assert.deepEqual(back.order, [right, b, e, c, left, overlay, f, a, g]);
+    assert.deepEqual(read(back.blocks[0], back.shapes), before);
+  });
+
+  test('draft: a 23 × 23 Nine Patch split needs only two new triangles per copy', () => {
+    const state = repeat(stateOf(fx.sampleBlocks().find((b) => b.slug === 'nine-patch')), 23, 23);
+    const [source] = state.blocks, spec = { ...read(source, state.shapes), name: source.name };
+    const [primary, secondary] = state.fabrics.map((f) => f.id);
+    const cells = paint(spec.cells, 3, 8, { ...half, primary, secondary });
+    const edit = Q.blockDraft.updateLinked(state, source.id, { ...spec, cells }, Q.store.uid);
+    assert.ok(edit.ok, edit.message);
+    assert.deepEqual([edit.count, edit.added.length], [529, 1058]);
+    const next = reopen(Q.editCore.preview(state, edit));
+    assert.equal(next.pieces.length, 5290);
+    const [changed] = source.construction.units[8].partIds, fresh = new Set(edit.added);
+    assert.deepEqual(next.order.filter((id) => !fresh.has(id)), state.pieces.filter((p) => p.block.part !== changed).map((p) => p.id));
+    const all = Array(9).fill({ ...half, primary, secondary });
+    const refused = Q.blockDraft.updateLinked(state, source.id, { ...spec, cells: all }, () => {
+      throw new Error('Check the batch before allocating ids');
+    });
+    assert.ok(!refused.ok && refused.message.includes('fewer blocks'));
+  });
+
+  test('draft: a triangle repaint keeps the other print and both cut references on every copy and variation', () => {
+    const print = { ...QTestStore.pastedImage, id: 'navy', directional: true };
+    const changed = { ...half, secondary: 'unused' };
+    const block = entry(draft({ across: 2, cells: [half, half, half, changed], fabrics: [print, ...fabrics.slice(1)] }));
+    const four = repeat(stateOf(block), 2, 2);
+    const fill = { rotation: 90, zoom: 1.25, offsetX: 0.75 };
+    const start = reopen(Q.editCore.preview(four, Q.quiltEdits.setFill(four, [four.order[0]], fill)));
+    const [source] = start.blocks, before = read(source, start.shapes);
+    const spec = (brush) => ({ ...before, name: source.name, fabrics: start.fabrics, cells: paint(before.cells, 2, 0, brush) });
+    const update = (brush) => Q.blockDraft.updateLinked(start, source.id, spec(brush), Q.store.uid);
+    assert.ok(update(half).unchanged);
+    const preview = entry(spec(changed), before);
+    const [saved] = fromFile(toFile(preview));
+    for (const state of [stateOf(preview), stateOf(saved), reopen(Q.editCore.preview(start, update(changed)))]) {
+      const copies = state.layout.centre.grids[0].cells.length;
+      const pieces = state.pieces.filter((p) => p.block.part === 'p1');
+      assert.deepEqual(pieces.map((p) => p.fill), Array(copies).fill(fill));
+      assert.equal(read(state.blocks[0], state.shapes).cells[0].secondary, 'unused');
+      const guide = Q.cuttingPage.build(state);
+      assert.deepEqual(guide.fabrics[0].rows.map((r) => r.count), [3 * copies, copies]);
+      assert.deepEqual(guide.fabrics[0].rows[1].pieceIds, pieces.map((p) => p.id));
+      const page = Q.cuttingPage.guideHtml(guide, state, () => '', { print: true });
+      assert.ok(page.includes('A1 (print 0°)') && page.includes('A2 (print 90°)'));
+    }
+  });
+
+  test('draft: a fill brush preserves individual reflected placements only on unchanged hourglass members', () => {
+    const placements = [0, 1, 2, 3].map((i) => ({ flipX: -1, flipY: 1, fill: { offsetX: i + 1 } }));
+    const block = entry(draft({ across: 2, cells: [
+      { ...quarter, placements }, { ...quarter, placements, rotation: 90 }, { ...half, placements }, square,
+    ] }));
+    const original = decoded(block);
+    assert.deepEqual(original.cells[0].placements, placements);
+    const brush = { ...quarter, primary: 'unused' };
+    const spec = draft({ across: 2, cells: Array(4).fill(brush) });
+    const state = { ...stateOf(block), fabrics };
+    const linked = Q.blockDraft.updateLinked(state, state.blocks[0].id, spec, Q.store.uid);
+    const applied = reopen(Q.editCore.preview(state, linked));
+    const reset = { flipX: 1, flipY: 1, fill: {} };
+    for (const result of [decoded(entry(spec, original)), read(applied.blocks[0], applied.shapes)]) {
+      assert.deepEqual(result.cells[0].placements, [reset, placements[1], reset, placements[3]]);
+      for (const unit of result.cells.slice(1)) assert.deepEqual(unit, brush);
+    }
+  });
+
   test('draft: matching another My block keeps the designs independent through undo and reopening', async () => {
     const { state, uid, exportProjectFile } = Q.store;
-    const saved = (cells) => fromFile(toFile(entry(draft({ name: 'My block', cells }))))[0];
-    const squares = Array(9).fill(square), solid = saved(squares), split = saved(paint(squares, 3, 0, half));
+    const squares = Array(9).fill(square), spec = draft({ name: 'My block', cells: squares });
+    const [solid] = fromFile(toFile(entry(spec)));
+    // Save the same split from a separate quilt so even the surviving
+    // local part ids match the design we'll make in the two outer cells.
+    const otherQuilt = { ...stateOf(solid), fabrics };
+    const splitEdit = Q.blockDraft.updateLinked(otherQuilt, otherQuilt.blocks[0].id,
+      { ...spec, cells: paint(squares, 3, 0, half) }, uid);
+    const [split] = fromFile(exportProjectFile(Q.editCore.preview(otherQuilt, splitEdit)));
     solid.copy = { rotation: 270, flipX: -1, flipY: 1 };
     const first = stateOf(solid), gridId = first.layout.centre.grids[0].id;
     const row = Q.editCore.preview(first, Q.blocks.changeBlocks(first, gridId, { across: 3, down: 1 }, uid));

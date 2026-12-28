@@ -34,22 +34,19 @@ function rectRecipe(shape, a, b, seam, directional = false) {
 }
 
 // Four corners, each within 0.5° and MAX_ANGLE_DRIFT physical skew of a right angle, turning the same way, with opposite sides equal.
-function drawnRectRecipe(shape, pts, seam, directional = false) {
+function drawnRectRecipe(shape, pts, seam, fixed, directional = false) {
   if (pts.length !== 4) return null;
   const turns = pts.map((_, i) => turnDegrees(pts, i));
   const sides = pts.map((p, i) => dist(p, pts[(i + 1) % 4]));
   if (turns.some((t, i) => Math.sign(t) !== Math.sign(turns[0]) ||
     !withinAngleAndDrift(Math.abs(t), 90, Math.max(sides[(i + 3) % 4], sides[i])))) return null;
   if (Math.abs(sides[0] - sides[2]) > SAME_SIDE || Math.abs(sides[1] - sides[3]) > SAME_SIDE) return null;
-  if (!directional) return rectRecipe(shape, snapEighth(sides[0]), snapEighth(sides[1]), seam);
+  const dimensions = { w: sides[0], h: sides[1] }; // Already at placed size.
+  if (!directional) return rectangleFromSides(shape, dimensions, 1, seam, fixed);
   // A drawn rectangle on a print can use a straight cut only along a print axis.
   const edgeDeg = (Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]) * 180) / Math.PI;
   const qt = quarterTurn(edgeDeg);
-  if (qt === null) return null;
-  const horizontal = qt % 2 === 0;
-  const wPrint = snapEighth(horizontal ? sides[0] : sides[1]);
-  const hPrint = snapEighth(horizontal ? sides[1] : sides[0]);
-  return rectRecipe(shape, wPrint, hPrint, seam, true);
+  return qt === null ? null : rectangleFromSides(shape, dimensions, 1, seam, fixed, qt);
 }
 
 // ---------------------------------------------------------------- angled strips
@@ -178,7 +175,7 @@ function halfHexagonRecipe(shape, clean, scale, seam) {
   });
 }
 
-function typedRectangle(shape, params, scale, seam, fixed, printTurn = null) {
+function rectangleFromSides(shape, params, scale, seam, fixed, printTurn = null) {
   const side = (length) => measurements.scaledSide(length, scale, fixed);
   const w = side(params.size ?? params.w), h = side(params.size ?? params.h);
   const turn = printTurn !== null && printTurn % 2 === 1;
@@ -187,8 +184,8 @@ function typedRectangle(shape, params, scale, seam, fixed, printTurn = null) {
 
 // Shape types with a cut of their own, from the params the shape is drawn with. Null falls through to the outline.
 const TYPED_RECIPES = {
-  square: typedRectangle,
-  rectangle: typedRectangle,
+  square: rectangleFromSides,
+  rectangle: rectangleFromSides,
   ...cutTriangles.typedRecipes,
   equilateral: (shape, p, scale, seam) => equilateralRecipe(shape, p.size * scale, seam),
   diamond: (shape, p, scale, seam) => diamondRecipe(shape, p.w, p.h, scale, seam),
@@ -234,7 +231,7 @@ function recipeFor(shape, scale, seam, fixed = false) {
   const recipe = typed ? typed(shape, params, scale, seam, fixed) : null;
   if (recipe) return recipe;
   const pts = clean.map(([x, y]) => [x * scale, y * scale]);
-  return drawnRectRecipe(shape, pts, seam) || halfDiamondRecipe(shape, clean, scale, seam) || halfHexagonRecipe(shape, clean, scale, seam) ||
+  return drawnRectRecipe(shape, pts, seam, fixed) || halfDiamondRecipe(shape, clean, scale, seam) || halfHexagonRecipe(shape, clean, scale, seam) ||
     templateRecipe(shape, pts, params, scale, seam);
 }
 
@@ -271,14 +268,14 @@ function directionalRecipeFor(shape, piece, fabric, seam, fixed = false) {
     return mitredBorderRecipe(shape, params, scale, seam, qt);
   }
   if (params && (shape.type === 'square' || shape.type === 'rectangle') && qt !== null) {
-    return typedRectangle(shape, params, scale, seam, fixed, qt);
+    return rectangleFromSides(shape, params, scale, seam, fixed, qt);
   }
   if (params && shape.type === 'parallelogram' && qt !== null && qt % 2 === 0) {
     const r = TYPED_RECIPES.parallelogram(shape, params, scale, seam);
     if (r) return { ...r, key: 'dir|' + r.key, chiral: true, directional: true };
   }
   const ptsInPrint = outlineInPrint(clean, scale, fx, fy, fillRot);
-  return drawnRectRecipe(shape, ptsInPrint, seam, true) ||
+  return drawnRectRecipe(shape, ptsInPrint, seam, fixed, true) ||
     templateRecipe(shape, ptsInPrint, params, scale, seam, { piece, fabric });
 }
 

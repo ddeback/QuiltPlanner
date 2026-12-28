@@ -58,11 +58,11 @@ function roundWithoutMinusZero(v) {
   return round(v) + 0;
 }
 
-// Shift points so the bounding box starts at 0,0, round off float noise without -0, and freeze vertices so
-// WeakMap-cached shapeBounds(shape) can never go stale under accidental mutation.
-function normalize(points) {
+// Shift points so the bounding box starts at 0,0. Drawing coordinates round to four places.
+// Freeze vertices so WeakMap-cached shapeBounds(shape) cannot go stale under accidental mutation.
+function normalize(points, coordinate = roundWithoutMinusZero) {
   const b = bounds(points);
-  return Object.freeze(points.map(([x, y]) => Object.freeze([roundWithoutMinusZero(x - b.minX), roundWithoutMinusZero(y - b.minY)])));
+  return Object.freeze(points.map(([x, y]) => Object.freeze([coordinate(x - b.minX), coordinate(y - b.minY)])));
 }
 
 // Rounded to 3 places, then brought into 0 ≤ angle < 360. The sum runs in whole thousandths of a degree, which are
@@ -613,9 +613,17 @@ function shapeParams(type, params) {
   return p;
 }
 
-function buildShape(type, params = {}) {
+function buildShape(type, params = {}, coordinate) {
   const clean = shapeParams(type, params);
-  return clean ? normalize(SHAPE_TYPES[type].build(clean)) : null;
+  return clean ? normalize(SHAPE_TYPES[type].build(clean), coordinate) : null;
+}
+
+// Measure a typed patch from its dimensions before applying the piece's scale and turn.
+// A custom shape already carries its source vertices.
+function designShape(shape) {
+  if (!shape.params) return shape;
+  const points = buildShape(shape.type, shape.params, value => value);
+  return points ? { ...shape, points } : shape;
 }
 
 // Points within this of each other, each way, make the same outline.
@@ -1031,6 +1039,7 @@ export const geo = {
   isPrototypeName,
   isPlainObject,
   buildShape,
+  designShape,
   shapeParams,
   sameOutline,
   sameOutlineFromAnyCorner,

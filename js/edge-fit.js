@@ -23,12 +23,20 @@ function oriented(box, width, height = width) {
 // A unit occupies its finished box on the drawing. Its edges for sewing come
 // from the cut or trim target, oriented as placed, regardless of strip direction.
 function unitsOf(state, settings, cut, pieces) {
-  const shapes = new Map(state.shapes.map((shape) => [shape.id, shape]));
+  const shapes = new Map(state.shapes.map((shape) => [shape.id, shape])), rectangles = new Map();
   const units = [], slots = layout.slotsByPiece(state), cornerBases = new Map();
   function add(ids, width, height, trimTo) {
     const outlines = ids.map((id) => {
       const piece = pieces.get(id);
-      return geo.pieceWorldPoints(piece, shapes.get(piece.shapeId));
+      let shape = shapes.get(piece.shapeId);
+      // A rotary-cut square or rectangle uses its typed sides. Enlarging the
+      // rounded drawing would magnify errors at every seam of a detached border.
+      // Templates (no supplied width) still follow their printed outlines.
+      if (ids.length === 1 && width !== undefined && (shape.type === 'square' || shape.type === 'rectangle')) {
+        if (!rectangles.has(shape)) rectangles.set(shape, geo.designShape(shape));
+        shape = rectangles.get(shape);
+      }
+      return geo.pieceWorldPoints(piece, shape);
     });
     const box = geo.bounds(outlines.flat());
     // An area sum can hide a short edge on a thin template, or a gap

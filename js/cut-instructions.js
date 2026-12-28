@@ -191,7 +191,7 @@ function stripText(row) {
   if (square && isWholePrecut(row, precut)) return wholePrecutText(row, words);
   const strips = plural(row.strips, 'strip') + ' ' + F(row.stripHeight) + ' × ';
   if (row.strips === 1 && row.usedWidth !== null) {
-    const source = fatQuarter || (square && !row.sharesPrecuts) ? ' (from ' + words.withArticle + ')' : '';
+    const source = (fatQuarter || square) && !row.sharesPrecuts ? ' (from ' + words.withArticle + ')' : '';
     return strips + F(cutPlan.roundUp(row.usedWidth, cutPlan.eighthInch)) + source;
   }
   let length = 'width of fabric';
@@ -360,9 +360,9 @@ function bindingText(row, settings) {
 // The cut every selected piece shares, or null when a piece has no readable shape or differs in cut or hand
 // (hand tells the two hands of a chiral cut apart). Recipes come from cutPlan.recipeLookup, the lookup
 // cutPlan.rows uses, so each shape and scale is worked out once.
-function selectionCut(state, pieces, seam) {
+function selectionCut(state, pieces, settings) {
   let first = null;
-  for (const { piece, recipe } of cutPlan.recipesFor(state, seam, pieces)) {
+  for (const { piece, recipe } of cutPlan.recipesFor(state, settings, pieces)) {
     if (!recipe) return null;
     const hand = cutPlan.pieceHand(piece, recipe);
     if (!first) first = { recipe, hand };
@@ -475,7 +475,7 @@ function cutLine(state, pieces) {
     if (ids.some((id) => sewnAs.get(id) !== first)) return '';
     if (first) return sewnCutLine(first, state, settings.seam);
   }
-  const cut = selectionCut(state, pieces, settings.seam);
+  const cut = selectionCut(state, pieces, settings);
   if (!cut) return '';
   const r = cut.recipe;
   if (r.trimTo && state.pieces.length && productionCuts.analyze(state, settings, sewing).asCut) {

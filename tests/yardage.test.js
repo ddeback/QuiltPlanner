@@ -379,7 +379,7 @@
     assert.deepEqual(units.map((u) => Y.bindingRow(QUILT_60, S(), 'A', u) !== null), units.map((u) => Y.holdsBinding(u)));
   });
 
-  // One home for shares precuts (C1)
+  // Sharing whole precuts across rows, including the binding.
   const OWN_SQUARES = [rowOf(1, 2.5), rowOf(1, 1.5)];                       // cut 3″ and 2″: alone one charm square each, together one
   test('amounts: a charm-square fabric whose cuts share their squares says so', () => {
     const fabric = fabricOf(OWN_SQUARES, settings, 'charm');
@@ -392,18 +392,30 @@
     assert.equal(fabric.amount.value, 4);
     assert.equal(fabric.sharesPrecuts, false);
   });
-  test('amounts: a fabric by the yard or in fat quarters never shares precuts', () => {
-    for (const unit of ['yd', 'fatQuarter']) assert.equal(fabricOf(OWN_SQUARES, settings, unit).sharesPrecuts, false, unit);
+  test('amounts: fat quarters can share across rows, yardage uses continuous cloth', () => {
+    assert.equal(fabricOf(OWN_SQUARES, settings, 'yd').sharesPrecuts, false);
+    assert.equal(fabricOf(OWN_SQUARES, settings, 'fatQuarter').sharesPrecuts, true);
+    const rows = [rowOf(2, 19.5, 3), rowOf(2, 17.5, 11.5)];
+    const spare = fabricOf(rows, S({ waste: 25 }), 'fatQuarter');
+    assert.equal(spare.amount.value, 3);
+    assert.equal(spare.sharesPrecuts, true, 'the third fat quarter covers waste');
+    assert.equal(fabricOf([rowOf(2, 19.5, 10), rowOf(2, 17.5, 11.5)]).sharesPrecuts, false);
+  });
+  test('amounts: binding strips share a fat quarter with patchwork', () => {
+    const binding = Y.bindingRow({ w: 12, h: 12 }, noWaste, 'A', 'fatQuarter');
+    const top = Y.planRow(row({ cutW: 20, cutH: 7.5 }, 1), noWaste, 'fatQuarter');
+    const [fabric] = Y.fabricAmounts([top, binding], noWaste);
+    assert.deepEqual([binding.strips, fabric.amount.value, fabric.sharesPrecuts], [4, 1, true]);
   });
   test('amounts: a row too big for its precut square, handed in directly, does not make the fabric share', () => {
     const fabric = fabricOf([rowOf(1, 6)], settings, 'charm');             // cut 6½″: wider than a charm square, so its strips each take one
     assert.equal(fabric.amount.atLeast, true);
     assert.equal(fabric.sharesPrecuts, false);
   });
-  test('amounts: a jelly roll fabric never shares precuts', () => {
+  test('amounts: two rows can share one jelly roll strip', () => {
     const rows = [rowOf(1, 1), rowOf(1, 0.5)];                             // cut 1½″ and 1″: one 2½″ jelly roll strip holds both, where one strip each would be two
     assert.equal(fabricOf(rows, settings, 'jellyRoll').amount.value, 1);
-    assert.equal(fabricOf(rows, settings, 'jellyRoll').sharesPrecuts, false);
+    assert.equal(fabricOf(rows, settings, 'jellyRoll').sharesPrecuts, true);
     assert.equal(fabricOf(rows, settings, 'charm').sharesPrecuts, true);
   });
 

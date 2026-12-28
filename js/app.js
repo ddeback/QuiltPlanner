@@ -547,10 +547,10 @@ function initToolbar() {
         else cuttingGuide.finishEditing();
       };
       const approveReplacement = (changed) => {
-        const drafting = $('#draft-dialog').open;
-        if (!changed && !drafting) return true;
+        const draft = $('dialog[open][data-draft]')?.dataset.draft;
+        if (!changed && !draft) return true;
         const warning = changed ? 'The quilt changed while the file was opening. ' : '';
-        const discard = drafting ? ' and discard the block draft' : '';
+        const discard = draft ? ' and discard the ' + draft : '';
         return ui.confirm(warning + `Replace this quilt${discard} with “${file.name}”? This cannot be undone.`, 'Open file', true);
       };
       if (!await store.openBrowserFile(file, current, approveReplacement, finishEditing)) return;

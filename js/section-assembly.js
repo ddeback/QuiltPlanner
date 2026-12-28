@@ -15,17 +15,23 @@ function frameOf(shapes, definition, measure, fabric, copies, placement) {
   const frame = blockMath.frameOf(definition, shapes);
   if (!frame) return null;
   // A saved frame may have several orientations in the quilt. Share
-  // directions only when both physical cuts and both print angles agree.
-  function pair(first, second) {
+  // directions only when the physical cuts and print angles agree.
+  function placements(parts) {
     const groups = new Map();
     for (const { ids, mirror, turn } of copies) {
-      const strips = [placement(ids[first.id]), placement(ids[second.id])];
-      const key = strips.map(s => s.ref + ':' + s.print).join('|');
-      if (!groups.has(key)) groups.set(key, { strips, poses: [] });
+      const cuts = parts.map(part => placement(ids[part.id]));
+      const key = cuts.map(s => s.ref + ':' + s.print).join('|');
+      if (!groups.has(key)) {
+        const pieces = cuts.length === 1 ? { patch: cuts[0] } : { strips: cuts };
+        groups.set(key, { ...pieces, poses: [] });
+      }
       const { poses } = groups.get(key);
       if (!poses.some(p => p.mirror === mirror && p.turn === turn)) poses.push({ mirror, turn });
     }
-    return { names: [fabric(first.fabricId), fabric(second.fabricId)], placements: [...groups.values()] };
+    return [...groups.values()];
+  }
+  function pair(first, second) {
+    return { names: [fabric(first.fabricId), fabric(second.fabricId)], placements: placements([first, second]) };
   }
   const layers = frame.layers.map(({ parts, inside, width, height, x, y, endsFirst, sideHeight, endWidth }) => ({
     core: measure(inside.width, inside.height),
@@ -36,6 +42,7 @@ function frameOf(shapes, definition, measure, fabric, copies, placement) {
     ...(endsFirst && { endsFirst }),
   }));
   const outer = layers.pop();
+  if (frame.core.parts.length === 1) outer.corePlacements = placements(frame.core.parts);
   return layers.length ? { ...outer, inner: layers } : outer;
 }
 

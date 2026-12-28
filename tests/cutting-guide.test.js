@@ -3,7 +3,7 @@
   'use strict';
   const {
     CP, CG, count, rowMains, twoFabrics, patches, squares, longRectangle, packQuilt, hsts,
-    legendOfState, sharedCharmQuilt, sections,
+    legendOfState, sharedCharmQuilt, shareState, sections,
   } = fx.guide;
 
   const quilt = () => { const sq = fx.shape('square', { size: 3 }), re = fx.shape('rectangle', { w: 6, h: 3 });
@@ -12,7 +12,8 @@
   const realSwatch = (f) => 'background:' + f.color;
   const guideOf = (shape, count, piece, quilt) => CP.build(fx.oneShape(shape, count, piece, quilt));
   const one = (shape, n, o = {}, quilt = {}) => { const g = guideOf(shape, n, o, quilt); return CP.rowText(g.fabrics[0].rows[0], g.settings); };
-  const cutOrder = (square) => 'Cut the widest strips first, and cut each strip from what is left of ' + square + ' before you start a new one.';
+  const cutOrder = (unit) => 'Cut the widest strips first, in the order shown. For each strip, use the first ' +
+    unit + ' with enough room left. Start a new one only if none fits.';
   const leadText = (section) => (section.match(/<\/h2>\s*<p>([^<]*)<\/p>\s*<ul class="cg-rows">/) || [])[1];
 
   test('guide: the page is built by its own module, the dialog by another', () => {
@@ -653,6 +654,30 @@
     const g = CP.build(fx.state({ shapes: [circle], fabrics: [{ ...fx.fabric('Navy', 'f1'), boughtAs: 'charm' }], pieces: [fx.at(circle, 0, 0, { fabricId: 'f1' })] }));
     assert.equal(CP.rowText(g.fabrics[0].rows[0], g.settings).detail, '1 strip 5″ × 5″ (from a charm square); each patch fits 5″ × 5″ including the ¼″ seam allowance');
   });
+  test.each('guide: the listed strip order fits the two precuts purchased on screen and paper', [
+    { label: 'fat quarters', boughtAs: 'fatQuarter', unit: 'fat quarter', stock: 17.5, short: [20, 3.5], tall: [18, 12] },
+    { label: 'jelly roll', boughtAs: 'jellyRoll', unit: 'jelly roll strip', stock: 2.5, short: [40, 1], tall: [39, 1.5] },
+  ], ({ boughtAs, unit, stock, short, tall }) => {
+    const cuts = [short, tall].map(([w, h]) => ['rectangle', { w: w - 0.5, h: h - 0.5 }, 2]);
+    const state = shareState(cuts, { width: 40 }, { boughtAs });
+    const guide = CP.build(state), [fabric] = guide.fabrics;
+    assert.deepEqual([fabric.amount.unit, fabric.amount.value, fabric.sharesPrecuts], [boughtAs, 2, true]);
+    assert.deepEqual(fabric.rows.map(r => [r.stripHeight, r.strips]), [[tall[1], 2], [short[1], 2]]);
+    // Follow the printed order one strip at a time, with two unopened precuts.
+    const room = [stock, stock];
+    for (const row of fabric.rows) for (let i = 0; i < row.strips; i++) {
+      const at = room.findIndex(space => space >= row.stripHeight);
+      assert.ok(at >= 0, 'a third precut would be needed');
+      room[at] -= row.stripHeight;
+    }
+    const left = stock - tall[1] - short[1];
+    assert.deepEqual(room, [left, left]);
+    for (const print of [false, true]) {
+      const [section] = sections(CP.guideHtml(guide, state, () => '', { print }));
+      assert.equal(leadText(section), cutOrder(unit));
+      assert.deepEqual(rowMains(section), fabric.rows.map(r => CP.rowText(r, guide.settings).main));
+    }
+  });
   test('guide: charm rows that share their squares do not count squares of their own, and the fabric says what to cut first', () => {
     const state = sharedCharmQuilt(), g = CP.build(state);
     assert.deepEqual(g.fabrics[0].amount, { unit: 'charm', value: 40, usedInches: 200, atLeast: false });
@@ -660,7 +685,7 @@
     const html = CP.guideHtml(g, state, () => '', {}), [navy, cream] = sections(html);
     assert.ok(html.includes('<td class="num">40 charm squares</td>'));
     assert.ok(html.includes('<tr class="cg-pack"><td colspan="5">Charm packs: 40 charm squares in all, 1 pack of 42</td></tr>'));
-    assert.equal(leadText(navy), cutOrder('a charm square'));
+    assert.equal(leadText(navy), cutOrder('charm square'));
     assert.equal(leadText(cream), undefined);
   });
   test('guide: layer cake rows that share their squares are worded the same way', () => {
@@ -670,13 +695,13 @@
     const html = CP.guideHtml(g, state, () => '', {});
     assert.ok(html.includes('<td class="num">6 layer cake squares</td>'));
     assert.ok(html.includes('Layer cakes: 6 layer cake squares in all, 1 pack of 42'));
-    assert.equal(leadText(sections(html)[0]), cutOrder('a layer cake square'));
+    assert.equal(leadText(sections(html)[0]), cutOrder('layer cake square'));
   });
   test('guide: single strips that share a charm square do not each say they come from one', () => {
     const state = twoFabrics([...patches(squares[2.5], 1), ...patches(squares[1.5], 2)], { boughtAs: 'charm' }), g = CP.build(state);
     assert.equal(g.fabrics[0].amount.value, 1);
     assert.deepEqual(g.fabrics[0].rows.map((r) => CP.rowText(r, g.settings).detail), ['1 strip 3″ × 3″', '1 strip 2″ × 4″']);
-    assert.equal(leadText(sections(CP.guideHtml(g, state, () => '', {}))[0]), cutOrder('a charm square'));
+    assert.equal(leadText(sections(CP.guideHtml(g, state, () => '', {}))[0]), cutOrder('charm square'));
   });
   test('guide: charm rows that fill squares of their own keep saying how many strips each square gives', () => {
     const state = twoFabrics(patches(squares[1.5], 80), { boughtAs: 'charm' }), g = CP.build(state);
@@ -694,7 +719,7 @@
     const state = sharedCharmQuilt(), g = CP.build(state), mains = g.fabrics[0].rows.map((r) => CP.rowText(r, g.settings).main);
     const [kept, rest] = sections(CP.guideHtml(g, state, () => '', { print: true }))[0].split('</div>');
     assert.ok(/^<section class="cg-fabric">\s*<div class="cg-keep"><h2>[\s\S]*?<\/h2>\s*<p>[^<]*<\/p>\s*<ul class="cg-rows"><li>[\s\S]*?<\/li><\/ul>$/.test(kept));
-    assert.equal(leadText(kept), cutOrder('a charm square'));
+    assert.equal(leadText(kept), cutOrder('charm square'));
     assert.deepEqual(rowMains(kept), mains.slice(0, 1));
     assert.deepEqual(rowMains(rest), mains.slice(1));
   });

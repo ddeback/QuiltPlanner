@@ -39,10 +39,17 @@ function patchSize({ cutting, box }, seam) {
   return { w: box.w + grown, h: box.h + grown };
 }
 
+const edgeAngle = (a, b) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+
 // Each vertex as [length of the edge leaving it, turn there in degrees], walked anticlockwise.
-function outlineWalk(pts) {
+// Once grain is known, also record each edge's bearing with the arrow upright.
+function outlineWalk(pts, grain = null) {
   const ccw = geo.signedArea(pts) > 0 ? pts : pts.slice().reverse();
-  return ccw.map((p, i) => [dist(p, ccw[(i + 1) % ccw.length]), turnDegrees(ccw, i)]);
+  return ccw.map((p, i) => {
+    const q = ccw[(i + 1) % ccw.length], step = [dist(p, q), turnDegrees(ccw, i)];
+    if (grain !== null) step.push(roundNinety(edgeAngle(p, q) + grain));
+    return step;
+  });
 }
 
 // The drawing key must distinguish sewing lines even when two templates
@@ -114,11 +121,12 @@ function templateMeasures(type, params, scale) {
   });
 }
 
+const walkKey = walk => smallestRotation(walk.map(step => step.map(coordinate).join(',')));
+
 // A free template can turn over, with the plain and reversed hands counted separately.
 function outlineKey(pts) {
-  const keyOf = (walk) => smallestRotation(walk.map(([len, turn]) => coordinate(len) + ',' + coordinate(turn)));
   const walk = outlineWalk(pts), mirrorWalk = outlineWalk(pts.map(([x, y]) => [-x, y]));
-  const S = keyOf(walk), Sm = keyOf(mirrorWalk);
+  const S = walkKey(walk), Sm = walkKey(mirrorWalk);
   const chiral = !sameWalkRotated(walk, mirrorWalk);
   return { key: 'tpl|' + (S < Sm ? S : Sm), chiral, ownReversed: chiral && S > Sm };
 }
@@ -189,6 +197,15 @@ function onGrain({ cuttingLine, cutWire, grain }) {
   return measurements.stockSize(Math.max(w, h), Math.min(w, h));
 }
 
+// Progress follows the grain relative to the outline, even if another piece
+// supplies the paper drawing. Read both hands in the outline key's hand,
+// reflecting the arrow with the paper. An achiral template stays face up.
+function grainKey({ outline, grain }, turnedOver) {
+  if (grain.none) return grain.none;
+  return turnedOver ? walkKey(outlineWalk(outline.map(([x, y]) => [-x, y]), -grain.angle))
+    : walkKey(outlineWalk(outline, grain.angle));
+}
+
 // The first piece sets the plain hand, even when a different fabric prints
 // first. A linked block's pieces follow its own edges however it is set.
 // Without a shared arrow, use the blank in the printed frame. A directional
@@ -196,13 +213,15 @@ function onGrain({ cuttingLine, cutWire, grain }) {
 function planDrawing(entries, turnOf) {
   const { piece, recipe } = entries[0];
   const { lines, ...base } = recipe;
-  const drawing = templateDrawing(lines, !recipe.directional && isFlipped(piece));
+  const mirrored = !recipe.directional && isFlipped(piece);
+  const drawing = templateDrawing(lines, mirrored);
   const angle = recipe.directional ? 0 : sharedGrainAngle(entries, turnOf);
   drawing.grain = angle === null ? { none: 'angles' }
     : grainArrow(drawing.outline, angle, recipe.directional) || { none: 'room' };
   const stock = drawing.cuttingLine && drawing.grain.angle ? onGrain(drawing) : null;
   const plan = { ...base, ...stock, drawing };
   plan.key += '|stock|' + plan.cutW + 'x' + plan.cutH;
+  if (!recipe.directional) plan.grainKey = grainKey(drawing, recipe.chiral && mirrored !== recipe.ownReversed);
   // Preserve each source's hand so cutPlan can count the turned-over pieces.
   for (const entry of entries) {
     entry.recipe = entry.recipe.ownReversed === plan.ownReversed ? plan : { ...plan, ownReversed: entry.recipe.ownReversed };
@@ -312,8 +331,7 @@ function cornerWalks(points) {
 // The turn (0 up to 360) that, with a shift, carries from's first edge onto onto's and every corner of from onto onto's
 // corner of the same place, each within near; null when a corner lands further.
 function turnOnto(from, onto, near) {
-  const edgeAngle = ([a, b]) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
-  const turn = edgeAngle(onto) - edgeAngle(from);
+  const turn = edgeAngle(onto[0], onto[1]) - edgeAngle(from[0], from[1]);
   const shift = [onto[0][0] - from[0][0], onto[0][1] - from[0][1]];
   const lands = from.every((point, i) => {
     const [x, y] = geo.rotateAround(point, from[0], turn);

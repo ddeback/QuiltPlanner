@@ -155,6 +155,34 @@
   const resize = (state, width) => fx.applyBlockEdit(state, Q.resizeDesign.resize(state, width));
   const coordinates = patches => patches.map(({ x, y }) => [x, y]);
 
+  test('block library: adjacent checkerboard repeats save as interchangeable Studio blocks after resizing and unlinking', () => {
+    const base = stateOf(fx.sampleBlocks().find(e => e.slug === 'nine-patch'));
+    const [fabricId, accentId] = base.fabrics.map(f => f.id), { uid } = Q.store;
+    const bordered = fx.applyBlockEdit(base, Q.piecedBorders.change(base,
+      { width: 3, style: 'checkerboard', fabricId, accentId, cornerId: fabricId }, uid));
+    const scaled = reopen(resize(bordered, 20)), { own } = scaled.layout.borders[0];
+    const loose = reopen(fx.applyBlockEdit(scaled, Q.borders.unlinkBorder(scaled, 0, uid)));
+    // A 3″ band scaled by 20/18 holds two rows of 5/3″ checks.
+    const checks = [0, 2].map(start => {
+      const ids = [start, start + 1].flatMap(i => [own['top:' + i + ':0'].id, own['top:' + i + ':1'].id]);
+      const [saved] = fromFile(toFile(fromSelection(loose, ids, 'Checks ' + start)));
+      const { shapes, blocks: [block] } = saved.clipboard;
+      assert.pointsNear([block.width, block.height], [10 / 3, 10 / 3], 1e-13);
+      assert.pointsNear(coordinates(block.parts), [[5 / 6, 5 / 6], [5 / 6, 2.5], [2.5, 5 / 6], [2.5, 2.5]], 1e-13);
+      assert.ok(block.parts.every(p => p.exactCut));
+      assert.equal(Q.blockDraft.read(block, shapes).across, 2);
+      return saved;
+    });
+    for (const [first, second] of [checks, checks.slice().reverse()]) {
+      const state = stateOf(first), gridId = state.layout.centre.grids[0].id;
+      const row = fx.applyBlockEdit(state, Q.blocks.changeBlocks(state, gridId, { across: 2, down: 1 }, uid));
+      const placed = reopen(fx.applyBlockEdit(row, Q.gridEdits.place(row, gridId, 1, second, uid)));
+      const cells = placed.layout.centre.grids[0].cells;
+      assert.deepEqual(cells.map(c => placed.blocks.find(b => b.id === c.block).name), [first.name, second.name]);
+      assert.ok(placed.blocks.every(b => Q.blockDraft.read(b, placed.shapes)?.across === 2));
+    }
+  });
+
   test.each('block library: unlink, regroup and resize preserve the original sewing units', [
     { label: 'Sawtooth Star', slug: 'sawtooth-star', large: 72 },
     { label: 'Card Trick', slug: 'card-trick', large: 36 },

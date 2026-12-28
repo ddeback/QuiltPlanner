@@ -210,8 +210,8 @@ function decode(definition, shapes) {
     if (!unit) return null;
     cells.push(unit);
   }
-  const ordered = groups.flatMap((group) => group.map(({ part }) => part));
-  return { draft: { size: definition.width, across: construction.across, cells }, ordered, construction };
+  const members = groups.map((group) => group.map(({ part }) => part));
+  return { draft: { size: definition.width, across: construction.across, cells }, members };
 }
 
 /** @param {BlockDefinition} definition @param {Shapes} shapes @returns {Draft|null} */

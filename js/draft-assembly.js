@@ -36,15 +36,18 @@ function needsKey(groups, labels) {
 
 // Keep symbols short enough for the smallest quarter triangles. Number
 // each distinct cut and direction in sewing order, independent of draw order.
-function chartKey(groups, labels) {
+function chartKey(groups, labels, marked) {
   const key = new Map();
   const cells = groups.map(patches => {
-    const marks = labels && patches.map(({ part }) => {
+    const marks = marked ? patches.map(({ part }) => {
       const { text } = labels.get(part.id);
       if (!key.has(text)) key.set(text, String(key.size + 1));
       return { text, symbol: key.get(text) };
-    });
-    return { type: patches[0].type, patches, marks };
+    }) : null;
+    // A loose unit can contain ruler cuts, templates or both. Only a
+    // physical assignment to Sew first replaces the recorded patch joins.
+    const loose = patches.every(({ part }) => !labels.get(part.id).sewn);
+    return { type: patches[0].type, patches, marks, loose };
   });
   return { cells, legend: Array.from(key, ([text, mark]) => mark + ' = ' + text).join(' · ') };
 }
@@ -81,19 +84,25 @@ function diagram(cells, palette, shapes, scale, row) {
 // A uniform square quilt may be sewn at the listed cuts. Other blocks
 // need each unit's finished or pressed measurement to support the target.
 // Keep the row chart when a snapped cut cannot verify that measurement.
-function checkpoints({ size, across }, recipes, seam, asCut) {
+function checkpoints({ size, across }, recipes, seam, { asCut, status }) {
   if (asCut) {
     const unit = asCut.cutW;
     return { unit, block: measurements.unfinished(measurements.finished(unit, seam) * across, seam) };
   }
   const side = size / across, unit = measurements.unfinished(side, seam);
-  const agrees = (r) => r.finished?.length === 1 && measurements.sameSide(r.finished[0], side) &&
-    (r.sewn?.trimTo ?? r.trimTo ?? []).every((length) => measurements.sameSide(length, unit));
+  const agrees = (r) => {
+    // A template's finished box is in the print's axes. Use the recorded
+    // unit side only when the sewn-size check verified its sewing lines.
+    if (r.kind === 'template') return status === 'verified';
+    return r.finished?.length === 1 && measurements.sameSide(r.finished[0], side) &&
+      (r.sewn?.trimTo ?? r.trimTo ?? []).every((length) => measurements.sameSide(length, unit));
+  };
   return recipes.every(agrees) ? { unit, block: measurements.unfinished(size, seam) } : null;
 }
 
 function instructions({ cells }, recipes, sizes) {
   const count = (type) => cells.filter((c) => c.type === type).length;
+  const loose = (type) => cells.some(c => c.type === type && c.loose);
   const squares = count('square'), halves = count('hst'), quarters = count('qst');
   const units = [squares && plural(squares, 'square'), halves && plural(halves, 'half-square triangle unit'),
     quarters && plural(quarters, 'hourglass', 'hourglasses')].filter(Boolean);
@@ -105,8 +114,8 @@ function instructions({ cells }, recipes, sizes) {
   const check = recipes.some((r) => r.sewn?.trimmed || r.trim) ? 'Trim each unit to' : 'Check each unit measures';
   return html`<p>For each block, set aside ${guideFields.andList(units)}.
       ${batches.length > 0 && html`Follow <strong>Sew first</strong> to make ${guideFields.andList(batches)}.`}
-      ${recipes.some((r) => r.diagonal === 'once') && 'Join pairs of loose half-square triangles along their long edges.'}
-      ${recipes.some((r) => r.diagonal === 'twice') && 'For each hourglass cut from squares, sew two pairs of quarter-square triangles along their short edges. Join the halves, matching the centre seams.'}</p>
+      ${loose('hst') && 'Join pairs of loose half-square triangles along their long edges.'}
+      ${loose('qst') && 'For each loose hourglass, sew two pairs of quarter-square triangles along their short edges. Join the halves, matching the centre seams.'}</p>
       <p>${!sizes ? 'Make a test block and check the unit sizes against the cutting list before joining.' :
         halves || quarters ? html`Press the pieced units flat. ${check} <strong>${F(raw)} square</strong>.
         ${halves > 0 && 'Align the ruler’s 45° line with the diagonal of each triangle square.'}
@@ -238,10 +247,10 @@ function plans(state, guide, seam) {
     return plans.map(plan => {
       const multiple = plans.length > 1;
       const marked = multiple || directional || needsKey(groups, plan.labels);
-      const { cells, legend } = chartKey(groups, marked ? plan.labels : null);
+      const { cells, legend } = chartKey(groups, plan.labels, marked);
       const draft = { cells, size: inner.width, across: construction.across };
       const used = inner.parts.map(part => recipes.get(plan.ids[part.id]));
-      const sizes = checkpoints(draft, used, seam, guide.asCut);
+      const sizes = checkpoints(draft, used, seam, guide.sewnSize);
       return blockHtml({ name, core, draft, legend, directional, multiple, recipes: used, sizes, ...plan }, palette, shapes);
     });
   });

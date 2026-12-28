@@ -209,9 +209,11 @@ function repeat(state, ids, answers, uid) {
   const isWholeQuilt = !state.layout.centre.grids.length && loose.length === state.pieces.filter(isLoose).length;
   if (arrangement === ON_POINT && !isWholeQuilt) return refusal(ON_POINT_WHOLE_QUILT);
   const readable = readableShapeIds(state, loose);
-  // Measured in the centre, where the grid and the definition's parts are kept: the view lays them inside the borders.
+  // Measure from the stored centres and typed dimensions. Drawing marks on either
+  // can change the finished block size and prevent it fitting an identical repeat.
   const blockPieces = layoutApi.piecesInCentre(state, loose.filter((piece) => readable.has(piece.shapeId)));
-  const box = blockPieces.length ? editCore.piecesBox({ ...state, pieces: blockPieces }) : null;
+  const shapes = state.shapes.filter(shape => readable.has(shape.id)).map(geo.designShape);
+  const box = blockPieces.length ? editCore.piecesBox({ shapes, pieces: blockPieces }) : null;
   const misshapen = box && blockShapeRefusal(arrangement, box);
   if (misshapen) return misshapen;
   if (blockPieces.length > LIMITS.parts) return refusal(`A linked block holds at most ${LIMITS.parts} pieces: select fewer`);

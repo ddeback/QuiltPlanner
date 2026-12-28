@@ -17,6 +17,21 @@
       assert.equal(m.size(12, 8, seam).unfinishedWidth, 12 + 2 * seam);
     }
   });
+  test('recipes: exact piano keys keep both trims and their stock through a change to drawn outlines', () => {
+    const typed = fx.shape('rectangle', { w: 4.504, h: 2.252 }), drawn = fx.custom(typed.points);
+    for (const rotation of [null, 0, 90]) {
+      const fabric = { ...fx.fabric('Pool blue', 'blue'), boughtAs: 'charm',
+        ...(rotation === null ? {} : { kind: 'image', directional: true }) };
+      const state = fx.state({ shapes: [typed, drawn], fabrics: [fabric] });
+      const lookup = CP.recipeLookup(state, 0.25);
+      const cut = (shape, exactCut) => lookup({ ...fx.piece(shape, { fabricId: 'blue', fill: { rotation: rotation ?? 0 } }), exactCut });
+      const r = cut(drawn, true), t = cut(typed, true);
+      assert.equal(r.key, t.key);
+      assert.deepEqual([r.cutW, r.cutH], rotation === 90 ? [2.875, 5.125] : [5.125, 2.875]);
+      assert.deepEqual(r.trimTo, rotation === 90 ? [2.752, 5.004] : [5.004, 2.752]);
+      assert.equal(cut(drawn, false).trimTo, undefined);
+    }
+  });
   test('measurements: square stock can still need two different trim dimensions', () => {
     const r = Q.measurements.rectangle(9.54, 9.5408, 0.25);
     assert.deepEqual([r.cutW, r.cutH, r.trimTo, r.square], [10.125, 10.125, [10.04, 10.0408], false]);

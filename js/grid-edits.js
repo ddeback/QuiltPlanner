@@ -251,34 +251,55 @@ function replaceLinked(state, blockId, entry, uid) {
   return copies.ok ? replace(state, copies.targets, [entry], uid, true) : copies;
 }
 
-// A local draft uses this quilt's fabrics and edits the original definition,
-// even when another design has identical parts. Only shapes need matching.
+// Reuse the definition's own drawing slots. Only new parts reference
+// draft shapes. A surviving part can already use the same id in the quilt.
+function revisedDefinition(source, { definition: design, replacements }, shapeIds) {
+  const byId = new Map(design.parts.map((p) => [p.id, p])), slots = new Map();
+  for (const { before, after } of replacements) {
+    assignLayers(slots, before, after);
+    for (const id of after) {
+      const part = byId.get(id);
+      byId.set(id, { ...part, shapeId: shapeIds.get(part.shapeId) });
+    }
+  }
+  const drawing = restoreLayers(source.parts.map((p) => p.id), slots, 0);
+  const parts = drawing.order.map((id) => byId.get(id));
+  const construction = replacements.length ? design.construction : source.construction;
+  return { ...source, name: design.name, parts, construction };
+}
+
+// A local draft edits the original design, even if another definition
+// looks identical. Each copy has its own slots for each changed unit.
 function rebuildLinked(state, source, targets, draft, uid) {
-  const [design] = draft.blocks, count = targets.length;
-  const adding = count * design.parts.length, removing = count * source.parts.length;
-  const tooMany = replacementRefusal(state, adding, removing);
+  const { replacements } = draft, count = targets.length, blockId = source.id;
+  const addedParts = replacements.flatMap(({ after }) => after);
+  const removedParts = replacements.flatMap(({ before }) => before);
+  const tooMany = replacementRefusal(state, count * addedParts.length, count * removedParts.length);
   if (tooMany) return tooMany;
 
   const shapes = patchLibrary.resolveShapes(state, draft, uid);
-  const parts = design.parts.map((part) => ({ ...part, shapeId: shapes.ids.get(part.shapeId) }));
-  const { construction, ...original } = source;
-  const revised = { ...original, name: design.name, parts };
-  if (design.construction) revised.construction = design.construction;
+  const revised = revisedDefinition(source, draft, shapes.ids);
+  if (sameValue(revised, source)) return unchanged(state, blockId);
   const blocks = state.blocks.map((block) => block === source ? revised : block);
+  if (!replacements.length)
+    return changeWith(state, { tree: { ...editCore.treeOf(state), blocks }, count, blockId });
+
   const cellsByGrid = new Map(), layers = new Map(), added = [];
-  const partOrder = parts.map(part => part.id);
   for (const { grid, index } of targets) {
     if (!cellsByGrid.has(grid)) cellsByGrid.set(grid, grid.cells.slice());
-    const cell = grid.cells[index], { ids, added: fresh } = editCore.freshCopyIds(state, partOrder, uid);
-    added.push(...fresh);
+    const cell = grid.cells[index], fresh = editCore.freshCopyIds(state, addedParts, uid);
+    const ids = { ...cell.ids, ...fresh.ids };
+    for (const id of removedParts) delete ids[id];
+    for (const { before, after } of replacements)
+      assignLayers(layers, before.map((id) => cell.ids[id]), after.map((id) => ids[id]));
+    added.push(...fresh.added);
     cellsByGrid.get(grid)[index] = { ...cell, ids };
-    assignLayers(layers, Object.values(cell.ids), fresh);
   }
   const { centre } = state.layout;
   const grids = centre.grids.map((grid) => cellsByGrid.has(grid) ? { ...grid, cells: cellsByGrid.get(grid) } : grid);
   const { order } = restoreLayers(state.order, layers, count);
   const tree = withCentre({ ...state, blocks }, { ...centre, grids }, order);
-  return changeWith(state, { tree, added, shapes: shapes.made, count, blockId: source.id });
+  return changeWith(state, { tree, added, shapes: shapes.made, count, blockId });
 }
 
 export const gridEdits = { completeGrid, editable, resolve, swap, place, fillEmpty, checkerboard, linkedCopies, replaceLinked, rebuildLinked };

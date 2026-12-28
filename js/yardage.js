@@ -338,10 +338,13 @@ function givesShareStrip(a, b) {
   return false;
 }
 
+// The order for strip ends, whole precuts and the quilter's cutting list.
+const byStripHeight = (a, b) => b.stripHeight - a.stripHeight;
+
 // Taller strips give first; then rows with more cuts; then the planned order.
 function givingOrder(rows) {
   return rows.map((_, i) => i).filter((i) => canShare(rows[i]))
-    .sort((a, b) => rows[b].stripHeight - rows[a].stripHeight || rows[b].cuts - rows[a].cuts || a - b);
+    .sort((a, b) => byStripHeight(rows[a], rows[b]) || rows[b].cuts - rows[a].cuts || a - b);
 }
 
 // One fabric's planned rows, all in one unit, with smaller cuts taken from what is left of larger rows' strips where
@@ -384,22 +387,22 @@ const yardsUp = (yards) => cutPlan.roundUp(yards, EIGHTH_YARD);
 const yardsFor = (usedInches, settings) =>
   yardsUp((usedInches + Math.max(usedInches * settings.waste / 100, SQUARING_INCHES)) / INCHES_PER_YARD);
 
-// Strips of equal height added up across rows, tallest first: [[stripHeight, strips], ...].
+// Strips of equal height added up across rows, tallest first.
 function stripsByHeight(rows) {
   const strips = new Map();
   for (const r of rows) strips.set(r.stripHeight, (strips.get(r.stripHeight) || 0) + r.strips);
-  return [...strips].sort((a, b) => b[0] - a[0]);
+  return Array.from(strips, ([stripHeight, count]) => ({ stripHeight, count })).sort(byStripHeight);
 }
 
 // A strip must come from one continuous length. Find the greatest total that fits on the
 // cloth on hand. Work in eighths of an inch, bounded by HAVE (at most 1,000 yards).
 function splitStrips(rows, inches) {
   const step = cutPlan.eighthInch, limit = Math.floor(inches / step);
-  const strips = stripsByHeight(rows).filter(([, count]) => count > 0);
+  const strips = stripsByHeight(rows).filter(({ count }) => count > 0);
   // Each reachable total records the last strip added and the run of that height. Process
   // each height only once. An earlier way to reach a total uses none of the current height.
   const last = new Uint32Array(limit + 1), run = new Uint32Array(limit + 1);
-  for (const [height, count] of strips) {
+  for (const { stripHeight: height, count } of strips) {
     const ticks = height / step;
     if (!Number.isInteger(ticks) || ticks <= 0) continue;
     for (let total = ticks; total <= limit; total++) {
@@ -420,7 +423,7 @@ function splitStrips(rows, inches) {
     stock.set(ticks * step, run[total]);
     total -= ticks * run[total];
   }
-  return strips.map(([height, count]) => {
+  return strips.map(({ stripHeight: height, count }) => {
     const onHand = stock.get(height) || 0;
     return { height, onHand, purchase: count - onHand };
   });
@@ -469,9 +472,9 @@ function joinedRuns(runs) {
 // times over has hundreds of thousands of strips. The count is the same as strip by strip.
 function packedPrecuts(rows, length) {
   let runs = [];
-  for (const [height, strips] of stripsByHeight(rows)) {
+  for (const { stripHeight: height, count } of stripsByHeight(rows)) {
     const next = [];
-    let left = strips;
+    let left = count;
     for (const run of runs) {
       if (left === 0 || cutPlan.fitsAcross(run.room, height) === 0) {
         next.push(run);
@@ -495,40 +498,30 @@ function packedPrecuts(rows, length) {
 // straightening: the precut is used as it comes.
 function precutsFor(rows, precut, settings) {
   const packed = packedPrecuts(rows, precut.length);
-  if (!precut.waste) return packed;
-  const inches = rows.reduce((sum, r) => sum + r.strips * Math.min(r.stripHeight, precut.length), 0);
-  return Math.max(packed, cutPlan.roundUp((inches * (1 + settings.waste / 100)) / precut.length, 1));
+  // Include binding strips. Compare before adding spare fabric so that
+  // increasing waste never hides a necessary cutting instruction.
+  const separate = rows.reduce((sum, row) => {
+    const capacity = Math.max(1, cutPlan.fitsAcross(precut.length, row.stripHeight));
+    return sum + Math.ceil(row.strips / capacity);
+  }, 0);
+  let value = packed;
+  if (precut.waste) {
+    const inches = rows.reduce((sum, r) => sum + r.strips * Math.min(r.stripHeight, precut.length), 0);
+    value = Math.max(packed, cutPlan.roundUp((inches * (1 + settings.waste / 100)) / precut.length, 1));
+  }
+  return { value, sharesPrecuts: separate > packed };
 }
 
 // A group whose rows mix units (planFabric never makes one) is counted by the yard from its rows' lengths.
-function amountFor(rows, settings) {
-  const usedInches = rows.reduce((sum, r) => sum + r.lengthUsed, 0);
-  const unit = rows[0].unit;
-  const precut = rows.every((r) => r.unit === unit) ? precutOf(unit) : null;
-  return {
-    unit: precut ? unit : 'yd',
-    value: precut ? precutsFor(rows, precut, settings) : yardsFor(usedInches, settings),
-    usedInches,
-    atLeast: rows.some((r) => r.tooBig),
-  };
-}
-
-// Whether a charm or layer cake fabric's rows, each cut from squares of its own, would take more squares than the
-// fabric is counted in: packedPrecuts fits all its strips into the squares together, tallest first, so shorter strips
-// fill the room taller ones leave. Only the rows of pieces count: no binding is cut from squares. A row too big for
-// its square (only a caller of fabricAmounts can hand one in) counts its strips, as packedPrecuts does.
-function sharesPrecuts(rows, amount) {
-  if (!isPrecutSquare(amount.unit)) return false;
-  const length = UNITS[amount.unit].length;
-  const ownSquares = rows.filter((r) => r.binding !== true)
-    .reduce((sum, r) => sum + cutPlan.roundUp(r.strips / Math.max(1, cutPlan.fitsAcross(length, r.stripHeight)), 1), 0);
-  return ownSquares > amount.value;
-}
-
 function fabricAmounts(plannedRows, settings) {
   return [...rowsByFabric(plannedRows)].map(([fabricId, rows]) => {
-    const amount = amountFor(rows, settings);
-    return { fabricId, rows, amount, sharesPrecuts: sharesPrecuts(rows, amount) };
+    const usedInches = rows.reduce((sum, r) => sum + r.lengthUsed, 0);
+    const unit = rows[0].unit;
+    const precut = rows.every((r) => r.unit === unit) ? precutOf(unit) : null;
+    const { value, sharesPrecuts } = precut ? precutsFor(rows, precut, settings) :
+      { value: yardsFor(usedInches, settings), sharesPrecuts: false };
+    const amount = { unit: precut ? unit : 'yd', value, usedInches, atLeast: rows.some((r) => r.tooBig) };
+    return { fabricId, rows, amount, sharesPrecuts };
   });
 }
 
@@ -727,7 +720,7 @@ function finishing(state, settings, measured) {
 
 export const yardage = {
   units: UNITS, unitFor, isPrecutSquare, joinLayout, planRow, planFabric, rowsByFabric, planGroups,
-  shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip,
+  byStripHeight, shareStrips, givesOfRow, maxTakersPerGiver: MAX_TAKERS_PER_GIVER, cutName, alongStrip, ownCuts, cutsInLastStrip,
   fabricAmounts, yardsDown, yardsUp, yardPurchase, quiltBox, backingOptions, biasSquareYield, biasBinding,
   binding, holdsBinding, bindingRow, finishing, squaringInches: SQUARING_INCHES,
 };

@@ -31,7 +31,7 @@ function compare(state) {
     }).filter(Boolean);
     return html`${picture(next)}
         ${warning && html`<p class="plan-error">${warning}</p>`}
-        ${rows.length ? html`<table class="plan-amounts"><thead><tr><th>Fabric needed</th><th>Now</th><th>Proposed</th></tr></thead>
+        ${rows.length ? html`<table class="plan-amounts"><thead><tr><th>Fabric</th><th>Now</th><th>Proposed</th></tr></thead>
           <tbody>${rows}</tbody></table>` : html`<p class="hint">Fabric amounts stay the same.</p>`}`;
   };
 }

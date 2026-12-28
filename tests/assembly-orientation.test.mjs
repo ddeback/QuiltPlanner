@@ -3,8 +3,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assemblyViews } from '../js/assembly-views.js';
+import { blockDraft } from '../js/block-draft.js';
 import { blockLibrary } from '../js/block-library.js';
 import { blocks } from '../js/blocks.js';
+import { cuttingPage } from '../js/cutting-page.js';
 import { draftUnits } from '../js/draft-units.js';
 import { editCore } from '../js/edit-core.js';
 import { featureBlock } from '../js/feature-block.js';
@@ -23,6 +25,8 @@ const sample = slug => blockLibrary.stateOf(entry(slug));
 const grid = state => state.layout.centre.grids[0];
 const file = state => JSON.parse(projectFiles.exportProjectFile(state));
 const accent = { id: 'accent', name: 'Accent', color: '#6a4f99', kind: 'color' };
+const birds = { id: 'birds', name: 'Birds', kind: 'image', widthIn: 1, imgW: 1, imgH: 1,
+  directional: true, dataUrl: 'data:image/png;base64,AAAA' };
 let seq = 0;
 const uid = prefix => prefix + '_chart_' + ++seq;
 function open(data) {
@@ -91,10 +95,60 @@ const copies = [
   [{ rotation: 270, flipX: 1, flipY: 1 }, 'turn 270° clockwise'],
 ];
 function chartFor(charts, label) {
-  const matches = charts.filter(c => c.match(/copies marked ([^.]+)/)?.[1].split(' or ').includes(label));
+  const matches = charts.filter(c => c.match(/copies marked ([^.·]+)/)?.[1].trim().split(' or ').includes(label));
   assert.equal(matches.length, 1, label);
   return matches[0];
 }
+
+function focal(rotation) {
+  const cells = [{ type: 'square', primary: birds.id, rotation }];
+  return blockLibrary.stateOf(blockDraft.entry({ name: 'Focal', size: 12, across: 1, cells, fabrics: [birds] }));
+}
+
+test('single-patch rows and framed features give the final print angle and physical cut without a picture', () => {
+  for (const angle of [0, 90, 180, 270]) {
+    const block = focal(angle);
+    for (const [start, framed] of [[repeat(block, 2, 2), false], [frame(block, 2), true]]) {
+      const state = open(file(start)), guide = production.build(state);
+      const { charts, refs, html } = render(state, guide);
+      assert.equal(guide.sewnSize.status, 'verified');
+      assert.equal(charts.length, 0, 'a single patch has no internal seams');
+      const fabric = state.fabrics.find(f => f.directional);
+      const patch = state.pieces.find(p => p.fabricId === fabric.id);
+      const detail = refs.get(patch.id) + ' · print ' + angle + '° clockwise from upright in the completed quilt';
+      assert.ok(assemblyViews.html(state).includes(detail));
+      assert.doesNotMatch(html, /<image [^>]*href=/);
+      if (framed) {
+        assert.match(html, /inner patch at 22½″ × 22½″ unfinished/);
+        assert.ok(html.split('frame strips')[0].includes(detail));
+      } else {
+        assert.equal(html.split('2 × Focal (' + detail + ')').length - 1, 2);
+      }
+      for (const print of [true, false]) {
+        const page = cuttingPage.guideHtml(guide, state, () => '', { print });
+        assert.ok(page.includes(html));
+      }
+    }
+  }
+});
+
+test('a turned print on a saved one-patch frame uses the copy mirror and turn exactly once', () => {
+  const block = focal(90);
+  const tilted = apply(block, quiltEdits.setFill(block, block.order, { rotation: 30 }));
+  const data = file(repeat(blockLibrary.stateOf(save(frame(tilted, 2))), copies.length));
+  copies.forEach(([pose], i) => { grid(data).cells[i].copy = pose; });
+  const state = open(data), { refs, html } = render(state);
+  const core = state.blocks[0].construction.core.partIds[0];
+  const patch = html.split('frame strips')[0];
+  // A single mirror reverses the patch's 90° turn, leaving its 30° print offset intact.
+  for (const [i, angle] of [120, 30, 120, 30].entries()) {
+    const label = copies[i][1];
+    const ref = refs.get(grid(state).cells[i].ids[core]);
+    const line = chartFor(patch.split('<br>'), label);
+    assert.ok(line.includes(ref + ' · print ' + angle + '° clockwise from upright'), label);
+    if (i) assert.ok(html.includes('Feature (' + label + ')'));
+  }
+});
 
 test('framed compound and draft copies group by chart mirror and agree with all four final turns', () => {
   for (const slug of ['card-trick', 'nine-patch']) {

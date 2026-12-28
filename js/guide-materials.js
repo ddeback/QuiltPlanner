@@ -102,11 +102,15 @@ function summary(guide) {
   };
 }
 
-// Compare full requirements, before subtracting stock. Show both backing
-// widths separately so a change to either option is visible in the preview.
+// A change in strip widths can change the purchase even when the total
+// requirement stays the same. Keep them separate so previews can show either.
 function requirements(guide) {
   const { separateBinding, backing } = summary(guide);
-  const rows = new Map(guide.fabrics.map((f) => [f.fabricId === null ? null : 'fabric:' + f.fabricId, [f.name, needed(f.amount)]]));
+  const rows = new Map();
+  for (const f of guide.fabrics) {
+    rows.set(f.fabricId === null ? null : 'fabric:' + f.fabricId, [f.name, needed(f.amount)]);
+    if (f.have !== null) rows.set('buy:' + f.fabricId, [f.name + ' · to buy', f.buy.text]);
+  }
   const extra = (name, value) => {
     if (Number.isFinite(value)) rows.set(name, [name, needed({ unit: 'yd', value })]);
   };

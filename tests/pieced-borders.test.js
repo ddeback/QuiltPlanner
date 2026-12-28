@@ -114,6 +114,26 @@
     }
   });
 
+  test.each('pieced border: keep exact patch centres inside an unequal outer border and through unlink', [
+    { label: 'sawtooth', x: 6, y: 2 }, { label: 'geese', x: 8, y: 2 },
+    { label: 'checkerboard', x: 5, y: 1 }, { label: 'keys', x: 5, y: 2 },
+    { label: 'diamond', x: 6, y: 2 },
+  ], ({ label: style, x, y }) => {
+    const base = sampler(), opts = { ...options(base), style };
+    const pieced = preview(base, change(base, opts, uid));
+    const nested = preview(pieced, Q.borders.addBorder(pieced, { width: 1.25, endWidth: 2.375, fabricId: opts.fabricId }, uid));
+    const scaled = preview(nested, Q.resizeDesign.resize(nested, 53)), factor = 53 / 50.5;
+    const id = scaled.layout.borders[0].own['top:0:0'].id;
+    const { pose } = Q.layout.slotsByPiece(scaled).get(id);
+    assert.pointsNear([pose.x, pose.y], [(x + 1.25) * factor, (y + 2.375) * factor], 1e-13);
+    const free = preview(scaled, Q.borders.unlinkBorder(scaled, 0, uid));
+    const reopened = fx.viewFile(JSON.parse(exportProjectFile(free)));
+    const stored = reopened.layout.centre.pieces.find(p => p.id === id);
+    assert.pointsNear([stored.x, stored.y], [x * factor, y * factor], 1e-13);
+    const drawn = state => state.pieces.map(p => [p.id, p.x, p.y]);
+    assert.deepEqual(drawn(reopened), drawn(scaled));
+  });
+
   test('pieced border: unlink an inner border without rounding the enclosing repeat', () => {
     const base = sampler(), opts = { ...options(base), replace: false };
     const nested = preview(base, change(base, opts, uid));
@@ -124,6 +144,20 @@
     assert.deepEqual(outer(opened), outer(sized));
     assert.deepEqual(opened.order, sized.order);
     assert.equal(Q.assemblyPlan.build(opened).borders[0].across, 12);
+  });
+
+  test('pieced border: sewing checks use the typed square size when an unlinked checkerboard is enlarged', () => {
+    const base = Q.blockLibrary.stateOf(fx.sampleBlocks().find(e => e.slug === 'nine-patch'));
+    const [fabricId, accentId] = base.fabrics.map(f => f.id);
+    const bordered = preview(base, change(base, { style: 'checkerboard', width: 3, fabricId, accentId, cornerId: fabricId }, uid));
+    const scaled = preview(bordered, Q.resizeDesign.resize(bordered, 20));
+    const detached = preview(scaled, Q.borders.unlinkBorder(scaled, 0, uid));
+    const loose = fx.viewFile(JSON.parse(exportProjectFile(detached)));
+    // Each 5/3″ check scales to 25″. Scaling the drawing's 1.6667″ creates a false overlap.
+    const large = preview(loose, Q.resizeDesign.resize(loose, 300));
+    const { sewnSize } = Q.productionCuts.analyze(large);
+    assert.equal(sewnSize.status, 'verified');
+    for (const edge of Object.values(sewnSize.edges)) assert.near(edge.unfinished, 300.5);
   });
 
   test('pieced border: reuse a scaled width without rounding and limit only newly entered widths', () => {

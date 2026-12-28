@@ -18,6 +18,7 @@ import { edgeFit } from '../js/edge-fit.js';
 import { featureBlock } from '../js/feature-block.js';
 import { gridEdits } from '../js/grid-edits.js';
 import { layout } from '../js/layout.js';
+import { piecedBorders } from '../js/pieced-borders.js';
 import { production } from '../js/production.js';
 import { productionCuts } from '../js/production-cuts.js';
 import { projectFiles } from '../js/project-files.js';
@@ -70,6 +71,31 @@ function packet(project) {
     cuts: fabrics.map(f => f.rows.map(r => [r.recipe.key, r.count, r.pieceIds])),
   };
 }
+
+test('a detached piano key saved as a drawing still exceeds a 5-inch charm and needs half a yard', () => {
+  const block = blockLibrary.stateOf(samples.find(s => s.slug === 'patchwork-squares'));
+  const centre = apply(block, resizeDesign.resize(block, 36));
+  centre.fabrics.push({ id: 'blue', name: 'Blue', kind: 'color', color: '#2277aa', boughtAs: 'charm' });
+  centre.quilt.onHand = { blue: { unit: 'charm', amount: 32 } };
+  const accentId = centre.fabrics[0].id;
+  const keys = apply(centre, piecedBorders.change(centre, { width: 4.5, style: 'keys', direction: 'clockwise',
+    replace: false, fabricId: 'blue', accentId, cornerId: accentId }, nextId));
+  const resized = reopen(apply(keys, resizeDesign.resize(keys, 45.04)));
+  const loose = reopen(apply(resized, borders.unlinkBorder(resized, 0, nextId)));
+  const key = loose.pieces.find(p => p.fabricId === 'blue');
+  const { name, points } = loose.shapes.find(s => s.id === key.shapeId);
+  const drawn = reopen(apply(loose, quiltEdits.replaceShape(loose, key.shapeId, { name, type: 'custom', params: null, points })));
+  for (const state of [loose, drawn]) {
+    const guide = production.build(state), blue = guide.fabrics.find(f => f.fabricId === 'blue');
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.deepEqual(blue.rows.map(row => row.count), [32]);
+    const { cutW, cutH, trimTo } = blue.rows[0].recipe;
+    assert.deepEqual([cutW, cutH], [5.125, 2.875]);
+    assert.ok(Math.abs(trimTo[0] - 5.004) < 1e-12 && Math.abs(trimTo[1] - 2.752) < 1e-12);
+    // Seven per strip, so five strips use 14⅜ inches before waste.
+    assert.deepEqual([blue.amount.unit, blue.amount.usedInches, blue.buy.toBuy], ['yd', 14.375, 0.5]);
+  }
+});
 
 for (const name of ['48-inch sampler', 'sawtooth-star', 'pinwheel', 'card-trick']) {
   test(name + ' preserves geometry, patch identity and production through 35 repeated resizes', () => {

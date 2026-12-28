@@ -5,6 +5,7 @@ from pathlib import Path
 
 from page_state import CONFIRM_GONE, FINISH_READ, HOLD_READ, NAME_IS, SET_SELECTION
 from sections.block_library import FILE, LAYOUT, open_library
+from sections.builder import CORNERS, click_corners, open_drawing_board
 from sections.fabric import PHOTO
 
 NAME = "plan"
@@ -160,6 +161,48 @@ def draft_during_reads(run):
               and page.is_disabled("#draft-apply") and "linked block changed" in page.inner_text("#draft-status"))
     page.select_option("#draft-action", "save")
     run.check("plan: a changed source still allows saving a variation", page.is_enabled("#draft-apply"))
+
+
+def drawing_during_open(run):
+    page = run.open_app()
+    original = run.js(FILE)
+    run.js(HOLD_READ, "text")
+    page.set_input_files("#open-input", PINWHEEL)
+    open_drawing_board(run)
+    click_corners(run, [(0.2, 0.2), (0.8, 0.3), (0.7, 0.7), (0.4, 0.8)])
+    run.click("#draw-close")
+    page.fill("#shape-name", "My unique kite")
+    corners = run.js(CORNERS)
+    run.js(FINISH_READ, False)
+    prompt = page.locator("dialog[open] .confirm-text")
+    prompt.wait_for()
+    run.check("plan: delayed Open identifies the unsaved shape", "discard the shape draft" in prompt.inner_text())
+    page.click("dialog[open] [value=no]")
+    run.wait_until(CONFIRM_GONE)
+    run.check("plan: cancelling keeps the project, shape name and all four editable corners",
+              run.js(FILE) == original and page.is_visible("#shape-dialog") and page.is_enabled("#shape-save")
+              and page.input_value("#shape-name") == "My unique kite" and run.js(CORNERS) == corners and len(corners) == 4)
+
+
+def preview_purchase(run):
+    page = run.open_app()
+    run.js("""() => {
+      const entry = Q.blockLibrary.samples(Q.sampleQuiltFiles).find(b => b.slug === 'nine-patch');
+      const block = Q.blockLibrary.stateOf(entry), fabricId = block.fabrics[0].id;
+      const grid = block.layout.centre.grids[0];
+      let n = 0;
+      const id = prefix => prefix + ++n;
+      const centre = Q.editCore.preview(block, Q.blocks.changeBlocks(block, grid.id, { across: 3, down: 3 }, id));
+      const state = Q.editCore.preview(centre, Q.borders.addBorder(centre, { width: 1.875, fabricId }, id));
+      state.quilt.onHand = { [fabricId]: { unit: 'yard', amount: 1 } };
+      Q.store.importProjectFile(Q.projectFiles.exportProjectFile(state));
+    }""")
+    run.click("#q-target")
+    page.fill("#target-width", "40.5")
+    page.fill("#target-height", "40.5")
+    rows = page.locator(".plan-amounts tbody tr").all_inner_texts()
+    run.check("plan: Cream still needs 1⅛ yd but the new strips require buying ¼ yd instead of ⅛ yd",
+              [r.split() for r in rows] == [["Cream", "·", "to", "buy", "⅛", "yd", "¼", "yd"]], rows=rows)
 
 
 def plan_tools(run):
@@ -367,4 +410,4 @@ def plan_tools(run):
 
 
 def run(run):
-    run.isolated_groups(plan_tools, delayed_open, delayed_draft_saves, draft_during_reads)
+    run.isolated_groups(plan_tools, delayed_open, delayed_draft_saves, draft_during_reads, drawing_during_open, preview_purchase)

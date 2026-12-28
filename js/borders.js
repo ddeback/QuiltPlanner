@@ -517,7 +517,7 @@ function unlinkBorderLine(index, count) {
 // it held moves in by their widths, and their strips become loose pieces of the centre, keeping their ids, places in
 // the drawing order, fabrics and print placements, so nothing moves on the quilt. A strip cut from a layout shape is
 // cut from a library shape of the same type and dimensions, creating one with the layout shape's name if needed.
-// The borders outside stay. Each place moves in as the inner borders lay it (layout.toQuilt), so the borders outside
+// The borders outside stay. Take each pose from the inner layers alone so the remaining borders still
 // put every piece back where it was. The change's line names the borders it takes.
 function unlinkBorder(state, index, uid) {
   const { centre, borders } = state.layout;

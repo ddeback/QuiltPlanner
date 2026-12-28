@@ -198,6 +198,22 @@
     }
   });
 
+  test('templates: inspector excludes a sewn corner base when resolving the loose copy’s grain', () => {
+    const base = fx.custom([[2, 0], [4, 0], [4, 4], [0, 4], [0, 2]]), corner = fx.shape('hst', { size: 2 });
+    const loose = fx.piece(base, { x: 9, y: 4, rotation: 45, fabricId: 'cream' });
+    const pieces = [fx.at(base, 0, 0, { fabricId: 'cream' }), fx.at(corner, 0, 0, { fabricId: 'navy' }), loose];
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const state = fx.state({ shapes: [base, corner], pieces, fabrics: fx.sewingFabrics(),
+        quilt: { width: 12, height: 8, sewing: { triangles } } });
+      const blank = triangles === 'cut' ? '4½″ × 4½″' : '6⅜″ × 4⅞″';
+      assert.ok(CP.cutLine(state, [loose]).includes(blank), triangles);
+      const guide = CP.build(state), row = guide.fabrics[0].rows.find(r => r.pieceIds.includes(loose.id));
+      assert.ok(CP.rowText(row, guide.settings).detail.includes(blank));
+      assert.equal(row.count, triangles === 'cut' ? 2 : 1);
+      if (triangles !== 'cut') assert.equal(CP.cutLine(state, [loose, pieces[0]]), '');
+    }
+  });
+
   test('templates: mixed angles use the printed frame and a directional print keeps its own axes', () => {
     const shape = slanted(), pieces = [0, 45].map(rotation => fx.piece(shape, { fabricId: 'A', rotation }));
     pieces.push(fx.piece(shape, { fabricId: 'B', rotation: 45, fill: { rotation: 90 } }));

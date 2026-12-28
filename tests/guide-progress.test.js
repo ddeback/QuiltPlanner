@@ -76,6 +76,51 @@
     assert.deepEqual([plain.reversed, mirrored.reversed], [false, false], 'neither is the quilt\'s second hand');
     assert.ok(plain.key !== mirrored.key);
   });
+  const notched = () => fx.custom([[2, 0], [4, 0], [4, 4], [2.5, 4], [2, 3], [1.5, 4], [0, 4], [0, 2]]);
+  test('ticks: a new grain across the same blank clears the guide and print marks after reopening', () => {
+    const state = fx.design(fx.oneShape(notched(), 1, { x: 5, y: 4, rotation: 15 }));
+    const guide = CP.build(state), [row] = guide.fabrics[0].rows;
+    state.quilt.cutDone = CP.cutDoneAfter(state, guide, { key: row.key, count: 1 }).cutDone;
+    const reopen = st => fx.viewFile(JSON.parse(Q.store.exportProjectFile(st)));
+    const rotate = (st, by) => reopen(fx.applied(st, Q.quiltEdits.rotate(st, [st.pieces[0].id], by)));
+    const marked = reopen(state), turned = rotate(marked, 60);
+    const check = (st, angle, ticked) => {
+      const g = CP.build(st), [cut] = g.fabrics[0].rows;
+      assert.deepEqual([cut.recipe.cutW, cut.recipe.cutH, cut.recipe.drawing.grain.angle], [5.625, 5, angle]);
+      assert.deepEqual(ticksOf(pageOf(st)), [[cut.key, ticked]]);
+      const print = CP.guideHtml(g, st, () => '', { print: true });
+      assert.equal(textOf(items(print)[0].querySelector('.cg-tick')), ticked ? '✓' : '');
+    };
+    check(marked, 15, true);
+    check(turned, 75, false);
+    assert.deepEqual(CP.build(turned).ticks, { rows: 1, ticked: 0, matched: 0, total: 1 });
+    check(rotate(turned, -60), 15, true);
+    check(rotate(marked, 90), 15, true);
+  });
+  test('ticks: a second fabric can remove the shared grain without changing either blank or count', () => {
+    const shape = notched(), fabrics = [fx.fabric('Cream', 'A'), fx.fabric('Navy', 'B')];
+    const pieces = fabrics.map(f => fx.piece(shape, { fabricId: f.id }));
+    const state = fx.state({ shapes: [shape], fabrics, pieces }), row = firstRow(state);
+    state.quilt.cutDone = { [row.key]: 1 };
+    const withPeer = rotation => firstRow({ ...state, pieces: [pieces[0], { ...pieces[1], rotation }] });
+    const mixed = withPeer(30);
+    assert.deepEqual([row.recipe.drawing.grain.angle, mixed.recipe.drawing.grain], [0, { none: 'angles' }]);
+    assert.deepEqual([mixed.recipe.cutW, mixed.recipe.cutH, mixed.count], [row.recipe.cutW, row.recipe.cutH, row.count]);
+    assert.equal(mixed.tick.saved, null);
+    assert.ok(withPeer(90).tick.ticked);
+  });
+  test('ticks: changing which hand supplies the paper drawing preserves each cut on grain', () => {
+    const shape = notched(), fabrics = [fx.fabric('Cream', 'A'), fx.fabric('Navy', 'B')];
+    const pair = angle => [fx.piece(shape, { fabricId: 'A', rotation: angle }),
+      fx.piece(shape, { fabricId: 'B', rotation: 90 - angle, flipX: -1 })];
+    const state = fx.state({ shapes: [shape], fabrics, pieces: pair(15) });
+    const rows = pieces => CP.build({ ...state, pieces }).fabrics.map(f => f.rows[0]);
+    state.quilt.cutDone = Object.fromEntries(rows(state.pieces).map(r => [r.key, 1]));
+    const swapped = rows(state.pieces.slice().reverse());
+    assert.deepEqual(swapped.map(r => [r.recipe.drawing.grain.angle, r.reversed, r.tick.ticked]),
+      [[75, true, true], [75, false, true]]);
+    assert.deepEqual(rows(pair(75)).map(r => r.tick.ticked), [false, false]);
+  });
   test('ticks: a repeated key gets #2', () => {
     // Two more rows whose recipes differ only past the third decimal, which no quilt of whole eighths makes.
     const rows = Q.cutPlan.rows;

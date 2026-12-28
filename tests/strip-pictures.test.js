@@ -17,7 +17,21 @@
     'Use the A1 strip ends. Cut 10 squares in all, 5 from each of strips 1–2 (2½″ wide). For the other 10, use 1 strip 2½″ × width of fabric. Reserve this end for A3.'));
   test('guide: fat quarters give and take in their own words', () => assert.deepEqual(detailsOf(shareState(SHARE.G, { wastePercent: 0 }, FAT_QUARTER)), [
     '2 strips 6½″ × 20″ (the long side of a fat quarter). 1 strip × 3 + last strip × 1 = 4 squares. Reserve the last strip end for A2.',
-    'Use the A1 strip 2 end (13½″ × 6½″). Trim the 6½″ side to 3½″, then cut 3 squares. For the other 3, use 1 strip 3½″ × 10½″ (from a fat quarter)']));
+    'Use the A1 strip 2 end (13½″ × 6½″). Trim the 6½″ side to 3½″, then cut 3 squares. For the other 3, use 1 strip 3½″ × 10½″']));
+  test('guide: packing a fat quarter keeps saved ends tied to the right cut numbers', () => {
+    const state = shareState([
+      ['rectangle', { w: 19.5, h: 3 }, 2], ['rectangle', { w: 17.5, h: 11.5 }, 2], ['square', { size: 1.5 }, 2],
+    ], {}, FAT_QUARTER);
+    const guide = CP.build(state), [fabric] = guide.fabrics;
+    assert.equal(fabric.amount.value, 2);
+    assert.deepEqual(fabric.rows.map(r => [r.stripHeight, r.strips]), [[12, 2], [3.5, 2], [2, 0]]);
+    assert.deepEqual([fabric.rows[0].gives.to, fabric.rows[2].takes.from], [2, 0]);
+    for (const print of [false, true]) {
+      const html = CP.guideHtml(guide, state, () => '', { print });
+      assert.ok(html.includes('Reserve the end of strip 1 for A3.'));
+      assert.ok(html.includes('Use the A1 strip 1 end (2″ × 12″). Cut 2 squares'));
+    }
+  });
   test('guide: a fat-quarter fabric fallen back to the yard gives by the yard', () => assert.deepEqual(detailsOf(shareState(SHARE.H, {}, FAT_QUARTER)), [
     '1 strip 18½″ × width of fabric. Reserve this end for A2.',
     'Use the A1 end (21½″ × 18½″). Cut 1 square']));

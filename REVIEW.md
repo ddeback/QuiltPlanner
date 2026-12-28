@@ -1,5 +1,39 @@
 # QuiltPlanner development review
 
+## Eleven fixes following the 6192f64 review
+
+The [reviewed revision](https://github.com/ddeback/QuiltPlanner/tree/6192f64823c55dbfd64e8d7ac15178bcfdc44e36) passed the shipped quilts. The review found nine defects in development and two more that also affected main. All eleven have regression tests. The fixes keep Format 3.
+
+| Finding | Resolution and verification |
+| --- | --- |
+| 1 · Undersized drawn rectangles | [Rectangle recipes](js/cut-recipes.js) apply the same exact-cut policy to typed and drawn sides, including a rotated print. [Redrawing a detached piano key](tests/domain-model.test.mjs) still calls for 32 blanks at 5⅛″ × 2⅞″, trimmed to 5.004″ × 2.752″. Each 5″ charm falls short. The purchase stays at ½ yd. |
+| 2 · Inspector blank too small | [Cut planning](js/cut-plan.js) records the patches consumed by sewing units once. The inspector and guide use that membership to group loose templates. [Both sew-first modes](tests/guide-templates.test.js) quote 6⅜″ × 4⅞″ for the loose clipped square. Cut-first still quotes 4½″ square for the pair. |
+| 3 · Lost shape during Open | [Replacement approval](js/app.js) checks for an open shape, block, fabric or pattern draft when reading finishes. [Cancelling Open](tests/browser/sections/plan.py) keeps the outgoing quilt, the shape name and all four editable corners. A layout preview can still close when a file opens. |
+| 4 · Unrelated patches change layers | [Grid edits](js/grid-edits.js) replace the affected units in each copy’s own drawing slots. [Splitting one square](tests/block-draft.test.js) keeps the other three IDs and their order relative to a loose overlay. The 23 × 23 Nine Patch needs 1,058 new triangles. The edit limit stays unchanged. |
+| 5 · Repainting resets a print | [Block Studio](js/block-draft.js) matches the original members by unit, pose and fabric. [Repainting the secondary triangle](tests/block-draft.test.js) preserves the primary print’s 90° angle, 125% zoom and ¾″ offset in all four copies. Both physical cut references survive reopening. |
+| 6 · Detached checkerboards cannot interchange | [Border placement](js/laying.js) keeps exact centres. [Grouping](js/blocks.js) measures typed shapes from their parameters. [Adjacent groups](tests/block-library.test.js) retain 3⅓″ square Studio definitions after resizing the 18″ design to 20″ and detaching. [Enlarging to 300″](tests/pieced-borders.test.js) also retains verified dimensions. Matching tolerances are unchanged. |
+| 7 · Missing single-patch directions | [Row instructions](js/assembly-views.js) use the physical cut and final print direction for both a single patch and a framed core. [All four turns](tests/assembly-orientation.test.mjs) give distinct picture-free directions in each layout. |
+| 8 · Missing template joins | [Draft assembly](js/draft-assembly.js) gets the joins from recorded construction and actual sewing assignments. [Directional templates](tests/draft-assembly.test.js) retain the Pinwheel long-edge join and 5½″ pressed check, and the Ohio Star short-edge pairs and 4½″ check. Unverified dimensions still call for a test block. |
+| 9 · Hidden purchase change | [Material comparisons](js/guide-materials.js) track the total requirement and additional purchase separately. In the [40½″ Nine Patch preview](tests/browser/sections/plan.py), Cream stays at 1⅛ yd overall. With 1 yd on hand, the new strips increase the purchase from ⅛ yd to ¼ yd. |
+| 10 · Precut order can waste fabric | [Yardage](js/yardage.js) and [production](js/production.js) use the same widest-first order. The [screen and print tests](tests/cutting-guide.test.js) fit two 12″ and two 3½″ strips on two fat quarters, and two 1½″ and two 1″ cuts on two jelly roll strips. The old order needed three of each. [Saved strip ends](tests/strip-pictures.test.js) point to the final cut numbers. |
+| 11 · Old tick survives a grain change | [Template planning](js/cut-templates.js) records grain relative to the sewing outline for [progress matching](js/production.js). The [reopened 5⅝″ × 5″ template](tests/guide-progress.test.js) loses its tick when turned from 15° to 75°. An equivalent quarter-turn retains the tick. Reordering mirrored pieces preserves the physical cuts. |
+
+**Saved progress** · Earlier free-template marks lack grain information. Recheck those cuts before marking them complete. Directional templates already encode their print axes. Other cutting marks retain their existing identity.
+
+### Verification of the eleven fixes
+
+- The [production matrix](tests/sample-production.test.mjs) passed all 936 cases for 13 samples, four examples and nine edited layouts. The combinations cover 100%, 125% and 150% scale, ⅛″ through ½″ seams in eighths, and all three triangle methods. Checks included 202,896 patches, 15,000 cutting rows, 1,836 assembly rows and 2,844 fabric purchases.
+- Another 540 cases covered the 48″ sampler, Sawtooth Star and Pinwheel with 20″, 36″ and 42″ usable widths and 25%, 0% and 15% waste respectively. All four CSV reports matched the reviewed revision byte for byte. The edited counterexamples above exercise behavior outside those reports.
+- Separate checks covered 348 plans, 61,392 assignments and 912 fabric purchases. Sixteen off-ruler Patchwork Squares cases correctly flagged size mismatches. All 576 linked and detached comparisons agreed. Irish Chain On Point and diamond Tumbling Blocks each verified at 25 widths with four seam allowances.
+- Stress checks covered 352 additional precut plans. Following the displayed rows one strip at a time fit the purchase in every case, including 268 plans with shared stock. All 109 saved-end references pointed to their source. The checks included 58 binding rows. Template checks covered 144 free placements, 168 directional placements and 48 equivalent outlines plus both missing-arrow cases.
+- Assembly checks compared 21,760 polygons across 384 row diagrams. The 17 Chromium packets contained 76 Letter pages. Cutting row counts and purchases for the top, binding and standard backing matched the matrix. Loose quilts without linked rows retain layout guidance. Separate screen and PDF checks verified the two precut orders and the change in grain on the same blank.
+- Static checks, measurement types, 61 domain and orientation tests and 2,186 Chromium module checks passed. Desktop guide and packet tests passed 60 checks. The phone packet passed 30. Tests used local HTTP and browser-generated PDFs. Physical printing and sewing remain untested.
+- The first nine fixes also passed 5,120 drawn-rectangle checks, 100 Studio edits and 63 planning checks at each of 1280 and 390 pixels. Approving a delayed Open loaded Nine Patch and retired the draft. The final build passed a replay of the eight scripted counterexamples.
+
+**Timing observations in seconds** · Standard matrix 66.4, alternate stock runs 30.3 / 38.0 / 40.2, independent arithmetic 29.3, linked comparisons 43.7, sample PDF export 183.4, static checks 58.0, domain and orientation 70.4, Chromium modules 279.5, desktop and phone guide checks 258.4 / 52.9. Runs overlapped. Times are recorded for drift only.
+
+**Disposition** · All eleven findings are resolved on development. No remaining blocker surfaced in these checks. Recheck older free-template ticks as described above.
+
 ## Follow-up on the seven findings against 0c41ddc
 
 The [reviewed revision](https://github.com/ddeback/QuiltPlanner/tree/0c41ddc4b6f5c6a725c4778a5a4d75970a316cbf) passed the original sample matrix. The failures appeared in edited designs. Each now has a permanent regression test. The project file format remains unchanged.

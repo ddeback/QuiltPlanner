@@ -287,7 +287,8 @@ function borderPlaces({ centre, borders }) {
   const strips = [], sizes = borderSizes({ centre, borders });
   borders.forEach((border, i) => {
     const { width, height } = sizes[i];
-    const outside = borders.slice(i + 1);
+    // Unlink stores these centres in the new frame. Only slotView rounds them for display.
+    const outside = borders.slice(i + 1), dx = bordersWidth(outside), dy = bordersWidth(outside, 'y');
     const diagExtra = border.diagonalJoin === true ? { diagonalJoin: true } : {};
     const entries = border.pattern ? borderPattern.entries(width, height, border.width, border.pattern)
       : border.mitred === true
@@ -296,7 +297,7 @@ function borderPlaces({ centre, borders }) {
     for (const [key, { shape, pose: laid, role }] of entries) {
       const side = role === 'corner' ? undefined : key.split(':', 1)[0];
       strips.push({ border: i, key, role, side, shape: border.diagonalJoin === true ? { ...shape, ...diagExtra } : shape,
-        pose: { ...laid, x: inBorders(outside, laid.x), y: inBorders(outside, laid.y, 'y') } });
+        pose: { ...laid, x: measurements.calculated(laid.x + dx), y: measurements.calculated(laid.y + dy) } });
     }
   });
   return strips;

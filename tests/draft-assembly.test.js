@@ -62,6 +62,66 @@
     assert.deepEqual([...row.querySelectorAll('text')].slice(0, 4).map(text), ['1', '2', '3', '4']);
   });
 
+  function printedBlock(slug) {
+    const state = Q.blockLibrary.stateOf(fx.sampleBlocks().find(b => b.slug === slug));
+    const file = JSON.parse(Q.store.exportProjectFile(state));
+    file.fabrics = file.fabrics.map(({ id, name }) => ({ ...QTestStore.pastedImage, id, name, directional: true }));
+    return fx.viewFile(file);
+  }
+
+  test.each('draft assembly: triangles cut entirely from templates still need joins and pressed measurements', [
+    { label: 'Pinwheel', slug: 'pinwheel', patches: 8, join: 'along their long edges', unit: '5½″', block: '10½″' },
+    { label: 'Ohio Star', slug: 'ohio-star', patches: 16, join: 'along their short edges', unit: '4½″', block: '12½″' },
+  ], ({ slug, patches, join, unit, block }) => {
+    const state = printedBlock(slug);
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      state.quilt.sewing = { triangles };
+      const guide = Q.cuttingPage.build(state);
+      assert.equal(guide.sewnSize.status, 'verified');
+      const templates = guide.fabrics.flatMap(f => f.rows).filter(r => r.recipe.kind === 'template');
+      assert.equal(templates.flatMap(r => r.pieceIds).length, patches);
+      for (const print of [false, true]) {
+        const sheet = document.createElement('div');
+        sheet.innerHTML = Q.cuttingPage.guideHtml(guide, state, () => '', { print });
+        const words = text(sheet.querySelector('.as-unit-plan'));
+        assert.ok(words.includes(join) && !words.includes('Sew first'));
+        assert.ok(words.includes('Check each unit measures ' + unit + ' square'));
+        assert.ok(words.includes(block + ' × ' + unit + ' unfinished'));
+        if (slug === 'ohio-star') {
+          assert.ok(words.includes('Join the halves, matching the centre seams'));
+          assert.ok(words.includes('2¼″ from each edge'));
+        }
+      }
+    }
+  });
+
+  test('draft assembly: pressed template sizes follow verified sewing lines through a resize', () => {
+    const resized = (state, width) => Q.editCore.preview(state, Q.resizeDesign.resize(state, width));
+    // The template box displays a snapped 5″ side, but each full-size sewing line is 5.0005″.
+    const pinwheel = resized(printedBlock('pinwheel'), 10.001);
+    pinwheel.quilt.seamAllowance = 0.375;
+    assert.equal(Q.cuttingPage.build(pinwheel).sewnSize.status, 'verified');
+    assert.ok(text(instructions(pinwheel)).includes('Check each unit measures 5.7505″ square'));
+    const star = resized(printedBlock('ohio-star'), 10.123);
+    assert.equal(Q.cuttingPage.build(star).sewnSize.status, 'mismatched');
+    const words = text(instructions(star));
+    assert.ok(words.includes('along their short edges') && words.includes('test block'));
+  });
+
+  test('draft assembly: a loose template pair and three batched pairs need both sets of instructions', () => {
+    const fabrics = [fx.fabric('Navy', 'navy'), fx.fabric('Cream', 'cream')];
+    for (const id of ['birds', 'trees']) fabrics.push({ ...QTestStore.pastedImage, id, name: id, directional: true });
+    const plain = { type: 'hst', rotation: 0, primary: 'navy', secondary: 'cream' };
+    const cells = [plain, { ...plain, primary: 'birds', secondary: 'trees' }, plain, plain];
+    const state = Q.blockLibrary.stateOf(Q.blockDraft.entry({ name: 'Pairs', size: 10, across: 2, cells, fabrics }));
+    state.quilt.sewing = { triangles: 'sew', triangleSquares: 'twoAtATime' };
+    const guide = Q.cuttingPage.build(state);
+    assert.deepEqual(guide.sewing.groups.map(g => [g.set, g.needed]), [['triangleSquares', 3]]);
+    const words = text(instructions(state));
+    assert.ok(words.includes('half-square triangles two at a time') && words.includes('along their long edges'));
+    assert.ok(words.includes('Check each unit measures 5½″ square'));
+  });
+
   test('draft assembly: four reflected HST corners keep the diagonal, guide letters and opposite pressing on paper', () => {
     const state = corners();
     state.quilt.sewing = { triangles: 'sew', triangleSquares: 'twoAtATime' };
@@ -96,6 +156,8 @@
     const plan = instructions(state), words = text(plan);
     assert.ok(words.includes(step));
     assert.equal(words.includes('Sew first'), triangles !== 'cut');
+    assert.equal(words.includes('along their long edges'), type === 'hst' && triangles === 'cut');
+    assert.equal(words.includes('along their short edges'), type === 'qst' && triangles === 'cut');
     assert.ok(words.includes((triangles === 'sewAndTrim' ? 'Trim each unit to ' : 'Check each unit measures ') + unit));
     assert.ok(words.includes(block + ' × ' + unit + ' unfinished'));
     if (type === 'qst') {
