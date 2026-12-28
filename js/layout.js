@@ -39,6 +39,13 @@ const quiltSize = (layout) => layingApi.borderSizes(layout).at(-1);
 // have a different finished width from the sides of a butted border.
 const bordersWidth = layingApi.bordersWidth;
 
+// Both edits and the file reader measure the space left for the centre
+// after all borders, rounding once per axis at the stored canvas limit.
+function centreLimits(borders) {
+  const room = axis => geo.round(recordChecks.MAX_STORED_SIDE - 2 * bordersWidth(borders, axis));
+  return { width: room('x'), height: room('y') };
+}
+
 // Map a precise centre coordinate to its displayed position.
 const toQuilt = layingApi.inBorders;
 
@@ -867,6 +874,7 @@ const layoutApi = {
   slotsByPiece,
   // The centre's frame: the view lays the centre inside the borders, and edits write view places back in the centre.
   bordersWidth,
+  centreLimits,
   toQuilt,
   toCentre,
   independentPieces,

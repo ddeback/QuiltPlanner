@@ -134,34 +134,35 @@ function readDefinitions(given, repairs) {
 
 // ---------------------------------------------------------------- rows 5 and 6: borders and centre
 function readBorders(given) {
-  function isBorder(border) {
-    if (!isPlainObject(border) || !recordChecks.isCuttable(Number(border.width))) return false;
-    if (!Object.hasOwn(border, 'endWidth')) return true;
-    const endWidth = Number(border.endWidth);
-    return recordChecks.isCuttable(endWidth) && (border.mitred !== true || endWidth === Number(border.width));
-  }
-  if (given.length > layoutApi.MAX_BORDERS || !given.every(isBorder)) return null;
-  return given
-    .map((border) => ({
-      width: Number(border.width),
-      ...(Object.hasOwn(border, 'endWidth') && Number(border.endWidth) !== Number(border.width) ? { endWidth: Number(border.endWidth) } : {}),
+  if (given.length > layoutApi.MAX_BORDERS) return null;
+  const borders = [];
+  for (const border of given) {
+    if (!isPlainObject(border)) return null;
+    const width = Number(border.width);
+    const endWidth = Object.hasOwn(border, 'endWidth') ? Number(border.endWidth) : width;
+    if (recordChecks.borderSizeRefusal({ width, endWidth, mitred: border.mitred })) return null;
+    borders.push({
+      width,
+      ...(endWidth !== width ? { endWidth } : {}),
       ...(Object.hasOwn(border, 'pattern') ? { pattern: fieldsOf(recordOf(border.pattern), ['style', 'direction']) } : {}),
       fabric: fabricOr(border.fabric),
       ...(border.mitred === true ? { mitred: true } : {}),
       ...(border.diagonalJoin === true ? { diagonalJoin: true } : {}),
       own: recordOf(border.own),
-    }));
+    });
+  }
+  return borders;
 }
 
 // A centre may shrink to the canvas limit only if every border still fits.
 function readCentre(centre, borders, repairs) {
   if (!borders) return null;
-  const room = (axis) => geo.round(recordChecks.MAX_STORED_SIDE - 2 * layoutApi.bordersWidth(borders, axis));
-  if (room('x') <= 0 || room('y') <= 0) return null;
+  const room = layoutApi.centreLimits(borders);
+  if (room.width <= 0 || room.height <= 0) return null;
   const fallback = recordChecks.defaultQuilt();
   const sideIn = (key) => {
     const side = recordChecks.cuttableOr(centre[key], fallback[key]);
-    const limit = room(key === 'height' ? 'y' : 'x');
+    const limit = room[key];
     if (side <= limit) return side;
     repairs.sidesReduced += 1;
     return limit;

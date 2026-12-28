@@ -411,9 +411,19 @@ function gridSizeRefusal(blocks, grids) {
 function treeRefusal(tree) {
   const dimensions = gridSizeRefusal(tree.blocks, tree.layout.centre.grids);
   if (dimensions) return dimensions;
-  if (tree.layout.borders.some(({ width, endWidth = width }) =>
-    !recordChecks.isCuttable(width) || !recordChecks.isCuttable(endWidth)))
-    return refused('That would make a border too narrow to save. Choose a larger width.');
+  const { borders, centre } = tree.layout;
+  if (borders.length > layoutApi.MAX_BORDERS)
+    return refused(`A quilt can hold at most ${layoutApi.MAX_BORDERS} borders.`);
+  for (const border of borders) {
+    const message = recordChecks.borderSizeRefusal(border);
+    if (message) return refused(message);
+  }
+  // Opening can repair a centre. An edit must reopen at exactly the size it saved.
+  const room = layoutApi.centreLimits(borders);
+  if (!recordChecks.isCuttable(centre.width) || !recordChecks.isCuttable(centre.height))
+    return refused('The quilt centre is too small to save.');
+  if (centre.width > room.width || centre.height > room.height)
+    return refused(`The quilt including borders must fit within ${recordChecks.MAX_STORED_SIDE}″ each way.`);
   if (!layoutApi.validBorders(tree.layout))
     return refused('The plain or pieced border would no longer fit. Remove or replace it before changing the inside measurements.');
   if (tree.layout.centre.grids.some((g) => !mixedGrids.validSpan(g, tree.blocks)))

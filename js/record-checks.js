@@ -239,6 +239,18 @@ const MIN_STORED_STEP = 1 / 64;
 const isStoredCellSide = (side) => isCuttable(side) && side <= blockMath.LIMITS.side;
 const isStoredSashingWidth = (width) => isCuttable(width) && width <= MAX_STORED_SIDE;
 
+// The reader parses quoted dimensions before this check. Commands already
+// carry numbers, including resized widths outside the border dialog's range.
+function borderSizeRefusal(border) {
+  const width = border?.width;
+  const endWidth = border && Object.hasOwn(border, 'endWidth') ? border.endWidth : width;
+  if (!isCuttable(width) || !isCuttable(endWidth))
+    return 'That would make a border too narrow to save. Choose a larger width.';
+  if (border.mitred === true && width !== endWidth)
+    return 'Use equal side and end widths for 45° mitred corners.';
+  return null;
+}
+
 function cleanedMap(map, max, isKept, entryOf) {
   const cleaned = {};
   let kept = 0;
@@ -589,6 +601,7 @@ export const recordChecks = {
   isCuttable,
   isStoredCellSide,
   isStoredSashingWidth,
+  borderSizeRefusal,
   cuttableOr,
   knownFieldsOf,
   recordFields,

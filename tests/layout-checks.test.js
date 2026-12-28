@@ -245,6 +245,21 @@
       assert.ok(refusalOf(framed(layers)).includes('remove a border'));
   });
 
+  test('layout-checks: check mitres after parsing quoted widths, including widths outside the dialog range', () => {
+    const raw = fields => framed([{ ...layer('2', 'b'), mitred: true, ...fields }]);
+    for (const fields of [{}, { endWidth: '2.0' }, { width: 0.125, endWidth: '0.125' }]) {
+      const opening = opened(raw(fields)), [b] = opening.tree.layout.borders;
+      assert.equal(b.width, fields.width ?? 2);
+      assert.equal(b.mitred, true);
+      assert.ok(!Object.hasOwn(b, 'endWidth'));
+      reopens(opening);
+    }
+    assert.ok(refusalOf(raw({ endWidth: '3' })).includes('remove a border'));
+    const butted = opened(raw({ endWidth: '3', mitred: false }));
+    assert.equal(butted.tree.layout.borders[0].endWidth, 3);
+    reopens(butted);
+  });
+
   test('layout-checks: a centre can shrink if all borders fit', () => {
     const reduced = opened(framed([layer(5, 'b'), layer(5, 'c')], { width: 990, height: 500 }));
     assert.equal(reduced.tree.layout.centre.width, 980);

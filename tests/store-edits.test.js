@@ -47,6 +47,76 @@
     assert.equal(store().canUndo(), false);
   });
 
+  storeTest('edits: whole layouts must reopen without losing a border or shrinking the centre', async () => {
+    await openQuilt({ width: 24, height: 36 }, [], []);
+    const wrap = (count, width, endWidth) => tree => {
+      for (let i = 0; i < count; i++) {
+        const own = {};
+        for (const edge of ['left', 'right', 'top', 'bottom']) {
+          const id = edge + i;
+          own[edge] = { id };
+          tree.order.push(id);
+        }
+        tree.layout.borders.push({ width, endWidth, fabric: null, own });
+      }
+    };
+    const before = store().exportProjectFile(), revision = store().revisionOf(S());
+    for (const edit of [
+      wrap(21, 1, 2),
+      wrap(2, 250, 1), wrap(2, 1, 250), // No room for the centre.
+      wrap(2, 244.01, 1), wrap(2, 1, 241.01), // Enough room only after shrinking it.
+      tree => { tree.layout.centre.height = 0; },
+    ]) {
+      assert.equal(applyTree(edit).reason, 'refused');
+      assert.equal(store().revisionOf(S()), revision);
+      assert.equal(store().exportProjectFile(), before);
+      assert.equal(store().canUndo(), false);
+    }
+
+    // The stored limit is larger than the size the dialog can create.
+    assert.ok(applyTree(wrap(20, 24.4, 24.1)).applied);
+    assert.deepEqual([S().quilt.width, S().quilt.height], [1000, 1000]);
+    const file = JSON.parse(store().exportProjectFile());
+    const { opened, repairs } = store().readProjectFile(file);
+    assert.equal(repairs.sidesReduced, 0);
+    assert.deepEqual(opened.tree.layout, file.layout);
+    file.layout.centre.height = 37;
+    store().importProjectFile(JSON.stringify(file));
+    assert.equal(S().layout.centre.height, 36);
+    assert.ok(applyTree(tree => { tree.layout.centre.width = 23; }).applied);
+    assert.deepEqual([S().quilt.width, S().quilt.height], [999, 1000]);
+  });
+
+  storeTest('edits: unequal mitres fail before publication, history or autosave', async () => {
+    const nine = fx.nine();
+    await openQuilt({ width: 9, height: 9 }, nine.shapes, nine.pieces, nine.fabrics);
+    const add = Q.borders.addBorder(S(), { width: 2, mitred: true, fabricId: 'cream' }, store().uid);
+    assert.ok(Q.quiltEdits.applyChange(add).applied);
+    assert.deepEqual(await store().flushPending(), { ok: true });
+    const saved = await stored(), writes = db().transactions.length;
+    const file = store().exportProjectFile(), revision = store().revisionOf(S());
+    const tree = structuredClone(Q.editCore.treeOf(S()));
+    tree.layout.borders[0].endWidth = 3;
+    const change = Q.quiltEdits.changeWith(S(), { tree });
+    const refused = Q.borders.changeBorder(S(), 0, { endWidth: 3 });
+    assert.ok(!refused.ok && refused.message.includes('equal side and end widths'));
+    assert.deepEqual(Q.editCore.prepare(S(), change), refused);
+    assert.deepEqual(Q.quiltEdits.applyChange(change), { applied: false, reason: 'refused', message: refused.message });
+    assert.equal(store().revisionOf(S()), revision);
+    assert.equal(store().exportProjectFile(), file);
+    assert.deepEqual(await store().flushPending(), { ok: true });
+    assert.equal(db().transactions.length, writes);
+    assert.deepEqual(await stored(), saved);
+    assert.ok(store().undo().applied);
+    assert.equal(S().pieces.length, 9);
+    assert.equal(store().canUndo(), false);
+    assert.ok(store().redo().applied);
+    await store().flushPending();
+    await store().load();
+    assert.equal(S().pieces.length, 13);
+    assert.equal(store().exportProjectFile(), file);
+  });
+
   storeTest('cutting: a border is one undo step, and undo takes its shapes back out of the library', async () => {
     const sq = fx.shape('square', { size: 3 });
     await openQuilt({ width: 36, height: 48 }, [sq], [fx.at(sq, 0, 0)]);

@@ -12,6 +12,7 @@ import { laying } from './laying.js';
 import { layout as layoutApi } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
 import { quiltChecks } from './quilt-checks.js';
+import { recordChecks } from './record-checks.js';
 
 const MIN_WIDTH = 0.5, MAX_WIDTH = 24;
 const SNAP_STEPS = [1, 0.5, 0.25, 0.125];   // the "Snap every" choices a width can drop the step to, largest first
@@ -25,7 +26,6 @@ const {
 const SASHING_WIDTH_REFUSAL = 'Sashing width: ½″ to 24″';
 const BORDER_WIDTH_REFUSAL = 'Border width: ½″ to 24″';
 const END_WIDTH_REFUSAL = 'Top and bottom widths must be between ½″ and 24″.';
-const MITRE_REFUSAL = 'Use equal side and end widths for 45° mitred corners.';
 
 const isWidth = (width) => Number.isFinite(width) && width >= MIN_WIDTH && width <= MAX_WIDTH;
 
@@ -80,7 +80,8 @@ function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, m
   }
   const exact = pattern || keep;
   const old = state.quilt, width = exact ? typed : storedWidth(typed), endWidth = exact ? end : storedWidth(end);
-  if (mitred === true && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
+  const message = recordChecks.borderSizeRefusal({ width, endWidth, mitred });
+  if (message) return { ok: false, message };
   const newW = geo.round(old.width + 2 * (width - (replacing?.width || 0)));
   const newH = geo.round(old.height + 2 * (endWidth - (replacing?.endWidth || replacing?.width || 0)));
   const refusal = tooBig(newW, newH) || outsideRefusal(quiltChecks.readable(state), old);
@@ -432,7 +433,8 @@ function changedBorderSize(was, { width = was.width, endWidth, mitred = was.mitr
     if (!isWidth(endWidth)) return { ok: false, message: END_WIDTH_REFUSAL };
     endWidth = storedWidth(endWidth);
   }
-  if (mitred === true && width !== endWidth) return { ok: false, message: MITRE_REFUSAL };
+  const message = recordChecks.borderSizeRefusal({ width, endWidth, mitred });
+  if (message) return { ok: false, message };
   const isNewWidth = width !== was.width || endWidth !== oldEnd;
   const isLayoutEdit = isNewWidth || (mitred === true) !== (was.mitred === true) ||
     (diagonalJoin === true) !== (was.diagonalJoin === true);
