@@ -17,7 +17,6 @@ function letteredNameHtml(f) {
 }
 
 const isCountedIn = (guide, unit) => guide.fabrics.some((f) => f.amount.unit === unit);
-const hasButtedJoinedRow = (guide) => guide.fabrics.some((f) => f.rows.some((row) => row.join && !(row.recipe && row.recipe.mitredBorder)));
 const hasGivingRow = (guide) => guide.fabrics.some((f) => f.rows.some((row) => row.gives));
 
 // A pack fabric's count is its whole amount, so its cuts show no length.
@@ -54,11 +53,13 @@ function legendText(guide) {
     sentences.push('Packs differ by maker (' + units.charm.perPack + ' squares or ' + units.jellyRoll.perPack + ' strips is common): count the pieces in yours.',
       'Precuts are counted at full size with no trimming room (measure pinked edges from the peaks), and nothing extra is added.');
   }
-  // A border strip's piece names its border (origin.node 'border:N'), but the cut plan does not read where a piece came
-  // from, so a non-mitred joined row stands in for a butted border; the words also hold when it is joined sashing.
-  if (hasButtedJoinedRow(guide)) {
-    sentences.push('If a joined strip is a border, it is counted with butted corners: each strip ends square against the next.',
-      'To mitre the corners instead (a 45° seam at each corner), cut every strip as long as that border\'s outer edge, plus 3″, and buy for that extra length.');
+  // A cutting row can also supply sashing or another layer. Only the
+  // actual joined edges of this butted border get the corner note.
+  for (const layer of guide.assembly?.borders || []) {
+    if (layer.pattern || layer.mitred) continue;
+    const refs = new Set(layer.cuts.filter(cut => cut?.joinWidth).map(cut => cut.ref));
+    if (refs.size) sentences.push('Border ' + layer.number + ' (' + guideFields.andList([...refs]) +
+      ') is counted with butted corners. For mitres, change this border’s corner setting and recalculate before buying.');
   }
   return sentences.join(' ');
 }

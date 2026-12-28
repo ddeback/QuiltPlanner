@@ -6,6 +6,7 @@ import { assemblyViews } from '../js/assembly-views.js';
 import { blockDraft } from '../js/block-draft.js';
 import { blockLibrary } from '../js/block-library.js';
 import { blocks } from '../js/blocks.js';
+import { borders } from '../js/borders.js';
 import { cuttingPage } from '../js/cutting-page.js';
 import { draftUnits } from '../js/draft-units.js';
 import { editCore } from '../js/edit-core.js';
@@ -56,6 +57,184 @@ function render(state, guide = production.build(state)) {
   });
   return { charts, refs, html };
 }
+
+const packetViews = (state, guide) => [false, true].map(print => cuttingPage.guideHtml(guide, state, () => '', { print }));
+
+function onPoint(across) {
+  const block = sample('nine-patch');
+  const data = file(apply(block, resizeDesign.resize(block, 4.5)));
+  data.fabrics.push(birds);
+  const state = open(data);
+  return apply(state, blocks.changeBlocks(state, grid(state).id, {
+    across, down: 2, setting: 'onPoint', triangleFabricId: state.fabrics[0].id,
+  }, uid));
+}
+
+// In the directional template, the fabric axes are fixed. Only the long
+// edge of a side triangle faces out. Both short edges of a corner face out.
+function outsideEdges({ outline, grain }, side) {
+  assert.equal(grain.angle, 0);
+  const edges = outline.map(([x, y], i) => {
+    const [u, v] = outline[(i + 1) % outline.length];
+    return { length: Math.hypot(u - x, v - y), bias: Math.min(Math.abs(u - x), Math.abs(v - y)) > 1e-8 };
+  }).sort((a, b) => b.length - a.length);
+  assert.equal(edges.length, 3);
+  return side ? edges.slice(0, 1) : edges.slice(1);
+}
+
+function grainWarnings(page) {
+  const checks = page.match(/<section class="cg-checks">([\s\S]*?)<\/section>/)?.[1] || '';
+  assert.match(checks, /CHECK BEFORE YOU CUT/);
+  return [...checks.matchAll(/<li class="cg-check warn">([\s\S]*?)<\/li>/g)].map(m => m[1]).join(' ');
+}
+
+test('setting triangles keep the chosen print and flag only exterior edges cut on the bias', async t => {
+  const base = onPoint(2), slots = Object.entries(grid(base).triangles.own);
+  assert.equal(slots.length, 8);
+  for (const [slot, { id }] of slots) {
+    const placed = apply(base, quiltEdits.assignFabric(base, [id], birds.id));
+    const [kind, position] = slot.split(':');
+    for (const angle of [0, 45, 90, 135]) await t.test(slot + ' at ' + angle + '°', () => {
+      const state = open(file(apply(placed, quiltEdits.setFill(placed, [id], { rotation: angle }))));
+      const guide = production.build(state);
+      const fabric = guide.fabrics.find(f => f.fabricId === birds.id);
+      const [{ recipe }] = fabric.rows;
+      assert.deepEqual(fabric.rows[0].pieceIds, [id]);
+      assert.equal(fabric.letter, 'C');
+      assert.equal(guide.sewnSize.status, 'verified');
+      const conflict = angle % 90 !== 0;
+      for (const edge of outsideEdges(recipe.drawing, kind === 'side')) {
+        assert.equal(edge.bias, conflict);
+        const length = kind === 'side' ? 4.5 * Math.SQRT2 : 4.5 / Math.SQRT2;
+        assert.ok(Math.abs(edge.length - length) < 1e-8);
+      }
+      if (slot === 'side:top:0' && angle <= 45)
+        assert.deepEqual([recipe.cutW, recipe.cutH], conflict ? [5.375, 5.375] : [7.625, 3.875]);
+      const pages = packetViews(state, guide);
+      assert.equal(grid(file(state)).triangles.own[slot].fill?.rotation ?? 0, angle);
+      const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+      assert.deepEqual(warnings.map(c => [c.level, c.pieceIds, c.fabricIds]), conflict ? [['warn', [id], [birds.id]]] : []);
+      assert.equal(fabric.warn, conflict);
+      for (const page of pages) {
+        const warning = grainWarnings(page);
+        if (!conflict) {
+          assert.equal(warning, '');
+          assert.match(page, /straight grain on the outside/);
+          continue;
+        }
+        assert.doesNotMatch(page, /keep the straight grain on the outside/i);
+        assert.match(warning, /\bC1\b/);
+        assert.match(warning, new RegExp('\\b' + position.replace(/[A-Z]/g, '[ -]$&') + '\\b', 'i'));
+        assert.match(warning, /bias/i);
+        assert.match(warning, /Print angle/i);
+      }
+    });
+  }
+});
+
+test('a detached setting triangle still warns from its physical outside edge after reopening', () => {
+  for (const slot of ['side:top:0', 'corner:bottomLeft']) {
+    const base = onPoint(2), { id } = grid(base).triangles.own[slot];
+    const placed = apply(base, quiltEdits.assignFabric(base, [id], birds.id));
+    for (const rotation of [45, 90]) {
+      const turned = apply(placed, quiltEdits.setFill(placed, [id], { rotation }));
+      const state = open(file(apply(turned, blocks.unlinkGrid(turned, grid(turned).id, uid))));
+      const guide = production.build(state);
+      assert.equal(guide.sewnSize.status, 'verified');
+      const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+      assert.deepEqual(warnings.flatMap(c => c.pieceIds), rotation === 45 ? [id] : []);
+      for (const page of packetViews(state, guide)) {
+        assert.equal(page.includes('keep the straight grain on the outside'), rotation === 90);
+        assert.equal(grainWarnings(page).includes('C1'), rotation === 45);
+      }
+    }
+  }
+});
+
+test('one fabric can have two conflicting setting cuts beside a straight-grain cut', () => {
+  const base = onPoint(3);
+  const ids = ['side:top:0', 'side:top:1', 'corner:bottomLeft'].map(slot => grid(base).triangles.own[slot].id);
+  let state = apply(base, quiltEdits.assignFabric(base, ids, birds.id));
+  state = apply(state, quiltEdits.setFill(state, [ids[1]], { rotation: 30 }));
+  state = open(file(apply(state, quiltEdits.setFill(state, [ids[2]], { rotation: 45 }))));
+  const guide = production.build(state), { refs } = render(state, guide);
+  const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+  assert.deepEqual(warnings.flatMap(c => c.pieceIds).sort(), ids.slice(1).sort());
+  for (const page of packetViews(state, guide)) {
+    const warning = grainWarnings(page);
+    assert.deepEqual(new Set(warning.match(/\bC\d+\b/g)), new Set(ids.slice(1).map(id => refs.get(id))));
+    assert.match(warning, /bottom[ -]left/i);
+    assert.match(warning, /top\b[^.]*\b2\b/i);
+  }
+});
+
+function sashed(across, cornerstones, seamAllowance, methods) {
+  let state = repeat(sample('nine-patch'), across, 3);
+  const [sash, border] = state.fabrics;
+  state = apply(state, borders.addSashing(state, {
+    cols: across, rows: 3, width: 2, cornerstones, fabricId: sash.id, cornerFabricId: cornerstones ? sash.id : null,
+  }, uid));
+  for (const mitred of methods)
+    state = apply(state, borders.addBorder(state, { width: 3, mitred, fabricId: border.id }, uid));
+  const data = file(state);
+  Object.assign(data.quilt, { seamAllowance, fabricWidth: 40 });
+  return open(data);
+}
+
+function purchaseLegends(state, guide) {
+  return packetViews(state, guide).map(page => {
+    const legends = [...page.matchAll(/<p class="cg-legend">([\s\S]*?)<\/p>/g)].map(m => m[1]);
+    assert.ok(legends.length);
+    return legends.join(' ');
+  });
+}
+
+test('joined sashing does not change the corner method in the buying notes', async t => {
+  for (const cornerstones of [false, true]) for (const across of [3, 4]) {
+    for (const mitred of [false, true]) for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+      const label = [across + ' across', cornerstones ? 'cornerstones' : 'continuous', mitred ? 'mitred' : 'butted', seam].join(' · ');
+      await t.test(label, () => {
+        const state = sashed(across, cornerstones, seam, [mitred]), guide = production.build(state);
+        const [sash, border] = guide.fabrics;
+        const joined = fabric => fabric.rows.filter(r => r.join).map(({ recipe: r }) => [r.cutW, r.cutH]);
+        const width = 12 * across + 2 * (across - 1);
+        assert.deepEqual(joined(sash), cornerstones ? [] : [[width + 2 * seam, 2 + 2 * seam]]);
+        // A mitre needs the outer length plus 3″. Butted sides stop at
+        // the centre height (40″) and both ends span the attached sides.
+        const lengths = mitred ? [width + 6 + 3, 46 + 3] : [width + 6 + 2 * seam, 40 + 2 * seam];
+        assert.deepEqual(joined(border), [...new Set(lengths)].map(length => [length, 3 + 2 * seam]));
+        assert.deepEqual(guide.sewnSize.measured, { w: width + 6, h: 46 });
+        for (const legend of purchaseLegends(state, guide)) {
+          if (mitred) assert.doesNotMatch(legend, /butted corners|to mitre the corners instead/i);
+          else assert.match(legend, /butted corners/i);
+        }
+      });
+    }
+  }
+});
+
+test('joined sashing without a border has no corner advice', () => {
+  const state = sashed(4, false, 0.25, []), guide = production.build(state);
+  assert.ok(guide.fabrics[0].rows[0].join);
+  for (const legend of purchaseLegends(state, guide)) assert.doesNotMatch(legend, /butted|mitre/i);
+});
+
+test('the buying note names only the butted layer and its cuts when both borders use one fabric', () => {
+  for (const methods of [[true, false], [false, true]]) {
+    const state = sashed(4, false, 0.25, methods), guide = production.build(state);
+    const { refs } = render(state, guide), index = methods.indexOf(false);
+    const layer = state.layout.borders[index];
+    const cuts = new Set(Object.values(layer.own).map(({ id }) => refs.get(id)));
+    assert.equal(cuts.size, 2);
+    for (const legend of purchaseLegends(state, guide)) {
+      assert.doesNotMatch(legend, /If a joined strip is a border/i);
+      const note = legend.split('.').find(line => /butted corners/i.test(line));
+      assert.ok(note, legend);
+      assert.deepEqual(note.match(/Border \d+/g), ['Border ' + (index + 1)]);
+      assert.deepEqual(new Set(note.match(/\b[A-Z]\d+\b/g)), cuts);
+    }
+  }
+});
 
 test('a left-to-right flip of a 90° Card Trick puts C1 on the left of the framed block', () => {
   const start = sample('card-trick');

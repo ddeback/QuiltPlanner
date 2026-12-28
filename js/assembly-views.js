@@ -362,7 +362,8 @@ function planHtml(state, guide, picture = '') {
       ${grid && rowsHtml(grid, diagramsHtml(state, grid, renderer))}
       ${note && html`<p class="as-note">${note}</p>`}
       ${plan.angled && html`<p>Follow the trim targets in the cutting list. Match the seam intersections.
-        ${plan.angled.triangles && 'For setting triangles, keep the straight grain on the outside and centre each bias edge on its block.'}
+        ${plan.settingGrain ? 'Check the flagged print angles before cutting the setting triangles.' :
+          plan.angled.triangles && 'For setting triangles, keep the straight grain on the outside and centre each bias edge on its block.'}
         After sewing, square up the centre, leaving ${F(seam)} beyond the outer points.</p>`}
       ${(hasCentre || hasBorders || plan.angled) && html`<p class="as-check">${target} · ${checkpoint(centre)}.</p>`}
       ${hasBorders && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}

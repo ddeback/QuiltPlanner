@@ -258,6 +258,7 @@ function build(state, guide) {
     ? {} : blockRows(combined || state, fabric, measure, names, stock.fabrics);
   const sizing = sewnSize.mismatch || edgeFit.sizing(result.checks);
   const centre = measure(layout.centre.width, layout.centre.height);
+  const settingGrain = cutAllocation.settingGrain(state, stock.fabrics, sewnSize);
   const cuts = cutAllocation.borderCuts(layout, stock);
   const placements = borderAssembly.placements(state, cuts);
   const sizes = laying.borderSizes({ centre, borders: layout.borders });
@@ -280,7 +281,7 @@ function build(state, guide) {
     return layer;
   });
   const changedSize = sewnSize.status === 'mismatched' && sewnSize.measured;
-  return { seam, sewnSize, centre, grid, borders, note, ...(angled && { angled }), ...(checkpointOnly && { checkpointOnly }),
+  return { seam, sewnSize, centre, grid, borders, note, ...(settingGrain && { settingGrain }), ...(angled && { angled }), ...(checkpointOnly && { checkpointOnly }),
     ...(changedSize && { asCut: true }), ...(sections && { sections }),
     ...(framed?.size && { frames: [...framed.values()] }), ...(sizing ? { sizing } : {}) };
 }

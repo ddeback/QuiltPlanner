@@ -320,7 +320,8 @@ function pressedFrame(frame, { units, remaining, slot }, shapes, seam) {
   const block = { box: projected.box, ids,
     width: measurements.unfinished(frame.width, seam), height: measurements.unfinished(frame.height, seam) };
   if (slot) block.slot = slot;
-  else block.angled = { triangles: remaining.some(r => r.recipe.kind === 'square-cut') };
+  else block.angled = { triangles: remaining.some(r => r.recipe.kind === 'square-cut'),
+    ...(projected.detached.length && { detached: projected.detached }) };
   return block;
 }
 

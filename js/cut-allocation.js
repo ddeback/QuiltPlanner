@@ -94,6 +94,36 @@ function placement(piece, fabric, cut, rotation = piece.rotation || 0) {
   return { ref: cut?.ref, print };
 }
 
+// A setting triangle's outside edges run along the quilt axes. In the
+// finished placement, straight grain can run either along or across the
+// bolt. Only a quarter turn of the print preserves those two axes.
+function settingGrain(state, fabrics, sewnSize) {
+  const detached = sewnSize.angled?.detached || [];
+  if (!detached.length && !state.layout.centre.grids.some(g => g.triangles)) return;
+  const positions = new Map(detached.map(({ id, sides }) => [id, sides.join(' ')]));
+  for (const [id, slot] of layoutApi.slotsByPiece(state)) {
+    if (slot.kind !== 'triangle') continue;
+    const [, side, index] = slot.key.split(':');
+    positions.set(id, slot.role === 'corner' ? side.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()) :
+      side + ' ' + (Number(index) + 1));
+  }
+  const cuts = cutsForPieces(fabrics, positions);
+  const materials = guideFields.fabricsById(state), pieceIds = [], fabricIds = new Set(), labels = [];
+  for (const piece of state.pieces) {
+    const cut = cuts.get(piece.id);
+    if (!cut) continue;
+    const { ref, print } = placement(piece, materials.get(piece.fabricId), cut);
+    if (print === null || print % 90 === 0) continue;
+    pieceIds.push(piece.id);
+    fabricIds.add(piece.fabricId);
+    labels.push(join([ref, positions.get(piece.id)]));
+  }
+  if (!pieceIds.length) return;
+  return { kind: 'settingGrain', level: 'warn', pieceIds, fabricIds: [...fabricIds],
+    text: 'Before cutting, check the setting triangles at ' + guideFields.andList(labels) +
+      '. The chosen print puts the outside edge on the bias. For straight grain, set Print angle to a multiple of 90° and print the updated cutting guide and templates.' };
+}
+
 function borderAdvice(recipe, layer, uprights, crosswise) {
   if (recipe.kind === 'template') return 'Cut the border shape from the blank with the template before sewing.';
   if (layer.mitred) return 'Keep the extra length for the mitres.';
@@ -217,4 +247,4 @@ function build(state, guide) {
   return { fabrics, count: total(fabrics), copies, groups: guide.sewing.groups };
 }
 
-export const cutAllocation = { build, requirements, reference, placement, borderLabel, borderCuts, cutsForPieces, patternUses };
+export const cutAllocation = { build, requirements, reference, placement, settingGrain, borderLabel, borderCuts, cutsForPieces, patternUses };

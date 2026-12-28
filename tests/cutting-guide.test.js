@@ -634,14 +634,13 @@
     assert.ok(legend(mixed, 5).includes('For top fabrics by the yard, NEEDED adds 5% or 2″, whichever is greater, and rounds up in ⅛ yd steps.')); });
   // How border corners are counted (B4)
   // legendOfState(state) the text of the guide's first legend paragraph; legendOfRect(w, n) that of n Navy rectangles w″ × 3″, joined when w is over the fabric's width.
-  const BUTTED = 'If a joined strip is a border, it is counted with butted corners: each strip ends square against the next. To mitre the corners instead (a 45° seam at each corner), cut every strip as long as that border\'s outer edge, plus 3″, and buy for that extra length.';
   const legendOfRect = (w, n) => { const rect = fx.shape('rectangle', { w, h: 3 });
     return legendOfState(fx.state({ shapes: [rect], fabrics: [fx.fabric('Navy', 'A')], pieces: fx.many(n, () => fx.piece(rect, { fabricId: 'A' })) })); };
-  test('guide: the legend names butted corners when a row is joined', () => {
-    assert.equal(legendOfRect(55, 5), 'Each cut size has its own strips, so a few small cuts can need more fabric than they seem to. For top fabrics by the yard, NEEDED adds 10% or 2″, whichever is greater, and rounds up in ⅛ yd steps. ' + BUTTED);
-    const mixed = legendOfState(twoFabrics(patches(longRectangle, 1)));   // a joined strip in a fat-quarter fabric: the sentence follows the fat-quarter one
-    assert.ok(mixed.includes('Fat-quarter counts include the 10%'), mixed); assert.ok(mixed.endsWith(' ' + BUTTED), mixed); });
-  test('guide: the legend names butted corners when a row is joined and not otherwise', () => {
+  test('guide: joined loose rectangles are not assigned border corners', () => {
+    assert.equal(legendOfRect(55, 5), 'Each cut size has its own strips, so a few small cuts can need more fabric than they seem to. For top fabrics by the yard, NEEDED adds 10% or 2″, whichever is greater, and rounds up in ⅛ yd steps.');
+    const mixed = legendOfState(twoFabrics(patches(longRectangle, 1)));
+    assert.ok(mixed.includes('Fat-quarter counts include the 10%'), mixed); assert.ok(!mixed.includes('butted'), mixed); });
+  test('guide: whole strips and packs have no joined-border advice', () => {
     assert.ok(!legendOfRect(30, 5).includes('butted'), 'a 30″ strip is cut whole');
     assert.ok(!legendOfState(twoFabrics(patches(squares[5], 40), {})).includes('butted'));
     assert.ok(!legendOfState(packQuilt()).includes('butted'), 'a pack quilt has no joined row'); });

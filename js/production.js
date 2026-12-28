@@ -200,7 +200,6 @@ function build(state) {
   const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
   const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));
   const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }), fits);
-  const warned = new Set(checks.filter((c) => c.level === 'warn').flatMap((c) => c.fabricIds));
   const fabrics = amounts.map((g, i) => {
     const fab = g.fabricId !== null ? quiltFabrics.get(g.fabricId) : null;
     return {
@@ -212,7 +211,6 @@ function build(state) {
       have: g.have,
       buy: g.buy,
       sharesPrecuts: g.sharesPrecuts,
-      warn: warned.has(g.fabricId),
     };
   });
   const guide = {
@@ -221,7 +219,11 @@ function build(state) {
     sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
     ...(printGrains.size && { printGrains }),
   };
-  return { ...guide, allocations: cutAllocation.build(state, guide), assembly: assemblyPlan.build(state, guide) };
+  const assembly = assemblyPlan.build(state, guide);
+  if (assembly?.settingGrain) checks.push(assembly.settingGrain);
+  const warned = new Set(checks.filter(c => c.level === 'warn').flatMap(c => c.fabricIds));
+  for (const fabric of fabrics) fabric.warn = warned.has(fabric.fabricId);
+  return { ...guide, allocations: cutAllocation.build(state, guide), assembly };
 }
 
 // ---------------------------------------------------------------- sewn first
