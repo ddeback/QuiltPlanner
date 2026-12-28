@@ -178,7 +178,7 @@ function sampleBlocks({ withSampler = false } = {}) {
 }
 
 function samples() {
-  requests.cancel();
+  retireRequest();
   browse('samples', sampleBlocks({ withSampler: true }),
     'Select a design to check its size, cuts and fabric needs.');
 }
@@ -198,10 +198,23 @@ async function savedEntries() {
   return { entries, failed };
 }
 
+function setSaving(busy) {
+  $('bl-title').disabled = busy;
+  $('bl-save').disabled = busy;
+}
+
+// The controls are reused. A new choice takes ownership immediately, even
+// if a write submitted from the previous view is still in progress.
+function retireRequest() {
+  requests.cancel();
+  setSaving(false);
+}
+
 // A late error belongs to the same choice as a late result. A save or
 // removal and its list refresh share one check until the view changes.
 function startRequest() {
-  const latest = requests.start();
+  retireRequest();
+  const latest = requests.current();
   return () => dialog.open && latest();
 }
 
@@ -264,11 +277,13 @@ function snapshot() {
 
 async function save(current) {
   const { name, text } = snapshot();
-  $('bl-save').disabled = true;
+  setSaving(true);
   try {
     const id = await savedBlocks.add(name, text);
     await saved(current, id, name);
-  } finally { $('bl-save').disabled = false; }
+  } finally {
+    if (current()) setSaving(false);
+  }
 }
 
 async function remove(current) {
@@ -296,7 +311,7 @@ function place() {
 function saveSelection(ids) {
   try {
     const entry = blockLibrary.fromSelection(store.state, ids);
-    requests.cancel();
+    retireRequest();
     dialog.showModal();
     browse('selection', [entry], '');
   } catch (err) { ui.toast(err.message); }
@@ -324,7 +339,7 @@ function init(options) {
   action('bl-cards', (e) => {
     const button = e.target.closest('[data-index]');
     if (button) {
-      requests.cancel();
+      retireRequest();
       show(items[button.dataset.index], true);
     }
   });
@@ -334,7 +349,9 @@ function init(options) {
   });
   action('bl-place', place);
   action('bl-arrange', () => options.arrange(selected, null, () => { dialog.close(); afterPlace(); editor.fit(); }));
-  action('bl-save', () => choose(save));
+  action('bl-save', () => {
+    if (dialog.open && selected && !$('bl-save').disabled) return choose(save);
+  });
   action('bl-remove', () => choose(remove));
   action('bl-download', () => exporter.downloadQuilt(snapshot()));
   for (const frame of blockLayouts.samplerFrames) {
@@ -356,7 +373,7 @@ function init(options) {
   });
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
-    requests.cancel();
+    retireRequest();
     delete dialog.dataset.draft;
     selected = null;
     items = [];

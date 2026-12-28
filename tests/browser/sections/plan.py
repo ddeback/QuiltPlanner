@@ -131,6 +131,69 @@ def block_save_receipts(run):
               and run.js(rows) == ["First", "Churn Dash", "Later"])
 
 
+def delayed_picker_saves(run):
+    page = run.open_app()
+    run.js(FABRIC_PROJECT)
+    run.js("""() => {
+      const add = Q.savedBlocks.add;
+      window.pickerWrites = [];
+      Q.savedBlocks.add = (name, text) => {
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        const write = gate.then(fail => {
+          if (fail) throw new Error('Write failed');
+          return add(name, text);
+        });
+        pickerWrites.push({ name, finish(fail) {
+          release(fail);
+          return Promise.allSettled([write]);
+        } });
+        return write;
+      };
+    }""")
+
+    def submit(piece, title):
+        run.js(SET_SELECTION, [piece])
+        run.click("#s-save-block")
+        run.check(f"plan: new selection for {title!r} starts enabled",
+                  page.is_enabled("#bl-title") and page.is_enabled("#bl-save"))
+        page.fill("#bl-title", title)
+        run.click("#bl-save")
+        page.focus("#bl-title")
+        page.keyboard.type("!")
+        page.dispatch_event("#bl-save", "click")
+        run.check(f"plan: the submitted title {title!r} is frozen",
+                  page.input_value("#bl-title") == title and page.is_disabled("#bl-title")
+                  and page.is_disabled("#bl-save") and page.get_attribute("#block-library", "data-draft"))
+
+    submit("f2", "First")
+    page.keyboard.press("Escape")
+    submit("f3", "Second")
+    run.js("() => pickerWrites[0].finish(false)")
+    run.check("plan: the old receipt and cleanup cannot unlock a second submission",
+              page.input_value("#bl-title") == "Second" and page.is_disabled("#bl-title")
+              and page.is_disabled("#bl-save") and not page.inner_text("#bl-status"))
+    run.js("() => pickerWrites[1].finish(false)")
+    page.locator("#bl-cards [aria-pressed=true]").wait_for()
+    run.check("plan: both titles commit once and only the current receipt is shown",
+              run.js("async () => (await Q.savedBlocks.list()).map(row => row.name)") == ["First", "Second"]
+              and "Saved “Second”" in page.inner_text("#bl-status")
+              and not page.get_attribute("#block-library", "data-draft"))
+    page.keyboard.press("Escape")
+    submit("f2", "Third")
+    page.keyboard.press("Escape")
+    submit("f3", "  Fourth  ")
+    run.js("() => pickerWrites[2].finish(true)")
+    run.check("plan: the old failure cannot affect the current draft",
+              page.is_disabled("#bl-save") and not page.inner_text("#bl-status"))
+    run.js("() => pickerWrites[3].finish(true)")
+    page.locator("#bl-status.error").wait_for()
+    run.check("plan: a failed write restores the exact draft and its controls",
+              page.input_value("#bl-title") == "  Fourth  " and page.is_enabled("#bl-title")
+              and page.is_enabled("#bl-save") and page.get_attribute("#block-library", "data-draft")
+              and run.js("() => pickerWrites.map(w => w.name)") == ["First", "Second", "Third", "Fourth"])
+
+
 def delayed_draft_saves(run):
     page = run.open_app()
     open_library(run)
@@ -515,5 +578,5 @@ def plan_tools(run):
 
 
 def run(run):
-    run.isolated_groups(plan_tools, delayed_open, block_save_receipts, delayed_draft_saves, draft_during_reads,
+    run.isolated_groups(plan_tools, delayed_open, block_save_receipts, delayed_picker_saves, delayed_draft_saves, draft_during_reads,
                         picker_drafts_during_open, drawing_during_open, preview_purchase)
