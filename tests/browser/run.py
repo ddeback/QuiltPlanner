@@ -38,10 +38,10 @@ SHIPPED = ["index.html", "manifest.webmanifest", "sw.js", "css", "js", "icons"]
 # sections in "all" even before a suite has been chosen for them.
 SUITES = {
     "design": ("block_library", "blocks", "change_layout", "grids", "mixed_grid", "plan", "sample"),
-    "editor": ("builder", "canvas", "editing", "fabric", "panel", "shapes"),
+    "editor": ("builder", "canvas", "editing", "fabric", "panel", "photo_choices", "shapes"),
     "cutting": ("guide_buy", "guide_output", "guide_packet", "guide_sew", "printed_instructions"),
     "interface": ("access", "controls", "notice", "value_view"),
-    "storage": ("files_and_storage", "offline"),
+    "storage": ("file_pickers", "files_and_storage", "export_sessions", "offline"),
 }
 
 

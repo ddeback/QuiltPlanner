@@ -232,7 +232,7 @@ const colourKey = (value) => colourOr(value, null)?.toLowerCase() ?? value;
 const FALLBACK_FABRIC_COLOUR = '#bdbdbd';
 
 const MAX_STORED_SIDE = 1000;
-const MIN_STORED_STEP = 1 / 64;
+const isStoredStep = step => Number.isFinite(step) && step >= 1 / 64;
 
 // A resize must leave the dimensions that the reader uses to keep a grid.
 // Linked blocks and pieced cells share the same side limit.
@@ -311,7 +311,7 @@ function repairQuilt(quilt, repairs) {
   }
   for (const key of ['gridSize', 'snapStep']) {
     const step = finiteOr(repaired[key], 0);
-    repaired[key] = step >= MIN_STORED_STEP ? step : fallback[key];
+    repaired[key] = isStoredStep(step) ? step : fallback[key];
   }
   for (const key of CUTTING_FIELDS) repaired[key] = unquoted(repaired[key]);
   for (const key of ['background', 'seamColor']) repaired[key] = colourOr(repaired[key], fallback[key]);
@@ -591,6 +591,7 @@ export const recordChecks = {
   recordsOf,
   isOwnId,
   isSize,
+  isStoredStep,
   RASTER_IMAGE_MIMES,
   isReadableDataUrl,
   normalizedDataUrl,

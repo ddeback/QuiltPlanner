@@ -108,6 +108,18 @@ function renderInspector() {
   refocusNoteSection(focused);
 }
 
+// A file can specify finer increments than the inspector presets. Keep the
+// selected numeric value intact until the quilter explicitly chooses a preset.
+function snapOptions(step) {
+  const options = [[1, '1″'], [0.5, '½″'], [0.25, '¼″'], [0.125, '⅛″']];
+  if (!options.some(([v]) => v === step)) {
+    const unit = [16, 32, 64].find(d => step * d === 1);
+    options.push([step, unit ? `1/${unit}″` : `${step}″`]);
+  }
+  return options.map(([v, label]) =>
+    html`<option value="${v}"${step === v && raw(' selected')}>${label}</option>`);
+}
+
 function quiltHtml() {
   const q = S().quilt;
   const usageRows = [...cuttingPage.neededTextByFabric(S())]
@@ -119,8 +131,7 @@ function quiltHtml() {
   // The amounts are multiplied by the copies, a setting that lives only in the cutting guide.
   const copies = cutPlan.settings(q).copies;
   const usageNote = (copies > 1 ? `for ${copies} copies; ` : '') + 'estimates; see the cutting guide';
-  const snapOpts = [[1, '1″'], [0.5, '½″'], [0.25, '¼″'], [0.125, '⅛″']]
-    .map(([v, l]) => html`<option value="${v}"${q.snapStep === v && raw(' selected')}>${l}</option>`);
+  const snapOpts = snapOptions(q.snapStep);
   const side = quiltEdits.canvasSide, sideAttrs = { min: side.min, max: side.max, step: 0.5 };
   // The heading takes the focus when a Change dialog's Remove or Unlink takes away the button that opened it.
   return html`

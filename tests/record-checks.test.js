@@ -77,6 +77,16 @@
     await store().saveNow();
   });
 
+  storeTest('grid and snap settings use the same minimum in live edits and saved files', async () => {
+    await fresh();
+    store().setViewSettings({ gridSize: 1 / 32, snapStep: 1 / 64 });
+    store().setViewSettings({ gridSize: 0, snapStep: 0.01 });
+    for (const quilt of [S().quilt, JSON.parse(store().exportProjectFile()).quilt]) {
+      assert.deepEqual([quilt.gridSize, quilt.snapStep], [1 / 32, 1 / 64]);
+    }
+    await store().saveNow();
+  });
+
   storeTest('store: good grid, snap, angle and cutting values open as they are', async () => {
     await fresh();
     const quilt = { gridSize: 0.25, snapStep: 0.125, seamAllowance: 0.375, fabricWidth: 44, wastePercent: 0, backingOverage: 6, bindingStripWidth: 2.25, copies: 3 };

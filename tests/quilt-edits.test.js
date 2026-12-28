@@ -1333,6 +1333,23 @@
     assert.deepEqual([made.arrangement, made.left, made.top], ['onPoint', 0, 0]);
   });
 
+  test('precise keyboard steps survive repeated movement of grids and framed pieces', () => {
+    const step = 1 / 64;
+    for (const start of [sashedTwo(), withBorder(two(), 1.375)]) {
+      const grid = gridsIn(start).length > 0;
+      const ids = grid ? idsOf(start.pieces) : [a.id];
+      const x = state => grid ? gridsIn(state)[0].left : storedPiece(state, a.id).x;
+      let state = start;
+      for (const direction of [1, 1, 1, -1, -1, -1]) {
+        const before = x(state);
+        const edit = Q.quiltEdits.moveBy(state, ids, direction * step, 0, { exact: true });
+        state = fx.applied(state, edit);
+        assert.equal(x(state), before + direction * step);
+      }
+      assert.equal(x(state), x(start));
+    }
+  });
+
   test('grids: selecting the whole grid and moving it moves the grid, and the centre grows to take it in', () => {
     const state = sashedTwo(), all = idsOf(state.pieces);
     const c = untouched(state, () => Q.quiltEdits.moveBy(state, all, 31, 2)), [grid] = gridsIn(c.tree);

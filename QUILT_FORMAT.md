@@ -124,8 +124,8 @@ The `quilt` object holds display, editing and cutting settings. The layout deter
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `background` | Hex colour | `"#fbfaf7"` | Canvas background (`#RGB` or `#RRGGBB`, case-insensitive). A `#RGB` colour opens as `#RRGGBB`, silently. |
-| `gridSize` | `number` (`>= 0.015625`) | `1` | Grid line spacing in inches (UI minimum `0.25`; every 4th line is a major line). A value under `1/64″` in a file opens as the default, silently. |
-| `snapStep` | `number` (`>= 0.015625`) | `0.5` | Snap and arrow-key nudge increment in inches (UI choices: `1`, `0.5`, `0.25`, `0.125`). A value under `1/64″` in a file opens as the default, silently. |
+| `gridSize` | `number` (`>= 0.015625`) | `1` | Grid line spacing in inches (UI minimum `0.25`; every 4th line is a major line). A value under `1/64″` in a file opens as the default. |
+| `snapStep` | `number` (`>= 0.015625`) | `0.5` | Snap and arrow-key nudge increment in inches (UI choices: `1`, `0.5`, `0.25`, `0.125`). The inspector also displays a valid custom step until a preset is chosen. Arrow keys preserve that increment in the source coordinates. A value under `1/64″` in a file opens as the default. |
 | `showGrid` | `boolean` | `true` | Show the grid overlay on the canvas. |
 | `snapGrid` | `boolean` | `true` | Snap dragged pieces to `snapStep`. |
 | `snapPieces` | `boolean` | `true` | Snap corners of dragged pieces to other pieces and the canvas corners. |

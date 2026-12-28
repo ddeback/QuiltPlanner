@@ -20,6 +20,8 @@ The [review and verification record](REVIEW.md) lists the regression cases for t
 
 A cut has a stock size, a target after trimming, a seam allowance and any constraints on hand, grain and print direction. Pool physical work only when the relevant constraints agree. Reordering patches cannot change the stock needed. A checkmark belongs to the matching physical work and its count.
 
+A half hexagon with short side *a* and seam allowance *s* needs a working strip height of *a*√3/2 + 2*s*. Its long cutting edge measures 2*a* + 2*s*√3. Purchase the stock strip rounded up to the next eighth, then trim to the working height before slicing. The long edge and the two 60° cuts determine the other three sides.
+
 ## Representation
 
 Use plain records for saved data and immutable replacements for edited definitions, placements, shapes and fabrics. The store shares unchanged library records with undo history. Resolve current records by ID after edits. Domain operations validate the proposed result before the store installs it. The flattened canvas pieces and generated shapes are derived views, never a second editable design.

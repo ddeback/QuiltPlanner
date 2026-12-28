@@ -29,7 +29,7 @@ const {
   nameOrUntitled,
   newFabric,
   colourOr,
-  isSize,
+  isStoredStep,
   RASTER_IMAGE_MIMES,
   recordFields,
   NO_REPAIRS,
@@ -301,7 +301,7 @@ function setViewSettings(fields) {
     if (typeof fields[key] === 'boolean') state.quilt[key] = fields[key];
   }
   for (const key of ['gridSize', 'snapStep']) {
-    if (isSize(fields[key])) state.quilt[key] = fields[key];
+    if (isStoredStep(fields[key])) state.quilt[key] = fields[key];
   }
   for (const key of ['background', 'seamColor']) {
     if (Object.hasOwn(fields, key)) state.quilt[key] = colourOr(fields[key], state.quilt[key]);

@@ -448,11 +448,11 @@ function withoutGrids(tree, gridIds) {
 }
 
 // The tree with these grids moved by (dx, dy), its centre grown to take them in.
-function withGridsMoved(tree, gridIds, dx, dy) {
+function withGridsMoved(tree, gridIds, dx, dy, mark) {
   const { centre } = tree.layout, moved = [];
   const grids = centre.grids.map((grid) => {
     if (!gridIds.has(grid.id)) return grid;
-    const shifted = { ...grid, left: geo.roundWithoutMinusZero(grid.left + dx), top: geo.roundWithoutMinusZero(grid.top + dy) };
+    const shifted = { ...grid, left: mark(grid.left + dx), top: mark(grid.top + dy) };
     moved.push(shifted);
     return shifted;
   });
@@ -895,7 +895,7 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
   let out;
   for (let i = 0; i < n; i++) {
     if (selected && !selected(view[i])) continue;
-    const next = editOne(view[i]);
+    const next = editOne(view[i], stored[i]);
     if (next === null) continue;
     // A no-op never needs a copy of the centre.
     out ??= stored.slice();
@@ -907,21 +907,39 @@ function editPlainLooseCentre(state, ids, editOne, extra) {
   return changeWith(state, { tree: { blocks: state.blocks, layout, order: state.order }, ...(extra || {}) });
 }
 
-// Pure: the given pieces moved by (dx, dy). A grid whose every piece is given moves whole (design §9.1): its left and
-// top change and the centre grows to take it in, refused past the quilt's largest size. The other pieces move as
-// piecesChange writes them.
-function moveBy(state, ids, dx, dy) {
-  const direct = editPlainLooseCentre(state, ids, (v) => {
-    const nx = geo.round(v.x + dx), ny = geo.round(v.y + dy);
-    if (nx === v.x && ny === v.y) return null;
+// Keyboard increments can be finer than the four-place drawing coordinates.
+// Move loose and independent pieces from their stored positions. Linked edits
+// are deltas from the view and are applied to the source by the block editor.
+function translated(state, given, dx, dy, exact) {
+  if (!exact) return movePieces(given, dx, dy);
+  if (!given.length) return [];
+  const source = layoutApi.piecesInCentre(state, given);
+  const { borders } = state.layout;
+  const left = layoutApi.bordersWidth(borders), top = layoutApi.bordersWidth(borders, 'y');
+  return given.map((p, i) => {
+    const local = p.origin.kind === LOOSE || p.origin.kind === CELL;
+    return { ...p,
+      x: dx ? measurements.calculated((local ? source[i].x + left : p.x) + dx) : p.x,
+      y: dy ? measurements.calculated((local ? source[i].y + top : p.y) + dy) : p.y,
+    };
+  });
+}
+
+// Whole grids move by their origin. Grow the centre to fit, up to the size limit.
+function moveBy(state, ids, dx, dy, { exact = false } = {}) {
+  const mark = exact ? measurements.calculated : geo.roundWithoutMinusZero;
+  const direct = editPlainLooseCentre(state, ids, (v, stored) => {
+    const p = exact ? stored : v;
+    const nx = mark(p.x + dx), ny = mark(p.y + dy);
+    if (nx === p.x && ny === p.y) return null;
     return { ...withoutOrigin(v), x: nx, y: ny };
   });
   if (direct) return direct;
   const whole = wholeGridIds(state, ids);
-  if (!whole.size) return editPieces(state, ids, (given) => movePieces(given, dx, dy));
-  const change = editPieces(state, idsOutside(state, ids, whole), (given) => movePieces(given, dx, dy), ids);
-  if (!change.ok || (!dx && !dy)) return change;
-  const tree = withGridsMoved(change.tree, whole, dx, dy), { centre } = tree.layout, was = state.layout.centre;
+  const other = whole.size ? idsOutside(state, ids, whole) : ids;
+  const change = editPieces(state, other, given => translated(state, given, dx, dy, exact), ids);
+  if (!whole.size || !change.ok || (!dx && !dy)) return change;
+  const tree = withGridsMoved(change.tree, whole, dx, dy, mark), { centre } = tree.layout, was = state.layout.centre;
   const tooBig = (centre.width !== was.width || centre.height !== was.height) && editCore.quiltTooBig(tree.layout);
   return tooBig || { ...change, tree };
 }

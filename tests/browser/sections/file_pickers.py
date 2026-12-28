@@ -1,6 +1,7 @@
 """Hold real chooser events apart from file reads and project replacement."""
 
 import base64
+import json
 
 from common import BOOTED
 from page_state import CAN_UNDO, CLEAR_TOAST, CONFIRM_GONE, FINISH_READ, NAME_IS, SET_SELECTION
@@ -175,5 +176,36 @@ def pattern_lifetime(run):
                                        [current, pending]))
 
 
+def snap_steps(run):
+    page = run.open_app()
+    data = json.loads(quilt_file("Precise snap"))
+    selected = """() => {
+      const select = document.querySelector('#q-snap');
+      return [+select.value, select.selectedOptions[0].textContent,
+              Q.store.state.quilt.snapStep, JSON.parse(Q.store.exportProjectFile()).quilt.snapStep];
+    }"""
+    where = "() => Q.store.state.layout.centre.pieces[0].x"
+    for step, label in [(1, "1″"), (0.5, "½″"), (0.25, "¼″"), (0.125, "⅛″"),
+                        (1 / 16, "1/16″"), (1 / 64, "1/64″"), (0.123456, "0.123456″")]:
+        data["quilt"]["snapStep"] = step
+        run.js("text => Q.store.importProjectFile(text)", json.dumps(data))
+        before, start = run.js(selected), run.js(where)
+        page.focus("#stage .quilt-canvas")
+        page.keyboard.press("Control+a")
+        for _ in range(3):
+            page.keyboard.press("ArrowRight")
+        moved = run.js(where)
+        expected = [step, label, step, step]
+        saved = reload_project(run)
+        run.check(f"Snap: {label} survives three arrow steps and reload without display rounding",
+                  saved and before == expected and run.js(selected) == expected
+                  and abs(moved - start - 3 * step) < 1e-12 and run.js(where) == moved,
+                  initial=before, moved=moved, reopened=run.js(selected))
+    run.reach("#q-snap")
+    page.select_option("#q-snap", "0.25")
+    run.check("Snap: explicitly choosing a preset retires the file-specific option",
+              run.js(selected) == [0.25, "¼″", 0.25, 0.25] and page.locator("#q-snap option").count() == 4)
+
+
 def run(run):
-    run.isolated_groups(later_open, photo_after_open, same_project, pattern_lifetime)
+    run.isolated_groups(later_open, photo_after_open, same_project, pattern_lifetime, snap_steps)

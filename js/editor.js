@@ -825,7 +825,7 @@ function setPosition(left, top) {
 }
 
 function nudge(dx, dy) {
-  applyEdit(quiltEdits.moveBy(S(), [...editor.selection], dx, dy));
+  applyEdit(quiltEdits.moveBy(S(), [...editor.selection], dx, dy, { exact: true }));
 }
 
 function reorder(where) {

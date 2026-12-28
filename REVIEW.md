@@ -1,5 +1,68 @@
 # QuiltPlanner development review
 
+## Five-pass remediation of c4bd211
+
+The [audited development tree](https://github.com/ddeback/QuiltPlanner/tree/c4bd2115c4d8616de8ad65aaed21b626ae65bb61) had two reproducible ways to change what a quilter cuts or buys without warning. A polygon could inherit a curved template's completed mark. A late image upload could repaint linked patches after Undo. Both now have replay tests. The table tracks 25 findings from the five passes through 20 commits. The remaining report item, P4-04, is a negative control described below.
+
+**Before cutting an existing quilt, recheck saved template rows.** Old template keys could refer to two different cutting lines. The guide leaves those marks unchecked. Compare the actual pieces, grain and notches against the current guide before marking them complete again. The project remains Format 3.
+
+### Resolution and evidence
+
+| Commit | Audit IDs | Change and verified behavior |
+| --- | --- | --- |
+| REM-01 | P1-05 | Clean outlines at placed scale. The enlarged step keeps six vertices and 23 in². Changing the order of different scales cannot change the 4½″ × 1½″ blanks. |
+| REM-02 | P1-04, P4-01 | Include analytical sewing and cutting paths and notches in template identity. Circle to polygon clears the tick, Undo restores it, Redo and reopen leave it clear. |
+| REM-03 | P1-03 | Read the first retained edge and placed orientation for squares on point. A 6.37″ diagonal needs more than a 5″ charm at a ¼″ seam, even with a repeated starting vertex. |
+| REM-04 | P1-01 | Group angled cuts by ruler operations and working dimensions. Equivalent placements share a strip of capacity 18, a ¼-yard purchase and one quantity-two mark. |
+| REM-05 | P1-02 | Use the exact trimmed height and long edge for half hexagons. Test all four seam allowances and reconstruct all four sewn sides. Shape parameters, placed vertices and analytical curves determine stock and guide measurements. |
+| REM-06 | P2-03, P2-04 | Match equivalent solid colour spelling and absent or null custom parameters. Reuse keeps two linked copies, one Cream stock and zero additional purchase. Distinct stocks remain separate. |
+| REM-07 | P2-01 | Save only changed fabric fields and preserve untouched names. A ⅛″ repeat survives preview, rename, history, export and browser reload. |
+| REM-08 | P2-02 | Share mitre, border count and remaining canvas limits across edit and file checks. Reject a 2″ × 3″ mitre and a 21st border before a write. Check revision, Undo, stored size and reload. |
+| REM-09 | P2-06 | Correct schema promises for order, shape references, reserved IDs and generated slots. Three structurally valid files with missing or unknown references are refused by the reader. |
+| REM-10 | P3-05 | A committed library addition gets a receipt even if the next list read fails. Retry only reads. Both the picker and Studio save once. |
+| REM-11 | P3-02 | Capture Open and fabric choices at launch. A second Open retires the first even on cancel. An outgoing photo cannot enter an incoming quilt. |
+| REM-12 | P3-01, P4-02 | Separate library addition from permission to paint the original targets. Reorder completions, change selection, edit a shared shape and exercise Undo and Redo. Eight Cream patches and zero additional purchase survive reload. |
+| REM-13 | P3-03 | Block titles and colour entries participate in replacement approval. Declining preserves the active dialog and text, including incomplete colour input. |
+| REM-14 | P3-04 | Save controls belong to their picker session. Duplicate submission is suppressed. Late success or failure leaves a reopened title and its controls alone. |
+| REM-15 | P4-03 | Compare protected geometry in forward edits and history. A false layout flag cannot resize, reorder or replace a used shape. Fabric and print edits remain undoable under lock. |
+| REM-16 | P3-06 | Share the pending persistence request. Concurrent additions produce one request. Existing permission or a newly written marker produces none. A failed status query permits a later retry. |
+| REM-17 | P3-07 | A submitted export owns its original snapshot. Reverse the encoder completions and check filenames, PNG dimensions, open state and controls. |
+| REM-18 | P3-08, P5-01 | Cancel keeps a pattern draft. Approved Open and New clear the crop, options, previews and callbacks. Each installed and pending URL is revoked once. Late pattern and block file selections cannot replace a new session. |
+| REM-19 | P5-02, P5-03 | Closing the guide and Studio releases generated DOM, draft history and listeners. Cycle each 20 times, reopen in the same task, print and check a single Undo. |
+| REM-20 | P2-05 | Reflect the saved step in the inspector. Repeated keyboard moves preserve 1/16″, 1/64″ and 0.123456″ in source coordinates. Reload and explicitly select a preset. |
+
+### Adversarial recheck
+
+- **Representation and production** — Counterexamples used dimensions on opposite sides of a stock increment, duplicated corners, mirrored placements and equivalent geometry authored at different scales. A 3″, 4″, 7″, 4″ trapezoid at 1,000× can no longer share a half-hexagon mark. A 2.025″ rhombus at 60° requires 2⅜″ stock at a ¼″ seam whichever representation is used. A 4.5″ circle fits a charm. A 4.50001″ circle does not.
+- **Contracts and persistence** — Tested structural acceptance separately from project acceptance. A shape or fabric name containing whitespace must survive an untouched editor save. Reserved identifiers and extra generated slot keys have explicit rejection behavior. The edit boundary also rejects a border stack that would force a smaller centre on reopen.
+- **Async control flow** — Delayed reads, decodes, block writes and export callbacks were released out of order. An unchanged ID after resizing a referenced shape was insufficient to protect the selected patch. The fix compares the shape geometry too. A rename and an unrelated library addition leave the assignment valid.
+- **State and replay** — Checked the complete file before and after 78 locked fabric and placement edits with Undo and Redo. A malformed internal call with 1.5 charm squares remains a negative control (P4-04). The HAVE editor refuses the fraction. Direct callers of the low-level guide writer must supply validated values.
+- **Resource lifetime** — Counted URL revocations, retained guide nodes and active handlers. The 48″ sampler's 1,203 guide nodes fell to zero on close. A replacement project opens with Import disabled and no prior picture. These observations do not establish a browser heap bound.
+
+### Verification on development
+
+The first run with unrounded typed geometry exposed a gap in the Irish Chain On Point source. Its rounded setting triangle dimensions left 0.00052 in² uncovered at original size. The updated example uses a 10√2-inch block diagonal, half that length for the corner setting triangles, and three diagonals for the centre. The existing coverage threshold is unchanged. All 36 combinations passed the focused replay and the full production rerun. The file and the bundled sample retain the exact reference coordinates. A separate assertion checks the canvas at its displayed precision.
+
+| Check | Verified result |
+| --- | --- |
+| Standard stock | 936/936 production plans at 40″ usable width and 10% waste. All 13 samples, 4 examples and 9 edited layouts at 100%, 125% and 150%. Each size used ⅛″, ¼″, ⅜″ and ½″ seams with cut-first, sew-first and sew-and-trim methods. |
+| Independent checks | 202,896 patch checks, 58,428 matched edges, 15,000 cutting rows, 1,836 assembly rows, 324 border layers and 2,844 fabric purchases. Binding, batting and both backing widths checked on every standard plan. |
+| Baseline comparison | All 936 cases matched c4bd211 on dimensions, patch and cut-row counts, top yardage, binding, both backing totals and notices. Separate adversarial cases require changed answers. |
+| Reduced stock | 180/180 at 20″ usable width with 25% waste for the 48″ sampler and loose and linked Sawtooth Star and Pinwheel. |
+| Format 3 reload | 408/408 across all 17 files at 100% and 125%, four seam allowances and three cutting methods. Identical cut rows, assembly data and HTML, dimensions, required fabric and purchases. All 4,224 row marks restored. |
+| Domain and modules | 63 domain stress tests, 8 orientation tests, 22 angled-coverage tests, 12 physical-cut tests and 2,224 Chromium module checks passed. Static, sample bundle, offline cache, release and configured TypeScript checks passed. |
+| Commit sequence | Exported each revision independently. All 20 passed the module graph, whitespace and physical-cut checks present at that step. The final graph has 95 modules, zero cycles and 32 modules reachable from production. |
+| Desktop, 1280 px | 974 passed, zero failures and no unexpected console messages. The full run began before the final precision edits. The affected sample workflow passed all 43 checks when rerun on the final code. |
+| Phone, 390 px | 497 passed, zero failures and no unexpected console messages on the final code. The harness excludes 13 desktop-only sections at this width. |
+
+The independent check of library edits preserved a line break in a fabric name and leading and trailing spaces in a custom shape name. Saving the records, placing the original design and reloading preserved both names and the purchase list. No extra block definition was created.
+
+**Timing observations.** Wall times on the shared cloud host were 129.2 s for standard stock, 49.0 s for reduced stock, 110.2 s for reloads, 115.7 s for static checks, 383.7 s for browser modules, 1,776.8 s for desktop and 361.3 s for phone. Some suites ran concurrently. These measurements track drift only.
+
+**Limits.** The Chromium runs used local HTTP and controlled callbacks. Native file choosers, browser permission prompts, printer scaling and physical sewing still need real-world checks. A synthetic subscriber that moves a target synchronously during a photo assignment can make a second pending assignment inherit the move. No built-in subscriber does this. Revisit the assignment guard before introducing a subscriber that edits targets during notification.
+
+**Decision.** All 20 remediation steps passed their checks. The five-pass recheck found no remaining blocker in the shipped workflows. The branch is ready for merge review. No merge or deployment was performed.
+
 ## Production and data integrity review against b4dad49
 
 This pass addresses the 14 numbered findings and two additional inconsistencies in the [reviewed development build](https://github.com/ddeback/QuiltPlanner/tree/b4dad49351b96960295b551e05a98c736e07d142). The case numbers follow that review. Format 3 remains the only project format. The [system map](ARCHITECTURE.md), [domain rules](DOMAIN.md) and [file contract](QUILT_FORMAT.md) describe the changes.
