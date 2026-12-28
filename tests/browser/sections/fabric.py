@@ -17,7 +17,7 @@ NAME = "fabric"
 
 PHONE = {"width": 390, "height": 844}
 
-FABRIC_PROJECT = """() => {
+FABRIC_PROJECT = """(widthIn) => {
   const c = document.createElement('canvas');
   c.width = 40;
   c.height = 40;
@@ -27,12 +27,12 @@ FABRIC_PROJECT = """() => {
   ctx.fillStyle = '#f9e79f';
   ctx.fillRect(0, 0, 20, 20);
   ctx.fillRect(20, 20, 20, 20);
-  const print = { id: 'print', name: 'Print', kind: 'image', widthIn: 6, dataUrl: c.toDataURL('image/png'), imgW: 40, imgH: 40 };
+  const print = { id: 'print', name: 'Print', kind: 'image', widthIn: widthIn ?? 6, dataUrl: c.toDataURL('image/png'), imgW: 40, imgH: 40 };
   const sq = { id: 'sq3', name: 'Square 3', type: 'square', params: { size: 3 }, points: Q.geo.buildShape('square', { size: 3 }) };
   const piece = (id, i, fabricId, more) => ({ id, shapeId: 'sq3', x: 1.5 + 3 * i, y: 1.5, rotation: 0, flipX: 1, flipY: 1, scale: 1, fabricId, ...more });
   const pieces = [piece('f0', 0, 'print', { fill: { zoom: 2, rotation: 30, offsetX: 1, offsetY: -1 } }), piece('f1', 1, 'print'),
     piece('f2', 2, 'white', { fill: {} }), piece('f3', 3, 'white', { fill: {} })];
-  const fabrics = [{ id: 'white', name: 'White', kind: 'color', color: '#ffffff' }, { id: 'red', name: 'Red', kind: 'color', color: '#c0392b' }, print];
+  const fabrics = [{ id: 'white', name: widthIn === 0.125 ? 'Wh\\nite' : 'White', kind: 'color', color: '#FFFFFF' }, { id: 'red', name: 'Red', kind: 'color', color: '#c0392b' }, print];
   Q.store.importProjectFile(JSON.stringify({ app: 'quilt-designer', version: 3, name: 'Fabric check', quilt: { gridSize: 1 },
     shapes: [sq], fabrics, blocks: [],
     layout: { centre: { width: 36, height: 36, pieces, grids: [] }, borders: [] }, order: pieces.map((p) => p.id) }));
@@ -472,6 +472,73 @@ def guide_summary(run):
     return data
 
 
+def fabric_print_width(run):
+    """An imported ⅛″ tile can be kept, even though a new repeat starts at ¼″."""
+    run.js(FABRIC_PROJECT, 0.125)
+    run.wait_until(FABRIC_OPENED)
+    run.close_sheet()
+
+    def save():
+        run.page.click("#fabric-save")
+        run.wait_until(FABRIC_DIALOG_OPEN, arg=False)
+
+    def print_state():
+        return run.js("""() => {
+          const f = Q.store.fabricById('print'), p = Q.store.state.pieces.find(p => p.id === 'f1');
+          const exported = JSON.parse(Q.store.exportProjectFile()).fabrics.find(f => f.id === 'print');
+          return [f.name, f.boughtAs, f.widthIn, Q.geo.fabricTile(p, f).w, exported.widthIn];
+        }""")
+
+    def preview_width():
+        return run.js("() => parseFloat(document.querySelector('#fabric-preview').style.backgroundSize) * 12 / 100")
+
+    open_fabric_edit(run, WHITE)
+    save()
+    run.check("fabric: untouched Save keeps the solid's original hex spelling",
+              not run.js(CAN_UNDO) and run.js("() => Q.store.fabricById('white').color") == "#FFFFFF")
+    run.check("fabric: untouched Save keeps line breaks hidden by a single-line text box",
+              run.js("() => Q.store.fabricById('white').name") == "Wh\nite")
+    open_fabric_edit(run, PRINT)
+    preview = preview_width()
+    save()
+    run.check("fabric: untouched Save and the 12-inch preview keep a fine print",
+              abs(preview - 0.125) < 1e-5 and not run.js(CAN_UNDO) and print_state() == ["Print", None] + [0.125] * 3)
+
+    open_fabric_edit(run, PRINT)
+    run.page.fill("#fabric-name", "Fine Stripe")
+    save()
+    renamed = ["Fine Stripe", None] + [0.125] * 3
+    run.check("fabric: a rename preserves print scale in the canvas and file", print_state() == renamed)
+    open_fabric_edit(run, PRINT)
+    run.page.select_option("#fabric-bought-as", "fatQuarter")
+    save()
+    stocked = ["Fine Stripe", "fatQuarter"] + [0.125] * 3
+    run.check("fabric: stock, Undo and Redo keep the exact imported repeat",
+              print_state() == stocked and run.js("() => Q.store.undo().applied") and print_state() == renamed
+              and run.js("() => Q.store.redo().applied") and print_state() == stocked)
+    saved = run.save_and_reopen()
+    run.check("fabric: IndexedDB restores the imported repeat", saved["ok"] and print_state() == stocked)
+
+    run.click("[data-side-tab=fabrics]")
+    open_fabric_edit(run, PRINT)
+    run.page.fill("#fabric-name", "New scale")
+    for text in ("", "0", "0.2"):
+        run.page.fill("#fabric-width", text)
+        run.page.click("#fabric-save")
+        refused = run.js("""() => {
+          const width = document.querySelector('#fabric-width');
+          return document.querySelector('#fabric-dialog').open && document.activeElement === width && !!width.validationMessage;
+        }""")
+        run.check(f"fabric: invalid print width {text!r} keeps the draft open without committing any fields",
+                  refused and print_state() == stocked and not run.js(CAN_UNDO))
+    run.page.fill("#fabric-width", "0.5")
+    preview = preview_width()
+    save()
+    run.check("fabric: correcting the width updates preview, tile and file together",
+              abs(preview - 0.5) < 1e-5 and print_state() == ["New scale", "fatQuarter"] + [0.5] * 3)
+    run.close_sheet()
+
+
 def fabric_directional(run):
     """Toggling #fabric-directional persists across export/import, updates cutting guide yardage, and untouched save creates no undo."""
     run.js(DIRECTIONAL_PROJECT)
@@ -597,6 +664,7 @@ def run(run):
     fabric_locked_undo(run)
     fabric_by_keyboard(run)
     fabric_clicked_shows_no_edit(run)
+    fabric_print_width(run)
     fabric_directional(run)
     fabric_xss_smoke(run)
     fabric_phone(run)

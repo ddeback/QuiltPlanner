@@ -19,6 +19,7 @@ import { patternImport } from './pattern-import.js';
 import { printArea } from './print-area.js';
 import { quiltEdits } from './quilt-edits.js';
 import { quiltTools } from './quilt-tools.js';
+import { recordChecks } from './record-checks.js';
 import { samplePicker } from './sample-picker.js';
 import { storageStatus } from './storage-status.js';
 import { store } from './store.js';
@@ -240,7 +241,7 @@ async function addFabricFiles(files) {
 }
 
 // ---------------------------------------------------------------- fabric dialog
-let fabricEditing = null;
+let fabricEditing = null, readFabricName;
 let fabricPicker = null;
 let giveFabricFocusBack = () => {};
 function openFabricDialog(f) {
@@ -249,9 +250,9 @@ function openFabricDialog(f) {
   const d = $('#fabric-dialog');
   const isColor = !f || f.kind === 'color';
   $('#fabric-dialog-title').textContent = f ? 'Edit fabric' : 'New solid fabric';
-  $('#fabric-name').value = f ? f.name : 'Solid';
+  readFabricName = ui.editName($('#fabric-name'), f ? f.name : 'Solid', 'Fabric');
   fabricPicker.set(f && f.color ? f.color : '#7a9e9f');
-  $('#fabric-width').value = f && f.widthIn ? f.widthIn : 8;
+  $('#fabric-width').value = f?.widthIn ?? 8;
   $('#fabric-color-field').hidden = !isColor;
   $('#fabric-width-field').hidden = isColor;
   $('#fabric-width-hint').hidden = isColor;
@@ -273,6 +274,14 @@ function updatePackHint() {
   $('#fabric-pack-hint').hidden = !(precut && precut.perPack > 0);
 }
 
+// The frozen fabric captured at open can have a finer repeat than the
+// dialog allows for a new measurement. Accept an exact numeric round trip.
+function photoWidth(fabric) {
+  const input = $('#fabric-width'), width = input.valueAsNumber;
+  if (width === fabric.widthIn) return fabric.widthIn;
+  return Number.isFinite(width) && width >= Number(input.min) ? width : null;
+}
+
 function updateFabricPreview() {
   const f = fabricEditing;
   const box = $('#fabric-preview');
@@ -285,7 +294,7 @@ function updateFabricPreview() {
       box.style.cssText = 'background:#bdbdbd';
       return;
     }
-    const w = Math.max(0.25, +$('#fabric-width').value || 8);
+    const w = photoWidth(f) ?? f.widthIn;
     // Preview box represents 12 inches of fabric.
     box.style.cssText = `background-image:url(${a.url});background-size:${(w / 12) * 100}% auto`;
   }
@@ -310,13 +319,23 @@ function initFabricDialog() {
   });
   $('#fabric-bought-as').addEventListener('change', updatePackHint);
   $('#fabric-save').addEventListener('click', () => {
-    const name = $('#fabric-name').value.trim() || 'Fabric';
+    const name = readFabricName();
     const boughtAs = $('#fabric-bought-as').value;
     const directional = $('#fabric-directional').checked;
     if (fabricEditing) {
-      const changes = { name };
-      if (fabricEditing.kind === 'color') changes.color = fabricPicker.get();
-      else changes.widthIn = Math.max(0.25, +$('#fabric-width').value || 8);
+      const changes = {};
+      if (name !== fabricEditing.name) changes.name = name;
+      if (fabricEditing.kind === 'color') {
+        const color = fabricPicker.get();
+        if (color !== recordChecks.colourKey(fabricEditing.color)) changes.color = color;
+      } else {
+        const width = photoWidth(fabricEditing);
+        if (width === null) {
+          $('#fabric-width').reportValidity();
+          return;
+        }
+        if (width !== fabricEditing.widthIn) changes.widthIn = width;
+      }
       // Leave unknown units intact when the list shows their yardage fallback.
       if (boughtAs !== 'yard' || yardage.unitFor(fabricEditing) !== 'yd') changes.boughtAs = boughtAs;
       if (directional) changes.directional = true;

@@ -216,6 +216,14 @@ function initTooltips() {
 const HEX_COLOUR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const safeHex = (c) => (typeof c === 'string' && HEX_COLOUR.test(c) ? c : '#bdbdbd');
 
+// A single-line input removes line breaks on assignment. Preserve the
+// original library identity until the displayed name actually changes.
+function editName(field, initial, fallback) {
+  field.value = initial;
+  const displayed = field.value;
+  return () => field.value === displayed && initial ? initial : field.value.trim() || fallback;
+}
+
 function swatchStyle(f) {
   if (f.kind === 'color') return `background:${safeHex(f.color)}`;
   const a = store.fabricAsset(f);
@@ -391,6 +399,7 @@ export const ui = {
   shapesAddedNotice,
   confirm: confirmDialog,
   initTooltips,
+  editName,
   swatchStyle,
   libraryFocus,
   refocusLibrary,

@@ -12,7 +12,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 
 let dlg, tab = 'basic';
 let editing = null; // shape being edited, or null for a new one
-let nameTouched = false;
+let nameTouched = false, readShapeName;
 
 const basic = { type: 'square', params: {} };
 const draw = { pts: [], closed: false, cursor: null, board: 12, snap: 0.25, dragIdx: -1 };
@@ -107,7 +107,7 @@ function open(shape) {
   nameTouched = !!shape;
   $('#shape-dialog-title').textContent = shape ? 'Edit shape' : 'New shape';
   $('#shape-save').textContent = shape ? 'Save changes' : 'Add to library';
-  $('#shape-name').value = shape ? shape.name : '';
+  readShapeName = ui.editName($('#shape-name'), shape ? shape.name : '', 'Shape');
   // A typed shape's outline is always the one its sizes build (§7.2), so it opens on those sizes.
   if (shape && geo.isBuiltInType(shape.type)) {
     basic.params = geo.shapeParams(shape.type, shape.params);
@@ -514,7 +514,7 @@ function validate() {
 
 function save() {
   if (!validate()) return;
-  const name = $('#shape-name').value.trim() || 'Shape';
+  const name = readShapeName();
   // Preserve omitted params on an existing drawing. Inserting null alone
   // would otherwise turn an untouched Save into an undo step.
   const drawn = editing?.type === 'custom' ? editing : { type: 'custom', params: null };
