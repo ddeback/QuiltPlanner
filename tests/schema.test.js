@@ -642,6 +642,52 @@
     ]);
   });
 
+  test('schema: a structurally valid file still needs a complete drawing order and existing part shapes', () => {
+    const { properties, $defs } = window.QUILT_SCHEMA;
+    for (const field of [properties.order, $defs.BlockPart.properties.shapeId])
+      assert.ok(/rejects the file/.test(field.description), field.description);
+    const original = schemaBase();
+    assert.deepEqual(errorsOf(original), []);
+    assert.deepEqual(Q.store.readProjectFile(original).opened.tree.order, original.order);
+    for (const [change, message] of [
+      [file => file.order.pop(), 'drawing order'],
+      [file => file.order.push('absent'), 'drawing order'],
+      [file => { file.blocks[0].parts[0].shapeId = 'absent'; }, 'remove a block or its parts'],
+    ]) {
+      const file = structuredClone(original);
+      change(file);
+      assert.deepEqual(errorsOf(file), []);
+      assertImportRefused(file, message);
+    }
+  });
+
+  test('schema: slot keys must match the actual grid and reserved block IDs prevent opening', () => {
+    const { Block, SashingSlots, TriangleSlots } = window.QUILT_SCHEMA.$defs;
+    for (const field of [Block, SashingSlots, TriangleSlots])
+      assert.ok(/rejects the file/.test(field.description), field.description);
+    for (const change of [
+      file => { sashingOf(file).own['u:r99:c98'] = { id: 'extra' }; },
+      file => { delete sashingOf(file).own['u:r0:c0']; },
+      file => { gridOf(file, 1).triangles.own['side:top:98'] = { id: 'extra' }; },
+      file => { delete gridOf(file, 1).triangles.own['corner:topLeft']; },
+    ]) {
+      const file = schemaBase();
+      change(file);
+      assert.deepEqual(errorsOf(file), []);
+      assertImportRefused(file, 'invalid block placement');
+    }
+    for (const id of PROTOTYPE_NAMES) {
+      const file = schemaBase();
+      file.blocks[0].id = id;
+      for (const grid of file.layout.centre.grids.filter(g => g.block)) {
+        grid.block = id;
+        grid.cells[0].block = id;
+      }
+      assert.ok(errorsOf(file).length);
+      assertImportRefused(file, 'remove a block or its parts');
+    }
+  });
+
   // ---------------------------------------------------------------- the milestone 4 review's fixes (task 4.5)
   const changed = (change) => {
     const file = schemaBase();

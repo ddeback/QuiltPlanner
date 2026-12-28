@@ -72,7 +72,7 @@
       "items": {
         "$ref": "#/$defs/Identifier"
       },
-      "description": "Every piece's id once, in drawing order (the first is at the back; the last in front): the loose pieces' and the ids the layout keeps for the pieces it lays. An unknown or repeated id is dropped on open, and a missing one is put at the end.",
+      "description": "List every loose and layout-generated piece ID exactly once in drawing order, from back to front. Quilt Designer checks the IDs against the layout and rejects the file if an ID is missing, unknown or repeated. Structural validation alone cannot check that the list matches the layout.",
       "uniqueItems": true
     }
   },
@@ -1375,7 +1375,7 @@
     },
     "Block": {
       "type": "object",
-      "description": "A block definition: its rectangle and its parts, measured from the block's top-left corner. A block grid lays copies of it. A definition whose id is '__proto__', 'constructor' or 'prototype' is dropped on open, with the grids that name it.",
+      "description": "A block definition gives the rectangle and its parts, measured from the top-left corner. A grid lays copies of this block. Quilt Designer rejects the file if a block ID is '__proto__', 'constructor' or 'prototype'.",
       "required": [
         "id",
         "name",
@@ -1454,7 +1454,7 @@
         },
         "shapeId": {
           "$ref": "#/$defs/Identifier",
-          "description": "ID of a shape in shapes[]; a part on a shape the file does not hold is dropped on open, counted against its block, and a definition left with no part is dropped with the grids that name it."
+          "description": "ID of a shape in shapes[]. Quilt Designer rejects the file if a block part refers to a missing shape, even when the file passes structural validation."
         },
         "x": {
           "type": "number",
@@ -2198,7 +2198,7 @@
     },
     "SashingSlots": {
       "type": "object",
-      "description": "A sashing's slots, by slot key: u:r<R>:c<C> for the upright strip between block C and block C + 1 in row R; a:r<R> for the strip across between row R and row R + 1 without cornerstones, or a:r<R>:c<C> for the one under block C with cornerstones; k:r<R>:c<C> for the cornerstone where the gap after row R crosses the gap after block C. Indexes count from 0: a row or a block is 0 to 99, a gap 0 to 98. A key that names no slot the sashing lays is dropped on open.",
+      "description": "Use u:r<R>:c<C> for the upright strip between blocks C and C + 1 in row R. Between rows R and R + 1, use a:r<R> for a full strip without cornerstones, or a:r<R>:c<C> for the strip under block C with cornerstones. Use k:r<R>:c<C> for the cornerstone below row R after block C. Rows and columns run from 0 to 99 and gaps from 0 to 98. Quilt Designer rejects the file if any key is missing or extra for the strips and cornerstones the grid lays.",
       "propertyNames": {
         "pattern": "^(u:r([0-9]|[1-9][0-9]):c([0-9]|[1-8][0-9]|9[0-8])|a:r([0-9]|[1-8][0-9]|9[0-8])(:c([0-9]|[1-9][0-9]))?|k:r([0-9]|[1-8][0-9]|9[0-8]):c([0-9]|[1-8][0-9]|9[0-8]))$"
       },
@@ -2208,7 +2208,7 @@
     },
     "TriangleSlots": {
       "type": "object",
-      "description": "Setting triangles' slots, by slot key: side:<edge>:<K> for the Kth side triangle along the top, right, bottom or left edge, counting from 0 to at most 98 (one a gap between two blocks), and corner:topLeft, corner:topRight, corner:bottomRight, corner:bottomLeft. A key that names no slot the grid lays is dropped on open.",
+      "description": "Use side:<edge>:<K> for each gap along the top, right, bottom or left edge, counting from 0 to at most 98. Use corner:topLeft, corner:topRight, corner:bottomRight and corner:bottomLeft for the corners. Quilt Designer rejects the file if any key is missing or extra for the setting triangles the grid lays.",
       "propertyNames": {
         "pattern": "^(side:(top|right|bottom|left):([0-9]|[1-8][0-9]|9[0-8])|corner:(topLeft|topRight|bottomRight|bottomLeft))$"
       },
