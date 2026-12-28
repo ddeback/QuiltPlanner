@@ -131,6 +131,151 @@ test('equal-diagonal diamonds follow the same exact-cut and placement policy as 
   }
 });
 
+const seams = [0.125, 0.25, 0.375, 0.5];
+const charmOffsets = [-0.006, -0.004, 0, 0.004, 0.006];
+
+function checkLength(actual, expected, label) {
+  assert.ok(Math.abs(actual - expected) < 1e-9, label + ': ' + actual + ' vs ' + expected);
+}
+
+// One square per charm. For oversize blanks count whole 40″ strips, add
+// 10% waste and buy in 4½″ increments (eighths of a yard).
+function checkCharmStock(guide, count, target, label) {
+  const { rows, amount, buy } = guide.fabrics[0];
+  assert.equal(rows.length, 1, label);
+  const [{ recipe, unitMiss, pieceIds, count: actualCount }] = rows;
+  const blank = Math.ceil(target * 8) / 8, miss = blank > 5;
+  const strips = Math.ceil(count / Math.floor(40 / blank));
+  const purchase = miss ? Math.ceil(strips * blank * 1.1 / 4.5) / 8 : count;
+  assert.deepEqual([actualCount, pieceIds.length, recipe.cutW, recipe.cutH], [count, count, blank, blank], label);
+  assert.deepEqual([amount.unit, amount.value, buy.toBuy], [miss ? 'yd' : 'charm', purchase, purchase], label);
+  assert.equal(unitMiss, miss, label);
+  const warnings = guide.checks.filter(c => c.kind === 'unitMiss' && c.level === 'warn');
+  assert.deepEqual(warnings.map(c => c.pieceIds), miss ? [pieceIds] : [], label);
+  const raw = recipe.kind === 'template' ? [recipe.exactW, recipe.exactH] : recipe.trimTo || [recipe.cutW, recipe.cutH];
+  checkLength(raw[0], target, label);
+  checkLength(raw[1] ?? raw[0], target, label);
+  return recipe;
+}
+
+test('equivalent squares use the same charm, blank and trim by placed edge across the snap threshold', () => {
+  for (const seamAllowance of seams) for (const offset of charmOffsets) for (const scale of [1, 2, 10]) {
+    const side = (5 - 2 * seamAllowance + offset) / scale, d = side * Math.SQRT2;
+    const shapes = [
+      { type: 'square', params: { size: side } },
+      { type: 'polygon', params: { sides: 4, side } },
+      { type: 'diamond', params: { w: d, h: d } },
+      { type: 'kite', params: { w: d, h: d, cross: d / 2 } },
+      { type: 'custom', points: [[d / 2, 0], [d, d / 2], [d / 2, d], [0, d / 2]] },
+    ];
+    for (const turn of [0, 45, 90, 135]) for (const flipX of [1, -1]) for (const exactCut of [false, true]) {
+      // The typed square starts flat. All four other outlines start on point.
+      const pieces = shapes.map(({ type }) => ({
+        rotation: turn + (type === 'square' ? 45 : 0), scale, flipX, ...(exactCut && { exactCut }),
+      }));
+      const guide = production.build(design(shapes, pieces, { boughtAs: 'charm' }, { seamAllowance }, [48, 12]));
+      const snaps = !exactCut && turn % 90 === 45 && Math.abs(offset) <= 0.005;
+      const target = snaps ? 5 : 5 + offset;
+      const label = JSON.stringify({ seamAllowance, offset, scale, turn, flipX, exactCut });
+      const recipe = checkCharmStock(guide, shapes.length, target, label);
+      assert.equal(recipe.kind, 'rect', label);
+      checkLength(recipe.exactW, target, label);
+      checkLength(recipe.exactH, target, label);
+    }
+  }
+});
+
+test('reusing a polygon in two orientations keeps the on-point cut separate from the snapped cut', () => {
+  const shape = { type: 'polygon', params: { sides: 4, side: 4.504 } };
+  const pieces = [
+    { id: 'point', shapeId: 's0' },
+    { id: 'flat', shapeId: 's0', rotation: 45 },
+    { id: 'exact', shapeId: 's0', rotation: 45, exactCut: true },
+  ];
+  for (const order of [pieces, pieces.slice().reverse()]) {
+    const cuts = rows(design([shape], order, { boughtAs: 'charm' }));
+    assert.equal(cuts.length, 2);
+    assert.deepEqual(cuts.find(r => r.recipe.cutW === 5).pieceIds, ['flat']);
+    assert.deepEqual(cuts.find(r => r.recipe.cutW === 5.125).pieceIds.slice().sort(), ['exact', 'point']);
+  }
+});
+
+function snowballRow(width, count, seamAllowance, triangles, {
+  reverse = false, exactBase = true, exactCorners = false, height = width,
+} = {}) {
+  const leg = 1.25;
+  const shapes = [
+    { type: 'custom', points: [[leg, 0], [width - leg, 0], [width, leg], [width, height - leg],
+      [width - leg, height], [leg, height], [0, height - leg], [0, leg]] },
+    { type: 'hst', params: { size: leg } },
+  ];
+  const pieces = [];
+  for (let i = 0; i < count; i++) {
+    pieces.push({ shapeId: 's0', x: (i + 0.5) * width, y: height / 2, ...(exactBase && { exactCut: true }) });
+    for (const flipX of [1, -1]) for (const flipY of [1, -1]) {
+      pieces.push({ shapeId: 's1', fabricId: 'corner', flipX, flipY, ...(exactCorners && { exactCut: true }),
+        x: i * width + (flipX === 1 ? leg / 2 : width - leg / 2), y: flipY === 1 ? leg / 2 : height - leg / 2 });
+    }
+  }
+  const fabrics = [
+    { id: 'cloth', name: 'Blue', kind: 'color', color: '#345678', boughtAs: 'charm' },
+    { id: 'corner', name: 'Red', kind: 'color', color: '#bb4444' },
+  ];
+  const settings = { seamAllowance, sewing: { triangles } };
+  return production.build(design(shapes, reverse ? pieces.reverse() : pieces, fabrics, settings, [count * width, height]));
+}
+
+test('exact Snowball bases retain the unfinished size and purchase in either order and all three methods', () => {
+  for (const seam of seams) for (const offset of charmOffsets) for (const reverse of [false, true]) {
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const side = 5 - 2 * seam + offset, count = 3;
+      const guide = snowballRow(side, count, seam, triangles, { reverse });
+      const label = JSON.stringify({ seam, offset, reverse, triangles });
+      const recipe = checkCharmStock(guide, count, side + 2 * seam, label);
+      if (triangles === 'cut') assert.equal(recipe.kind, 'template', label);
+      else {
+        assert.equal(recipe.sewn?.part, 'base', label);
+        assert.equal(recipe.sewn.corners.count, 4, label);
+        assert.equal(recipe.sewn.trimmed, false, label); // Trim the blank before attaching corners.
+        assert.equal(guide.fabrics[1].rows[0].count, 4 * count, label);
+      }
+      assert.equal(guide.sewnSize.status, 'verified', label);
+      checkLength(guide.sewnSize.edges.top.unfinished, count * side + 2 * seam, label);
+      checkLength(guide.sewnSize.edges.left.unfinished, side + 2 * seam, label);
+      assert.equal(guide.checks.some(c => c.kind === 'sizeDrift'), false, label);
+    }
+  }
+});
+
+test('a twenty-block Snowball row buys enough for the 90.58″ checkpoint and still warns for rounded bases', () => {
+  for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+    for (const side of [4.504, 4.506]) {
+      const guide = snowballRow(side, 20, 0.25, triangles, { exactCorners: true });
+      checkCharmStock(guide, 20, side + 0.5, triangles);
+      assert.equal(guide.sewnSize.status, 'verified');
+      checkLength(guide.sewnSize.edges.top.unfinished, 20 * side + 0.5, triangles);
+    }
+    if (triangles === 'cut') continue;
+    const rounded = snowballRow(4.504, 20, 0.25, triangles, { exactBase: false, exactCorners: true });
+    checkCharmStock(rounded, 20, 5, triangles);
+    assert.equal(rounded.sewnSize.status, 'mismatched');
+    assert.ok(rounded.checks.some(c => c.kind === 'sizeDrift' && c.level === 'warn'));
+    checkLength(rounded.sewnSize.edges.top.unfinished, 90.5, triangles);
+    checkLength(rounded.sewnSize.edges.top.target, 90.58, triangles);
+  }
+});
+
+test('a rectangular Snowball base keeps both trim dimensions on opposite sides of a ruler mark', () => {
+  for (const triangles of ['sew', 'sewAndTrim']) {
+    const guide = snowballRow(4.504, 1, 0.25, triangles, { height: 4.496 });
+    const { recipe } = guide.fabrics[0].rows[0];
+    assert.deepEqual([recipe.cutW, recipe.cutH], [5.125, 5]);
+    checkLength(recipe.trimTo[0], 5.004, triangles);
+    checkLength(recipe.trimTo[1], 4.996, triangles);
+    assert.equal(guide.sewnSize.status, 'verified');
+  }
+});
+
 test('equivalent angled cuts pool before strip planning and progress assignment', () => {
   for (const type of ['equilateral', 'halfDiamond', 'halfHexagon', 'angleDiamond']) {
     const shape = side => ({ type, params: type === 'equilateral' ? { size: side } :

@@ -10,7 +10,7 @@ const { dist } = geo;
 const {
   EPS, EIGHTH_INCH, SAME_LENGTH, SAME_SIDE, ANGLE_SLACK,
   roundUp, overCut, cleanOutline, turnDegrees, withinAngleAndDrift,
-  flipSign, fillRotationFor,
+  flipSign, isFlipped, fillRotationFor,
 } = cutMeasures;
 const { templateRecipe } = cutTemplates;
 
@@ -33,6 +33,21 @@ function rectRecipe(shape, a, b, seam, directional = false) {
   };
 }
 
+const edgeDegrees = ([a, b]) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+
+// The same retained edge sets both placement precision and the ruler
+// direction, regardless of the shape name or any repeated starting corner.
+function prepareOutline(shape, scale) {
+  const clean = cleanOutline(geo.designShape(shape).points, scale);
+  return { clean, angle: clean?.length === 4 ? edgeDegrees(clean) : 0 };
+}
+
+function tiltedEdge(angle, piece = {}) {
+  // Modulo a quarter turn, either single flip negates the local angle.
+  const world = (piece.rotation || 0) + (isFlipped(piece) ? -angle : angle);
+  return Math.abs(world - Math.round(world / 90) * 90) > EPS;
+}
+
 // Four corners, each within 0.5° and MAX_ANGLE_DRIFT physical skew of a right angle, turning the same way, with opposite sides equal.
 function drawnRectRecipe(shape, pts, seam, fixed, directional = false) {
   if (pts.length !== 4) return null;
@@ -44,8 +59,7 @@ function drawnRectRecipe(shape, pts, seam, fixed, directional = false) {
   const dimensions = { w: sides[0], h: sides[1] }; // Already at placed size.
   if (!directional) return rectangleFromSides(shape, dimensions, 1, seam, fixed);
   // A drawn rectangle on a print can use a straight cut only along a print axis.
-  const edgeDeg = (Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]) * 180) / Math.PI;
-  const qt = quarterTurn(edgeDeg);
+  const qt = quarterTurn(edgeDegrees(pts));
   return qt === null ? null : rectangleFromSides(shape, dimensions, 1, seam, fixed, qt);
 }
 
@@ -230,8 +244,8 @@ function mitredBorderRecipe(shape, params, scale, seam, printTurn = null) {
   };
 }
 
-function recipeFor(shape, scale, seam, fixed = false, tilted = shape.type === 'diamond') {
-  const clean = cleanOutline(geo.designShape(shape).points, scale);
+function recipeFor(shape, scale, seam, fixed = false, outline = prepareOutline(shape, scale), tilted = tiltedEdge(outline.angle)) {
+  const { clean } = outline;
   if (!clean) return null;
   // A typed shape's outline is always the one its sizes build (Format 3 builds it from them, §7.2), so they are its
   // measures; a drawn shape has none.
@@ -273,9 +287,8 @@ function outlineInPrint(clean, scale, flipX, flipY, fillRot = 0) {
   });
 }
 
-function directionalRecipeFor(shape, piece, fabric, seam, fixed = false) {
+function directionalRecipeFor(shape, piece, fabric, seam, fixed, { clean }) {
   const scale = geo.pieceScale(piece), fx = flipSign(piece.flipX), fy = flipSign(piece.flipY);
-  const clean = cleanOutline(geo.designShape(shape).points, scale);
   if (!clean) return null;
   const fillRot = fillRotationFor(piece, fabric), qt = quarterTurn(fillRot);
   const params = geo.shapeParams(shape.type, shape.params);
@@ -294,4 +307,4 @@ function directionalRecipeFor(shape, piece, fabric, seam, fixed = false) {
     templateRecipe(shape, ptsInPrint, params, scale, seam, { piece, fabric });
 }
 
-export const cutRecipes = { recipeFor, directionalRecipeFor, outlineInPrint, MITRE_EXTRA, mitredBorderAllowance };
+export const cutRecipes = { prepareOutline, tiltedEdge, recipeFor, directionalRecipeFor, outlineInPrint, MITRE_EXTRA, mitredBorderAllowance };

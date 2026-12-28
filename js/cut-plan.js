@@ -178,25 +178,11 @@ function handedness(piece, recipe, plainHands) {
   return hand === plain.hand ? { hand, reversed: false, recipe } : { hand, reversed: true, recipe: plain.recipe };
 }
 
-// Use the first edge the rectangle reader keeps. A duplicated starting
-// corner or an edge too short to cut cannot set the placement policy.
-function localEdgeAngle(shape, scale) {
-  if (shape.type !== 'custom' && shape.type !== 'diamond') return 0;
-  const [a, b] = cleanOutline(geo.designShape(shape).points, scale) || [];
-  return a && b ? Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI : 0;
-}
-
-function tiltedEdge(angle, piece) {
-  // Modulo a quarter turn, either single flip negates the local angle.
-  const world = (piece.rotation || 0) + (isFlipped(piece) ? -angle : angle);
-  return Math.abs(world - Math.round(world / 90) * 90) > EPS;
-}
-
 // A piece's recipe, or null when its shape is gone or unreadable. Each shape and scale is worked out once, and
 // only when a piece of it is asked for; the call goes through cutPlan so a test can count it.
 function recipeLookup(state, seam) {
   const shapes = new Map(state.shapes.map((s) => [s.id, s]));
-  const recipes = new Map(), edgeAngles = new Map();
+  const recipes = new Map(), outlines = new Map();
   const fabrics = new Map(state.fabrics.filter((f) => f.directional).map((f) => [f.id, f]));
   return (piece) => {
     const shape = shapes.get(piece.shapeId);
@@ -206,8 +192,9 @@ function recipeLookup(state, seam) {
     // subpatch separately changes the diagonal before the setting pieces fit.
     const base = piece.shapeId + '|' + scale;
     const fixed = piece.exactCut === true;
-    if (!fixed && !edgeAngles.has(base)) edgeAngles.set(base, localEdgeAngle(shape, scale));
-    const tilted = !fixed && tiltedEdge(edgeAngles.get(base), piece);
+    if (!outlines.has(base)) outlines.set(base, cutRecipes.prepareOutline(shape, scale));
+    const outline = outlines.get(base);
+    const tilted = !fixed && cutRecipes.tiltedEdge(outline.angle, piece);
     let memo = base + (fixed ? '|repeat' : tilted ? '|tilted' : '');
     if (fabric) {
       // Print angles use the same precision as the assembly instructions.
@@ -216,8 +203,8 @@ function recipeLookup(state, seam) {
     }
     if (recipes.has(memo)) return recipes.get(memo);
     const recipe = fabric
-      ? directionalRecipeFor(shape, piece, fabric, seam, fixed || tilted)
-      : cutPlan.recipeFor(shape, scale, seam, fixed, tilted);
+      ? directionalRecipeFor(shape, piece, fabric, seam, fixed || tilted, outline)
+      : cutPlan.recipeFor(shape, scale, seam, fixed, outline, tilted);
     recipes.set(memo, recipe);
     return recipe;
   };
@@ -356,7 +343,10 @@ function filledRectangle(base, corners) {
     boxCorners.every((c) => basePoints.some((p) => meets(p, c)) || rightAngles.some((p) => meets(p, c))) &&
     Math.abs(box.w * box.h - area) <= (box.w + box.h) * REACH;
   if (!fills) return null;
-  const big = snapEighth(Math.max(box.w, box.h)), small = snapEighth(Math.min(box.w, box.h));
+  // The clipped base supplies the whole rectangle. Its exact-cut policy
+  // survives reconstruction, independently of the triangles sewn onto it.
+  const side = length => measurements.scaledSide(length, 1, base.piece.exactCut);
+  const big = side(Math.max(box.w, box.h)), small = side(Math.min(box.w, box.h));
   return measurements.sameSide(big, small) ? [big] : [big, small];
 }
 
