@@ -321,8 +321,8 @@
 
   // GUARD: the outline readers already cut these two, whatever type drew them.
   test('cut-plan: a half diamond and a half hexagon of the new types are cut from strips', () => {
-    assert.equal(R('halfDiamond', { side: 2 }).key, 'strip|hdia|1.625|2');
-    assert.equal(R('halfHexagon', { side: 2 }).key, 'strip|hhex|2.25|4.875|2');
+    assert.equal(R('halfDiamond', { side: 2 }).key, C(HALF_DIAMOND).key);
+    assert.equal(R('halfHexagon', { side: 2 }).key, C(HALF_HEXAGON).key);
   });
 
   // GUARD: a quarter diamond has no cut of its own; it is a template piece with two hands.
@@ -344,24 +344,24 @@
   const tri = (w, h) => [[0, h], [w / 2, 0], [w, h]];
   const trap = (top, bottom, h) => [[(bottom - top) / 2, 0], [(bottom + top) / 2, 0], [bottom, h], [0, h]];
   const fromCorner = (pts, k) => pts.slice(k).concat(pts.slice(0, k));
-  const cut = (r) => [r.kind, r.name, r.key, r.cutH, r.spacing, r.angle, r.odd, !!r.trimStrip, r.finished, r.chiral];
+  const cut = (r) => [r.kind, r.name, r.cutH, r.spacing, r.angle, r.odd, !!r.trimStrip, r.finished, r.chiral];
 
   test('cut-plan: a half diamond is cut from a strip, whatever drew it', () => {
     const a = C(HALF_DIAMOND);
-    assert.deepEqual(cut(a), ['strip', 'half diamond', 'strip|hdia|1.625|2', 1.625, a.trimStrip, 30, false, true, [2], false]);
+    assert.deepEqual(cut(a), ['strip', 'half diamond', 1.625, a.trimStrip, 30, false, true, [2], false]);
     assert.near(a.exactH, 1 + 0.25 * (1 + 2 / Math.sqrt(3)), 1e-9);
     assert.near(a.lead, 1.25 * Math.sqrt(3) + 0.5); assert.near(a.advance, a.lead);
     assert.equal(CP.perStrip(a, 40), 14);
     assert.equal(R('isoTriangle', { w: 3.4641, h: 1 }).key, a.key);
     assert.equal(C(fromCorner(HALF_DIAMOND.slice().reverse(), 1)).key, a.key);
-    assert.deepEqual(cut(C(tri(3.5, 1))).slice(0, 4), ['strip', 'half diamond', 'strip|hdia|1.625|2.0156', 1.625]);   // drawn on the ¼″ grid
-    assert.deepEqual([C(HALF_DIAMOND, 1.25).key, C(HALF_DIAMOND, 1.1547).key], ['strip|hdia|1.875|2.5', 'strip|hdia|1.75|2.3094']);
+    assert.deepEqual(C(tri(3.5, 1)).finished, [2.0156]);   // drawn on the ¼″ grid
+    assert.deepEqual([1.25, 1.1547].map(scale => C(HALF_DIAMOND, scale).finished[0]), [2.5, 2.3094]);
     assert.ok(C(tri(3.6806, 1.0625)).trimStrip); // Even under 1⁄16″ over, trim before cutting.
   });
 
   test('cut-plan: a half hexagon is cut from a strip, whatever drew it', () => {
     const a = C(HALF_HEXAGON);
-    assert.deepEqual(cut(a), ['strip', 'half hexagon', 'strip|hhex|2.25|4.875|2', 2.25, 4.875, 60, false, false, [2, 4], false]);
+    assert.deepEqual(cut(a), ['strip', 'half hexagon', 2.25, 4.875, 60, false, false, [2, 4], false]);
     assert.near(a.lead, 2.25 / Math.sqrt(3), 1e-9); assert.near(a.advance, 4.875 - 2.25 / Math.sqrt(3), 1e-9);
     assert.equal(CP.perStrip(a, 40), 10);
     assert.equal(R('trapezoid', { top: 2, bottom: 4, h: 1.7321 }).key, a.key);

@@ -93,3 +93,26 @@ test('equal-diagonal diamonds follow the same exact-cut and placement policy as 
     }
   }
 });
+
+test('equivalent angled cuts pool before strip planning and progress assignment', () => {
+  for (const type of ['equilateral', 'halfDiamond', 'halfHexagon', 'angleDiamond']) {
+    const shape = side => ({ type, params: type === 'equilateral' ? { size: side } :
+      type === 'angleDiamond' ? { angle: 60, side } : { side } });
+    const pair = design([shape(3.3), shape(3.3)], [{}, {}]);
+    const [original] = rows(pair);
+    const shapes = [shape(3), shape(3.3)], parts = [{ scale: 1.1 }, {}];
+    for (const reverse of [false, true]) {
+      if (reverse) { shapes.reverse(); parts.reverse(); }
+      const state = design(shapes, parts, {}, { cutDone: { [original.key]: 2 } });
+      const [cloth] = production.build(state).fabrics;
+      assert.equal(cloth.rows.length, 1, type);
+      assert.equal(cloth.rows[0].tick.ticked, true);
+      if (type === 'equilateral') {
+        assert.equal(cloth.rows[0].perStrip, 18);
+        assert.equal(cloth.rows[0].strips, 1);
+        assert.equal(cloth.amount.value, 0.25);
+      }
+    }
+    assert.equal(rows(design([shape(3.3), shape(3.31)], [{}, {}])).length, 2);
+  }
+});
