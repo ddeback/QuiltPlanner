@@ -156,13 +156,6 @@ function offsetLine(p, next, distance, sign) {
 const flatCorner = (enter, leave) => ({ points: [enter, leave], enter, leave, isFlat: true });
 const cornerAt = (p) => ({ points: [p], enter: p, leave: p, isFlat: false });
 
-// Straight on, the corner has no point: a's offset ends where b's begins. Facing, the offsets have crossed or meet
-// when b's lies no further out than a's.
-function parallelCorner(a, b) {
-  if (dot(a.line.u, b.line.u) > 0) return { points: [], enter: b.offset.p, leave: b.offset.p, isFlat: false };
-  return { isFacing: true, isCrossed: dot(minus(b.offset.p, a.offset.p), a.normal) <= OFFSET_SLACK };
-}
-
 // An outward point keeps its mitre while that lies within the limit of the corner, measured along the bisector.
 // Sharper, it is cut flat, square to the bisector and one distance beyond the corner, where the two offsets cross the flat.
 function outwardCorner(a, b, mitre, distance) {
@@ -174,11 +167,13 @@ function outwardCorner(a, b, mitre, distance) {
 }
 
 // How the cutting line passes the corner between edge a and the edge b after it: { points, enter, leave, isFlat },
-// where a's offset ends at enter and b's begins at leave; or, for two edges that run opposite ways,
-// { isFacing, isCrossed }. An inward corner is where the two offsets cross.
+// where a's offset ends at enter and b's begins at leave. Parallel offsets have no unique intersection.
+// Record how far b lies beyond a along a's outward normal instead.
 function offsetCorner(a, b, distance, sign) {
   const turn = cross(a.line.u, b.line.u);
-  if (Math.abs(turn) < OFFSET_SLACK) return parallelCorner(a, b);
+  if (Math.abs(turn) < OFFSET_SLACK) return {
+    parallel: true, facing: dot(a.line.u, b.line.u) < 0, gap: dot(minus(b.offset.p, a.offset.p), a.normal),
+  };
   const mitre = lineCrossing(a.offset, b.offset);
   return turn * sign < 0 ? cornerAt(mitre) : outwardCorner(a, b, mitre, distance);
 }
@@ -186,24 +181,49 @@ function offsetCorner(a, b, distance, sign) {
 const offsetCorners = (edges, distance, sign) =>
   edges.map((edge, i) => offsetCorner(edges[(i + edges.length - 1) % edges.length], edge, distance, sign));
 
-// The clean-up's next step, the facing rule and the backwards rule in their order:
-// - the first facing pair: { isSlit: true } when its offsets have not crossed (a slit cut into the shape, which no
-//   cutting line can follow), else { drop } that pair;
-// - else { drop } an edge whose offset runs backwards between corners or has no length;
-// - else { drop: [] }: the offset is clean.
-function cleanUpStep(edges, corners) {
-  const n = edges.length, facing = corners.findIndex((c) => c.isFacing);
-  if (facing >= 0) return corners[facing].isCrossed ? { drop: [(facing + n - 1) % n, facing] } : { isSlit: true };
-  let shrunk = -1;
+// Merge straight runs onto their outer support before measuring neighbouring edges.
+// Facing offsets appear when a slot closes. Retain any overhang of the longer
+// side. If they have not yet met, the slit cannot be cut.
+function parallelDrops(edges, corners) {
+  const n = edges.length, drop = new Set();
   for (let i = 0; i < n; i++) {
-    const next = (i + 1) % n;
-    if (dot(minus(corners[next].enter, corners[i].leave), edges[i].line.u) > OFFSET_SLACK) continue;
-    if (shrunk < 0) shrunk = i;
-    // A deep inward mitre can reverse both edges. Trim the return from
-    // the clipped tip first so either winding keeps the adjoining side.
-    if (edges.at(i - 1).isFlat || edges[next].isFlat) return { drop: [i] };
+    const c = corners[i];
+    if (c.parallel && !c.facing) drop.add(c.gap > OFFSET_SLACK ? (i + n - 1) % n : i);
   }
-  return { drop: shrunk >= 0 ? [shrunk] : [] };
+  if (drop.size) return drop;
+  for (let i = 0; i < n; i++) {
+    if (!corners[i].facing) continue;
+    if (corners[i].gap > OFFSET_SLACK) return null;
+    const prev = (i + n - 1) % n, next = (i + 1) % n;
+    const span = corners[prev].facing || corners[next].facing ? 0
+      : dot(minus(corners[next].enter, corners[prev].leave), edges[prev].line.u);
+    if (span <= OFFSET_SLACK) drop.add(prev);
+    if (span >= -OFFSET_SLACK) drop.add(i);
+  }
+  return drop;
+}
+
+// While neighbours stay the same, both ends of an edge move linearly as
+// the seam grows. Interpolate its signed length from the unshifted supports
+// to the requested offset. Remove only the earliest zeroes, including ties,
+// since the new neighbours can keep a later edge from ever reversing.
+function collapsedEdges(edges, corners, distance) {
+  if (corners.some(c => c.parallel)) return parallelDrops(edges, corners);
+  const origin = i => lineCrossing(edges.at(i - 1).line, edges[i].line);
+  const events = [];
+  let earliest = Infinity;
+  for (let i = 0; i < edges.length; i++) {
+    const next = (i + 1) % edges.length, u = edges[i].line.u;
+    const span = dot(minus(corners[next].enter, corners[i].leave), u);
+    if (span > OFFSET_SLACK) continue;
+    const start = dot(minus(origin(next), origin(i)), u);
+    const at = start <= OFFSET_SLACK ? 0 : distance * start / (start - Math.min(0, span));
+    earliest = Math.min(earliest, at);
+    events.push({ i, at });
+  }
+  const drop = new Set();
+  for (const { i, at } of events) if (at <= earliest + OFFSET_SLACK) drop.add(i);
+  return drop;
 }
 
 // If an edge beside a clipped point collapses, the flat still has to
@@ -219,15 +239,15 @@ function flatEdge({ enter, leave }, distance, sign) {
 function cleanedCorners(edges, distance, sign) {
   let kept = edges;
   while (kept.length >= 3) {
-    const corners = offsetCorners(kept, distance, sign), step = cleanUpStep(kept, corners);
-    if (step.isSlit) return null;
-    if (!step.drop.length) return {
+    const corners = offsetCorners(kept, distance, sign), drop = collapsedEdges(kept, corners, distance);
+    if (!drop) return null;
+    if (!drop.size) return {
       points: corners.flatMap(c => c.points),
       flats: corners.filter(c => c.isFlat).length + kept.filter(edge => edge.isFlat).length,
     };
     if (kept === edges && corners.some(c => c.isFlat)) {
       kept = kept.flatMap((edge, i) => corners[i].isFlat ? [flatEdge(corners[i], distance, sign), edge] : [edge]);
-    } else kept = kept.filter((_, i) => !step.drop.includes(i));
+    } else kept = kept.filter((_, i) => !drop.has(i));
   }
   return null;
 }

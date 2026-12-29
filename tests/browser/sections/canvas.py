@@ -1,15 +1,18 @@
 """Canvas interruptions, selection, snapping and test group registration."""
 
-from canvas_driver import (DRAWN, EMPTY, LOG_EVENTS, LOG_POINTER, MARQUEE_SHOWN, MOVED_BY, PIECES_DRAWN,
+import json
+
+from canvas_driver import (DRAWN, EMPTY, LOG_EVENTS, LOG_POINTER, MARQUEE_SHOWN, MIDDLE, MOVED_BY, PIECES_DRAWN,
                            SELECTION, SNAP_PROJECT, VIEW, after_seen,
                            blur_window, check_put_back, client_at, drag_sq1_partway, drawn_now, move_through,
                            piece_middle, press_at, press_key, press_rotate_handle, release, start_canvas,
                            start_fixture, turn_through)
-from canvas_gestures import run_gestures, run_touch
+from canvas_gestures import LOST_FINGER_DOWN, run_gestures, run_touch
 from canvas_rendering import check_rendering
-from page_state import CAN_PAN, PIECE_COUNT_IS, SET_SELECTION, TWO_FRAMES
-from sections.block_library import open_library
+from page_state import CAN_PAN, CAN_UNDO, FINISH_READ, NAME_IS, PIECE_COUNT_IS, SET_SELECTION, TWO_FRAMES
+from sections.block_library import FILE, open_library
 from sections.editing import NEW_PIECES, PIECES, PLACES, START_IDS
+from sections.files_and_storage import hold_open
 
 
 NAME = "canvas"
@@ -56,7 +59,7 @@ GRID_SNAP_PROJECT = f"""() => {{ const count = ({SNAP_PROJECT})();
 SNAP_DOT = """() => { const dot = document.querySelector('.overlay .snap-dot');
   return dot && [+dot.getAttribute('cx'), +dot.getAttribute('cy')]; }"""
 PLACE_OF = "(id) => { const p = Q.store.state.pieces.find((q) => q.id === id); return [p.x, p.y]; }"
-# Read the centres of the rendered squares in quilt inches, including any parent transforms.
+# Read the centres of the rendered rectangles in quilt inches, including any parent transforms.
 DRAWN_CENTRES = """() => {
   const toQuilt = document.querySelector('.quilt-canvas').getScreenCTM().inverse();
   return Object.fromEntries([...document.querySelectorAll('#stage .piece')].map(node => {
@@ -65,6 +68,182 @@ DRAWN_CENTRES = """() => {
     return [node.dataset.id, [+p.x.toFixed(4), +p.y.toFixed(4)]];
   }));
 }"""
+
+# Two 12″ cells. Reopening gives each gesture a clean history.
+BLOCK_PROJECT = """kind => {
+  const { store, quiltEdits, blocks, gridEdits, blockLibrary, sampleQuiltFiles } = Q;
+  const library = blockLibrary.samples(sampleQuiltFiles), entry = slug => library.find(e => e.slug === slug);
+  const apply = change => {
+    const result = quiltEdits.applyChange(change);
+    if (!result.applied) throw new Error(result.message || result.reason);
+  };
+  store.importProjectFile(blockLibrary.toFile(entry('nine-patch')));
+  const s = store.state, grid = s.layout.centre.grids[0].id;
+  if (kind !== 'single') {
+    apply(blocks.changeBlocks(s, grid, { across: 2, down: 1 }, store.uid));
+    if (kind !== 'shared') apply(gridEdits.place(s, grid, 1, entry('log-cabin'), store.uid));
+    if (kind === 'loose') apply(quiltEdits.unlinkPieces(s, s.order, store.uid));
+    if (kind === 'mixed')
+      apply(quiltEdits.unlinkPieces(s, s.pieces.filter(p => p.origin.cell === 0).map(p => p.id), store.uid));
+  }
+  store.importProjectFile(store.exportProjectFile());
+  Q.editor.fit();
+  return JSON.parse(store.exportProjectFile());
+}"""
+SAVE_AND_LOAD = """async () => {
+  const saved = await Q.store.saveNow();
+  await Q.store.load();
+  return saved.ok;
+}"""
+
+
+def canvas_open_during_drag(run):
+    page = run.open_app()
+    outgoing, incoming = run.js(BLOCK_PROJECT, "single"), run.js(BLOCK_PROJECT, "linked")
+    for quilt, colour, value in [(outgoing, "Red", "#ff0000"), (incoming, "Green", "#008000")]:
+        quilt["name"] = colour
+        next(f for f in quilt["fabrics"] if f["id"] == "fabric-cream").update(name=colour, color=value)
+    target = incoming["order"][0]
+    run.js("""() => {
+      for (const type of ['dragstart', 'drop'])
+        document.addEventListener(type, () => dragEvents.push([type, Q.store.state.name]));
+    }""")
+    for kind, selector in [("fabric", '[data-fabric-id="fabric-cream"]'), ("shape", '[data-shape-id="shape-square-4"]')]:
+        run.js("data => Q.store.importProjectFile(JSON.stringify(data))", outgoing)
+        run.click(f"#tab-{kind}s")
+        hold_open(run, json.dumps(incoming).encode(), "text")
+        for source in ("Red", "Green"):
+            run.js("() => { window.dragEvents = []; }")
+            x, y = run.js(MIDDLE, selector)
+            press_at(run, [x, y])
+            page.mouse.move(x + 80, y + 5, steps=4)
+            if source == "Red":
+                run.js(FINISH_READ, False)
+                run.wait_until(NAME_IS, arg="Green")
+            before, drawing = run.js(FILE), run.js(DRAWN)
+            page.mouse.move(*piece_middle(run, target), steps=5)
+            page.mouse.up()
+            run.js(TWO_FRAMES)
+            events, after = run.js("() => dragEvents"), run.js(FILE)
+            dropped = events == [["dragstart", source], ["drop", "Green"]]
+            if source == "Red":
+                unchanged = after == before and run.js(DRAWN) == drawing and not run.js(SELECTION)
+                clean = run.js("() => !Q.store.canUndo() && !Q.store.canRedo()")
+                saved = run.js(SAVE_AND_LOAD) and run.js(FILE) == before
+                run.check(f"canvas: Open retires an in-flight native {kind} drag despite reused IDs",
+                          dropped and unchanged and clean and saved, events=events, unchanged=unchanged, clean=clean, saved=saved)
+                # Exercise a fresh drag independently, even if the stale drop changed the project.
+                run.js("text => Q.store.importProjectFile(text)", before)
+            else:
+                applied = (run.js("() => Q.store.state.pieces[0].fabricId") == "fabric-cream" if kind == "fabric"
+                           else run.js(PIECE_COUNT_IS, 19))
+                run.check(f"canvas: a new native {kind} drag after Open still applies",
+                          dropped and applied and after != before and run.js(CAN_UNDO), events=events)
+
+    outgoing["locked"] = True
+    run.js("data => Q.store.importProjectFile(JSON.stringify(data))", outgoing)
+    hold_open(run, json.dumps(incoming).encode(), "text")
+    page.mouse.click(*piece_middle(run, target))
+    press_at(run, piece_middle(run, target))
+    started = run.js("() => Q.editor.isDragging() && Q.editor.selection.size === 9")
+    run.js(FINISH_READ, False)
+    run.wait_until(NAME_IS, arg="Green")
+    ended = run.js("() => !Q.editor.isDragging()")
+    page.mouse.up()
+    run.check("canvas: Open retires a locked second press before it can select a reused patch ID",
+              started and ended and not run.js(SELECTION) and not run.js(CAN_UNDO))
+
+    run.js("data => Q.store.importProjectFile(JSON.stringify(data))", outgoing)
+    hold_open(run, json.dumps(incoming).encode(), "text")
+    press_at(run, client_at(run, [-0.25, -0.25]))
+    page.mouse.move(*piece_middle(run, target))
+    started = run.js(MARQUEE_SHOWN) and len(run.js(SELECTION)) == 9
+    run.js(FINISH_READ, False)
+    run.wait_until(NAME_IS, arg="Green")
+    page.mouse.move(*piece_middle(run, target))
+    page.mouse.up()
+    run.check("canvas: Open retires the outgoing selection box and its pending moves",
+              started and not run.js(SELECTION) and not run.js(MARQUEE_SHOWN))
+
+    run.js(LOST_FINGER_DOWN, client_at(run, [5, 5]))
+    run.js("data => Q.store.importProjectFile(JSON.stringify(data))", outgoing)
+    press_at(run, client_at(run, [-0.25, -0.25]))
+    page.mouse.move(*piece_middle(run, target))
+    page.locator(".quilt-canvas").dispatch_event("pointerup", {"pointerType": "touch", "pointerId": 99})
+    continued = run.js(MARQUEE_SHOWN)
+    page.mouse.up()
+    run.check("canvas: a finger lifted after Open cannot release the new selection box",
+              continued and len(run.js(SELECTION)) == 9 and not run.js(MARQUEE_SHOWN))
+
+
+def canvas_rotations(run):
+    run.open_app()
+    run.js(LOG_POINTER)
+    for kind in ("linked", "mixed", "loose"):
+        project = run.js(BLOCK_PROJECT, kind)
+        run.js(SET_SELECTION, project["order"])
+        original, before = run.js(FILE), run.js(DRAWN_CENTRES)
+        # Linked copies stay in their own cell. Loose patches turn around the entire selection.
+        expected = {}
+        for patch, (x, y) in before.items():
+            linked = kind == "linked" or (kind == "mixed" and x > 12)
+            pivot = (6 if x < 12 else 18) if linked else 12
+            expected[patch] = [2 * pivot - x, 12 - y]
+        centre, radius = press_rotate_handle(run)
+        turn_through(run, centre, radius, [90, 180])
+        run.js(TWO_FRAMES)
+        preview = run.js(DRAWN_CENTRES)
+        pending = run.js(FILE) == original and not run.js(CAN_UNDO)
+        release(run)
+        released, edited = run.js(DRAWN_CENTRES), run.js(FILE)
+        undone = run.js("() => Q.store.undo().applied") and run.js(FILE) == original and run.js(DRAWN_CENTRES) == before
+        redone = run.js("() => Q.store.redo().applied") and run.js(FILE) == edited and run.js(DRAWN_CENTRES) == expected
+        reopened = run.js(SAVE_AND_LOAD) and run.js(FILE) == edited and run.js(DRAWN_CENTRES) == expected
+        run.check(f"canvas: {kind} half-turn previews all 18 centres through release, Undo, Redo and reload",
+                  len(before) == 18 and pending and preview == released == expected and undone and redone and reopened,
+                  mismatches=[i for i in expected if not preview[i] == released[i] == expected[i]],
+                  pending=pending, undone=undone, redone=redone, reopened=reopened)
+
+    shared = run.js(BLOCK_PROJECT, "shared")
+    cells = shared["layout"]["centre"]["grids"][0]["cells"]
+    run.js(SET_SELECTION, list(cells[0]["ids"].values()))
+    original = run.js(DRAWN)
+    centre, radius = press_rotate_handle(run)
+    turn_through(run, centre, radius, [90, 45])
+    run.js(TWO_FRAMES)
+    refused = run.js(DRAWN)
+    release(run)
+    run.check("canvas: an invalid turn restores the original cell on preview and release",
+              refused == original == run.js(DRAWN) and not run.js(CAN_UNDO) and "grid" in run.toast())
+
+    centre, radius = press_rotate_handle(run)
+    turn_through(run, centre, radius, [90])
+    run.js(TWO_FRAMES)
+    turning = run.js(DRAWN) != original
+    run.js("() => Q.store.rename('Revised')")
+    release(run)
+    preserved = run.js(DRAWN) == original and run.js(NAME_IS, "Revised")
+    run.check("canvas: a revision change retires the preview instead of rebuilding a turn on release",
+              turning and preserved and run.js("() => Q.store.undo().applied && !Q.store.canUndo()"))
+
+    first, second = [cell["ids"]["p5"] for cell in cells]
+    run.js("data => Q.store.importProjectFile(JSON.stringify(data))", shared)
+    run.js(SET_SELECTION, [first])
+    original = run.js(DRAWN)
+    for cancel in (True, False):
+        centre, radius = press_rotate_handle(run)
+        turn_through(run, centre, radius, [45])
+        run.js(TWO_FRAMES)
+        preview = drawn_now(run)
+        if cancel:
+            run.page.keyboard.press("Escape")
+        release(run)
+        result = run.js(DRAWN)
+        matches = result == original if cancel else all(result[i]["drawn"] == d["drawn"] for i, d in preview["elsewhere"].items())
+        action = "Escape" if cancel else "release"
+        run.check(f"canvas: turning one linked centre previews both copies before {action}",
+                  preview["selection"] == [first] and set(preview["elsewhere"]) == {first, second}
+                  and matches and run.js(CAN_UNDO) != cancel, preview=preview)
 
 
 def drag_one_inch_right(run, piece_id):
@@ -513,4 +692,4 @@ def run_canvas(run):
 
 
 def run(run):
-    run.isolated_groups(run_gestures, run_canvas, run_touch)
+    run.isolated_groups(run_gestures, run_canvas, run_touch, canvas_open_during_drag, canvas_rotations)

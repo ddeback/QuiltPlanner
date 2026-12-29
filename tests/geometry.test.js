@@ -693,6 +693,15 @@
     }));
   }
 
+  function checkAllowance(outline, line, seam) {
+    assert.ok(line && geo.isSimplePolygon(line.points));
+    for (const p of outline) {
+      assert.ok(geo.pointInPolygon(p, line.points));
+      assert.ok(distanceToOutline(p, line.points) >= seam - 1e-9);
+    }
+    for (const p of line.points) assert.ok(distanceToOutline(p, outline) >= seam - 1e-9);
+  }
+
   test('geometry: a collapsed edge beside a sharp tip preserves the flat and the full allowance in either winding', () => {
     // The flat ends on the vertical side when the short return from the tip
     // disappears. A narrow projection may still be inside a bad cut.
@@ -701,14 +710,40 @@
       const rotated = points.map(p => geo.rotateAround(p, [0, 0], angle));
       for (const outline of [rotated, rotated.slice().reverse()]) {
         const line = cuttingLine(outline, seam);
-        assert.ok(line && geo.isSimplePolygon(line.points));
+        checkAllowance(outline, line, seam);
         assert.equal(line.flats, 1);
         assert.near(distanceToOutline(rotated[0], line.points), seam);
-        for (const p of outline) {
-          assert.ok(geo.pointInPolygon(p, line.points));
-          assert.ok(distanceToOutline(p, line.points) >= seam - 1e-9);
+      }
+    }
+  });
+
+  test('geometry: competing collapses give the same cut from every corner, winding and rigid pose', () => {
+    for (const [points, seam, count] of [
+      [[[0, 0], [4, 0], [4.25, 0.125], [3.25, 0.25], [4.25, 0.375], [4, 4], [0, 4]], 0.25, 6],
+      [[[0, 0], [4, 0], [4.25, 0.375], [3.5, 0.5], [4, 0.625], [4, 4], [0, 4]], 0.25, 6],
+      // Both sides of the V close simultaneously. A slot with unequal sides keeps the longer side's overhang.
+      [[[0, 0], [4, 0], [4, 1], [3, 1.25], [4, 1.5], [4, 4], [0, 4]], 0.375, 4],
+      [[[0, 0], [4, 0], [4, 1], [2, 1], [2, 1.25], [3, 1.25], [3, 4], [0, 4]], 0.25, 6],
+      // The proposed diagonal cuts into the ½″ allowance.
+      [[[3.375, 0], [3.5, 0.125], [3.25, 0.125], [3, 0.375], [4, 0.375], [4, 4], [0, 4], [0, 0]], 0.5, 0],
+    ]) {
+      const reference = cuttingLine(points, seam);
+      for (const angle of [0, 37, 90]) for (const flip of [1, -1]) {
+        const pose = M.chain(M.translate(17, -9), M.rotate(angle), M.scale(flip, 1));
+        const moved = points.map(p => M.apply(pose, p));
+        for (let i = 0; i < points.length; i++) for (const reverse of [false, true]) {
+          const outline = moved.slice(i).concat(moved.slice(0, i));
+          if (reverse) outline.reverse();
+          const line = cuttingLine(outline, seam);
+          if (!count) {
+            assert.equal(line, null);
+            continue;
+          }
+          checkAllowance(outline, line, seam);
+          assert.equal(line.points.length, count);
+          assert.equal(Math.sign(geo.signedArea(line.points)), Math.sign(geo.signedArea(outline)));
+          for (const p of reference.points) assert.ok(line.points.some(q => distanceFrom(M.apply(pose, p), q) < 1e-9));
         }
-        for (const p of line.points) assert.ok(distanceToOutline(p, outline) >= seam - 1e-9);
       }
     }
   });

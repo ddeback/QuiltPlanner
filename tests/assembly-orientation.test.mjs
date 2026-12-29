@@ -7,6 +7,7 @@ import { blockDraft } from '../js/block-draft.js';
 import { blockLibrary } from '../js/block-library.js';
 import { blocks } from '../js/blocks.js';
 import { borders } from '../js/borders.js';
+import { cutAllocation } from '../js/cut-allocation.js';
 import { cuttingPage } from '../js/cutting-page.js';
 import { draftUnits } from '../js/draft-units.js';
 import { editCore } from '../js/edit-core.js';
@@ -196,6 +197,69 @@ function printedPatch(base, id, rotation) {
 const unlink = state => open(file(apply(state, blocks.unlinkGrid(state, grid(state).id, uid))));
 const mirrorCell = (state, index) => apply(state, quiltEdits.flip(state, Object.values(grid(state).cells[index].ids), 'h'));
 
+function splitEdge(state, id, kink = 0) {
+  const { shapeId } = state.pieces.find(p => p.id === id);
+  const { name, points: [a, b, c] } = state.shapes.find(s => s.id === shapeId);
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + kink];
+  // Start at the extra point so the outside run crosses the end of the list.
+  const shape = { name, type: 'custom', points: [mid, b, c, a], params: null };
+  return open(file(apply(state, quiltEdits.replaceShape(state, shapeId, shape))));
+}
+
+const transferred = s => blockLibrary.stateOf(blockLibrary.fromFile(blockLibrary.toFile(save(s)))[0]);
+
+test('a midpoint keeps the full outside run and its grain through transfer, reflection and rotation', () => {
+  const source = onPoint(2), base = apply(source, resizeDesign.resize(source, 16));
+  for (const slot of ['side:top:0', 'corner:topLeft']) for (const rotation of [45, 90]) {
+    const { id } = grid(base).triangles.own[slot];
+    const loose = splitEdge(unlink(printedPatch(base, id, rotation)), id);
+    const mirror = mirrorCell(transferred(loose), 0);
+    const turned = open(file(apply(mirror, quiltEdits.rotate(mirror, mirror.order, 90))));
+    for (const state of [loose, turned]) {
+      const guide = production.build(state), bias = rotation === 45;
+      const [{ recipe, pieceIds }] = guide.fabrics.find(f => f.fabricId === birds.id).rows;
+      assert.equal(guide.sewnSize.status, 'verified');
+      const [mid, b, , a] = recipe.drawing.outline;
+      // An 8″ side or a 4″ corner leg spans both fabric axes on the bias.
+      const length = slot.startsWith('side') ? 8 : 4;
+      const projection = a.map((v, i) => Math.abs(b[i] - v));
+      assert.ok(Math.abs(Math.hypot(...projection) - length) < 1e-8);
+      assert.ok(mid.every((v, i) => Math.abs(v - (a[i] + b[i]) / 2) < 1e-8));
+      assert.ok(Math.abs(Math.min(...projection) - (bias ? length / Math.SQRT2 : 0)) < 1e-8);
+      if (bias && length === 8) assert.deepEqual([recipe.cutW, recipe.cutH], [6.625, 6.625]);
+      const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+      assert.deepEqual(warnings.flatMap(c => c.pieceIds), bias ? pieceIds : []);
+      for (const page of packetViews(state, guide)) {
+        assert.equal(page.includes('keep the straight grain on the outside'), !bias);
+        assert.equal(grainWarnings(page).includes('C1'), bias);
+        if (bias) assert.match(grainWarnings(page), /bias/i);
+      }
+    }
+  }
+});
+
+test('a real kink on a corner leg cannot be collapsed to infer a setting triangle', () => {
+  const base = onPoint(2), { id } = grid(base).triangles.own['corner:topLeft'];
+  const state = splitEdge(unlink(printedPatch(base, id, 45)), id, 1 / 8);
+  // Force the angled context even though the gap could prevent size verification.
+  const { grainChecks } = cutAllocation.perimeterGrain(state, production.build(state).fabrics, true);
+  assert.ok(!grainChecks.some(c => c.pieceIds.includes(id)));
+});
+
+test('a plain template with no grain arrow cannot establish straight outside grain', () => {
+  const base = onPoint(4, 4), { id } = grid(base).triangles.own['side:top:0'];
+  const tiny = apply(base, resizeDesign.resize(base, 1));
+  const state = splitEdge(unlink(tiny), id), guide = production.build(state);
+  const row = guide.fabrics.flatMap(f => f.rows).find(r => r.pieceIds.includes(id));
+  assert.equal(row.recipe.drawing.grain.none, 'room');
+  assert.equal(guide.sewnSize.status, 'verified');
+  for (const page of packetViews(state, guide)) {
+    assert.doesNotMatch(page, /keep the straight grain on the outside/);
+    assert.match(grainWarnings(page), /grain.*test piece/i);
+    assert.doesNotMatch(grainWarnings(page), /on the bias/i);
+  }
+});
+
 // Only the printed triangles in the top row reach the perimeter. Mirroring
 // the second corner against the first leaves one exposed leg on each.
 function checkCorners(state, leg, rotation, locations, guide = production.build(state)) {
@@ -269,25 +333,28 @@ for (const rotation of [45, 90]) {
 
 // The left quarter of this hourglass is an equivalent 4″ half-square
 // turned 135°. On point, it can pair with the upper-left setting triangle.
-function mixedHourglass() {
+function hourglass(allHalves = false) {
   const w = 4 * Math.SQRT2, tree = layout.emptyTree(w, w);
-  const parts = [['half', 0, w / 2, 135], ['quarter', w / 2, w / 4, 0],
-    ['quarter', 3 * w / 4, w / 2, 90], ['quarter', w / 2, 3 * w / 4, 180]];
+  const parts = allHalves
+    ? [['half', 0, w / 2, 135], ['half', w / 2, 0, 225], ['half', w, w / 2, 315], ['half', w / 2, w, 45]]
+    : [['half', 0, w / 2, 135], ['quarter', w / 2, w / 4, 0],
+      ['quarter', 3 * w / 4, w / 2, 90], ['quarter', w / 2, 3 * w / 4, 180]];
   tree.layout.centre.pieces = parts.map(([shapeId, x, y, rotation], i) => ({
     id: 'p' + i, shapeId, x, y, rotation, flipX: 1, flipY: 1, scale: 1, fill: {}, fabricId: accent.id,
   }));
   tree.order = tree.layout.centre.pieces.map(p => p.id);
   const shapes = [{ id: 'half', type: 'hst', name: 'Half square', params: { size: 4 } },
     { id: 'quarter', type: 'qst', name: 'Quarter square', params: { size: w } }];
+  const cream = { id: 'cream', name: 'Cream', kind: 'color', color: '#fcefce' };
   const state = open({ ...tree, app: 'quilt-designer', version: 3, name: 'Hourglass', locked: false,
-    quilt: recordChecks.defaultQuilt(), fabrics: [birds, accent], shapes });
+    quilt: recordChecks.defaultQuilt(), fabrics: [birds, accent, cream], shapes });
   return apply(state, blocks.repeat(state, state.order, {
-    across: 1, down: 1, setting: 'onPoint', triangleFabricId: accent.id,
+    across: 1, down: 1, setting: 'onPoint', triangleFabricId: allHalves ? cream.id : accent.id,
   }, uid));
 }
 
 test('a setting triangle paired with an hourglass half still owns both outside legs', async t => {
-  const base = mixedHourglass(), { id } = grid(base).triangles.own['corner:topLeft'];
+  const base = hourglass(), { id } = grid(base).triangles.own['corner:topLeft'];
   for (const rotation of [45, 90]) {
     const linked = open(file(printedPatch(base, id, rotation)));
     for (const [phase, state] of [['linked', linked], ['unlinked and reopened', unlink(linked)]]) {
@@ -302,6 +369,79 @@ test('a setting triangle paired with an hourglass half still owns both outside l
   }
 });
 
+function sewing(state, triangleSquares, triangles = 'sew') {
+  const quilt = { ...state.quilt, sewing: { triangles, triangleSquares } };
+  return open(file({ ...state, quilt }));
+}
+
+test('only four-at-a-time half-square corners put their eight plain outside legs on the bias', () => {
+  const single = hourglass(true);
+  // The wider plan also uses the four-at-a-time geese method for the two straight side triangles.
+  const pair = apply(single, blocks.changeBlocks(single, grid(single).id, {
+    across: 2, down: 1, setting: 'onPoint', triangleFabricId: 'cream',
+  }, uid));
+  for (const base of [single, pair]) {
+    const corners = Object.entries(grid(base).triangles.own).filter(([k]) => k.startsWith('corner:')).map(([, x]) => x.id);
+    assert.equal(corners.length, 4);
+    for (const way of ['oneAtATime', 'twoAtATime', 'fourAtATime', 'eightAtATime']) {
+      const state = sewing(base, way), guide = production.build(state), bias = way === 'fourAtATime';
+      const fabric = guide.fabrics.find(f => f.fabricId === 'cream');
+      const row = fabric.rows.find(r => r.pieceIds.includes(corners[0]));
+      assert.equal(guide.sewnSize.status, 'verified');
+      assert.equal(row.recipe.sewn.way, way);
+      assert.deepEqual(row.pieceIds.slice().sort(), corners.slice().sort());
+      // Sew inside a square of side 4½√2 + ½, then cut both diagonals.
+      if (bias) assert.deepEqual([row.cuts, row.recipe.cutW, row.recipe.cutH], [1, 6.875, 6.875]);
+      const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+      assert.deepEqual(warnings.flatMap(c => c.pieceIds).sort(), bias ? corners.slice().sort() : []);
+      assert.equal(fabric.warn, bias);
+      const { refs, html } = render(state, guide);
+      for (const page of packetViews(state, guide)) {
+        assert.equal(page.includes('keep the straight grain on the outside'), !bias);
+        if (!bias) continue;
+        assert.match(page, /All outside edges are on the bias/);
+        assert.match(html, /bias.*stretch/i);
+        const warning = grainWarnings(page);
+        assert.doesNotMatch(warning, /Print angle/i);
+        for (const location of ['top left', 'top right', 'bottom left', 'bottom right'])
+          assert.ok(warning.includes(refs.get(corners[0]) + ' · ' + location));
+      }
+    }
+  }
+});
+
+test('a four-at-a-time batch inside an on-point Pinwheel leaves its setting cuts straight', () => {
+  const pinwheel = sample('pinwheel');
+  const base = apply(pinwheel, blocks.changeBlocks(pinwheel, grid(pinwheel).id, {
+    across: 1, down: 1, setting: 'onPoint', triangleFabricId: pinwheel.fabrics[0].id,
+  }, uid));
+  const state = sewing(base, 'fourAtATime', 'sewAndTrim'), guide = production.build(state);
+  assert.ok(guide.sewing.groups.some(g => g.set === 'triangleSquares' && g.way === 'fourAtATime'));
+  assert.ok(!guide.checks.some(c => c.kind === 'settingGrain'));
+  for (const page of packetViews(state, guide)) assert.match(page, /keep the straight grain on the outside/);
+});
+
+test('a directional corner and three four-at-a-time corners each get their own grain advice', () => {
+  const base = hourglass(true), slots = grid(base).triangles.own;
+  const id = slots['corner:topLeft'].id;
+  const state = sewing(printedPatch(base, id, 45), 'fourAtATime', 'sewAndTrim');
+  const guide = production.build(state);
+  const warnings = guide.checks.filter(c => c.kind === 'settingGrain');
+  assert.equal(warnings.length, 2);
+  const printed = warnings.find(c => c.pieceIds.includes(id));
+  const plain = warnings.find(c => !c.pieceIds.includes(id));
+  assert.deepEqual(printed.pieceIds, [id]);
+  assert.deepEqual(printed.fabricIds, [birds.id]);
+  assert.match(printed.text, /Print angle/i);
+  assert.deepEqual(plain.pieceIds.slice().sort(), Object.values(slots).map(s => s.id).filter(x => x !== id).sort());
+  assert.deepEqual(plain.fabricIds, ['cream']);
+  assert.doesNotMatch(plain.text, /Print angle/i);
+  for (const page of packetViews(state, guide)) {
+    assert.doesNotMatch(page, /keep the straight grain on the outside/);
+    assert.match(page, /flagged print angles.*bias edges/s);
+  }
+});
+
 test('an ordinary Pinwheel half on the perimeter is not a setting triangle', () => {
   const data = file(sample('pinwheel'));
   data.fabrics.push(birds);
@@ -311,6 +451,30 @@ test('an ordinary Pinwheel half on the perimeter is not a setting triangle', () 
     assert.equal(guide.sewnSize.status, 'verified');
     assert.ok(!guide.checks.some(c => c.kind === 'settingGrain'));
     for (const page of packetViews(state, guide)) assert.doesNotMatch(page, /setting triangles/i);
+  }
+});
+
+test('a recorded Pinwheel half has the same print bias with a straight or an on-point neighbor', () => {
+  const data = file(sample('pinwheel'));
+  data.fabrics.push(birds);
+  const id = data.order[0], pair = repeat(open(data), 2);
+  const right = unlink(onPoint(1, 1));
+  const neighbor = save(apply(right, resizeDesign.resize(right, 10)));
+  for (const rotation of [45, 90]) {
+    const linked = open(file(printedPatch(pair, id, rotation)));
+    const mixed = open(file(apply(linked, gridEdits.place(linked, grid(linked).id, 1, neighbor, uid))));
+    for (const state of [linked, mixed]) {
+      const guide = production.build(state);
+      assert.equal(guide.sewnSize.status, 'verified');
+      assert.ok(!guide.checks.some(c => c.kind === 'settingGrain' && c.pieceIds.includes(id)));
+      const warnings = guide.checks.filter(c => c.kind === 'edgeGrain');
+      assert.equal(warnings.some(c => c.pieceIds.includes(id)), rotation === 45);
+      for (const page of packetViews(state, guide)) {
+        assert.match(page, new RegExp('C1 \\(print ' + (90 + rotation) + '°\\)'));
+        assert.doesNotMatch(page, /setting triangles/i);
+        if (rotation === 45) assert.match(grainWarnings(page), /C1 · top edge, 2½″ from the left.*bias/i);
+      }
+    }
   }
 });
 

@@ -77,6 +77,10 @@ function rowChecks(planned, fabrics, { templateRows, templateWhys }) {
 
 const itOrThem = (n) => (n === 1 ? 'it' : 'them');
 
+// The stock axes apply to the paper drawing whether it was made from
+// typed dimensions or traced from a list of sewing-line coordinates.
+const needsDraftAlignment = ({ directional, drawing }) => directional || Boolean(drawing.grain.angle);
+
 // How many pieces need a template, that Print templates prints them, and which templates it cannot print, why, and that
 // the quilter draws those, in the order the pages list them. templateRows and templateWhys as rowChecks has them.
 function templateCheck(templateRows, templateWhys) {
@@ -85,22 +89,23 @@ function templateCheck(templateRows, templateWhys) {
   const recipes = keyRows.map((one) => drawnRow(one).recipe);
   const printed = recipes.filter((recipe) => !templateWhys.get(recipe.key)), notPrinted = recipes.filter((recipe) => templateWhys.get(recipe.key));
   const { needsPattern, manualMethod } = templatePlan;
-  const allMeasured = notPrinted.every(recipe => manualMethod(recipe) === 'dimensions');
+  const groupDirections = notPrinted.every(recipe => manualMethod(recipe) === 'dimensions' && !needsDraftAlignment(recipe));
   const notPrintedText = recipe => {
     const refs = templateRows.get(recipe.key).map(row => row.draftRef).filter(Boolean);
     const label = (refs.length ? refs.join(', ') + ' · ' : '') + recipe.name + ' (' + templateSize(recipe) + '), ' + NOT_PRINTED_REASONS[templateWhys.get(recipe.key)];
-    if (allMeasured) return label;
+    if (groupDirections) return label;
     const method = manualMethod(recipe);
-    if (method === 'dimensions') return label + '. Draw it yourself at full size';
     if (method === 'pattern') return label + '. The box alone cannot show the outline. Obtain a full-size pattern before cutting';
     const { outline, grain } = recipe.drawing;
-    const points = outline.map(p => '(' + p.map(cutPlan.formatTarget).join(', ') + ')').join(' → ');
     const align = recipe.directional ? '. Keep the print upright'
       : grain.angle ? '. Turn the paper ' + grain.angle + '° clockwise to align with the grain' : '';
+    const finish = '. Add the stated seam allowance outside each edge' + align;
+    if (method === 'dimensions') return label + '. Draw it yourself at full size' + finish;
+    const points = outline.map(p => '(' + p.map(cutPlan.formatTarget).join(', ') + ')').join(' → ');
     return label + '. From the top left of the paper, mark each point (right, down) at full size ' + points +
-      '. Join them in order and close the sewing line. Add the stated seam allowance outside each edge' + align;
+      '. Join them in order and close the sewing line' + finish;
   };
-  const manual = allMeasured ? ': draw ' + itOrThem(notPrinted.length) + ' yourself at full size' : '';
+  const manual = groupDirections ? ': draw ' + itOrThem(notPrinted.length) + ' yourself at full size' : '';
   return rowCheck('template', notPrinted.some(needsPattern) ? 'warn' : 'info', rows, plural(n, 'piece') + (n === 1 ? ' needs' : ' need') + ' a template (' + names + ')' +
     (printed.length ? ': print ' + itOrThem(printed.length) + ' at full size with Print templates' : '') +
     (notPrinted.length ? '; not printed: ' + notPrinted.map(notPrintedText).join('; ') + manual : ''));
@@ -200,7 +205,7 @@ function build(state) {
   const { templateWhys, printGrains } = printInfo(templateRows);
   // Resolve manual directions after cutting order has assigned the row numbers.
   for (const rows of rowsOf) rows.forEach((row, i) => {
-    if (row.recipe?.directional && templateWhys.get(row.recipe.key)) {
+    if (templateWhys.get(row.recipe?.key) && needsDraftAlignment(row.recipe)) {
       row.draftRef = cutAllocation.reference(names.get(row.fabricId), i);
     }
   });
@@ -228,7 +233,7 @@ function build(state) {
     ...(printGrains.size && { printGrains }),
   };
   const assembly = assemblyPlan.build(state, guide);
-  if (assembly?.settingGrain) checks.push(assembly.settingGrain);
+  if (assembly?.grainChecks) checks.push(...assembly.grainChecks);
   const warned = new Set(checks.filter(c => c.level === 'warn').flatMap(c => c.fabricIds));
   for (const fabric of fabrics) fabric.warn = warned.has(fabric.fabricId);
   return { ...guide, allocations: cutAllocation.build(state, guide), assembly };

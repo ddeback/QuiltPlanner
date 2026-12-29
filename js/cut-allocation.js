@@ -3,11 +3,13 @@
 import { blockMath } from './block-math.js';
 import { cutMeasures } from './cut-measures.js';
 import { cutPlan } from './cut-plan.js';
+import { cutTriangles } from './cut-triangles.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { layout as layoutApi } from './layout.js';
 import { measurements } from './measurements.js';
 import { boxEdge, placedTriangle } from './unit-geometry.js';
+import { unitMembership } from './unit-membership.js';
 
 const { isBindingRow, patches, join } = guideFields;
 const uses = {
@@ -96,69 +98,122 @@ function placement(piece, fabric, cut, rotation = piece.rotation || 0) {
   return { ref: cut?.ref, print };
 }
 
-// A saved or unlinked centre has no setting slots. Recover the actual
-// outside segments of right isosceles triangles on the angled centre.
-// Repeating the centre may leave only one leg of a corner on the outside.
-function settingLocation(piece, shape, box) {
-  const points = cutMeasures.placedOutline(piece, shape);
-  if (points.length !== 3) return;
-  const { short, long } = placedTriangle(piece, null, points, piece.fabricId);
+// Ignore only zero turns on the circular sewing line. A drawn midpoint
+// can even be the first vertex. Never simplify the actual cutting pattern.
+function triangleSides(points) {
+  const corners = points.length === 3 ? points :
+    points.filter((_, i) => !measurements.sameSide(cutMeasures.turnDegrees(points, i), 0));
+  if (corners.length !== 3) return;
+  const { short, long } = placedTriangle(null, null, corners, null);
   const leg = geo.dist(...short[0]);
-  if (!measurements.sameJoin(leg, geo.dist(...short[1])) ||
-      !measurements.sameJoin(leg * Math.SQRT2, geo.dist(...long))) return;
-  const sides = [long, ...short].map(edge => boxEdge(edge, box)).filter(Boolean);
-  if (!sides.length) return;
-  if (sides.length === 2) return sides.join(' ');
-  const vertical = sides[0] === 'left' || sides[0] === 'right';
-  const offset = vertical ? piece.y - box.minY : piece.x - box.minX;
-  return sides[0] + ' edge, ' + cutPlan.formatTarget(offset) + ' from the ' + (vertical ? 'top' : 'left');
+  if (measurements.sameJoin(leg, geo.dist(...short[1])) &&
+      measurements.sameJoin(leg * Math.SQRT2, geo.dist(...long))) return { short, long };
 }
 
-// Resolve roles against the original physical pieces. Pressing a pair
-// into a rectangular unit changes the seams to check, never the grain.
-function settingPositions(state, angled, materials) {
-  const slots = layoutApi.slotsByPiece(state), positions = new Map();
+// Work from the original patch even if two halves have since been pressed
+// into a square. Repeating a centre may leave just one leg on the outside.
+function outsideTriangle(piece, shape, box) {
+  if (!shape || (shape.type !== 'custom' && shape.points.length !== 3) || geo.shapeBulgeWire(shape)) return;
+  const triangle = triangleSides(cutMeasures.placedOutline(piece, shape));
+  if (!triangle) return;
+  const { long, short } = triangle;
+  const edges = [long, ...short].filter(edge => boxEdge(edge, box));
+  if (!edges.length) return;
+  if (edges.length === 2) return { side: 'short', location: edges.map(edge => boxEdge(edge, box)).join(' ') };
+  const [edge] = edges, name = boxEdge(edge, box);
+  const vertical = name === 'left' || name === 'right', axis = vertical ? 1 : 0;
+  const offset = (edge[0][axis] + edge[1][axis]) / 2 - (vertical ? box.minY : box.minX);
+  const location = name + ' edge, ' + cutPlan.formatTarget(offset) + ' from the ' + (vertical ? 'top' : 'left');
+  return { side: edge === long ? 'long' : 'short', location };
+}
+
+function settingLabel(slot) {
+  const [, side, index] = slot.key.split(':');
+  return slot.role === 'corner' ? side.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()) :
+    side + ' ' + (Number(index) + 1);
+}
+
+// The print is already in quilt axes. A plain template's arrow is in
+// paper axes. The long side and the two perpendicular legs are distinct
+// in either hand, even when the same cut supplies many rotated copies.
+function edgeGrain(cut, side, print) {
+  if (!cut) return 'unknown';
+  if (print !== null) return print % 90 === 0 ? 'straight' : 'bias';
+  const { recipe } = cut;
+  if (recipe.kind !== 'template') {
+    const straight = cutTriangles.straightEdge(recipe);
+    if (!straight) return 'unknown';
+    return side === straight ? 'straight' : 'bias';
+  }
+  const { outline, grain } = recipe.drawing;
+  const sides = triangleSides(outline);
+  if (!sides || !Number.isFinite(grain?.angle)) return 'unknown';
+  const [a, b] = side === 'long' ? sides.long : sides.short[0];
+  const [dx, dy] = geo.rotateAround([b[0] - a[0], b[1] - a[1]], [0, 0], grain.angle);
+  return measurements.sameSide(Math.min(Math.abs(dx), Math.abs(dy)), 0) ? 'straight' : 'bias';
+}
+
+function grainCheck(members) {
+  const { kind, print, grain } = members[0];
+  // A repeated sewing batch can supply dozens of identical block edges.
+  // Keep individual locations for settings and for print adjustments.
+  const labels = kind === 'edgeGrain' && print === null && grain === 'bias' && members.every(m => m.ref)
+    ? [...new Set(members.map(m => m.ref))] : members.map(m => join([m.ref, m.location]));
+  const subject = members.every(m => m.setting) ? 'setting triangles' : 'outer triangles';
+  let text = 'Check the ' + subject + ' at ' + guideFields.andList(labels) + '. ';
+  if (grain === 'unknown') text += 'Confirm the grain along the outside edge on a test piece before cutting the rest.';
+  else if (print !== null) {
+    text += kind === 'edgeGrain' ? 'This print leaves the outside edge on the bias.' :
+      'The chosen print puts the outside edge on the bias.';
+    text += ' For straight grain, adjust Print angle to align the grain with the outside edge. Print the updated guide and templates before cutting.';
+  } else {
+    text += 'These cuts put the outside edges on the bias. Support the edges as you sew and press gently without stretching.';
+  }
+  return { kind, level: 'warn', text, pieceIds: members.map(m => m.piece.id),
+    fabricIds: [...new Set(members.map(m => m.piece.fabricId))] };
+}
+
+function grainAdvice(members) {
+  const bias = members.filter(m => m.grain === 'bias');
+  if (bias.length) {
+    const print = bias.some(m => m.print !== null) ? 'Check the flagged print angles before cutting. ' : '';
+    return print + 'Support the flagged bias edges as you sew and press gently without stretching.';
+  }
+  if (members.some(m => m.grain === 'unknown')) return 'Check the grain on the flagged edges before cutting.';
+  if (!members.some(m => m.kind === 'settingGrain')) return '';
+  const subject = members.every(m => m.setting) ? 'setting triangles' : 'the outer triangles';
+  return 'For ' + subject + ', keep the straight grain on the outside and centre each bias edge on its block.';
+}
+
+// A recorded block unit keeps its role even beside an angled block. For
+// detached centres retain the physical warning without naming a lost role.
+function perimeterGrain(state, fabrics, angled) {
+  const slots = layoutApi.slotsByPiece(state), materials = guideFields.fabricsById(state);
   const { left, top, width, height } = layoutApi.centreFrame(state);
   const box = { minX: left, minY: top, maxX: left + width, maxY: top + height };
-  let shapes;
+  const shapes = geo.designShapesById(state.shapes), positions = new Map();
   for (const piece of state.pieces) {
-    if (!materials.get(piece.fabricId)?.directional) continue;
     const slot = slots.get(piece.id);
-    if (slot?.kind === 'triangle') {
-      const [, side, index] = slot.key.split(':');
-      positions.set(piece.id, slot.role === 'corner' ? side.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()) :
-        side + ' ' + (Number(index) + 1));
-    } else if (angled && slot?.kind !== 'border') {
-      shapes ??= geo.designShapesById(state.shapes);
-      const shape = shapes.get(piece.shapeId);
-      if (!shape || (shape.type !== 'custom' && shape.points.length !== 3)) continue;
-      const location = settingLocation(piece, shape, box);
-      if (location) positions.set(piece.id, location);
-    }
+    if (slot?.kind === 'border') continue;
+    const outside = outsideTriangle(piece, shapes.get(piece.shapeId), box);
+    if (outside) positions.set(piece.id, { piece, slot, ...outside });
   }
-  return positions;
-}
-
-function settingGrain(state, fabrics, sewnSize) {
-  if (!sewnSize.angled && !state.layout.centre.grids.some(g => g.triangles)) return;
-  const materials = guideFields.fabricsById(state);
-  const positions = settingPositions(state, sewnSize.angled, materials);
-  if (!positions.size) return;
-  const cuts = cutsForPieces(fabrics, positions);
-  const pieceIds = [], fabricIds = new Set(), labels = [];
-  for (const piece of state.pieces) {
-    const cut = cuts.get(piece.id);
-    if (!cut) continue;
-    const { ref, print } = placement(piece, materials.get(piece.fabricId), cut);
-    if (print === null || print % 90 === 0) continue;
-    pieceIds.push(piece.id);
-    fabricIds.add(piece.fabricId);
-    labels.push(join([ref, positions.get(piece.id)]));
+  if (!positions.size) return { grainChecks: [] };
+  const cuts = cutsForPieces(fabrics, positions), recorded = angled && unitMembership(state);
+  const groups = new Map(), members = [];
+  for (const [id, { piece, slot, side, location }] of positions) {
+    const setting = slot?.kind === 'triangle';
+    const kind = setting || (angled && !recorded.get(id)?.unit) ? 'settingGrain' : 'edgeGrain';
+    const cut = cuts.get(id), { ref, print } = placement(piece, materials.get(piece.fabricId), cut);
+    const grain = edgeGrain(cut, side, print);
+    const member = { piece, kind, setting, ref, print, grain, location: setting ? settingLabel(slot) : location };
+    members.push(member);
+    if (grain === 'straight') continue;
+    const key = [kind, grain, print !== null].join('|');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(member);
   }
-  if (!pieceIds.length) return;
-  return { kind: 'settingGrain', level: 'warn', pieceIds, fabricIds: [...fabricIds],
-    text: 'Before cutting, check the setting triangles at ' + guideFields.andList(labels) +
-      '. The chosen print puts the outside edge on the bias. For straight grain, adjust Print angle to align the grain with the outside edge. Print the updated guide and templates before cutting.' };
+  return { grainChecks: [...groups.values()].map(grainCheck), grainAdvice: grainAdvice(members) };
 }
 
 function borderAdvice(recipe, layer, uprights, crosswise) {
@@ -213,13 +268,14 @@ function borderLabel(row, state) {
 
 // Match by physical patch id. A lengthwise cut may be longer than the
 // fabric is wide, and a precut can require joins on a much shorter run.
-function cutsForPieces(fabrics, ids, templateWhys, printGrains) {
+function cutsForPieces(fabrics, ids, { templateWhys, printGrains, includeRecipe = true } = {}) {
   const cuts = new Map();
   for (const fabric of fabrics) {
     fabric.rows.forEach((row, index) => {
       if (!row.pieceIds.length) return;
       const { cutW, cutH, trimTo } = row.recipe;
       const cut = { ref: fabric.letter && reference(fabric, index), width: cutW, height: cutH,
+        ...(includeRecipe && { recipe: row.recipe }),
         ...(!row.asCut && trimTo && { trimTo }),
         ...(row.recipe.kind === 'template' && { template: {
           key: row.recipe.key, reversed: !!row.reversed, printed: templateWhys?.get(row.recipe.key) === '',
@@ -239,7 +295,9 @@ function cutsForPieces(fabrics, ids, templateWhys, printGrains) {
 function borderCuts(layout, guide) {
   if (!guide || !layout.borders.length) return new Map();
   const slots = layoutApi.borderSlots(layout);
-  const cuts = cutsForPieces(guide.fabrics, new Set(slots.map((slot) => slot.id)), guide.templateWhys, guide.printGrains);
+  const cuts = cutsForPieces(guide.fabrics, new Set(slots.map((slot) => slot.id)), {
+    templateWhys: guide.templateWhys, printGrains: guide.printGrains, includeRecipe: false,
+  });
   for (const { border, shape, pose, entry, id, box } of slots) {
     const cut = cuts.get(id);
     if (!cut || cut.tooBig || layout.borders[border].pattern) continue;
@@ -284,4 +342,4 @@ function build(state, guide) {
   return { fabrics, count: total(fabrics), copies, groups: guide.sewing.groups };
 }
 
-export const cutAllocation = { build, requirements, reference, placement, settingGrain, borderLabel, borderCuts, cutsForPieces, patternUses };
+export const cutAllocation = { build, requirements, reference, placement, perimeterGrain, borderLabel, borderCuts, cutsForPieces, patternUses };

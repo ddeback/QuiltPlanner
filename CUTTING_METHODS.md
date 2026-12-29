@@ -82,7 +82,9 @@ yardage. Make changes to the actual quilt in the cutting guide.
 For geese, read width first. **Cut oversized for trimming** changes both starting
 sizes in the four-at-a-time chart. Stitch and flip uses a rectangle the size of the
 unfinished goose. For on-point settings, cut the corner square on one diagonal and
-the side square on both diagonals. Keep straight grain along the outside of the quilt.
+the side square on both diagonals. These cuts place straight grain on the outside.
+If you choose a directional template or sew the corners in a batch, follow the
+grain notes for those cutting rows.
 
 ### How the reference sizes compare
 
@@ -121,6 +123,8 @@ With **Sew first**, each pair uses one Cream and one Navy square.
 
 For **four at a time**, place a pair right sides together and sew ¼″ inside all four edges.
 Cut both diagonals through both layers. Press gently and avoid pulling the bias edges.
+When these units form the perimeter, support the exposed edges while sewing.
+For a straight-grain corner, use the setting square cut once diagonally instead.
 Square each unit to 4½″ with the 45° ruler line on the seam. Check one pair before cutting
 the rest, especially with a directional print.
 

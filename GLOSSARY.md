@@ -98,7 +98,7 @@ Blocks turned 45° so their corners point up, down and to the sides, with settin
 _Avoid_: Diagonal set, diamond layout
 
 **Setting triangle**:
-A triangle that fills the edge of an on-point quilt. The side ones are cut from a square twice on the diagonal, the corner ones from a square once, so the straight grain lies along the quilt's edge.
+A triangle that fills the edge of an on-point quilt. For straight grain along the outside, cut a side square on both diagonals or a corner square on one diagonal. Four-at-a-time triangle squares have bias edges. Support them while you sew and press.
 _Avoid_: Filler triangle, edge triangle
 
 **Border**:

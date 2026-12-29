@@ -9,7 +9,7 @@ import json
 
 from common import BOOTED
 from guide import GUIDE_OPEN, close_guide
-from page_state import CANVAS, PIECE_COUNT_IS, SELECTION_SIZE_IS, SET_SELECTION, TOAST_IS
+from page_state import CANVAS, PIECE_COUNT_IS, SELECTION_SIZE_IS, SET_SELECTION, TOAST_IS, TWO_FRAMES
 from canvas_driver import (DRAWN, LOG_POINTER, client_at, drawn_elsewhere, move_through, piece_middle, press_at,
                              press_rotate_handle, release, turn_through)
 from sections.block_library import FILE
@@ -704,13 +704,16 @@ def block_outline_turns_with_its_block(run):
     whole = sorted(selection(run)) == sorted(b5)
     before = run.js(PIECES_NOW)
     centre, radius = press_rotate_handle(run)
-    turn_through(run, centre, radius, [15, 30, 45])
+    turn_through(run, centre, radius, [45, 90])
+    run.js(TWO_FRAMES)
+    moved = drawn_elsewhere(run.js(DRAWN))
     turning, pieces = run.js(OUTLINES), run.js(PIECES_RECT, b5)
     run.page.keyboard.press("Escape")
     release(run)
-    unchanged = run.js(PIECES_NOW) == before
-    run.check("blocks: a whole block turned 45° on the rotate handle carries its outline round with its pieces",
-              laid and whole and len(turning["outlines"]) == 1 and near(turning["outlines"][0], pieces, 2) and unchanged,
+    unchanged = run.js(PIECES_NOW) == before and not drawn_elsewhere(run.js(DRAWN))
+    run.check("blocks: a whole block turned 90° on the rotate handle carries its outline round with its pieces",
+              laid and whole and set(moved) == set(b5) and len(turning["outlines"]) == 1
+              and near(turning["outlines"][0], pieces, 2) and unchanged,
               outlines=turning["outlines"], pieces=pieces, unchanged=unchanged)
 
 

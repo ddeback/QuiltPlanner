@@ -75,8 +75,7 @@ function initShapeLibrary() {
     if (!(e.target instanceof Element)) return;
     const item = e.target.closest('.shape-item');
     if (!item || !item.dataset.shapeId) return;
-    e.dataTransfer.setData('application/x-quilt-shape', item.dataset.shapeId);
-    e.dataTransfer.effectAllowed = 'copy';
+    editor.startLibraryDrag(e.dataTransfer, 'shape', item.dataset.shapeId);
   });
 }
 
@@ -163,8 +162,7 @@ function initFabricLibrary() {
     if (!(e.target instanceof Element)) return;
     const item = e.target.closest('.fabric-item');
     if (!item || !item.dataset.fabricId) return;
-    e.dataTransfer.setData('application/x-quilt-fabric', item.dataset.fabricId);
-    e.dataTransfer.effectAllowed = 'copy';
+    editor.startLibraryDrag(e.dataTransfer, 'fabric', item.dataset.fabricId);
   });
 }
 

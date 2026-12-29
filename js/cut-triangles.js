@@ -11,8 +11,8 @@ const { EIGHTH_INCH, isMultiple, roundUp } = cutMeasures;
 // Half-square triangles: a square of side a + (2 + √2)·seam, cut once on the diagonal.
 // Quarter-square triangles: a square of side c + 2(1 + √2)·seam, cut twice. a and c are snapped finished sizes.
 const SQUARE_CUTS = {
-  once: { extra: 2 + Math.SQRT2, piecesPerCut: 2 },
-  twice: { extra: 2 * (1 + Math.SQRT2), piecesPerCut: 4 },
+  once: { extra: 2 + Math.SQRT2, piecesPerCut: 2, onGrain: 'short' },
+  twice: { extra: 2 * (1 + Math.SQRT2), piecesPerCut: 4, onGrain: 'long' },
 };
 
 // A finished size off the ruler (14.1421″ for an on-point setting triangle) has no exact cut, so patterns cut the
@@ -80,7 +80,7 @@ const SEWN_WAYS = {
     twoAtATime: {
       label: 'Two at a time',
       made: 2, cutAfter: true, n: 1,
-      parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(onceCutSide(finished[0], seam)) } },
+      parts: { square: { of: 'each', count: 1, onGrain: 'short', exact: ({ finished, seam }) => squareOf(onceCutSide(finished[0], seam)) } },
       trimTo: finishedPlusSeams, centre: null,
     },
     // Sew the perimeter, then cut both diagonals. The seam between the diagonal
@@ -88,7 +88,7 @@ const SEWN_WAYS = {
     fourAtATime: {
       label: 'Four at a time (bias edges)',
       made: 4, cutAfter: true,
-      parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) =>
+      parts: { square: { of: 'each', count: 1, onGrain: 'long', exact: ({ finished, seam }) =>
         squareOf(Math.SQRT2 * (measurements.unfinished(finished[0], seam)) + 2 * seam) } },
       // Allow another ¼″ beyond the ruler cut for squaring the bias edges.
       trimCut: (exact) => roundUp(exact, EIGHTH_INCH) + 0.25,
@@ -101,7 +101,7 @@ const SEWN_WAYS = {
     eightAtATime: {
       label: 'Eight at a time',
       made: 8, cutAfter: true, n: 2,
-      parts: { square: { of: 'each', count: 1, exact: ({ finished, seam }) => squareOf(2 * onceCutSide(finished[0], seam)) } },
+      parts: { square: { of: 'each', count: 1, onGrain: 'short', exact: ({ finished, seam }) => squareOf(2 * onceCutSide(finished[0], seam)) } },
       trimTo: finishedPlusSeams, centre: null,
     },
     // Two squares of the triangle square's size, one of each fabric, sewn on the diagonal as stitch and flip sews; both
@@ -110,7 +110,7 @@ const SEWN_WAYS = {
     oneAtATime: {
       label: 'One at a time',
       made: 1, cutAfter: false, n: 1,
-      parts: { square: { of: 'each', count: 1, exact: finishedPlusSeams } },
+      parts: { square: { of: 'each', count: 1, onGrain: 'short', exact: finishedPlusSeams } },
       trimTo: finishedPlusSeams, centre: null,
     },
   },
@@ -118,7 +118,7 @@ const SEWN_WAYS = {
     // Two squares sewn into two triangle squares, which are sewn together and cut apart again across the seam.
     twoAtATime: {
       made: 2, cutAfter: true, n: 1,
-      parts: { square: { of: 'each', count: 1, exact: twiceCutSquare } },
+      parts: { square: { of: 'each', count: 1, onGrain: 'long', exact: twiceCutSquare } },
       trimTo: finishedPlusSeams, centre: halfTrimmedWidth,
     },
   },
@@ -129,8 +129,8 @@ const SEWN_WAYS = {
     twoAtATime: {
       made: 4, cutAfter: true, n: 1,
       parts: {
-        shared: { of: 'shared', count: 2, partners: 'together', exact: twiceCutSquare },
-        other: { of: 'others', count: 1, partners: 'together', exact: twiceCutSquare },
+        shared: { of: 'shared', count: 2, onGrain: 'long', partners: 'together', exact: twiceCutSquare },
+        other: { of: 'others', count: 1, onGrain: 'long', partners: 'together', exact: twiceCutSquare },
       },
       trimTo: finishedPlusSeams, centre: halfTrimmedWidth,
     },
@@ -142,8 +142,8 @@ const SEWN_WAYS = {
       label: 'Four at a time',
       made: 4, cutAfter: true, n: 1,
       parts: {
-        goose: { of: 'goose', count: 1, exact: twiceCutSquare },
-        side: { of: 'side', count: 4, exact: ({ finished, seam }) => squareOf(onceCutSide(finished[1], seam)) },
+        goose: { of: 'goose', count: 1, onGrain: 'long', exact: twiceCutSquare },
+        side: { of: 'side', count: 4, onGrain: 'short', exact: ({ finished, seam }) => squareOf(onceCutSide(finished[1], seam)) },
       },
       trimTo: rectanglePlusSeams, centre: halfTrimmedWidth,
     },
@@ -153,8 +153,8 @@ const SEWN_WAYS = {
       label: 'Stitch and flip',
       made: 1, cutAfter: false,
       parts: {
-        goose: { of: 'goose', count: 1, exact: rectanglePlusSeams },
-        side: { of: 'side', count: 2, exact: ({ finished, seam }) => squareOf(measurements.unfinished(finished[1], seam)) },
+        goose: { of: 'goose', count: 1, onGrain: 'long', exact: rectanglePlusSeams },
+        side: { of: 'side', count: 2, onGrain: 'short', exact: ({ finished, seam }) => squareOf(measurements.unfinished(finished[1], seam)) },
       },
       trimTo: null, centre: null,
     },
@@ -170,12 +170,19 @@ const SEWN_WAYS = {
           of: 'base', count: 1, gathered: true, exact: rectanglePlusSeams,
           corners: (tally) => ({ count: tally.cutArgs.corners, leg: tally.cutArgs.leg, fabricId: tally.parts.corner.fabricId }),
         },
-        corner: { of: 'corner', count: 'corners', onBases: true, exact: ({ leg, seam }) => squareOf(measurements.unfinished(leg, seam)), finished: ({ leg }) => [leg] },
+        corner: { of: 'corner', count: 'corners', onGrain: 'short', onBases: true, exact: ({ leg, seam }) => squareOf(measurements.unfinished(leg, seam)), finished: ({ leg }) => [leg] },
       },
       trimTo: null, centre: null,
     },
   },
 };
+
+// The straight side of an opened triangle depends on its role within the
+// method. A flying goose and its two wings use different edges of the stock.
+function straightEdge({ kind, diagonal, sewn }) {
+  if (kind === 'square-cut') return SQUARE_CUTS[diagonal].onGrain;
+  if (sewn) return SEWN_WAYS[sewn.set][sewn.way].parts[sewn.part].onGrain;
+}
 
 // The cuts for sewing a set one way: { made, parts, trimTo, trimmed, centre }, each part { cutW, cutH, count }.
 // args: { set, way, finished, seam, trim, corners, leg }. A part is cut to the next ⅛″; with trim, a way with n cuts it
@@ -199,4 +206,4 @@ function sewnCut(args) {
   return { made: way.made, parts, trimTo: way.trimTo ? way.trimTo(args) : null, trimmed, centre: way.centre ? way.centre(args) : null };
 }
 
-export const cutTriangles = { typedRecipes, templateProfile, SEWN_WAYS, sewnCut };
+export const cutTriangles = { typedRecipes, templateProfile, straightEdge, SEWN_WAYS, sewnCut };

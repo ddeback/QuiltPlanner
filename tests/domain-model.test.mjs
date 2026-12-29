@@ -627,6 +627,38 @@ test('adding, changing and removing sashing preserves exact repeats and restores
   }
 });
 
+test('restoring a typed finished size restores panel count, progress and exact border repeats', () => {
+  const original = sampler(44);
+  for (const side of [28, 32]) {
+    const resized = apply(original, resizeDesign.resize(original, side));
+    const ids = new Set(Object.values(resized.layout.borders[0].own).map(slot => slot.id));
+    const borderRows = guide => guide.fabrics.flatMap(f => f.rows).filter(r => r.pieceIds.some(id => ids.has(id)));
+    const quilt = { ...resized.quilt, fabricWidth: side + 8, backingOverage: 4 };
+    const before = production.build({ ...resized, quilt });
+    const cutDone = Object.fromEntries(borderRows(before).map(r => [r.key, r.tick.count]));
+    let state = reopen({ ...resized, quilt: { ...quilt, cutDone } });
+    for (const key of ['width', 'height']) {
+      for (const value of [side + 0.5, side]) state = apply(state, quiltEdits.canvasSize(state, { [key]: value }));
+    }
+    state = reopen(state);
+    const guide = production.build(state), { backing, batting } = guide.finishing;
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.deepEqual(guide.sewnSize.measured, { w: side, h: side });
+    assert.equal(backing.standard.panels, 1);
+    assert.equal(backing.standard.yards, Math.ceil((side + 8) / 9) / 4);
+    assert.deepEqual([batting.w, batting.h], [side + 8, side + 8]);
+    assert.deepEqual(borderRows(guide).map(r => [r.key, r.tick.ticked]), borderRows(before).map(r => [r.key, true]));
+    const spec = { width: 4, style: 'sawtooth' };
+    const fit = piecedBorders.change(state, spec, nextId);
+    assert.ok(fit.ok, fit.message);
+    assert.deepEqual([fit.across, fit.down], [side / 4, side / 4]);
+    for (const delta of [-1 / 64, 1 / 64]) {
+      const shifted = apply(state, quiltEdits.canvasSize(state, { width: side + delta }));
+      assert.equal(piecedBorders.change(shifted, spec, nextId).ok, false);
+    }
+  }
+});
+
 test('backing at a panel boundary follows the same precise top before and after unlinking', () => {
   const original = sampler(44);
   for (const [width, sash] of [[28, 2], [31.99996, 0], [32, 0], [32.00004, 0]]) {

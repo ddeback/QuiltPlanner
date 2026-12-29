@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blocks } from '../js/blocks.js';
 import { cuttingPage } from '../js/cutting-page.js';
+import { edgeFit } from '../js/edge-fit.js';
+import { productionCuts } from '../js/production-cuts.js';
 import { editCore } from '../js/edit-core.js';
 import { templatePlan } from '../js/template-plan.js';
 import { geo } from '../js/geometry.js';
@@ -33,6 +35,47 @@ function design(shapes, pieces, fabric = {}, settings = {}, [width, height] = [3
     shapes: shapes.map((shape, i) => ({ id: 's' + i, name: shape.type, ...shape })) });
 }
 const rows = state => production.build(state).fabrics.flatMap(f => f.rows);
+
+test('plain oversized templates give the turn that makes the listed blank fit', () => {
+  const typed = { type: 'trapezoid', params: { top: 4, bottom: 10, h: 3 } };
+  const drawn = { type: 'custom', points: [[3, 0], [7, 0], [10, 3], [0, 3]] };
+  for (const shape of [typed, drawn]) for (const flipX of [1, -1]) {
+    const state = design([shape], [{ rotation: 45, flipX }], { boughtAs: 'layerCake' });
+    const guide = production.build(state), [fabric] = guide.fabrics, [row] = fabric.rows;
+    const upright = 10 + 2 * 0.25 * (1 + Math.SQRT2);
+    assert.ok(upright > 10 && upright / Math.SQRT2 < 8);
+    assert.deepEqual([row.recipe.cutW, row.recipe.cutH], [8, 8]);
+    assert.deepEqual([fabric.amount.unit, fabric.amount.value], ['layerCake', 1]);
+    for (const print of [false, true]) {
+      const packet = cuttingPage.guideHtml(guide, state, () => '', { print });
+      assert.match(packet, /A1 · [^<]*Turn the paper 45° clockwise to align with the grain/);
+    }
+  }
+  const upright = production.build(design([typed], [{}]));
+  assert.doesNotMatch(upright.checks.find(c => c.kind === 'template').text, /Turn the paper/);
+});
+
+test('a half-hexagon strip fills a rectangular panel only at its actual trim height and base spacing', () => {
+  const rise = Math.sqrt(3);
+  const parts = [{ x: 2, y: rise / 2 }, { x: 0.5, y: rise / 2, flipY: -1 },
+    { x: 3.5, y: rise / 2, flipX: -1, flipY: -1, shapeId: 's1' }];
+  for (const seamAllowance of [0.125, 0.25, 0.375, 0.5]) {
+    const shapes = [{ type: 'halfHexagon', params: { side: 2 } }, { type: 'rightTriangle', params: { w: 1, h: rise } }];
+    const state = design(shapes, parts, {}, { seamAllowance }, [4, rise]);
+    const { cut, settings, sewnSize } = productionCuts.analyze(state);
+    assert.equal(sewnSize.status, 'verified');
+    assert.deepEqual(sewnSize.measured, { w: 4, h: rise });
+    const row = cut.rows.find(r => r.recipe.kind === 'strip');
+    const original = row.recipe;
+    for (const bad of [{ spacing: original.spacing - 1 / 64 }, { trimStrip: original.trimStrip - 1 / 64 }]) {
+      row.recipe = { ...original, ...bad };
+      assert.notEqual(edgeFit.analyze(state, settings, cut).sewnSize.status, 'verified');
+    }
+    const shifted = parts.map((p, i) => i === 1 ? { ...p, x: p.x + 1 / 64 } : p);
+    const gap = design(shapes, shifted, {}, { seamAllowance }, [4, rise]);
+    assert.notEqual(production.build(gap).sewnSize.status, 'verified');
+  }
+});
 
 test('cleanup measures distances and area in placed inches, including shared outlines at different scales', () => {
   const points = [[0,0],[5,0],[5,5],[2,5],[2,4],[0,4]];
@@ -182,8 +225,41 @@ test('a clipped tip keeps its allowance in the printed SVG and rules out a 5″ 
   }
 });
 
+test('changing the first point or winding of a joined patch preserves the template, blank and purchase', () => {
+  const rise = 0.25 / Math.sqrt(3), step = 0.25 * (2 - Math.sqrt(3));
+  // On the first patch the 30° and −15° sides retain their mitre. Meet
+  // their offset lines, then include the ¼″ at the opposite side.
+  const a = Math.PI / 6, b = Math.PI / 12;
+  const tip = 4.25 + 0.25 * (1 / Math.cos(a) + 1 / Math.cos(b)) / (Math.tan(a) + Math.tan(b));
+  const notch = [[3.5, 0], [3.5, 0.25], [3, 0.25], [3.25, 0.5], [3.25, 4]];
+  for (const [boundary, seam, width, height] of [
+    [[[4, 0], [4.25, rise], [4, rise + step], [4.25, rise + 2 * step], [4.25, 4]], 0.25, tip + 0.25, 4.5],
+    [[[4, 0], [4.25, rise], [4, rise], [4.5, rise + 2 * step], [4.5, 4]], 0.25, 5, 4.5],
+    // These returns used to lose their safe cutting line in one direction.
+    [notch, 0.25, 4.5, 4], [notch, 0.5, 5, 4.5],
+    [[[4, 0], [4, 0.0625], [3.875, 0.0625], [3.9375, 0.125], [3.9375, 4]], 0.125, 4.25, 4.25],
+  ]) {
+    const file = JSON.parse(projectFiles.exportProjectFile(zigzag(boundary, seam, true)));
+    const points = file.shapes[0].points;
+    for (let i = 0; i < points.length; i++) for (const reverse of [false, true]) {
+      const walk = points.slice(i).concat(points.slice(0, i));
+      file.shapes[0].points = reverse ? walk.reverse() : walk;
+      const state = read(file), guide = production.build(state);
+      const { rows: [{ recipe, unitMiss }], amount } = guide.fabrics[0];
+      const label = JSON.stringify({ boundary, seam, i, reverse });
+      assert.equal(guide.sewnSize.status, 'verified', label);
+      assert.equal(cuttingPage.templatesHtml(guide, state).match(/class="tpl-cut"/g).length, 2, label);
+      checkLength(recipe.exactW, width, label);
+      checkLength(recipe.exactH, height, label);
+      assert.deepEqual([recipe.cutW, recipe.cutH], [Math.ceil(width * 8) / 8, height], label);
+      assert.deepEqual([unitMiss, amount.unit, amount.value], width > 5 ? [true, 'yd', 0.25] : [false, 'charm', 1], label);
+    }
+  }
+});
+
 test('an offset that clips the seam between corners is withheld even when all four outside spans fit', () => {
-  const boundary = [[3.5, 0], [3.5, 0.25], [3, 0.25], [3.25, 0.5], [3.25, 4]];
+  // At ½″ the diagonal passes only 0.3232″ from the sewing corner at (4, ⅜).
+  const boundary = [[3.375, 0], [3.5, 0.125], [3.25, 0.125], [3, 0.375], [4, 0.375], [4, 4]];
   for (const seam of [0.25, 0.5]) {
     const state = zigzag(boundary, seam, true), guide = production.build(state);
     const { rows: [{ recipe }], amount } = guide.fabrics[0];
@@ -201,7 +277,8 @@ test('an offset that clips the seam between corners is withheld even when all fo
 });
 
 test('provisional stock for a withheld template includes its sewing outline on grain', () => {
-  const points = [[4, 0], [4, 0.0625], [3.875, 0.0625], [3.9375, 0.125], [3.9375, 4], [0, 4], [0, 0]];
+  // The same notch at quarter scale on a 4″ square.
+  const points = [[3.84375, 0], [3.875, 0.03125], [3.8125, 0.03125], [3.75, 0.09375], [4, 0.09375], [4, 4], [0, 4], [0, 0]];
   for (const rotation of [0, 45]) {
     const state = design([{ type: 'custom', points }], [{ rotation }], { boughtAs: 'charm' }, { seamAllowance: 0.125 });
     const guide = production.build(state), { rows: [{ recipe }], amount } = guide.fabrics[0];

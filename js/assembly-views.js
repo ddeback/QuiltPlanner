@@ -3,7 +3,6 @@
 import { assemblyPlan } from './assembly-plan.js';
 import { borderPattern } from './border-pattern.js';
 import { cutPlan } from './cut-plan.js';
-import { compoundAssembly } from './compound-assembly.js';
 import { draftAssembly } from './draft-assembly.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
@@ -352,7 +351,6 @@ function planHtml(state, guide, picture = '') {
         ${plan.asCut ? 'The checkpoints below use the listed cuts.' :
         'The measurements below are design targets. Test one block first. Trim excess only if the seam allowance and points will remain intact. If the block is too small, adjust the design before cutting more.'}</p>`}
       ${hasCentre && draftAssembly.html(state, guide, seam)}
-      ${hasCentre && compoundAssembly.html(state, guide, seam)}
       ${plan.frames?.map(({ name, count, frame }) => html`<section class="as-frame">
         <h3>Frame each block · ${count} × ${name}</h3>
         ${frameHtml(frame)}
@@ -361,9 +359,9 @@ function planHtml(state, guide, picture = '') {
       ${sections && sectionHtml(state, sections, renderer.draw)}
       ${grid && rowsHtml(grid, diagramsHtml(state, grid, renderer))}
       ${note && html`<p class="as-note">${note}</p>`}
+      ${!plan.angled && plan.grainAdvice && html`<p>${plan.grainAdvice}</p>`}
       ${plan.angled && html`<p>Follow the trim targets in the cutting list. Match the seam intersections.
-        ${plan.settingGrain ? 'Check the flagged print angles before cutting the setting triangles.' :
-          plan.angled.triangles && 'For setting triangles, keep the straight grain on the outside and centre each bias edge on its block.'}
+        ${plan.grainAdvice}
         After sewing, square up the centre, leaving ${F(seam)} beyond the outer points.</p>`}
       ${(hasCentre || hasBorders || plan.angled) && html`<p class="as-check">${target} · ${checkpoint(centre)}.</p>`}
       ${hasBorders && html`<p>Add borders from the inside out. Match midpoints before sewing.</p>`}

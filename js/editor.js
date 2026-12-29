@@ -97,6 +97,17 @@ function scheduleMoveFrame() {
 
 const S = () => store.state;
 
+// Library IDs are local to a project. Native transfers can outlive Open
+// or cross tabs, where the generation counter can have the same value.
+const dragPage = store.uid('page');
+const dragProject = () => dragPage + ':' + store.projectGeneration();
+
+function startLibraryDrag(transfer, kind, id) {
+  transfer.setData('application/x-quilt-' + kind, id);
+  transfer.setData('application/x-quilt-project', dragProject());
+  transfer.effectAllowed = 'copy';
+}
+
 // ---------------------------------------------------------------- setup
 function init(stageEl) {
   stage = stageEl;
@@ -156,12 +167,13 @@ function init(stageEl) {
   stage.addEventListener('drop', (e) => {
     const shapeId = e.dataTransfer.getData('application/x-quilt-shape');
     const fabricId = e.dataTransfer.getData('application/x-quilt-fabric');
+    if (!shapeId && !fabricId) return;
+    e.preventDefault();
+    if (e.dataTransfer.getData('application/x-quilt-project') !== dragProject()) return;
     if (shapeId) {
-      e.preventDefault();
       invalidateStageRect();
       addPiece(shapeId, clientToWorld(e));
-    } else if (fabricId) {
-      e.preventDefault();
+    } else {
       const hit = document.elementFromPoint(e.clientX, e.clientY);
       const g = hit && hit.closest('.piece');
       if (!g) return ui.toast('Drop the fabric onto a piece');
@@ -177,11 +189,13 @@ function init(stageEl) {
     const held = new Map(S().pieces.map((p) => [p.id, p]));
     // Dropped before anything is drawn (fit() may draw the overlay, and render() below always does), and not drawn
     // back: render() draws the quilt as it now is. A drag the notice left alone keeps showing its preview.
-    if (isDragOutdated(held)) {
+    if (reason === 'load' || isDragOutdated(held)) {
       clearMoveQueue();
       drag = null;
+      stage.classList.remove('panning');
     }
     if (reason === 'load') {
+      touches.clear();
       // A file may finish opening after the picker has listed the previous quilt.
       document.getElementById('piece-picker')?.close();
       copiedElsewhere = Boolean(clipboard);
@@ -437,7 +451,16 @@ function onPointerDown(e) {
   } else {
     return;
   }
-  if (drag) svg.setPointerCapture(e.pointerId);
+  if (drag) {
+    drag.pointerId = e.pointerId;
+    svg.setPointerCapture(e.pointerId);
+  }
+}
+
+// A finger still down when a different quilt opens may lift during a
+// new gesture. Only the active pointer or tracked fingers can end it.
+function ownsPointer(e) {
+  return e.pointerType === 'touch' ? touches.has(e.pointerId) : drag?.pointerId === e.pointerId;
 }
 
 function startPrimaryDrag(e, touch) {
@@ -464,16 +487,17 @@ function startPrimaryDrag(e, touch) {
 
 function startRotation(world) {
   const pieces = selectedPieces();
+  const ids = pieces.map((p) => p.id);
   const b = selectionBounds(pieces);
   const center = [b.minX + b.w / 2, b.minY + b.h / 2];
   drag = {
     mode: 'rotate',
     center,
     startAngle: Math.atan2(world[1] - center[1], world[0] - center[0]),
-    ids: pieces.map((p) => p.id),
+    ids,
     pieces,
-    preview: null,
-    deg: 0,
+    revision: store.revisionOf(S()),
+    originals: pieces.some(p => p.block) ? quiltEdits.sharedDragTargets(S(), ids, 'rotate') : null,
   };
 }
 
@@ -518,6 +542,7 @@ function cancelDrag() {
 
 // The browser took the pointer away (a touch turned into a scroll, say): nothing half-done is applied.
 function onPointerCancel(e) {
+  if (!ownsPointer(e)) return;
   touches.delete(e.pointerId);
   cancelDrag();
 }
@@ -526,8 +551,8 @@ function onPointerCancel(e) {
 // the same object (an undo, a load, a delete, a shape removed). `held` maps each piece id to the piece the quilt holds.
 function isDragOutdated(held) {
   if (!drag || !drag.pieces) return false;
-  // A prepared move also depends on unselected placements and the grid.
-  if (drag.proposal?.ok && drag.proposal.baseRevision !== store.revisionOf(S())) return true;
+  // A prepared edit also depends on unselected placements and the grid.
+  if (drag.revision !== undefined && drag.revision !== store.revisionOf(S())) return true;
   return S().locked || (drag.originals || drag.pieces).some((p) => held.get(p.id) !== p);
 }
 
@@ -547,7 +572,8 @@ function startPinch() {
 
 // Done on the first move past the drag threshold, not at the press, so a click that never drags pays nothing for it.
 function prepareMove(d) {
-  if (d.pieces.some(p => p.block)) d.originals = quiltEdits.sharedMoveTargets(S(), d.ids);
+  if (d.pieces.some(p => p.block)) d.originals = quiltEdits.sharedDragTargets(S(), d.ids, 'move');
+  if (d.originals) d.revision = store.revisionOf(S());
   const movingPts = [];
   const paths = [];
   for (const p of d.pieces) {
@@ -575,6 +601,7 @@ function staticCorners(movingIds) {
 }
 
 function onPointerMove(e) {
+  if (!ownsPointer(e)) return;
   if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
   if (!drag) return;
   // A mouse button let go outside the window (after Alt-Tab) sends no pointerup, so the drag ends at the next move.
@@ -624,22 +651,24 @@ function updatePan(d, e) {
   updateViewBox();
 }
 
-// Resolve the same grid and definition changes as release. Only selected
-// pieces get handles, but every linked copy follows the proposed edit.
-function previewSharedMove(d, snapped) {
-  const { dx, dy } = snapped;
-  if (d.delta?.dx === dx && d.delta.dy === dy) return;
-  d.delta = snapped;
-  const state = S();
-  d.proposal = quiltEdits.moveBy(state, d.ids, dx, dy);
-  const result = editCore.prepare(state, d.proposal);
-  d.project = result.ok ? result.project : state;
-  const byId = new Map(d.project.pieces.map(p => [p.id, p]));
-  d.preview = d.ids.map(id => byId.get(id));
-  d.shown = d.originals.map(p => byId.get(p.id));
-  noteDrawnAway(d);
+// Only selected pieces get handles, but every linked copy follows the
+// proposal that release will submit. A refusal restores the last valid
+// quilt, even if the previous pointer position showed an accepted edit.
+function previewProposal(d, proposal) {
+  d.proposal = proposal;
+  const result = proposal && editCore.prepare(S(), proposal);
+  if (result?.ok) {
+    d.project = result.project;
+    const byId = new Map(d.project.pieces.map(p => [p.id, p]));
+    d.preview = d.ids.map(id => byId.get(id));
+    d.shown = d.originals ? d.originals.map(p => byId.get(p.id)) : d.preview;
+    noteDrawnAway(d);
+  } else {
+    d.project = undefined;
+    d.preview = null;
+    d.shown = d.originals || d.pieces;
+  }
   updatePieceTransforms(d.shown);
-  renderOverlay(snapped);
 }
 
 function previewMove(d, world, altKey) {
@@ -651,7 +680,12 @@ function previewMove(d, world, altKey) {
     prepareMove(d);
   }
   const snapped = altKey ? { dx, dy } : snapDelta(dx, dy, d);
-  if (d.originals) return previewSharedMove(d, snapped);
+  if (d.originals) {
+    if (d.delta?.dx === snapped.dx && d.delta.dy === snapped.dy) return;
+    d.delta = snapped;
+    previewProposal(d, quiltEdits.moveBy(S(), d.ids, snapped.dx, snapped.dy));
+    return renderOverlay(snapped);
+  }
   d.offset = [snapped.dx, snapped.dy];
   noteDrawnAway(d);
   updatePieceTransforms(d.pieces, d.offset);
@@ -666,13 +700,10 @@ function previewRotation(d, world, shiftKey) {
   const deg = shiftKey ? Math.round(degrees) : Math.round(degrees / 15) * 15;
   if (d.drawnDeg === deg) return;
   // Turned back to 0° the drag shows, and on release applies, nothing.
-  d.deg = deg;
   d.drawnDeg = deg;
-  d.preview = deg !== 0 ? quiltEdits.rotatePieces(d.pieces, c, deg) : null;
-  const shown = d.preview || d.pieces;
-  noteDrawnAway(d);
-  updatePieceTransforms(shown);
-  renderOverlay({ angle: shown.length === 1 ? geo.normAngle(shown[0].rotation || 0) : deg });
+  previewProposal(d, deg ? quiltEdits.rotate(S(), d.ids, deg) : null);
+  const selected = d.preview || d.pieces;
+  renderOverlay({ angle: selected.length === 1 ? geo.normAngle(selected[0].rotation || 0) : d.preview ? deg : 0 });
 }
 
 function updateMarquee(d, [x, y]) {
@@ -690,6 +721,7 @@ function updateMarquee(d, [x, y]) {
 }
 
 function onPointerUp(e) {
+  if (!ownsPointer(e)) return;
   flushQueuedMove();
   touches.delete(e.pointerId);
   if (!drag) return;
@@ -703,11 +735,9 @@ function onPointerUp(e) {
   // Cleared before the release applies, so the redraw on the change's own notice shows the quilt, not the preview.
   drag = null;
   stage.classList.remove('panning');
-  if (d.offset || d.preview) {
+  if (d.offset || d.proposal) {
     const redrawsBefore = getRedraws();
-    const change = d.mode === 'move' ? d.proposal || quiltEdits.moveBy(S(), d.ids, ...d.offset)
-      : quiltEdits.rotate(S(), d.ids, d.deg);
-    applyEdit(change);
+    applyEdit(d.proposal || quiltEdits.moveBy(S(), d.ids, ...d.offset));
     store.emit('selection');
     // The change's own notice redrew the pieces and the overlay, so building the overlay again would be wasted.
     if (getRedraws() !== redrawsBefore) return;
@@ -908,6 +938,7 @@ function setFill(changes, ids = [...editor.selection]) {
 
 Object.assign(editor, {
   init,
+  startLibraryDrag,
   drawPieces,
   fit,
   zoomAt,

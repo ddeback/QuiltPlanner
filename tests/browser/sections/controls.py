@@ -191,12 +191,18 @@ def keyboard_tooltip(run):
 def tooltip_leaves_with_its_control(run):
     """Review focus 3: a tooltip does not outlive its control (a library rebuild) or its focus (a dialog opening)."""
     run.page.mouse.move(0, 0)
-    run.library_button(0, "edit").hover()  # at phone width this opens the Shapes sheet first
+    edit = run.library_button(0, "edit")  # at phone width this opens the Shapes sheet first
+    edit.hover()
     hovered = run.wait_until(TOOLTIP_SAYS, 2000, arg="Edit shape")
-    run.js("() => Q.store.undo()")  # undoing the added piece rebuilds the shape library under the pointer
-    run.wait_until(TOOLTIP_HIDDEN, 2000)
+    # Let the removal observer run, then inspect the old button before Chromium
+    # can send a fresh pointerover to its replacement under the stationary mouse.
+    after = edit.evaluate("""async button => {
+        Q.store.undo();
+        await Promise.resolve();
+        return { removed: !button.isConnected, shown: document.querySelector('.tooltip').classList.contains('show') };
+    }""")
     run.check("controls: a library rebuild hides the hovered Edit button's tooltip",
-              hovered and run.js(TOOLTIP_HIDDEN), tooltip=run.js(TOOLTIP))
+              hovered and after["removed"] and not after["shown"], after=after)
 
     run.close_sheet()
     if run.phone_layout:

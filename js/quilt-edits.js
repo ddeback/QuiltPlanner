@@ -35,7 +35,9 @@ function sideRefusal(label, side) {
 // The centre's side for a typed whole-quilt side: the side less both sides' borders (design §9.2). Refused when that
 // leaves the centre under MIN_CENTRE_SIDE, saying how much the borders take.
 function centreSide(layout, side, axis) {
-  const borders = 2 * layoutApi.bordersWidth(layout.borders, axis), centre = geo.round(side - borders);
+  const borders = 2 * layoutApi.bordersWidth(layout.borders, axis);
+  // The centre feeds border repeats and panel purchases. Only discard subtraction noise.
+  const centre = measurements.calculated(side - borders, side);
   if (centre >= MIN_CENTRE_SIDE) return { centre };
   const f = cutPlan.formatInches;
   return { refusal: { ok: false, message: bordersTakeText(f(borders), f(borders + MIN_CENTRE_SIDE), axis === 'y' ? 'tall' : 'wide') } };
@@ -1003,12 +1005,11 @@ function reorder(state, ids, where) {
 // change while the layout is locked.
 const editFabricOf = (state, ids, edit) => ({ ...editPieces(state, ids, (given) => given.map(edit)), layout: false });
 
-// A whole grid changes its origin. A partial selection edits shared parts
-// and can move unselected copies, even in a grid that also moves as a whole.
-// Return null when the ordinary translation preview is sufficient.
-function sharedMoveTargets(state, ids) {
-  const { other } = moveSelection(state, ids);
-  const { pieces, hasLinks } = linkedTargets(state, other);
+// A whole grid translates by its origin. A turn goes through its copies.
+// Either gesture can edit shared parts and affect unselected copies.
+function sharedDragTargets(state, ids, mode) {
+  const targets = mode === 'move' ? moveSelection(state, ids).other : ids;
+  const { pieces, hasLinks } = linkedTargets(state, targets);
   if (!hasLinks) return null;
   const selected = new Set(ids);
   return state.pieces.filter(p => selected.has(p.id) || pieces.has(p.id));
@@ -1155,7 +1156,7 @@ export const quiltEdits = {
   removePieces,
   // Whole grids and Unlink (design §9.1)
   wholeGridIds,
-  sharedMoveTargets,
+  sharedDragTargets,
   // A grid that lays nothing goes with its definition (§7.4), whether a Delete, Change blocks or Remove sashing empties it.
   withoutEmptyNodes,
   moveRefusal,

@@ -101,7 +101,7 @@ function settingTriangles(seam) {
   const square = (kind, size) => cutPlan.recipeFor(laying.layoutShape(kind.type, { size }), 1, seam, true);
   return {
     batch: 'Measure the finished block along one side. Cut each corner square once diagonally for 2 triangles. Cut each side square on both diagonals for 4.',
-    tip: 'Keep straight grain along the outer edges. Square up the assembled top, leaving the seam allowance beyond the points.',
+    tip: 'These cuts put straight grain on the outside. For templates or sewn batches, check the guide for bias edges. Square up the top, leaving the seam allowance beyond the points.',
     source: 'setting-triangles.html',
     allowance: 'Use these guide cuts for your quilt. The reference rounds setting squares differently.',
     headers: ['Finished block', 'Corner square', 'Side square'],

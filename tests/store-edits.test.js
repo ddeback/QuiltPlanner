@@ -166,8 +166,18 @@
   storeTest('cutting: the canvas size is layout: one undo step, and refused while the layout is locked', async () => {
     const sq = fx.shape('square', { size: 3 });
     await openQuilt({ width: 36, height: 48, gridSize: 1 }, [sq], [fx.at(sq, 0, 0)]);
-    // the size it already has (36.00001 rounds to 36): applied, and nothing to undo
+    // Only floating-point noise at the current size is a no-op.
+    const width = 36 + 36 * Number.EPSILON;
+    assert.deepEqual(Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), { width })), { applied: true });
+    assert.deepEqual(sizes(), [36, 48, 1, 1]);
+    assert.equal(store().canUndo(), false);
+    // Rounding this edit to the drawing grid would lose a real change in stock demand.
     assert.deepEqual(Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), { width: 36.00001 })), { applied: true });
+    assert.equal(S().layout.centre.width, 36.00001);
+    assert.equal(Q.layout.productionSize(S()).width, 36.00001);
+    assert.deepEqual(store().undo(), { applied: true });
+    assert.equal(S().layout.centre.width, 36);
+    assert.deepEqual(sizes(), [36, 48, 1, 1]);
     assert.equal(store().canUndo(), false);
     assert.deepEqual(Q.quiltEdits.applyChange(Q.quiltEdits.canvasSize(S(), { width: 40 })), { applied: true });
     assert.deepEqual(sizes(), [40, 48, 1, 1]);

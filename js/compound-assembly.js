@@ -1,15 +1,10 @@
 /* Read only recorded joins. Each placement supplies its own physical cut
  * references. Share a chart only when those references and prints agree. */
-import { assemblyPlan } from './assembly-plan.js';
-import { blockMath } from './block-math.js';
 import { compoundJoins } from './compound-joins.js';
-import { cutAllocation } from './cut-allocation.js';
 import { cutPlan } from './cut-plan.js';
-import { draftAssembly } from './draft-assembly.js';
 import { guideFields } from './guide-fields.js';
 import { markup } from './markup.js';
 import { measurements } from './measurements.js';
-import { production } from './production.js';
 
 const { html } = markup;
 const F = cutPlan.formatTarget;
@@ -99,41 +94,14 @@ function chartHtml(top, group, { name, count, pose, measured, directional }) {
     </section>`;
 }
 
-function plans(state, guide, seam) {
-  const names = blockMath.blockNames(state.blocks);
-  const definitions = new Map(state.blocks.map(b => [b.id, b]));
-  const shapes = new Map(state.shapes.map(s => [s.id, s]));
-  let placed, cuts;
-  const sections = [];
-  for (const [id, cells] of draftAssembly.placements(state)) {
-    const definition = definitions.get(id), name = names.get(id);
-    const pose = definition.construction?.core;
-    const core = pose ? blockMath.frameOf(definition, shapes)?.core : definition;
-    if (core?.construction?.across || core?.parts.length === 1) continue;
-    const top = core?.construction?.rows && compoundJoins.resolve(core, shapes);
-    if (!top) {
-      sections.push(html`<p class="as-note">${name}${pose && ' inner block'} has no recorded row joins.
-        Plan the patch orientations and sewing order before joining this block.</p>`);
-      continue;
-    }
-    if (!placed) {
-      guide ||= production.build(state);
-      placed = guideFields.placedPieces(state);
-      cuts = cutAllocation.cutsForPieces(guide.fabrics, placed);
-    }
-    const measure = assemblyPlan.centreMeasure(state.layout.centre, guide.sewnSize, seam);
-    const groups = draftAssembly.charts(core, cells, placed, cuts, measure, pose);
-    if (!groups || groups.some(group => group.oversized)) {
-      sections.push(html`<p class="as-note">Check missing or oversized cuts for ${name} before piecing.
-        The cutting list cannot supply every unit in the row plan.</p>`);
-      continue;
-    }
-    const { measured } = guide.sewnSize;
-    const directional = core.parts.some(part => placed.get(cells[0].ids[part.id]).fabric.directional);
-    for (const group of groups)
-      sections.push(chartHtml(top, group, { name, count: groups.length, pose, measured, directional }));
-  }
-  return sections;
+function plans({ name, core, pose, groups, directional }, shapes, measured) {
+  const top = core?.construction?.rows && compoundJoins.resolve(core, shapes);
+  if (!top) return html`<p class="as-note">${name}${pose && ' inner block'} has no recorded row joins.
+    Plan the patch orientations and sewing order before joining this block.</p>`;
+  if (!groups || groups.some(group => group.oversized))
+    return html`<p class="as-note">Check missing or oversized cuts for ${name} before piecing.
+      The cutting list cannot supply every unit in the row plan.</p>`;
+  return groups.map(group => chartHtml(top, group, { name, count: groups.length, pose, measured, directional }));
 }
 
 export const compoundAssembly = { html: plans };

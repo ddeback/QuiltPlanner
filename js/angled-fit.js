@@ -24,6 +24,15 @@ function stripSides(r, seam) {
     const side = (width - 3 * seam) * 2 / Math.sqrt(3);
     return [side, side, side];
   }
+  if (r.name === 'half hexagon') {
+    // The slants rise at 60°. The long cut edge includes a √3 × seam
+    // extension at each end. Recover both flats from the actual ruler cuts.
+    const rise = finished(width, seam);
+    const base = r.spacing - 2 * Math.sqrt(3) * seam;
+    const slant = 2 * rise / Math.sqrt(3);
+    if (!sameJoin(r.spacing, r.exactSpacing) || r.spacing > r.cutW + EPS) return;
+    return [base, base - slant, slant, slant];
+  }
   if (r.name === 'half diamond') {
     const side = 2 * (width - seam * (1 + 2 / Math.sqrt(3)));
     return [side, side, side * Math.sqrt(3)];

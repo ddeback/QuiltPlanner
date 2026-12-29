@@ -3,6 +3,7 @@
 
 import { assemblyPlan } from './assembly-plan.js';
 import { blockMath } from './block-math.js';
+import { compoundAssembly } from './compound-assembly.js';
 import { cutAllocation } from './cut-allocation.js';
 import { cutPlan } from './cut-plan.js';
 import { draftUnits } from './draft-units.js';
@@ -158,7 +159,7 @@ function blockHtml(block, palette, shapes) {
         ${diagram(row, palette, shapes, side * across / size, i)}</li>`;
   });
   return html`<section class="as-unit-plan">
-      <h3>Piece ${name} · ${plural(count, block.core ? 'inner block' : 'block')}</h3>
+      <h3>Piece ${name} · ${plural(count, block.framed ? 'inner block' : 'block')}</h3>
       ${block.multiple && html`<p>Use this chart for copies marked ${[...block.poses].join(' or ')}.</p>`}
       ${block.pose && html`<p>${block.pose}</p>`}
       ${block.oversized ? html`<p class="as-note">Use this chart for placement only.
@@ -216,44 +217,50 @@ function charts(core, cells, placed, cuts, centreMeasure, pose) {
   return [...groups.values()];
 }
 
-function plans(state, guide, seam) {
-  const names = blockMath.blockNames(state.blocks);
-  const definitions = new Map(state.blocks.map(b => [b.id, b]));
-  const shapes = new Map(state.shapes.map(s => [s.id, s]));
-  const blocks = [];
-  for (const [id, copies] of placements(state)) {
-    const definition = definitions.get(id), core = definition?.construction?.core;
-    const inner = core ? blockMath.frameOf(definition, shapes)?.core : definition;
-    if (!inner?.construction?.across || inner.parts.length === 1) continue;
-    blocks.push({ name: names.get(id), copies, core, inner });
-  }
-  if (!blocks.length) return '';
-  guide ||= production.build(state);
-  const fabrics = guideFields.fabricsById(state);
-  const palette = new Map(guide.fabrics.map((f) => [f.fabricId, { ...f, color: fabrics.get(f.fabricId)?.color || '#ded8cc' }]));
-  const recipes = new Map();
-  for (const f of guide.fabrics) for (const row of f.rows) for (const id of row.pieceIds) recipes.set(id, row.recipe);
-  const placed = guideFields.placedPieces(state);
-  const cuts = cutAllocation.cutsForPieces(guide.fabrics, placed);
-  const measure = assemblyPlan.centreMeasure(state.layout.centre, guide.sewnSize, seam);
-  return blocks.map(({ name, copies, core, inner }) => {
-    const resolved = draftUnits.resolveRecorded(inner, shapes);
-    if (!resolved) return html`<p class="as-note">Cannot chart ${name}. Check the recorded units and their patch positions before piecing.</p>`;
-    const { construction, groups } = resolved;
-    const directional = inner.parts.some(part => fabrics.get(part.fabricId)?.directional);
-    const plans = charts(inner, copies, placed, cuts, measure, core);
-    if (!plans) return html`<p class="as-note">Check missing cuts or fabric assignments for ${name} before piecing.
-        The cutting list cannot supply every unit in the row plan.</p>`;
-    return plans.map(plan => {
-      const multiple = plans.length > 1;
-      const marked = multiple || directional || needsKey(groups, plan.labels);
-      const { cells, legend } = chartKey(groups, plan.labels, marked);
-      const draft = { cells, size: inner.width, across: construction.across };
-      const used = inner.parts.map(part => recipes.get(plan.ids[part.id]));
-      const sizes = checkpoints(draft, used, seam, guide.sewnSize);
-      return blockHtml({ name, core, draft, legend, directional, multiple, recipes: used, sizes, ...plan }, palette, shapes);
-    });
+function unitPlans({ name, core, pose, groups, directional }, { shapes, cuts, palette, seam, sewnSize }) {
+  const resolved = draftUnits.resolveRecorded(core, shapes);
+  if (!resolved) return html`<p class="as-note">Cannot chart ${name}. Check the recorded units and their patch positions before piecing.</p>`;
+  if (!groups) return html`<p class="as-note">Check missing cuts or fabric assignments for ${name} before piecing.
+    The cutting list cannot supply every unit in the row plan.</p>`;
+  const units = resolved.groups;
+  const multiple = groups.length > 1;
+  return groups.map(plan => {
+    const marked = multiple || directional || needsKey(units, plan.labels);
+    const { cells, legend } = chartKey(units, plan.labels, marked);
+    const draft = { cells, size: core.width, across: resolved.construction.across };
+    const recipes = core.parts.map(part => cuts.get(plan.ids[part.id]).recipe);
+    const sizes = checkpoints(draft, recipes, seam, sewnSize);
+    return blockHtml({ name, framed: Boolean(pose), draft, legend, directional, multiple, recipes, sizes, ...plan }, palette, shapes);
   });
 }
 
-export const draftAssembly = { html: plans, placements, charts };
+// Both kinds of chart read the same placements, frame transforms and physical cuts.
+// Keep the packet order stable: gridded units first, then recorded compound joins.
+function plans(state, guide, seam) {
+  const placedBlocks = placements(state);
+  if (!placedBlocks.size) return '';
+  const names = blockMath.blockNames(state.blocks);
+  const definitions = new Map(state.blocks.map(b => [b.id, b]));
+  const shapes = new Map(state.shapes.map(s => [s.id, s]));
+  guide ||= production.build(state);
+  const fabrics = guideFields.fabricsById(state);
+  const palette = new Map(guide.fabrics.map(f => [f.fabricId, { ...f, color: fabrics.get(f.fabricId)?.color || '#ded8cc' }]));
+  const placed = guideFields.placedPieces(state);
+  const cuts = cutAllocation.cutsForPieces(guide.fabrics, placed);
+  const measure = assemblyPlan.centreMeasure(state.layout.centre, guide.sewnSize, seam);
+  const units = [], compounds = [];
+  for (const [id, copies] of placedBlocks) {
+    const definition = definitions.get(id), pose = definition.construction?.core;
+    const core = pose ? blockMath.frameOf(definition, shapes)?.core : definition;
+    if (core?.parts.length === 1) continue;
+    const directional = core?.parts.some(part => fabrics.get(part.fabricId)?.directional);
+    const groups = core?.construction && charts(core, copies, placed, cuts, measure, pose);
+    const block = { name: names.get(id), core, pose, directional, groups };
+    if (core?.construction?.across)
+      units.push(unitPlans(block, { shapes, cuts, palette, seam, sewnSize: guide.sewnSize }));
+    else compounds.push(compoundAssembly.html(block, shapes, guide.sewnSize.measured));
+  }
+  return [...units, ...compounds];
+}
+
+export const draftAssembly = { html: plans };
