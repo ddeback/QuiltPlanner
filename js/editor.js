@@ -5,6 +5,7 @@ import { blockMath } from './block-math.js';
 import { editCore } from './edit-core.js';
 import { editorStage } from './editor-stage.js';
 import { geo } from './geometry.js';
+import { layout } from './layout.js';
 import { pastePreview } from './paste-preview.js';
 import { patchLibrary } from './patch-library.js';
 import { quiltEdits } from './quilt-edits.js';
@@ -574,30 +575,33 @@ function startPinch() {
 function prepareMove(d) {
   if (d.pieces.some(p => p.block)) d.originals = quiltEdits.sharedDragTargets(S(), d.ids, 'move');
   if (d.originals) d.revision = store.revisionOf(S());
-  const movingPts = [];
-  const paths = [];
-  for (const p of d.pieces) {
-    const pts = worldPoints(p);
-    if (!pts.length) continue;
-    movingPts.push(...pts);
-    if (!d.originals) paths.push(geo.polygonPath(pts));
+  const state = S(), { snapPieces, snapGrid } = state.quilt;
+  const selected = new Set(d.ids);
+  const moving = d.originals ? new Set(d.originals.map(p => p.id)) : selected;
+  const movingPts = [], extents = [], paths = [], corners = [];
+  // Resolve once per drag. Both sides of a snap use unrounded positions.
+  const snapping = snapPieces || snapGrid;
+  const shapes = snapping && geo.designShapesById(state.shapes);
+  const pieces = snapping ? layout.piecesInQuilt(state, snapPieces ? state.pieces : d.pieces) : d.pieces;
+  for (const p of pieces) {
+    if (moving.has(p.id) && !selected.has(p.id)) continue;
+    const shape = shapes ? shapes.get(p.shapeId) : store.shapeById(p.shapeId);
+    if (!shape) continue;
+    const pts = geo.pieceWorldPoints(p, shape);
+    if (selected.has(p.id)) {
+      geo.includePieceBounds(extents, p, shape, pts);
+      movingPts.push(...pts);
+      if (!d.originals) paths.push(geo.polygonPath(pts));
+    } else corners.push(...pts);
   }
   d.movingPts = movingPts;
   d.paths = paths;
-  d.bounds = geo.bounds(movingPts);
-  const moving = d.originals ? d.originals.map(p => p.id) : d.ids;
-  d.targets = S().quilt.snapPieces ? geo.snapTargets(staticCorners(moving)) : null;
-}
-
-// Every corner a moved group can snap to, in the order the snap search meets them: the other pieces' in quilt order,
-// then the quilt's own four.
-function staticCorners(movingIds) {
-  const moving = new Set(movingIds);
-  const q = S().quilt;
-  const corners = [];
-  for (const p of S().pieces) if (!moving.has(p.id)) corners.push(...worldPoints(p));
-  corners.push([0, 0], [q.width, 0], [0, q.height], [q.width, q.height]);
-  return corners;
+  d.bounds = geo.bounds(extents);
+  if (snapPieces) {
+    const { width, height } = layout.productionSize(state);
+    corners.push([0, 0], [width, 0], [0, height], [width, height]);
+    d.targets = geo.snapTargets(corners);
+  }
 }
 
 function onPointerMove(e) {
@@ -671,6 +675,11 @@ function previewProposal(d, proposal) {
   updatePieceTransforms(d.shown);
 }
 
+function moveProposal(d) {
+  const { dx, dy, exact } = d.delta;
+  return quiltEdits.moveBy(S(), d.ids, dx, dy, { exact });
+}
+
 function previewMove(d, world, altKey) {
   const dx = world[0] - d.origin[0], dy = world[1] - d.origin[1];
   const first = !d.movingPts;
@@ -679,11 +688,13 @@ function previewMove(d, world, altKey) {
     d.single = null;
     prepareMove(d);
   }
-  const snapped = altKey ? { dx, dy } : snapDelta(dx, dy, d);
+  const reach = (d.touch ? 18 : 10) / editor.view.scale;
+  const snapped = altKey ? { dx, dy } : quiltEdits.snapMove(S().quilt, d, dx, dy, reach);
+  const last = d.delta;
+  d.delta = snapped;
   if (d.originals) {
-    if (d.delta?.dx === snapped.dx && d.delta.dy === snapped.dy) return;
-    d.delta = snapped;
-    previewProposal(d, quiltEdits.moveBy(S(), d.ids, snapped.dx, snapped.dy));
+    if (last?.dx === snapped.dx && last.dy === snapped.dy && last.exact === snapped.exact) return;
+    previewProposal(d, moveProposal(d));
     return renderOverlay(snapped);
   }
   d.offset = [snapped.dx, snapped.dy];
@@ -737,7 +748,7 @@ function onPointerUp(e) {
   stage.classList.remove('panning');
   if (d.offset || d.proposal) {
     const redrawsBefore = getRedraws();
-    applyEdit(d.proposal || quiltEdits.moveBy(S(), d.ids, ...d.offset));
+    applyEdit(d.proposal || moveProposal(d));
     store.emit('selection');
     // The change's own notice redrew the pieces and the overlay, so building the overlay again would be wasted.
     if (getRedraws() !== redrawsBefore) return;
@@ -752,20 +763,6 @@ function onPointerUp(e) {
     return clearSelection();
   }
   renderOverlay();
-}
-
-function snapDelta(dx, dy, d) {
-  const q = S().quilt;
-  const thr = (d.touch ? 18 : 10) / editor.view.scale;
-  const best = q.snapPieces && d.targets ? geo.nearestSnap(d.targets, d.movingPts, dx, dy, thr) : null;
-  if (best) return { dx: dx + best.ex, dy: dy + best.ey, snapPoint: best.point };
-  if (q.snapGrid && q.snapStep > 0) {
-    const st = q.snapStep;
-    const mx = d.bounds.minX + dx, my = d.bounds.minY + dy;
-    dx += Math.round(mx / st) * st - mx;
-    dy += Math.round(my / st) * st - my;
-  }
-  return { dx, dy };
 }
 
 // The outline of each piece that has one, in quilt order: what geo.boxHits reads.

@@ -135,16 +135,20 @@ function chartPose(cell, core, fabricAt) {
   const x = placement.mirror ? cell.copy.flipX : 1;
   const y = placement.mirror ? cell.copy.flipY : 1;
   const copy = { rotation, flipX: flipX * (rotation % 180 ? y : x), flipY: flipY * (rotation % 180 ? x : y) };
-  return { placement, chart: assemblyPlan.pose({ copy, ids: cell.ids }, fabricAt) };
+  const chart = assemblyPlan.pose({ copy, ids: cell.ids }, fabricAt);
+  // A second pair of flips can also collapse to an inner half turn.
+  if (chart.mirror) Object.assign(chart, { flipX: copy.flipX, flipY: copy.flipY });
+  return { placement, chart };
 }
 
-function poseWords({ mirror, turn }, placement) {
+function poseWords({ mirror, turn }, placement, rows) {
   const axis = mirror === 'both axes' ? 'left to right and top to bottom' : mirror;
+  const instruction = rows ? 'This chart is already mirrored from ' + axis + '. Follow the rows and diagonals as shown.' :
+    'Mirror this chart from ' + axis + ' before piecing, including each diagonal.';
   return [
-    axis ? 'Mirror this chart from ' + axis + ' before piecing, including each diagonal.' :
-      placement.mirror && 'Piece this chart as drawn.',
+    axis ? instruction : placement.mirror && 'Piece this chart as drawn.',
     turn && 'Turn the inner block ' + turn + '° clockwise before adding the frame strips.',
-    placement.mirror && 'These steps include the mirror marked in the layout. Do not mirror the pieced block again.',
+    placement.mirror && !(axis && rows) && 'These steps include the mirror marked in the layout. Do not mirror the pieced block again.',
   ].filter(Boolean).join(' ');
 }
 
@@ -208,8 +212,8 @@ function charts(core, cells, placed, cuts, centreMeasure, pose) {
     const size = measure(core.width, core.height);
     const key = [chart.mirror, chart.turn, F(size.unfinishedWidth), F(size.unfinishedHeight),
       ...[...labels.values()].map(l => l.text)].join('|');
-    if (!groups.has(key)) groups.set(key, { ids, labels, measure, oversized,
-      count: 0, poses: new Set(), pose: poseWords(chart, placement) });
+    if (!groups.has(key)) groups.set(key, { ids, labels, measure, oversized, chart,
+      count: 0, poses: new Set(), pose: poseWords(chart, placement, core.construction.rows) });
     const group = groups.get(key);
     group.count++;
     group.poses.add(assemblyPlan.poseText(placement) || 'upright');

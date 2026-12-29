@@ -184,7 +184,9 @@
     const frame = Q.blockMath.frameOf(definition(standalone), standalone.shapes);
     assert.equal(frame.layers[0].parts.left.id, 'binding');
     assert.equal(frame.core.construction, undefined);
-    assert.equal(Q.unitMembership(standalone).size, 0);
+    // The copy owns the freeform pieces without inventing any inner units.
+    const membership = Q.unitMembership(standalone), cell = anchor(standalone);
+    for (const part of frame.core.parts) assert.equal(membership.get(cell.ids[part.id]), cell);
     assert.ok(Q.assemblyViews.html(standalone).includes('Piece the inner block'));
   });
 

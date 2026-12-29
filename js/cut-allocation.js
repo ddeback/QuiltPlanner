@@ -154,20 +154,21 @@ function edgeGrain(cut, side, print) {
 }
 
 function grainCheck(members) {
-  const { kind, print, grain } = members[0];
+  const { kind, print, grain, inner } = members[0];
+  const edge = inner ? 'centre edge' : 'outside edge';
   // A repeated sewing batch can supply dozens of identical block edges.
   // Keep individual locations for settings and for print adjustments.
   const labels = kind === 'edgeGrain' && print === null && grain === 'bias' && members.every(m => m.ref)
     ? [...new Set(members.map(m => m.ref))] : members.map(m => join([m.ref, m.location]));
   const subject = members.every(m => m.setting) ? 'setting triangles' : 'outer triangles';
-  let text = 'Check the ' + subject + ' at ' + guideFields.andList(labels) + '. ';
-  if (grain === 'unknown') text += 'Confirm the grain along the outside edge on a test piece before cutting the rest.';
+  let text = inner ? 'Check the centre before adding borders. Measure from its own edges. ' : '';
+  text += 'Check the ' + subject + ' at ' + guideFields.andList(labels) + '. ';
+  if (grain === 'unknown') text += 'Confirm the grain along the ' + edge + ' on a test piece before cutting the rest.';
   else if (print !== null) {
-    text += kind === 'edgeGrain' ? 'This print leaves the outside edge on the bias.' :
-      'The chosen print puts the outside edge on the bias.';
-    text += ' For straight grain, adjust Print angle to align the grain with the outside edge. Print the updated guide and templates before cutting.';
+    text += (kind === 'edgeGrain' ? 'This print leaves the ' : 'The chosen print puts the ') + edge + ' on the bias.';
+    text += ' For straight grain, adjust Print angle to align the grain with the ' + edge + '. Print the updated guide and templates before cutting.';
   } else {
-    text += 'These cuts put the outside edges on the bias. Support the edges as you sew and press gently without stretching.';
+    text += 'These cuts put the ' + edge + 's on the bias. Support the edges as you sew and press gently without stretching.';
   }
   return { kind, level: 'warn', text, pieceIds: members.map(m => m.piece.id),
     fabricIds: [...new Set(members.map(m => m.piece.fabricId))] };
@@ -190,26 +191,32 @@ function grainAdvice(members) {
 function perimeterGrain(state, fabrics, angled) {
   const slots = layoutApi.slotsByPiece(state), materials = guideFields.fabricsById(state);
   const { left, top, width, height } = layoutApi.centreFrame(state);
-  const box = { minX: left, minY: top, maxX: left + width, maxY: top + height };
+  // The centre must be handled as a unit before adding borders. Only
+  // the last border can contribute an exposed edge of the completed top.
+  const centre = { minX: left, minY: top, maxX: left + width, maxY: top + height };
+  const outer = (state.layout?.borders?.length || 0) - 1;
+  const size = layoutApi.productionSize(state);
+  const topBox = { minX: 0, minY: 0, maxX: size.width, maxY: size.height };
   const shapes = geo.designShapesById(state.shapes), positions = new Map();
   for (const piece of state.pieces) {
     const slot = slots.get(piece.id);
-    if (slot?.kind === 'border') continue;
-    const outside = outsideTriangle(piece, shapes.get(piece.shapeId), box);
-    if (outside) positions.set(piece.id, { piece, slot, ...outside });
+    const border = slot?.kind === 'border';
+    if (border && slot.border !== outer) continue;
+    const outside = outsideTriangle(piece, shapes.get(piece.shapeId), border ? topBox : centre);
+    if (outside) positions.set(piece.id, { piece, slot, inner: !border && outer >= 0, ...outside });
   }
   if (!positions.size) return { grainChecks: [] };
   const cuts = cutsForPieces(fabrics, positions), recorded = angled && unitMembership(state);
   const groups = new Map(), members = [];
-  for (const [id, { piece, slot, side, location }] of positions) {
+  for (const [id, { piece, slot, side, location, inner }] of positions) {
     const setting = slot?.kind === 'triangle';
-    const kind = setting || (angled && !recorded.get(id)?.unit) ? 'settingGrain' : 'edgeGrain';
+    const kind = setting || (angled && slot?.kind !== 'border' && !recorded.get(id)?.unit) ? 'settingGrain' : 'edgeGrain';
     const cut = cuts.get(id), { ref, print } = placement(piece, materials.get(piece.fabricId), cut);
     const grain = edgeGrain(cut, side, print);
-    const member = { piece, kind, setting, ref, print, grain, location: setting ? settingLabel(slot) : location };
+    const member = { piece, kind, setting, ref, print, grain, inner, location: setting ? settingLabel(slot) : location };
     members.push(member);
     if (grain === 'straight') continue;
-    const key = [kind, grain, print !== null].join('|');
+    const key = [kind, grain, print !== null, inner].join('|');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(member);
   }

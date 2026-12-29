@@ -326,7 +326,18 @@ function independentPieces(definition, place, cell) {
 
 // Regroup and Unlink change ownership. Take coordinates directly from the
 // tree, in drawing order, without reversing border offsets or view rounding.
-function piecesInCentre({ layout, blocks }, pieces) {
+function piecesInCentre(state, pieces) {
+  return positionedPieces(state, pieces, 0, 0);
+}
+
+// Snapping compares physical corners of pieces from every layout node.
+// Use the same local coordinates as Unlink, before the view rounds them.
+function piecesInQuilt(state, pieces) {
+  const { borders } = state.layout;
+  return positionedPieces(state, pieces, bordersWidth(borders), bordersWidth(borders, 'y'));
+}
+
+function positionedPieces({ layout, blocks }, pieces, left, top) {
   const { centre, borders } = layout;
   const nodes = new Set(pieces.map(p => p.origin.node));
   const positions = new Map(pieces.map(p => [p.id, null]));
@@ -351,7 +362,8 @@ function piecesInCentre({ layout, blocks }, pieces) {
     }
   }
   return pieces.map(piece => {
-    const { x, y } = positions.get(piece.id);
+    const position = positions.get(piece.id);
+    const x = position.x + left, y = position.y + top;
     return { ...piece, x, y };
   });
 }
@@ -895,6 +907,7 @@ const layoutApi = {
   toCentre,
   independentPieces,
   piecesInCentre,
+  piecesInQuilt,
   looseItemsInCentre,
   looseInCentre,
   gridInQuilt,

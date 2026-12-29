@@ -23,13 +23,11 @@ const NOT_PRINTED_REASONS = Object.freeze({
 
 // A page fits Letter and A4 inside the 12 mm print margins. These dimensions
 // match the template pages in css/styles.css so the pattern stays full size.
-const PAGE_WIDTH = 7.25;
+const { PAGE_WIDTH, fitsPage } = cutTemplates;
 const PAGE_HEIGHT = 9.75;
 const HEAD_HEIGHT = 1.25;
 // The templates' part of the page, under the head: 8.5″.
 const BODY_HEIGHT = PAGE_HEIGHT - HEAD_HEIGHT;
-// Leave room even under the tallest cutting line for a caption and a continuation notice.
-const TALLEST_TEMPLATE = 7.5;
 const TEMPLATE_GAP = 0.2;
 // A box is at least this wide, so its caption lines fit at 8 pt; the drawing keeps its own width.
 const NARROWEST_BOX = 3;
@@ -58,7 +56,7 @@ function templateRowsByKey(rows) {
 // Page limits apply to the paper orientation, not the rotated fabric blank.
 function whyNotPrinted({ cuttingLine, w, h }) {
   if (!cuttingLine) return 'overlaps';
-  return w > PAGE_WIDTH || h > TALLEST_TEMPLATE ? 'tooBig' : '';
+  return fitsPage({ w, h }) ? '' : 'tooBig';
 }
 
 // When no page fits, the quilter needs typed dimensions or explicit
@@ -69,10 +67,10 @@ const MAX_MANUAL_CORNERS = 8;
 // Typed dimensions omit the orientation of the outline on a print.
 // Draft those pieces in the same fabric coordinates that sized the blank.
 function manualMethod({ measures, directional, drawing }) {
-  if (!drawing.cuttingLine) return 'pattern';
+  // Neither the typed dimensions nor the sewing-line points locate a clipped tip.
+  if (!drawing.cuttingLine || drawing.flats) return 'pattern';
   if (measures.length && !directional) return 'dimensions';
-  return drawing.sewWire || drawing.outline.length > MAX_MANUAL_CORNERS || drawing.flats
-    ? 'pattern' : 'points';
+  return drawing.sewWire || drawing.outline.length > MAX_MANUAL_CORNERS ? 'pattern' : 'points';
 }
 
 function needsPattern(recipe) {

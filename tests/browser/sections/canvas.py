@@ -663,6 +663,72 @@ def canvas_grid_snap_unchanged(run):
     run.check("canvas: grid snapping is unchanged", dot is None and place == [14, 2.5], dot_mid_drag=dot, g12_2=place)
 
 
+def canvas_snap_resized_grid(run):
+    """The snapped Star touches the exact border corner. A drawing-step overrun adds a backing panel."""
+    start_fixture(run, """() => {
+      const {store, blockLibrary, editCore} = Q;
+      const entry = blockLibrary.samples(Q.sampleQuiltFiles).find(b => b.slug === 'sawtooth-star');
+      const star = blockLibrary.stateOf(entry);
+      const framed = editCore.preview(star, Q.borders.addBorder(star, {width: 5, fabricId: star.fabrics[0].id}, store.uid));
+      const s = editCore.preview(framed, Q.resizeDesign.resize(framed, 32));
+      const ids = new Set(Object.values(s.layout.borders[0].own).map(slot => slot.id));
+      const rows = Q.production.build(s).fabrics.flatMap(f => f.rows).filter(r => r.pieceIds.some(id => ids.has(id)));
+      const cutDone = Object.fromEntries(rows.map(r => [r.key, r.tick.count]));
+      store.importProjectFile(Q.projectFiles.exportProjectFile({...s, quilt: {...s.quilt, fabricWidth: 40,
+        backingOverage: 4, snapPieces: true, cutDone}}));
+      Q.editor.fit();
+      return store.state.pieces.length;
+    }""", [])
+    run.js("() => Q.editor.setSelection(Q.store.state.pieces.filter(p => p.origin.kind !== 'border').map(p => p.id))")
+    run.page.locator("svg.quilt-canvas").focus()
+    press_key(run, "Shift+ArrowLeft")
+    press_key(run, "Shift+ArrowUp")
+    position = "() => { const g = Q.store.state.layout.centre.grids[0]; return [g.left, g.top]; }"
+    moved = run.js(position)
+    origin, scale = client_at(run, [15, 15]), run.js("() => Q.editor.view.scale")
+    press_at(run, origin)
+    move_through(run, origin, [(1.02 * scale, 1.02 * scale)])
+    run.wait_until("() => !!document.querySelector('.snap-dot')")
+    dot = run.js(SNAP_DOT)
+    release(run)
+    after = run.js("""() => {
+      const {store} = Q;
+      store.importProjectFile(store.exportProjectFile());
+      const s = store.state, g = Q.production.build(s);
+      const fit = Q.piecedBorders.change(s, {width: 4, style: 'sawtooth'}, store.uid);
+      return [s.quilt.width, s.quilt.height, g.sewnSize.status, g.finishing.backing.standard.yards,
+              g.ticks.matched, fit.ok && fit.across];
+    }""")
+    run.check("canvas: snapping a resized grid home preserves backing, completed cuts and repeat fit after reopen",
+              moved == [-1, -1] and dot is not None and run.js(position) == [0, 0]
+              and after == [32, 32, "verified", 1.25, 2, 8], moved=moved, dot=dot, after=after, position=run.js(position))
+
+
+def canvas_snap_rotated_circle(run):
+    """Grid snapping and backing must see the same arc extremum between sampled vertices."""
+    start_fixture(run, """() => {
+      const tree = Q.layout.emptyTree(52, 52);
+      tree.layout.centre.pieces = [{id: 'disc', shapeId: 'round', x: 27, y: 27, rotation: 2,
+        flipX: 1, flipY: 1, scale: 1, fabricId: 'cloth', fill: {}}];
+      Q.store.importProjectFile(JSON.stringify({app: 'quilt-designer', version: 3, name: 'Arc', ...tree, order: ['disc'],
+        quilt: {snapPieces: false, snapGrid: true, snapStep: 0.5, fabricWidth: 60, backingOverage: 4},
+        shapes: [{id: 'round', type: 'circle', name: 'Circle', params: {d: 52}}],
+        fabrics: [{id: 'cloth', name: 'Blue', kind: 'color', color: '#334455'}]}));
+      Q.editor.fit();
+      return 1;
+    }""", ["disc"])
+    origin, scale = client_at(run, [27, 27]), run.js("() => Q.editor.view.scale")
+    press_at(run, origin)
+    move_through(run, origin, [(-1.02 * scale, -1.02 * scale)])
+    release(run)
+    result = run.js("""() => {
+      const s = Q.store.state, g = Q.production.build(s), [p] = s.layout.centre.pieces;
+      return [p.x, p.y, g.finishing.backing.standard.yards, g.checks.some(c => c.kind === 'outside')];
+    }""")
+    run.check("canvas: a 52-inch circle snaps back to one panel regardless of its rotation",
+              result == [26, 26, 1.75, False], result=result)
+
+
 def run_canvas(run):
     run.open_app()
     canvas_linked_drag(run)
@@ -688,6 +754,8 @@ def run_canvas(run):
     canvas_big_group_snaps_every_corner(run)
     canvas_alt_drags_unsnapped(run)
     canvas_grid_snap_unchanged(run)
+    canvas_snap_resized_grid(run)
+    canvas_snap_rotated_circle(run)
     check_rendering(run)
 
 

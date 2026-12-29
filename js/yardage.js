@@ -543,12 +543,16 @@ const canvasEdge = (position, edge) => Math.abs(position - edge) <= measurements
 function quiltBox(state) {
   const shapes = geo.designShapesById(state.shapes);
   const { width, height } = layout.productionSize(state);
-  const points = [[0, 0], [width, height]];
+  let minX = 0, minY = 0, maxX = width, maxY = height;
   for (const piece of state.pieces) {
     const shape = shapes.get(piece.shapeId);
-    if (shape && cutPlan.cleanOutline(shape.points, geo.pieceScale(piece))) points.push(...geo.pieceWorldPoints(piece, shape));
+    if (!shape || !cutPlan.cleanOutline(shape.points, geo.pieceScale(piece))) continue;
+    const box = geo.pieceWorldBounds(piece, shape);
+    minX = Math.min(minX, box.minX);
+    minY = Math.min(minY, box.minY);
+    maxX = Math.max(maxX, box.maxX);
+    maxY = Math.max(maxY, box.maxY);
   }
-  const { minX, minY, maxX, maxY } = geo.bounds(points);
   return { w: canvasEdge(maxX, width) - canvasEdge(minX, 0), h: canvasEdge(maxY, height) - canvasEdge(minY, 0) };
 }
 

@@ -155,7 +155,7 @@ function pieceBounds(shapeById, pieces, frames = []) {
   for (const p of pieces) {
     if (framed?.has(p)) continue;
     const shape = shapeById.get(p.shapeId);
-    if (shape) points.push(...geo.pieceWorldPoints(p, shape));
+    if (shape) geo.includePieceBounds(points, p, shape);
   }
   return points.length ? geo.bounds(points) : null;
 }
@@ -933,6 +933,24 @@ function moveSelection(state, ids) {
   return { whole, other: whole.size ? idsOutside(state, ids, whole) : ids };
 }
 
+// A snap is a physical displacement. Clean only arithmetic noise from
+// subtracting quilt coordinates. Free pointer moves still use drawing precision.
+function snapMove(quilt, { targets, movingPts, bounds }, dx, dy, reach) {
+  const hit = quilt.snapPieces && targets && geo.nearestSnap(targets, movingPts, dx, dy, reach);
+  if (hit) {
+    dx += hit.ex;
+    dy += hit.ey;
+  } else if (quilt.snapGrid && quilt.snapStep > 0) {
+    dx = snapTo(bounds.minX + dx, quilt.snapStep) - bounds.minX;
+    dy = snapTo(bounds.minY + dy, quilt.snapStep) - bounds.minY;
+  } else return { dx, dy };
+  return {
+    dx: measurements.calculated(dx, Math.abs(dx) + quilt.width),
+    dy: measurements.calculated(dy, Math.abs(dy) + quilt.height),
+    exact: true, snapPoint: hit?.point,
+  };
+}
+
 // Whole grids move by their origin. Grow the centre to fit, up to the size limit.
 function moveBy(state, ids, dx, dy, { exact = false } = {}) {
   // One gesture moves every selected patch by the same distance.
@@ -1167,6 +1185,7 @@ export const quiltEdits = {
   // Moving and turning
   movePieces,
   rotatePieces,
+  snapMove,
   moveBy,
   moveTo,
   rotate,

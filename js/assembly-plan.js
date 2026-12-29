@@ -239,7 +239,7 @@ function fabricLabels(fabrics, guide) {
   return (id) => labels.get(id) || guideFields.NO_FABRIC_NAME;
 }
 
-function build(state, guide) {
+function build(state, guide, perimeter) {
   const layout = state.layout;
   if (!layout) return null;
   const settings = guide?.settings || cutPlan.settings(state.quilt), { seam } = settings;
@@ -258,7 +258,7 @@ function build(state, guide) {
     ? {} : blockRows(combined || state, fabric, measure, names, stock.fabrics);
   const sizing = sewnSize.mismatch || edgeFit.sizing(result.checks);
   const centre = measure(layout.centre.width, layout.centre.height);
-  const grain = cutAllocation.perimeterGrain(state, stock.fabrics, angled);
+  const grain = perimeter ?? cutAllocation.perimeterGrain(state, stock.fabrics, angled);
   const cuts = cutAllocation.borderCuts(layout, stock);
   const placements = borderAssembly.placements(state, cuts);
   const sizes = laying.borderSizes({ centre, borders: layout.borders });

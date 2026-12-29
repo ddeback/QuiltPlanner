@@ -627,6 +627,21 @@ test('adding, changing and removing sashing preserves exact repeats and restores
   }
 });
 
+test('snaps remove subtraction noise but keep fractional motion to a patch or grid', () => {
+  const quilt = { width: 52, height: 52, snapPieces: true, snapGrid: true, snapStep: 0.5 };
+  const movingPts = [[47 + 2 / 7, 1 / 3]];
+  const bounds = geo.bounds(movingPts);
+  const targets = geo.snapTargets([[48 + 2 / 7, 1]]);
+  const corner = quiltEdits.snapMove(quilt, { movingPts, bounds, targets }, 0.98, 0.68, 0.15);
+  assert.equal(corner.exact, true);
+  assert.equal(corner.dx, 1);
+  assert.ok(Math.abs(corner.dy - 2 / 3) < 1e-13);
+  const step = quiltEdits.snapMove(quilt, { movingPts, bounds, targets }, 0.71, 0.12, 0.15);
+  assert.equal(step.exact, true);
+  assert.ok(Math.abs(step.dx - 5 / 7) < 1e-13);
+  assert.ok(Math.abs(step.dy - 1 / 6) < 1e-13);
+});
+
 test('restoring a typed finished size restores panel count, progress and exact border repeats', () => {
   const original = sampler(44);
   for (const side of [28, 32]) {

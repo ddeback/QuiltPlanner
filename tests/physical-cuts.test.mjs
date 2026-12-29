@@ -14,6 +14,7 @@ import { layout } from '../js/layout.js';
 import { production } from '../js/production.js';
 import { projectFiles } from '../js/project-files.js';
 import { recordChecks } from '../js/record-checks.js';
+import { targetSize } from '../js/target-size.js';
 
 function read(file) {
   const { opened, repairs } = projectFiles.readProjectFile(JSON.parse(JSON.stringify(file)));
@@ -179,6 +180,113 @@ test('equal-diagonal diamonds follow the same exact-cut and placement policy as 
 
 const seams = [0.125, 0.25, 0.375, 0.5];
 const charmOffsets = [-0.006, -0.004, 0, 0.004, 0.006];
+
+// Two wedges fill a rectangle. In the mixed pair swap only the piece IDs,
+// which break ties when choosing the drawing for the shared template.
+const wedgePairs = [
+  { types: ['typed', 'typed'] }, { types: ['drawn', 'drawn'] },
+  { types: ['typed', 'drawn'] }, { types: ['typed', 'drawn'], ids: ['b', 'a'] },
+];
+function wedges(w, h, { types, ids = ['a', 'b'] }, seamAllowance = 0.25, shift = 0) {
+  const shapes = [
+    { id: 'typed', type: 'rightTriangle', params: { w, h } },
+    { id: 'drawn', type: 'custom', points: [[0, 0], [w, h], [0, h]] },
+  ];
+  const pieces = types.map((shapeId, i) => ({
+    id: ids[i], shapeId, x: w / 2 + i * shift, y: h / 2, rotation: i * 180,
+  }));
+  return design(shapes, pieces, { boughtAs: 'layerCake' }, { seamAllowance }, [w, h]);
+}
+
+test('oversized clipped wedges need a pattern whichever piece supplies the shared drawing', () => {
+  const angle = Math.PI / 12;
+  for (const seam of seams) for (const pair of wedgePairs) {
+    const w = 10 - 2.5 * seam, h = w * Math.tan(angle);
+    const state = wedges(w, h, pair, seam), guide = production.build(state);
+    const { rows, amount } = guide.fabrics[0], [{ recipe }] = rows;
+    const label = JSON.stringify({ seam, pair });
+    // Intersect the flat one seam beyond the tip with the offset hypotenuse.
+    // An uncut mitre would not fit even along the diagonal of the blank.
+    const clipped = w + seam * (1 + (Math.cos(angle) + Math.sin(angle / 2)) / Math.cos(angle / 2));
+    const height = h + seam * (1 + 1 / Math.tan((Math.PI / 2 - angle) / 2));
+    const pointed = w + seam * (1 + 1 / Math.tan(angle / 2));
+    assert.equal(rows.length, 1, label);
+    assert.equal(recipe.drawing.flats, 1, label);
+    checkLength(recipe.drawing.w, clipped, label);
+    assert.deepEqual([recipe.cutW, recipe.cutH], [Math.ceil(clipped * 8) / 8, Math.ceil(height * 8) / 8], label);
+    assert.ok(pointed > Math.hypot(recipe.cutW, recipe.cutH), label);
+    assert.deepEqual([amount.unit, amount.value], ['layerCake', 1], label);
+    assert.equal(cuttingPage.templatesHtml(guide, state), '', label);
+    assert.equal(guide.sewnSize.status, 'unmeasured', label);
+    assert.equal(guide.sewnSize.measured, undefined, label);
+    assert.equal(guide.checks.find(c => c.kind === 'template').level, 'warn', label);
+    for (const print of [false, true]) {
+      const packet = cuttingPage.guideHtml(guide, state, () => '', { print });
+      assert.match(packet, /cut the point flat.*full-size pattern before cutting/, label);
+      assert.doesNotMatch(packet, /draw it yourself|mark each point/i, label);
+    }
+  }
+});
+
+test('a shared clipped wedge uses the available portrait drawing regardless of piece IDs', () => {
+  const w = 6.875, h = w * Math.tan(Math.PI / 12);
+  const shapes = [
+    { type: 'rightTriangle', params: { w, h } },
+    { type: 'custom', points: [[h, 0], [0, w], [0, 0]] },
+  ];
+  for (const ids of [['a', 'b'], ['b', 'a']]) {
+    const pieces = ids.map((id, i) => ({ id, x: w / 2, y: h / 2, rotation: i * 90 }));
+    const state = design(shapes, pieces, { boughtAs: 'layerCake' }, {}, [w, h]);
+    const guide = production.build(state), { rows } = guide.fabrics[0];
+    assert.equal(rows.length, 1);
+    const { cutW, cutH, drawing } = rows[0].recipe;
+    assert.deepEqual([cutW, cutH], [7.5, 2.5]);
+    assert.equal(guide.sewnSize.status, 'verified');
+    assert.ok(drawing.w < 7.25 && drawing.h > 7.25 && drawing.h < 7.5);
+    assert.match(cuttingPage.templatesHtml(guide, state), /Point cut flat/);
+    const edit = blocks.repeat(state, state.order, { across: 2, down: 2 }, recordChecks.uid);
+    const linked = read(JSON.parse(projectFiles.exportProjectFile(editCore.preview(state, edit))));
+    assert.ok(targetSize.find(linked, { width: 2 * w + 4, height: 2 * h + 4 }).choices.length);
+  }
+});
+
+test('linked clipped wedges cannot promise an exact target without a pattern', () => {
+  for (const pair of wedgePairs) {
+    const one = wedges(9.375, 2.512, pair);
+    const edit = blocks.repeat(one, one.order, { across: 2, down: 2 }, recordChecks.uid);
+    assert.ok(edit.ok, edit.message);
+    const linked = read(JSON.parse(projectFiles.exportProjectFile(editCore.preview(one, edit))));
+    const result = targetSize.find(linked, { width: 22.75, height: 9.024 });
+    assert.equal(result.choices.length, 0);
+    assert.match(result.message, /full-size pattern/);
+  }
+});
+
+test('printable flats and oversized pointed wedges still verify when the seams meet', () => {
+  for (const pair of wedgePairs) for (const [w, angle, flats] of [[4, 15, 1], [9.375, 30, 0]]) {
+    const h = w * Math.tan(angle * Math.PI / 180);
+    const state = wedges(w, h, pair), guide = production.build(state);
+    const { recipe } = guide.fabrics[0].rows[0];
+    assert.equal(recipe.drawing.flats, flats);
+    assert.equal(guide.sewnSize.status, 'verified');
+    if (flats) assert.match(cuttingPage.templatesHtml(guide, state), /Point cut flat/);
+    else assert.match(guide.checks.find(c => c.kind === 'template').text, /draw it yourself|mark each point/i);
+    assert.equal(production.build(wedges(w, h, pair, 0.25, 1 / 16)).sewnSize.status, 'unmeasured');
+  }
+});
+
+test('a typed curve can be drawn from dimensions unless its cutting line clips a tip', () => {
+  for (const [type, params, flats] of [
+    ['circle', { d: 9 }, 0], ['drunkardsPath', { size: 9, r: 8 }, 0], ['drunkardsPath', { size: 9, r: 9 }, 2],
+  ]) {
+    const guide = production.build(design([{ type, params }], [{}]));
+    const { recipe } = guide.fabrics[0].rows[0];
+    assert.equal(recipe.drawing.flats, flats);
+    assert.equal(guide.templateWhys.get(recipe.key), 'tooBig');
+    const check = guide.checks.find(c => c.kind === 'template');
+    assert.match(check.text, flats ? /cut each point flat.*full-size pattern/ : /draw it yourself/);
+  }
+});
 
 // A zigzag boundary from the top to the bottom of a 6″ × 4″ quilt.
 // The optional second fabric fills the space to the right of that seam.
@@ -588,6 +696,58 @@ test('readability, backing and print space use the placed design dimensions', ()
   assert.deepEqual(yardage.quiltBox(state), { w: 30.02, h: 30 });
   const points = guideFields.pieceOutlineInPrint(state.pieces[0], state.shapes[0], state.fabrics[0]);
   assert.equal(geo.bounds(points).w, 0.04);
+});
+
+test('a rotated circle keeps its diameter for the outside warning, backing and batting', () => {
+  for (const excess of [-1 / 32, 0, 1 / 64, 0.02, 0.020001, 1 / 32]) for (const rotation of [0, 2, 12, 45, 90]) {
+    const d = 52 + excess, shape = { type: 'circle', params: { d } };
+    const state = design([shape], [{ x: 26, y: 26, rotation }], {}, { fabricWidth: 60 }, [52, 52]);
+    const guide = production.build(state), { box, backing, batting } = guide.finishing;
+    const label = JSON.stringify({ excess, rotation });
+    assert.equal(guide.sewnSize.status, 'unmeasured', label);
+    // The warning allows 0.01″ per side. A smaller overhang can still require
+    // another panel when 4″ margins bring the canvas to exactly one bolt width.
+    assert.equal(guide.checks.some(c => c.kind === 'outside'), excess / 2 > 0.01, label);
+    checkLength(box.w, Math.max(52, d), label);
+    checkLength(box.h, Math.max(52, d), label);
+    const { panels, panelLength, yards } = backing.standard;
+    assert.deepEqual([panels, panelLength, yards], excess > 0 ? [2, 60.125, 3.5] : [1, 60, 1.75], label);
+    assert.deepEqual([batting.w, batting.h, batting.size.name], excess > 0 ? [60.125, 60.125, 'Twin'] : [60, 60, 'Throw'], label);
+  }
+});
+
+test('only the arc between vertices adds a fifth binding strip to the rotated patch', () => {
+  // Four 60″ strips minus three 2½″ joins give 232½″, exactly enough for
+  // the 55⅛″ canvas plus 12″. The rotated polygon fits, the circle extends past it.
+  const side = 55.125, d = side + 1 / 32;
+  const circle = { type: 'circle', params: { d } };
+  const polygon = { type: 'custom', points: geo.buildShape('circle', { d }) };
+  for (const [shape, strips] of [[circle, 5], [polygon, 4]]) {
+    const state = design([shape], [{ x: side / 2, y: side / 2, rotation: 2 }], {},
+      { fabricWidth: 60, bindingFabricId: 'cloth' }, [side, side]);
+    const guide = production.build(state);
+    assert.equal(guide.finishing.binding.strips, strips);
+    assert.equal(guide.fabrics[0].rows.find(r => r.binding).strips, strips);
+    assert.equal(guide.checks.some(c => c.kind === 'outside'), shape === circle);
+  }
+});
+
+test('a reflected quarter circle reaches its radius only along the axis swept by the arc', () => {
+  // Place the sector centre at (2, 0). The vertical radius falls halfway
+  // between two display vertices. Reflect the whole layout on either axis.
+  const r = 52 + 1 / 64, turn = 1.875, a = turn * Math.PI / 180;
+  const x = 2 + r * (Math.cos(a) - Math.sin(a)) / 2, y = r * (Math.cos(a) + Math.sin(a)) / 2;
+  for (const scale of [1, 1000]) for (const flipX of [-1, 1]) for (const flipY of [-1, 1]) {
+    const sector = { type: 'quarterCircle', params: { r: r / scale } };
+    const piece = { x: flipX > 0 ? x : 60 - x, y: flipY > 0 ? y : 52 - y, rotation: turn * flipX * flipY, flipX, flipY, scale };
+    const state = design([sector], [piece], {}, {}, [60, 52]), guide = production.build(state);
+    const { box, batting } = guide.finishing;
+    assert.equal(box.w, 60);
+    // Reopening rounds the placement to a canvas mark. Include that shift.
+    checkLength(box.h, r + flipY * (state.pieces[0].y - piece.y), JSON.stringify(piece));
+    assert.equal(batting.h, 60.125);
+    assert.deepEqual(guide.checks.find(c => c.kind === 'outside')?.pieceIds, ['p0']);
+  }
 });
 
 test('analytic arcs at different source scales agree on a charm fit, notches and saved progress', () => {

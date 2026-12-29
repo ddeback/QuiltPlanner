@@ -451,40 +451,29 @@ function worldPoints(p) {
 
 const hasOutline = (p) => worldPoints(p).length > 0;
 
-function selectionBounds(pieces = selectedPieces()) {
-  const pts = [];
-  for (const p of pieces) pts.push(...worldPoints(p));
-  return pts.length ? geo.bounds(pts) : null;
-}
-
-// Outlines each piece that has an outline (a piece whose shape is missing has none) and returns the bounds of all it
-// drew, or null when it drew none. The bounds are merged piece by piece so no list of every point is kept.
-function pieceOutlinePath(p, pts) {
-  const shape = store.shapeById(p.shapeId);
-  const wire = shape && geo.shapeBulgeWire(shape);
-  return wire ? geo.bulgeWireToSvgPath(geo.transformBulgeWire(wire, geo.pieceMatrix(p, shape))) : geo.polygonPath(pts);
-}
-
-function drawOutlines(pieces) {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+// The same extents drive the handles and selection box, including the
+// points a circular arc reaches between the vertices of its preview.
+function selectionBounds(pieces = selectedPieces(), draw = false) {
+  const extents = [];
   for (const p of pieces) {
-    const pts = worldPoints(p);
-    if (!pts.length) continue;
-    const d = pieceOutlinePath(p, pts);
-    el('path', { d, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, overlayG);
-    el('path', { d, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, overlayG);
-    const b = geo.bounds(pts);
-    minX = Math.min(minX, b.minX);
-    minY = Math.min(minY, b.minY);
-    maxX = Math.max(maxX, b.maxX);
-    maxY = Math.max(maxY, b.maxY);
+    const shape = store.shapeById(p.shapeId);
+    if (!shape) continue;
+    const pts = geo.pieceWorldPoints(p, shape);
+    geo.includePieceBounds(extents, p, shape, pts);
+    if (draw) drawOutline(p, shape, pts);
   }
-  return minX <= maxX ? { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY } : null;
+  return extents.length ? geo.bounds(extents) : null;
 }
 
-// The pieces' outlines and their placed blocks' outlines, as drawOutlines returns.
+function drawOutline(p, shape, pts) {
+  const wire = geo.shapeBulgeWire(shape);
+  const d = wire ? geo.bulgeWireToSvgPath(geo.transformBulgeWire(wire, geo.pieceMatrix(p, shape))) : geo.polygonPath(pts);
+  el('path', { d, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, overlayG);
+  el('path', { d, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, overlayG);
+}
+
 function drawShownOutlines(shown) {
-  const b = drawOutlines(shown);
+  const b = selectionBounds(shown, true);
   drawBlockOutlines(shown, overlayG);
   return b;
 }

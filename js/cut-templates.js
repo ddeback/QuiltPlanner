@@ -252,10 +252,17 @@ function grainKey({ outline, grain }, turnedOver) {
     : walkKey(outlineWalk(outline, grain.angle));
 }
 
-// Prefer a shorter long side, then a shorter short side. Break ties with
-// a persistent piece id so reordering cannot change the reference angle.
+// Letter and A4 share this printable width and maximum cutting height.
+// Reserve space for the heading, caption and continuation notice.
+const PAGE_WIDTH = 7.25;
+const TALLEST_TEMPLATE = 7.5;
+const fitsPage = ({ w, h }) => w <= PAGE_WIDTH && h <= TALLEST_TEMPLATE;
+
+// Minimize stock first. If only one drawing fits the page, use it.
+// Otherwise keep the stable reference hand and grain frame.
 function preferredFrame(a, b) {
   const diff = a.recipe.cutW - b.recipe.cutW || a.recipe.cutH - b.recipe.cutH ||
+    Number(fitsPage(b.recipe.lines.box)) - Number(fitsPage(a.recipe.lines.box)) ||
     a.piece.id.length - b.piece.id.length;
   return diff < 0 || (!diff && a.piece.id < b.piece.id) ? a : b;
 }
@@ -483,4 +490,4 @@ function arrowStrokes({ angle, at, length, directional = false }) {
   return directional ? [tips, heads[1]] : [tips, ...heads];
 }
 
-export const cutTemplates = { templateRecipe, templateWire, planStock, arrowStrokes };
+export const cutTemplates = { PAGE_WIDTH, fitsPage, templateRecipe, templateWire, planStock, arrowStrokes };

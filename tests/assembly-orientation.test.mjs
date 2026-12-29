@@ -8,12 +8,14 @@ import { blockLibrary } from '../js/block-library.js';
 import { blocks } from '../js/blocks.js';
 import { borders } from '../js/borders.js';
 import { cutAllocation } from '../js/cut-allocation.js';
+import { cutPlan } from '../js/cut-plan.js';
 import { cuttingPage } from '../js/cutting-page.js';
 import { draftUnits } from '../js/draft-units.js';
 import { editCore } from '../js/edit-core.js';
 import { featureBlock } from '../js/feature-block.js';
 import { gridEdits } from '../js/grid-edits.js';
 import { layout } from '../js/layout.js';
+import { piecedBorders } from '../js/pieced-borders.js';
 import { production } from '../js/production.js';
 import { projectFiles } from '../js/project-files.js';
 import { quiltEdits } from '../js/quilt-edits.js';
@@ -331,10 +333,8 @@ for (const rotation of [45, 90]) {
   });
 }
 
-// The left quarter of this hourglass is an equivalent 4″ half-square
-// turned 135°. On point, it can pair with the upper-left setting triangle.
-function hourglass(allHalves = false) {
-  const w = 4 * Math.SQRT2, tree = layout.emptyTree(w, w);
+function looseHourglass(allHalves, leg) {
+  const w = leg * Math.SQRT2, tree = layout.emptyTree(w, w);
   const parts = allHalves
     ? [['half', 0, w / 2, 135], ['half', w / 2, 0, 225], ['half', w, w / 2, 315], ['half', w / 2, w, 45]]
     : [['half', 0, w / 2, 135], ['quarter', w / 2, w / 4, 0],
@@ -343,13 +343,19 @@ function hourglass(allHalves = false) {
     id: 'p' + i, shapeId, x, y, rotation, flipX: 1, flipY: 1, scale: 1, fill: {}, fabricId: accent.id,
   }));
   tree.order = tree.layout.centre.pieces.map(p => p.id);
-  const shapes = [{ id: 'half', type: 'hst', name: 'Half square', params: { size: 4 } },
+  const shapes = [{ id: 'half', type: 'hst', name: 'Half square', params: { size: leg } },
     { id: 'quarter', type: 'qst', name: 'Quarter square', params: { size: w } }];
   const cream = { id: 'cream', name: 'Cream', kind: 'color', color: '#fcefce' };
-  const state = open({ ...tree, app: 'quilt-designer', version: 3, name: 'Hourglass', locked: false,
+  return open({ ...tree, app: 'quilt-designer', version: 3, name: 'Hourglass', locked: false,
     quilt: recordChecks.defaultQuilt(), fabrics: [birds, accent, cream], shapes });
+}
+
+// The left quarter of this hourglass is an equivalent 4″ half-square
+// turned 135°. On point, it can pair with the upper-left setting triangle.
+function hourglass(allHalves = false) {
+  const state = looseHourglass(allHalves, 4);
   return apply(state, blocks.repeat(state, state.order, {
-    across: 1, down: 1, setting: 'onPoint', triangleFabricId: allHalves ? cream.id : accent.id,
+    across: 1, down: 1, setting: 'onPoint', triangleFabricId: allHalves ? 'cream' : accent.id,
   }, uid));
 }
 
@@ -373,6 +379,49 @@ function sewing(state, triangleSquares, triangles = 'sew') {
   const quilt = { ...state.quilt, sewing: { triangles, triangleSquares } };
   return open(file({ ...state, quilt }));
 }
+
+test('freeform blocks keep their long edges free until the blocks are joined', () => {
+  for (const leg of [3, 5, 6.125]) {
+    const halves = looseHourglass(true, leg);
+    const loose = apply(halves, quiltEdits.assignFabric(halves, ['p0', 'p1'], 'cream'));
+    for (const [across, down] of [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2]]) {
+      const linked = apply(loose, blocks.repeat(loose, loose.order, { across, down }, uid));
+      const count = across * down;
+      // Only neighbouring blocks share hypotenuses. Unlinking frees one
+      // pair at each horizontal or vertical boundary in the former grid.
+      const boundaries = across * (down - 1) + down * (across - 1);
+      for (const mode of ['cut', 'sew', 'sewAndTrim']) {
+        const state = sewing(linked, 'twoAtATime', mode), guide = production.build(state);
+        assert.equal(state.blocks[0].construction, undefined);
+        assert.equal(guide.assembly.grid.counts[0].count, count);
+        assert.equal(guide.sewnSize.status, 'verified');
+        assert.ok(guide.checks.some(c => c.kind === 'settingGrain'));
+        assert.deepEqual(guide.sewing.groups, []);
+        // Selecting the first block's right and bottom halves uses a local search.
+        assert.deepEqual(cutPlan.sewnSets(state, guide.settings, { near: ['p2', 'p3'] }).triangleSquares, []);
+        const rows = guide.fabrics.flatMap(f => f.rows);
+        assert.deepEqual(rows.map(row => row.cuts), [count, count]);
+        assert.deepEqual(rows.flatMap(row => row.pieceIds).sort(), state.order.slice().sort());
+        const detached = production.build(unlink(state));
+        assert.ok(!detached.assembly?.grid);
+        assert.equal(detached.sewnSize.status, 'verified');
+        const pairs = mode === 'cut' ? 0 : boundaries;
+        assert.deepEqual(detached.sewing.groups.map(g => [g.set, g.needed]), pairs ? [['triangleSquares', pairs]] : []);
+      }
+    }
+  }
+});
+
+test('a freeform Pinwheel can still batch all four pairs within each copy', () => {
+  const data = file(sample('pinwheel'));
+  const { units } = data.blocks[0].construction;
+  delete data.blocks[0].construction;
+  const state = sewing(repeat(open(data), 2), 'twoAtATime'), guide = production.build(state);
+  const expected = grid(state).cells.flatMap(cell => units.map(u => u.partIds.map(part => cell.ids[part]).sort()));
+  const pairs = cutPlan.sewnSets(state, guide.settings).triangleSquares;
+  assert.deepEqual(pairs.map(p => p.pieceIds.slice().sort()).sort(), expected.sort());
+  assert.deepEqual(guide.sewing.groups.map(g => [g.set, g.needed]), [['triangleSquares', 8]]);
+});
 
 test('only four-at-a-time half-square corners put their eight plain outside legs on the bias', () => {
   const single = hourglass(true);
@@ -440,6 +489,92 @@ test('a directional corner and three four-at-a-time corners each get their own g
     assert.doesNotMatch(page, /keep the straight grain on the outside/);
     assert.match(page, /flagged print angles.*bias edges/s);
   }
+});
+
+function checkPrintEdge(state, id, bias, location) {
+  const guide = production.build(state);
+  const fabric = guide.fabrics.find(f => f.fabricId === birds.id);
+  const index = fabric.rows.findIndex(row => row.pieceIds.includes(id));
+  assert.ok(index >= 0);
+  const ref = fabric.letter + (index + 1);
+  assert.equal(guide.sewnSize.status, 'verified');
+  const warnings = guide.checks.filter(c => c.kind === 'edgeGrain' || c.kind === 'settingGrain');
+  assert.deepEqual(warnings.map(c => [c.level, c.pieceIds, c.fabricIds]), bias ? [['warn', [id], [birds.id]]] : []);
+  assert.equal(fabric.warn, bias);
+  for (const page of packetViews(state, guide)) {
+    const warning = grainWarnings(page);
+    assert.equal(warning.includes(ref + ' · ' + location), bias);
+    assert.equal(/outside edge on the bias/i.test(warning), bias);
+  }
+}
+
+test('a Pinwheel keeps its print warning and cut reference after unlinking the last grid', () => {
+  const data = file(sample('pinwheel'));
+  data.fabrics.push(birds);
+  const base = open(data), [id] = data.order;
+  for (const mode of ['cut', 'sew', 'sewAndTrim']) for (const angle of [0, 30, 45, 90, 135, 225, 270]) {
+    const linked = sewing(printedPatch(base, id, angle), 'twoAtATime', mode);
+    for (const state of [linked, unlink(linked)]) {
+      checkPrintEdge(state, id, angle % 90 !== 0, 'top edge, 2½″ from the left');
+    }
+  }
+});
+
+function borderCentre() {
+  const cells = [{ type: 'square', primary: accent.id, rotation: 0 }];
+  const data = file(blockLibrary.stateOf(blockDraft.entry({ name: 'Square', size: 8, across: 1, cells, fabrics: [accent] })));
+  data.fabrics.push(birds);
+  return open(data);
+}
+
+function printBorder(state, style, direction = 'clockwise') {
+  return apply(state, piecedBorders.change(state, {
+    style, direction, width: 4, fabricId: birds.id, accentId: accent.id, cornerId: accent.id,
+  }, uid));
+}
+
+test('each linked or detached pieced border names the exposed print cut on all four sides', () => {
+  // First exposed patch and its edge midpoint after the 4″ corner square.
+  for (const [style, direction, part, offset] of [
+    ['sawtooth', 'clockwise', 0, 6], ['sawtooth', 'counterclockwise', 0, 6],
+    ['geese', 'clockwise', 0, 8], ['geese', 'counterclockwise', 1, 6],
+    ['diamond', 'clockwise', 1, 5], ['diamond', 'counterclockwise', 1, 5],
+  ]) {
+    const base = printBorder(borderCentre(), style, direction);
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const { id } = base.layout.borders[0].own[side + ':0:' + part];
+      const start = side === 'top' || side === 'bottom' ? 'left' : 'top';
+      const distance = side === 'top' || side === 'right' ? offset : 16 - offset;
+      for (const angle of [45, 90]) {
+        const linked = open(file(printedPatch(base, id, angle)));
+        const loose = open(file(apply(linked, borders.unlinkBorder(linked, 0, uid))));
+        for (const state of [linked, loose]) {
+          checkPrintEdge(state, id, angle === 45, side + ' edge, ' + distance + '″ from the ' + start);
+        }
+      }
+    }
+  }
+});
+
+test('only the outer pieced border exposes its print edge on a two-layer quilt', () => {
+  const inner = printBorder(borderCentre(), 'sawtooth');
+  const covered = inner.layout.borders[0].own['top:0:0'].id;
+  const outer = printBorder(printedPatch(inner, covered, 45), 'sawtooth');
+  const exposed = outer.layout.borders[1].own['bottom:0:0'].id;
+  const state = open(file(printedPatch(outer, exposed, 45)));
+  checkPrintEdge(state, exposed, true, 'bottom edge, 18″ from the left');
+
+  // Releasing only the inner border transfers its patches to the centre.
+  // The two 45° cuts now need separate handling at different sewing steps.
+  const partial = open(file(apply(state, borders.unlinkBorder(state, 0, uid))));
+  const warnings = production.build(partial).checks.filter(c => c.kind === 'edgeGrain');
+  assert.equal(warnings.length, 2);
+  const warningFor = id => warnings.find(c => c.pieceIds.includes(id)).text;
+  assert.match(warningFor(covered), /centre before adding borders.*top edge, 6″ from the left.*centre edge on the bias/i);
+  assert.doesNotMatch(warningFor(covered), /outside edge/);
+  assert.match(warningFor(exposed), /bottom edge, 18″ from the left.*outside edge on the bias/i);
+  const free = open(file(apply(partial, borders.unlinkBorder(partial, 0, uid))));
+  checkPrintEdge(free, exposed, true, 'bottom edge, 18″ from the left');
 });
 
 test('an ordinary Pinwheel half on the perimeter is not a setting triangle', () => {
@@ -594,8 +729,8 @@ test('a left-to-right flip of a 90° Card Trick puts C1 on the left of the frame
   const { charts, refs, html } = render(state), [chart] = charts;
   const { ids } = grid(state).cells[0];
   assert.equal(charts.length, 1);
-  assert.match(chart, /Hourglass · C1 at top, .*D1 at bottom/);
-  assert.match(chart, /Mirror this chart from top to bottom.*Turn the inner block 90° clockwise/s);
+  assert.match(chart, /Hourglass · C1 at bottom, .*D1 at top/);
+  assert.match(chart, /already mirrored from top to bottom.*Turn the inner block 90° clockwise/s);
   assert.match(html, /Section A · Feature \(mirror left to right\)/);
   for (const [part, ref, x] of [['p21', 'C1', 16.1667], ['p23', 'D1', 19.8333]]) {
     const patch = state.pieces.find(p => p.id === ids[part]);
@@ -701,10 +836,16 @@ test('framed compound and draft copies group by chart mirror and agree with all 
         if (i) assert.ok(html.includes('Feature (' + label + ')'));
         const compound = slug === 'card-trick';
         const patch = state.pieces.find(p => p.id === ids[compound ? 'p21' : 'p1']);
-        if (compound) assert.ok(chart.includes('Hourglass · ' + refs.get(patch.id) + ' at top'));
-        else assert.ok(chart.includes('aria-label="' + refs.get(patch.id) + ' · '));
         const side = 22 / 3;
-        checkPosition(chart, label, compound ? [0, -side / 4] : [-side, -side], patch, i * 24 + 12, 12);
+        if (compound) {
+          assert.doesNotMatch(chart, /Mirror this chart/);
+          const [, ref, edge] = chart.match(/Hourglass · (\w+) at (top|bottom)/);
+          assert.equal(ref, refs.get(patch.id));
+          checkPosition(chart, label, [0, edge === 'top' ? -side / 4 : side / 4], patch, i * 24 + 12, 12);
+        } else {
+          assert.ok(chart.includes('aria-label="' + refs.get(patch.id) + ' · '));
+          checkPosition(chart, label, [-side, -side], patch, i * 24 + 12, 12);
+        }
       }
     }
   }
@@ -804,5 +945,82 @@ test('unresolved draft geometry or missing cuts give an explicit warning instead
     const { charts, html } = render(state, guide);
     assert.equal(charts.length, 0);
     assert.match(html, /<p class="as-note">[^<]*Ohio Star/);
+  }
+});
+
+// The first row has a 2″ triangle square, a 3″ rectangle and a 7″ rectangle.
+// The next row has a vertical stack to the right of a 5″ rectangle.
+function unequalRows() {
+  const tree = layout.emptyTree(12, 12), shapes = [];
+  const patches = [
+    [0, 0, 2, 2, 0], [0, 0, 2, 2, 180], [2, 0, 3, 2], [5, 0, 7, 2],
+    [0, 2, 5, 4], [5, 2, 7, 1], [5, 3, 7, 3], [0, 6, 12, 6],
+  ];
+  tree.layout.centre.pieces = patches.map(([left, top, w, h, angle], i) => {
+    const shapeId = 's' + i, type = angle == null ? 'rectangle' : 'hst';
+    shapes.push({ id: shapeId, name: shapeId, type, params: angle == null ? { w, h } : { size: w } });
+    return { id: 'patch' + i, x: left + w / 2, y: top + h / 2, shapeId, rotation: angle ?? 0,
+      flipX: 1, flipY: 1, scale: 1, fill: {}, fabricId: i % 2 ? accent.id : birds.id };
+  });
+  tree.order = tree.layout.centre.pieces.map(p => p.id);
+  const state = open({ ...tree, app: 'quilt-designer', version: 3, name: 'Unequal', locked: false,
+    quilt: recordChecks.defaultQuilt(), fabrics: [birds, accent], shapes });
+  return apply(state, blocks.repeat(state, state.order, { across: 1, down: 1, name: 'Unequal' }, uid));
+}
+
+test('unequal compound rows give each seam check in the displayed order, including stacks and both mirrors', () => {
+  const data = file(unequalRows());
+  for (const rotation of [0, 90, 180, 270]) for (const flipX of [1, -1]) for (const flipY of [1, -1]) {
+    grid(data).cells[0].copy = { rotation, flipX, flipY };
+    const x = flipX === -1, y = flipY === -1;
+    for (const seam of [0.125, 0.25, 0.375, 0.5]) {
+      data.quilt.seamAllowance = seam;
+      const state = open(data), before = file(state), guide = production.build(state);
+      const { charts: [chart], refs } = render(state, guide), { ids } = grid(state).cells[0];
+      const size = n => cutPlan.formatTarget(n + 2 * seam);
+      const text = chart.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      assert.equal(guide.sewnSize.status, 'verified');
+      // Add the allowance to the two outer edges once. The first seam
+      // joins 2 + 3 or 7 + 3 across and 2 + 4 or 6 + 4 down.
+      assert.ok(text.includes('Widths after each seam · ' + size(x ? 10 : 5) + ' → ' + size(12)), text);
+      assert.ok(text.includes('Sew row 2 below row 1. Check for ' + size(12) + ' × ' + size(y ? 10 : 6)), text);
+      assert.ok(text.includes('Sew row 3 below the joined rows. Check for ' + size(12) + ' × ' + size(12)));
+      assert.match(text, /join the rows from top to bottom/);
+      assert.doesNotMatch(text, /Mirror this chart/);
+      assert.equal(text.includes('already mirrored'), x || y);
+      const rows = text.split(/Row \d · /).slice(1);
+      assert.equal(rows.length, 3);
+      const ref = n => refs.get(ids['p' + n]);
+      const order = rows.map(r => r.match(/\b[A-Z]\d+\b/g));
+      const top = x ? [4, 3, 1, 2] : [1, 2, 3, 4];
+      const stack = y ? [7, 6] : [6, 7], middle = x ? [...stack, 5] : [5, ...stack];
+      assert.deepEqual(order, (y ? [[8], middle, top] : [top, middle, [8]]).map(row => row.map(ref)));
+      assert.match(rows[y ? 2 : 0], /Sew left to right\. Press right\./);
+      assert.match(rows[1], /Sew top to bottom .* above .*Sew left to right\. Press left\./);
+      const first = state.pieces.find(p => p.id === ids.p1);
+      const corner = (y ? 'lower' : 'upper') + (x ? ' right' : ' left');
+      assert.ok(text.includes(ref(1) + ' (print ' + first.rotation + '°) at ' + corner));
+      for (const page of packetViews(state, guide)) assert.ok(page.includes(chart));
+      assert.deepEqual(file(state), before);
+    }
+  }
+});
+
+test('a saved mirrored compound keeps its first seam checks inside a sashed feature', () => {
+  const source = unequalRows();
+  for (const [axis, width, height] of [['h', '10½″', '6½″'], ['v', '5½″', '10½″']]) {
+    const mirrored = apply(source, quiltEdits.flip(source, source.order, axis));
+    const base = sashed(3, axis === 'h', 0.25, []);
+    const state = open(file(apply(base, featureBlock.change(base, {
+      index: 0, across: 2, down: 2, inset: 7, frameFabricId: base.fabrics[0].id, entry: save(mirrored),
+    }, uid))));
+    const guide = production.build(state);
+    assert.ok(guide.assembly.sections.cornerstones);
+    for (const page of packetViews(state, guide)) {
+      const chart = page.match(/<section class="as-compound">([\s\S]*?)<\/section>/)[1];
+      const text = chart.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      assert.ok(text.includes('Widths after each seam · ' + width + ' → 12½″'));
+      assert.ok(text.includes('Sew row 2 below row 1. Check for 12½″ × ' + height));
+    }
   }
 });

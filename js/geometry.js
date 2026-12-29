@@ -752,6 +752,21 @@ function pieceWorldPoints(piece, shape) {
   return shape.points.map((p) => M.apply(m, p));
 }
 
+// A turned arc can reach past the vertices sampled for display. Measure
+// its extrema in quilt coordinates. Polygon checks can reuse their points.
+function pieceWorldBounds(piece, shape, worldPoints) {
+  const wire = shapeBulgeWire(shape);
+  if (wire) return bulgeWireBounds(transformBulgeWire(wire, pieceMatrix(piece, shape)));
+  return bounds(worldPoints ?? pieceWorldPoints(piece, shape));
+}
+
+// Add just the opposite corners to a selection's bounds. Keep these
+// separate from real vertices used for corner snapping and hit testing.
+function includePieceBounds(extents, piece, shape, worldPoints) {
+  const box = pieceWorldBounds(piece, shape, worldPoints);
+  extents.push([box.minX, box.minY], [box.maxX, box.maxY]);
+}
+
 // Size of one image repeat in inches, independent of the patch's scale.
 // Legacy files can declare a zero pixel side. Use the uploader's one-pixel
 // minimum without discarding a readable image or changing the stored file.
@@ -817,9 +832,11 @@ function arcFromBulge(p0, p1, bulge) {
   };
 }
 
+const isCurved = shape => shape.type === 'circle' || shape.type === 'quarterCircle' || shape.type === 'drunkardsPath';
+
 // Exact analytical bulge wire for built-in curved shapes in shape-local [0, w] × [0, h] space; null for straight/custom shapes.
 function shapeBulgeWire(shape) {
-  if (!shape || typeof shape.type !== 'string' || !isPlainObject(shape.params)) return null;
+  if (!shape || !isCurved(shape) || !isPlainObject(shape.params)) return null;
   const params = shapeParams(shape.type, shape.params);
   if (!params) return null;
   if (shape.type === 'circle') {
@@ -1097,6 +1114,7 @@ export const geo = {
   bulgeFromSweep,
   arcMidpoint,
   arcFromBulge,
+  isCurved,
   shapeBulgeWire,
   transformBulgeWire,
   bulgeWireBounds,
@@ -1127,6 +1145,8 @@ export const geo = {
   pieceScale,
   pieceMatrix,
   pieceWorldPoints,
+  pieceWorldBounds,
+  includePieceBounds,
   shapeBounds,
   fabricTile,
   fabricMatrix,

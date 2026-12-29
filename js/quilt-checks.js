@@ -3,6 +3,7 @@
 
 import { cutPlan } from './cut-plan.js';
 import { geo, M } from './geometry.js';
+import { measurements } from './measurements.js';
 
 const NEAR = 0.01;         // world points this close count as the same point
 const BUCKET = 10;         // duplicate buckets: box corners rounded to 1/BUCKET inch
@@ -35,8 +36,8 @@ function prepare(state) {
     if (!byScale.has(scale)) byScale.set(scale, cutPlan.cleanOutline(design.points, scale));
     const outline = byScale.get(scale);
     if (!outline) { unreadable.push({ piece }); continue; }
-    const points = geo.pieceWorldPoints(piece, design);
-    readable.push({ piece, shape: entry.shape, design, points, outline, box: geo.bounds(points), scale });
+    const points = geo.pieceWorldPoints(piece, design), box = geo.pieceWorldBounds(piece, design, points);
+    readable.push({ piece, shape: entry.shape, design, points, outline, box, scale });
   }
   return { readable, unreadable };
 }
@@ -93,7 +94,12 @@ function duplicate(items, stackOf, fabricIds) {
     plural(extra.length, '1 piece sits exactly on top of another piece and is counted twice', 'N pieces sit exactly on top of other pieces and are counted twice'));
 }
 
-const reachesOutside = (box, w, h) => box.minX < -NEAR || box.minY < -NEAR || box.maxX > w + NEAR || box.maxY > h + NEAR;
+function reachesOutside(box, w, h) {
+  const excess = Math.max(-box.minX, -box.minY, box.maxX - w, box.maxY - h);
+  // Turning a piece can put an extremum a few floating-point steps past
+  // the warning threshold. This comparison does not affect stock sizing.
+  return excess > NEAR && !measurements.sameCalculated(excess, NEAR, Math.max(w, h));
+}
 
 function outside(items, w, h, fabricIds) {
   const out = items.filter((it) => reachesOutside(it.box, w, h));
@@ -322,7 +328,7 @@ function coverageOf({ readable, unreadable, stackOf, overlapping }, w, h, edgeSl
     const stacked = stackOf[i] !== i;
     if (stacked) hasOverlap = true;
     if (!axisRectangle(points, box)) {
-      const curved = shape.type === 'circle' || shape.type === 'quarterCircle' || shape.type === 'drunkardsPath';
+      const curved = geo.isCurved(shape);
       const wire = curved && geo.shapeBulgeWire(shape);
       const area = wire ? Math.abs(geo.signedBulgeArea(wire)) : geo.polygonArea(shape.points);
       otherArea += area * scale * scale;
@@ -445,7 +451,7 @@ function addRay(rays, deg) {
 }
 
 const direction = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
-const curvedPatch = it => ['circle', 'quarterCircle', 'drunkardsPath'].includes(it.shape.type);
+const curvedPatch = it => geo.isCurved(it.shape);
 
 function registerCorner(cluster, idx, it, prev, next, sign, p) {
   if (cluster.entries.has(idx)) return;

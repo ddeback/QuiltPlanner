@@ -1,5 +1,6 @@
 /* Read only recorded joins. Each placement supplies its own physical cut
  * references. Share a chart only when those references and prints agree. */
+import { blockMath } from './block-math.js';
 import { compoundJoins } from './compound-joins.js';
 import { cutPlan } from './cut-plan.js';
 import { guideFields } from './guide-fields.js';
@@ -13,6 +14,18 @@ const points = { top: 'down', right: 'left', bottom: 'up', left: 'right' };
 function dimensions({ width, height }, measure) {
   const size = measure(width, height);
   return F(size.unfinishedWidth) + ' × ' + F(size.unfinishedHeight);
+}
+
+// Reflect the recorded order and the patches together. Resolving the joins
+// in these axes also gives each triangle its new corner or edge. Turns
+// happen later, after the rows have been pieced.
+function mirrored(core, { flipX, flipY }) {
+  const pose = { x: core.width / 2, y: core.height / 2, flipX, flipY };
+  const parts = core.parts.map(part => ({ ...part, ...blockMath.placedPart(core, part, pose) }));
+  const order = (items, flip) => flip === -1 ? items.slice().reverse() : items;
+  const rows = order(core.construction.rows, flipY).map(row =>
+    order(row, flipX).map(item => Array.isArray(item) ? order(item, flipY) : item));
+  return { ...core, parts, construction: { ...core.construction, rows } };
 }
 
 // Describe the two halves by the right angles at their outside corners,
@@ -95,13 +108,22 @@ function chartHtml(top, group, { name, count, pose, measured, directional }) {
 }
 
 function plans({ name, core, pose, groups, directional }, shapes, measured) {
-  const top = core?.construction?.rows && compoundJoins.resolve(core, shapes);
-  if (!top) return html`<p class="as-note">${name}${pose && ' inner block'} has no recorded row joins.
+  const missing = html`<p class="as-note">${name}${pose && ' inner block'} has no recorded row joins.
     Plan the patch orientations and sewing order before joining this block.</p>`;
+  const upright = core?.construction?.rows && compoundJoins.resolve(core, shapes);
+  if (!upright) return missing;
   if (!groups || groups.some(group => group.oversized))
     return html`<p class="as-note">Check missing or oversized cuts for ${name} before piecing.
       The cutting list cannot supply every unit in the row plan.</p>`;
-  return groups.map(group => chartHtml(top, group, { name, count: groups.length, pose, measured, directional }));
+  const joins = new Map([['', upright]]);
+  for (const { chart } of groups) {
+    if (joins.has(chart.mirror)) continue;
+    const reflected = compoundJoins.resolve(mirrored(core, chart), shapes);
+    if (!reflected) return missing;
+    joins.set(chart.mirror, reflected);
+  }
+  const block = { name, count: groups.length, pose, measured, directional };
+  return groups.map(group => chartHtml(joins.get(group.chart.mirror), group, block));
 }
 
 export const compoundAssembly = { html: plans };

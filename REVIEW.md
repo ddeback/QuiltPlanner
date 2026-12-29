@@ -1,6 +1,154 @@
 # QuiltPlanner development review
 
-## Resolution of the independent review at ea044f1
+## Resolution of F01–F07 from a5c5ef1
+
+**All seven findings are fixed on development.** The three release blockers were addressed first. The merge hold in the historical review below applies to [a5c5ef1](https://github.com/ddeback/QuiltPlanner/commit/a5c5ef19c35f8597b10ce255f07a75c63d240b57). The changes preserve the Format 3 file structure.
+
+### Findings and permanent regression coverage
+
+| Finding | What changed | Verification |
+| --- | --- | --- |
+| F01 · P1 · Block ownership | [Unit membership](js/unit-membership.js) reserves unrecorded parts by copy when blocks must be assembled separately. Cutting and edge measurement respect the same boundary. | [Assembly tests](tests/assembly-orientation.test.mjs) and a [frame test](tests/feature-layout.test.js) cover freeform and within-copy units. The 24 failing repeats now have zero cross-block pairs. The 21 controls and 45 detached comparisons held. On-point setting pairs still work. |
+| F02 · P1 · Clipped wedge | [Template planning](js/template-plan.js) requires a full-size pattern when a clipped cutting line cannot be printed. Finished size stays unmeasured. For equal stock, [drawing selection](js/cut-templates.js) prefers the one that fits the page and keeps the stable reference hand when both fit. | [Physical cut tests](tests/physical-cuts.test.mjs) cover typed, drawn and mixed copies, both ID orders, portrait fit and target search. All 64 oversized cases require a pattern, 128 printable or wider-angle controls verify and 64 displaced controls remain unmeasured. Neither linked ID order offers the unsupported 22¾″ × 9.024″ target. |
+| F03 · P1 · Mirrored seams | [Compound assembly](js/compound-assembly.js) resolves mirrored patches, rows and stacks in sewing order. The [chart](js/draft-assembly.js) shows that order, with the correct triangle corners, pressing directions and measurements. | [Assembly tests](tests/assembly-orientation.test.mjs) include asymmetric horizontal and vertical joins. Both reported ¼″ seam examples now read 10½″ at the first join. All 48 direct, 108 saved sashed and 96 transformed plans passed. |
+| F04 · P2 · Snap precision | [Layout](js/layout.js) supplies unrounded physical positions for both sides of a drag. [Movement](js/quilt-edits.js) preserves a snap through release and removes only arithmetic noise. | [Fractional motions](tests/domain-model.test.mjs) and [Chromium drags](tests/browser/sections/canvas.py) cover both snap modes. All 3,150 generated returns matched exactly. The Star stayed 32″ square through undo, redo and reload, retaining two cut marks, eight border repeats and one 1¼ yd backing purchase. |
+| F05 · P2 · Curved bounds | [Geometry](js/geometry.js) measures extrema along transformed arcs. Selection, grid snapping, overhang checks and [finishing](js/yardage.js) share this calculation. | [Physical cut tests](tests/physical-cuts.test.mjs) cover circles, a reflected quarter circle and binding. All 528 generated cases passed. A rotated 52 1/32″ circle still needs 3½ yd on a 60″ bolt. A true 52″ circle [snapped home](tests/browser/sections/canvas.py) needs 1¾ yd. |
+| F06 · P2 · Detached edges | [Production](js/production.js) checks perimeter grain even when there is no assembly chart. Linked charts reuse the result. | [Pinwheel tests](tests/assembly-orientation.test.mjs) preserve the reference and location after unlinking. All 24 bias cases warned and all 18 aligned controls stayed clear. The original C1 warning remains 2½″ from the left. |
+| F07 · P2 · Border edges | [Cut allocation](js/cut-allocation.js) checks the outermost border against the completed top. A centre edge handled before adding borders gets its own location and warning. Covered border layers are excluded. | [Border tests](tests/assembly-orientation.test.mjs) cover linked, detached, layered and partially detached borders. Across three patterns, both travel directions and four sides, 48 bias cases warned and 48 aligned controls stayed clear. B2 is identified 6″ from the left in both forms. |
+
+### Cutting, assembly and yardage
+
+The [production matrix](tests/sample-production.test.mjs) ran each design at 100%, 125% and 150%, with ⅛″, ¼″, ⅜″ and ½″ seam allowances in Cut from squares, Sew first and Sew and trim. Both CSVs matched the original sample results at a5c5ef1 byte for byte. The counterexamples above exercise failures that those sample totals alone cannot detect.
+
+| Coverage | Passed | Physical patches | Matched edges | Cut rows | Assembly rows | Fabric purchases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Every file in samples and examples, plus nine edits, 40″ usable width, 10% waste | 936/936 | 202,896 | 58,428 | 15,000 | 1,836 | 2,844 |
+| 48″ sampler, linked and loose Sawtooth Star and Pinwheel, 20″ usable width, 25% waste | 180/180 | 26,676 | 7,176 | 1,728 | 432 | 432 |
+
+Separate checks overlap these designs. An independent expansion of the 17 source files at 87.5%, 112.5% and 175% reconciled 43,032 patches, 2,112 cutting rows and 564 purchases across 204 plans. Of those, 196 matched the target. The eight Patchwork Squares warnings were correct. Ruler rounding produces a 32″ × 40″ or 41″ × 51¼″ field at the affected scales, and the finishing calculation used the sewn dimensions. A further 544 plans varied the half-square and flying geese methods, seams, stock, waste and copy count. All 114,752 patches, 63,220 starting cuts for sewing units and 1,504 purchases reconciled.
+
+Generated tests checked 2,880 sewing grids covering eight methods, 180 row and section plans, 80 border plans, 4,500 stock groups and 680 binding plans. All 408 reorder and reopen comparisons and 204 ID permutations preserved the checked production results.
+
+### Verification and merge readiness
+
+The permanent suite gained 16 Node tests and two Chromium drag tests. All 241 Node production checks passed. Static, release and offline checks passed, including 102 cached files. The module graph has 95 modules, zero cycles and 32 modules reachable from production.
+
+The first version of F02 preferred the narrower drawing even when both orientations fit. Three existing module tests caught changes to the reference triangle, its reversed cutting instructions and the shared grain arrow. Frame selection and printing now share one page-fit check. The stable tie-break remains in effect when the candidates have the same printability.
+
+Type checking and all 2,229 Chromium module checks passed, including all 898 cutting checks. On Letter and A4, the 17 originals at ¼″ and the 125% versions at ⅜″ with Sew first produced 68 guides spanning 340 pages. The checks reconciled patch counts, cutting rows, purchases and finishing amounts. Each paper size had 89 original and 116 enlarged linked cut references. The sampler’s unfinished centre and top read 40½″ and 48½″ at the original size, then 50¾″ and 60¾″ at the enlarged size.
+
+All 30 saved challenge projects and controls were checked on both paper sizes. The 60 guides covered 214 pages. PDF text checks confirmed each of the seven corrections, including the printed warning when no pattern is available. All 32 template pages had a 72-point calibration square. No change was made to the file format or release version.
+
+Chromium passed all 1,005 checks across 27 desktop sections and all 497 checks across 14 phone-width sections. To rerun the permanent suites, use `bash tests/check.sh all` and `node tests/sample-production.test.mjs --focus --stock 20 25`. The additional generated cases and PDF comparisons were independent verification runs.
+
+**Merge assessment.** No blocker remains from F01–F07 in the tested scope. The evidence supports merging this revision. This was targeted remediation and regression testing against the independent review, with no merge to main. Browser testing used Chromium on local HTTP. Real printers, physical sewing, other browser engines and mobile hardware were outside this verification.
+
+**Timing observations for drift.** Standard 113.2 s, narrow 60.1 s, independent reconstruction 30.2 s, coverage 6.7 s, stock 4.0 s, static 205.5 s, modules 438.5 s, original prints with controls 305.0 s, enlarged prints 287.5 s, challenge batches 460.6 s and 214.8 s, desktop 1,442.4 s and phone width 300.2 s. These runs shared the machine. Elapsed time did not affect acceptance.
+
+## Historical independent 12-dimensional review of development · a5c5ef1
+
+**Original decision at a5c5ef1 · Hold the merge to main.** Three blockers remained at that revision. A sewing batch can use pieces from two blocks that the instructions require separately. A manual wedge template can omit the cut that makes it fit its fabric. A mirrored block can tell the quilter to check the wrong width or height. Four further defects affect purchases, cut progress and warnings about stretching exposed edges. **All seven reproduced in saved projects and in Chromium’s Letter and A4 guides.**
+
+Reviewed [a5c5ef1](https://github.com/ddeback/QuiltPlanner/commit/a5c5ef19c35f8597b10ce255f07a75c63d240b57) against the [main merge base at 70b398f](https://github.com/ddeback/QuiltPlanner/compare/70b398f...a5c5ef1), covering 71 commits and 305 changed files. The review included the application outside the latest patch. The scope and independent checks for each dimension were set before execution. The seven findings were open at review time. Their resolutions are recorded above.
+
+**Regression assessment.** All seven failure paths also reproduce on [ea044f1](https://github.com/ddeback/QuiltPlanner/commit/ea044f18fa3cb428f3090cf10c682d4081fb45f5). I found no new failure among these seven attributable to the latest commit. The last two are gaps in the expanded grain checks. The latest change improved one side of each comparison. The earlier resolution below covers the cases tested then.
+
+### Release blockers
+
+#### F01 · P1 · Sewing units cross the boundary between independently assembled blocks
+
+In `freeform.quilt`, four 5″ half-square triangles meet at the centre of a square. Each long edge is on the perimeter. Repeat it 2 × 2 with Cream on top and left, Teal on right and bottom. In both sew-first modes the only four long-edge pairs span adjacent copies. The guide uses eight of the 16 triangles in four 5½″ pressed squares, with no spares. It then asks the quilter to prepare four separate 7.5711″ unfinished blocks before joining the rows. Those pieces cannot be in both assemblies. The warning about missing internal joins leaves the conflicting block order in place.
+
+[Unit membership](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/unit-membership.js#L6-L16) assigns ownership through recorded construction. Two unrecorded parts [compare equal](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/unit-geometry.js#L133-L135) even across copies. [Block instructions](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/assembly-views.js#L87-L93) still assume independent preparation. Scope geometric pairing to the actual assembly partitions, while preserving valid within-copy units and intentional on-point setting pairs. Require zero crossings in the 24 failing repeats. Keep the 21 single-copy or cut-first controls and 45 detached comparisons.
+
+#### F02 · P1 · A clipped template can be certified without a usable cutting outline
+
+Open `acute-typed.quilt`. The 15° wedges have a 9⅜″ base and a ¼″ seam. The guide offers one layer cake square and says to draw each wedge at full size on a 10″ × 3⅛″ blank. An ordinary pointed offset spans `9.375 + 0.25 × (1 + cot 7.5°) = 11.524″`. Even the blank diagonal is only 10.477″. [The drawing clips the tip](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/geometry.js#L159-L166), but the guide gives no location for the flat and no printable template. The clipped shape itself fits.
+
+[Manual drafting](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/template-plan.js#L71-L79) accepts typed dimensions before checking for flats. [Selection of the shared drawing](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/cut-templates.js#L255-L261) breaks ties by ID, which can change [finished-size certification](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/edge-fit.js#L479-L481). Swapping just the IDs in `acute-mixed-a.quilt` and `acute-mixed-b.quilt` flips verified to unmeasured at all four allowances. Equivalent 2 × 2 repeats offer 13 versus zero choices for a 22¾″ × 9.024″ target.
+
+Decide whether the actual cutting line can be reproduced before selecting the wording. Require a pattern unless the guide gives enough information to locate the flat. Require identical status, stock guidance and target choices under ID swaps and typed versus drawn geometry. All 32 oversized typed cases omitted the instruction. All 32 drawn counterparts required a pattern. Keep the 64 printable, 64 wider-angle and 64 displaced controls.
+
+#### F03 · P1 · Mirrored compound blocks report the wrong intermediate size
+
+[The chart](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/draft-assembly.js#L136-L147) says to mirror before piecing. [The joining sequence](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/compound-assembly.js#L59-L92) still accumulates the original order. With ¼″ seams, the first two units of a mirrored 2″, 3″, 7″ row give `7 + 3 + ½ = 10½″` unfinished from the left. `asymmetric-h.quilt` says 5½″. With row heights 2″, 4″, 6″, `asymmetric-v.quilt` says 6½″ after the first top-down join instead of 10½″. A quilter following that check could unpick a correct seam. The final 12½″ checkpoint passes in both cases.
+
+Derive chart order, sewing direction, press direction and running measurements from the same transformed sequence. Recheck the 8 horizontal and 12 vertical failures and 28 upright or symmetric controls. The problem persisted in 72 of 108 sashed layouts. Their 6,204 patch assignments and 3,624 sashing and cornerstone references agreed.
+
+### Other findings at a5c5ef1
+
+#### F04 · P2 · Snapping a grid back into place changes backing and loses a completed cut
+
+In `snap-framed-before-a5c5ef1.quilt`, a 12″ Sawtooth Star has a 5″ border and the quilt was resized to 32″. With the centre grid selected, move left and up 1″ each using Shift and the arrow keys. Drag diagonally back about 1.02″ on each axis until the snap dot appears, then release. The stored size becomes 32.0001″ square and the guide reports it as verified. On a 40″ bolt with 4″ margins it goes from one 40″ length at 1¼ yd to two 40⅛″ lengths at 2¼ yd. Only one of two completed border rows remains matched. Eight 4″ sawtooth repeats no longer fit. Redo and reload retain the error. Returning by keyboard restores all three results.
+
+[Snap points](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/editor.js#L574-L601) combine rounded centres with scaled offsets. The chosen motion of 1.000068…″ becomes [1.0001″](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/quilt-edits.js#L937-L952) and [grows the centre](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/quilt-edits.js#L455-L463). Calculate both snap endpoints from the physical geometry and preserve the exact aligned displacement. Keep strict purchase thresholds for genuine overhangs. Of 3,150 candidate drags, eight overshot on both axes. The five distinct affected configurations all failed the replay. The 32″ case was also reproduced with Chromium mouse input on both revisions.
+
+#### F05 · P2 · Rotating a circle can halve the backing estimate
+
+Compare `circle-52-0.quilt` and `circle-52-2.quilt`. A 52 1/32″ circle centred on a 52″ canvas always projects to its diameter. With 4″ margins it needs 60⅛″ after rounding. On 60″ fabric that means two lengths, 3½ yd and batting wider than a 60″ throw. At 2° the sampled span is `52.03125 × cos 2° < 52`. The outside warning disappears and the estimate becomes 1¾ yd and throw batting. The design is explicitly unmeasured. The defect concerns the fallback purchase and overhang advice.
+
+[Outside checks](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/quilt-checks.js#L34-L40) and [finishing](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/yardage.js#L543-L552) use [display vertices](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/geometry.js#L600-L605). Share analytic bounds of transformed curves, using [arc extrema](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/geometry.js#L870-L891). Of 528 cases, 70 understated backing and batting and 24 missed an overhang. These counts overlap. All 264 contained controls were correct.
+
+#### F06 · P2 · Unlinking the last grid removes a needed bias warning
+
+In `linked.quilt` the 10″ Pinwheel has a directional half-square triangle at 45°. Cut C1 is 4¼″ × 8⅜″. Its 5″ exposed edge projects 3.5355″ onto each grain axis. The linked guide warns at 2½″ from the left. In `loose.quilt` the cut and verified size are unchanged, but the warning disappears. [Assembly returns early](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/assembly-plan.js#L242-L249) before [grain analysis](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/assembly-plan.js#L259-L262). Make the physical check available to purchasing and printing even when there is no grid chart. All 12 linked cases warned and all 12 detached cases missed it. Both forms previously missed all 24. Preserve the 18 aligned controls.
+
+#### F07 · P2 · The exposed edge of a linked pieced border is skipped
+
+Compare `border-linked.quilt` and `border-loose.quilt`. On an 8″ centre with a 4″ sawtooth border, B2 is a 3½″ × 6⅞″ blank with a 45° print. The exposed 4″ edge has 2.828″ components along both grain axes. Only the detached guide warns at 6″ from the left. [Perimeter selection](https://github.com/ddeback/QuiltPlanner/blob/a5c5ef19c35f8597b10ce255f07a75c63d240b57/js/cut-allocation.js#L190-L199) takes the centre bounds and skips border slots. Resolve exposure from actual layer boundaries. Retain any needed warnings for interior joining edges separately. Across sawtooth, flying geese and diamond borders, both travel directions and all four sides, 24 linked warnings were missing and 24 detached warnings appeared. The previous revision missed 40 of 48. Keep all 48 straight-grain controls clear.
+
+### Cutting, assembly and yardage
+
+Every `.quilt` in `samples/` and `examples/` was exercised. [The production matrix](tests/sample-production.test.mjs) used 100%, 125% and 150% sizes, ⅛″, ¼″, ⅜″ and ½″ seams, and Cut from squares, Sew first and Sew and trim. Both CSVs matched the previous verification run. The 180 focus plans use different stock settings. The independent checks below revisit many of the same designs, so their counts should be read separately.
+
+| Designs and settings | Plans passed | Patches | Matched edges | Cut rows | Assembly rows | Fabric purchases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13 samples, four examples and nine edited layouts, 40″ usable width and 10% waste | 936/936 | 202,896 | 58,428 | 15,000 | 1,836 | 2,844 |
+| 48″ sampler, loose and linked Sawtooth Star and Pinwheel, 20″ usable width and 25% waste | 180/180 | 26,676 | 7,176 | 1,728 | 432 | 432 |
+
+**Three checks by hand.** These use the original dimensions, ¼″ seams, Cut from squares, a 40″ bolt, 10% waste and 4″ backing margins. Top purchases are rounded per fabric to eighths of a yard. Backing is rounded to quarters.
+
+| Design | Sewing and cutting arithmetic | Top, binding and standard backing |
+| --- | --- | --- |
+| 48″ mixed sampler | Three 12″ blocks and two 2″ gaps give 40″. Twelve 12½″ × 2½″ sashes and four 2½″ cornerstones give a 40½″ unfinished centre. Border checks are 48½″ × 40½″ and 48½″ square. The four fabric lengths of 39⅛″, 57¼″, 5¼″ and 5¼″ give 1¼, 1¾, ¼ and ¼ yd. | 3½ yd, ½ yd, 3¼ yd |
+| Sawtooth Star | Nine blocks of 17 patches give 153. Nine 7¼″ squares yield 36 quarter triangles. Thirty-six 3⅞″ squares yield 72 half triangles. Add 36 corners and nine centres. Shared ends leave 25″ of Cream and 28½″ of Navy, ⅞ yd each. | 1¾ yd, ½ yd, 2½ yd |
+| Pinwheel | Sixteen blocks of eight triangles give 64 triangles per colour. Each colour needs 32 starting squares at 5⅞″, six per strip. Six strips use 35¼″. With waste this is 38.775″, rounded to 1⅛ yd per colour. | 2¼ yd, ½ yd, 2¾ yd |
+
+**Independent expectations.** Area and line sweeps used source coordinates. A separate reader expanded Format 3 pieces directly from JSON. The editor and production modules supplied actual results. The reference calculations used physical membership, opened triangles, integer strip capacity, panel lengths and purchase increments. Reordering and save/reopen checks measure consistency and cannot alone prove the math.
+
+- At 87.5%, 112.5% and 175%, 204 plans accounted for all 43,032 patches, 2,112 cutting rows and 564 fabric purchases. Of these, 196 verified and eight correctly warned about Patchwork Squares. After eighth-inch rounding, its 8 × 10 field uses 4″ or 5⅛″ finished squares and measures 32″ × 40″ or 41″ × 51¼″. Finishing followed the sewn size in all eight.
+- Another 544 plans across the 17 files varied four half-square methods, two flying geese methods, scale from 75% to 150%, all four allowances, stock width, waste and one to five copies. All 114,752 patch instances and 1,504 purchases reconciled. The reverse calculation checked 63,220 starting cuts for pre-sewn units.
+
+### Coverage matrix
+
+| Dimension | Evidence and limits |
+| --- | --- |
+| D01 · Domain ownership and identity | All 408 reorder and reopen comparisons preserved quantities, completion and finishing. Another 204 ID permutations across all 17 files preserved physical allocation, batches and warnings. F01 and F02 require constructed counterexamples. |
+| D02 · Geometry and precision | Verified 21,516 placements in 102 scaled layouts with 716 scan intervals. Detected 17 deliberate 1/64″ displacements. A fresh seed gave 25,200 offset variants and rejected 1,008 deliberate contacts. Independent GEOS checks covered 9,900 further variants and 762 controls. The worst four-decimal coordinate clearance loss was 0.000070″. F05 affects world bounds. |
+| D03 · Cutting and grain | Across 2,880 generated sewing plans, 6,192 fabric rows and 180,003 starting cuts agreed with batch, spare, opening and purchase math. Also checked 2,016 arc SVGs, 672 fallback cases, 1,296 triangle plans and 648 strip calculations. F02, F06 and F07 affect the directions accompanying the cuts. |
+| D04 · Assembly | Reconciled 31,192 placements and 1,348 rows over 180 plans plus 8,992 placements and 4,384 joins in 80 border plans. Final sizes and counts alone missed the sewing sequence errors in F01 and F03. |
+| D05 · Yardage, inventory and finishing | Seed `0xa5c5ef1` covered 4,500 stock groups, 22,558 rows, 318,296 strip cuts and 3,600 precut groups. All 55,257 assertions at 16,988 finishing boundaries passed. Checked 340 straight and 340 bias binding plans. F04 and F05 feed incorrect spans into otherwise consistent purchasing math. |
+| D06 · Transformations and reuse | Eight square symmetries in 96 framed plans covered 24,576 core patches and 6,144 strips. An independent set of 96 plans covered 32 snapshots, 32 Duplicate or Paste operations and 96 unlinks. Geometry survived. Instructions diverged in F03, F06 and F07. |
+| D07 · Editing, locks and history | In 25 histories reaching 8,013 patches, 532 edits each passed Undo, Redo and stale-command checks. Another 27 did nothing and four were refused. The mouse versus keyboard comparison found F04. |
+| D08 · File and browser persistence | Checked 584 project and 584 autosave reads. All 76 damaged inputs were refused through file, storage, library and active-project paths, leaving the open project unchanged. All 19 demonstration files reopened without repairs and retained patch order, purchases, check categories and size status after export. This includes the incorrect snap state in F04. |
+| D09 · Concurrency | Checked 270 callback orderings, eight simulated and six browser Open outcomes. Each of 18 three-writer IndexedDB races had one winner and two stale writes rejected. Old native drags with reused IDs could not alter the replacement project. |
+| D10 · Architecture | Scanned all 95 application modules and the worker. Found 574 direct imports, zero cycles and 32 modules reachable from production. The existing dependency checks passed. The remaining risks concern where physical decisions are made. |
+| D11 · Duplicate functionality, branching and bespoke rules | Examined 4,595 function bodies. Three cross-file exact token runs of at least 40 tokens covered image handling, loose layout setup and imports. No matching normalized whole bodies passed the 80-character and 25-token filters. The largest branch counts were 16 in `borderInstructions` and `unitsOf`. The consequential duplication is deciding the same physical fact in different ways. |
+| D12 · Browser, release and print | Static, type, release and offline checks passed, including 102 cache entries. All 225 Node checks and 2,229 Chromium module checks passed. Chromium passed 1,003 checks at 1,280 px and 497 at 390 px across 27 desktop and 14 narrow sections. All 17 originals at ¼″ and 125% versions at ⅜″ with Sew first matched the expected top, binding, backing and cut counts on Letter and A4. Their 68 guides covered 340 pages, with 89 original and 116 scaled linked cut references per paper size. |
+
+**Prior fixes under stress.** The previous drag, transformation, perimeter, four-at-a-time, typed-size, polygon, manual-turn and mixed-role checks held. Replays included 126 perimeter variants, eight Irish Chain cases, 108 batch plans, 48 mixed-role cases, 36 exact size returns with 72 near misses, and 94,464 outline comparisons. All 432 focused sewing measurements verified, including 144 half-hexagon cases. All 144 displaced controls remained unmeasured. For the 30 challenge projects, all 60 guides reproduced the expected controls or the documented failures. The one-inch reference squares on all 32 template pages measured 72 PDF points per side.
+
+### Merge decision and next review
+
+Keep the Format 3 project model. The highest-value change is to make one assembly sequence responsible for unit ownership and intermediate measurements (F01, F03). Base template availability on the reproducible cutting line (F02). Share physical coordinates between editing, bounds and finishing (F04, F05). Compute exposed-edge grain from placed cuts independently of whether an assembly chart is present (F06, F07). The evidence supports those focused changes. The saved format already describes the geometry and placements needed to correct these cases.
+
+Before reconsidering the merge, turn the seven counterexamples and their controls into permanent tests. Require independently sewable blocks, reconstructible manual cuts, correct measurements at each join and invariant purchases and grain advice for physically equivalent designs. Repeat the supplied design matrix and compare the visible instructions in both paper formats.
+
+**Scope limits.** One independent state pass stopped early. The replacement checks were run directly, including browser gestures, history, persistence and concurrent writes. Testing used Node 24.22.3 and Chromium 156 on local HTTP, with desktop and narrow viewports. PDF text, selected vector measurements and browser behavior were checked. Physical sewing, printer scaling, real mobile hardware and other browser engines remain unverified.
+
+**Timings for drift only.** Standard 97.8 s, narrow 42.3 s, independent source reconstruction 20.1 s, source coverage 3.8 s, stock checks 3.8 s, static 198.3 s, modules 459.2 s, original prints plus controls 287.9 s, challenge batches 474.6 s and 287.0 s. Scaled prints took 158.4 s. The combined browser run took 1,866.3 s. Section durations summed to 2,979.6 s on desktop and 539.9 s on narrow screens. These sums include parallel work. Runs shared the machine. Elapsed time played no part in the decision.
+
+## Historical resolution of the independent review at ea044f1
 
 **No remaining merge blocker was found in the tested scope.** The eight reported defects have targeted regression coverage on `development`. The separate half-hexagon measurement gap is closed. No merge has been performed. The findings below describe the tested working tree based on [ea044f1](https://github.com/ddeback/QuiltPlanner/commit/ea044f18fa3cb428f3090cf10c682d4081fb45f5). The earlier hold decision further down this page refers to that original revision.
 

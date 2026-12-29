@@ -95,7 +95,12 @@ function templateCheck(templateRows, templateWhys) {
     const label = (refs.length ? refs.join(', ') + ' · ' : '') + recipe.name + ' (' + templateSize(recipe) + '), ' + NOT_PRINTED_REASONS[templateWhys.get(recipe.key)];
     if (groupDirections) return label;
     const method = manualMethod(recipe);
-    if (method === 'pattern') return label + '. The box alone cannot show the outline. Obtain a full-size pattern before cutting';
+    if (method === 'pattern') {
+      const { flats } = recipe.drawing;
+      const reason = flats ? 'The measurements do not show where to cut ' + (flats === 1 ? 'the point' : 'each point') + ' flat'
+        : 'The box alone cannot show the outline';
+      return label + '. ' + reason + '. Obtain a full-size pattern before cutting';
+    }
     const { outline, grain } = recipe.drawing;
     const align = recipe.directional ? '. Keep the print upright'
       : grain.angle ? '. Turn the paper ' + grain.angle + '° clockwise to align with the grain' : '';
@@ -232,8 +237,10 @@ function build(state) {
     sewing: sewingSummary(choice, cut.sewn, { fabrics, names, cutFirst, settings, quilt: state.quilt }), templateWhys,
     ...(printGrains.size && { printGrains }),
   };
-  const assembly = assemblyPlan.build(state, guide);
-  if (assembly?.grainChecks) checks.push(...assembly.grainChecks);
+  // The final outside edges still matter after Unlink removes the last row chart.
+  const grain = cutAllocation.perimeterGrain(state, fabrics, sewnSize.angled);
+  checks.push(...grain.grainChecks);
+  const assembly = assemblyPlan.build(state, guide, grain);
   const warned = new Set(checks.filter(c => c.level === 'warn').flatMap(c => c.fabricIds));
   for (const fabric of fabrics) fabric.warn = warned.has(fabric.fabricId);
   return { ...guide, allocations: cutAllocation.build(state, guide), assembly };
