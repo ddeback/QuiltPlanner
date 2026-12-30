@@ -12,7 +12,7 @@ import { APP_MODULES, DOMAIN_MODULES, CUTTING_PAGE_MODULES } from './module-mani
 // saved projects, sample data, or the modules that render its results.
 const forbiddenInProduction = new Set([
   ...APP_MODULES.filter((name) => !DOMAIN_MODULES.includes(name) && !CUTTING_PAGE_MODULES.includes(name)),
-  'store', 'project-persistence', 'project-history', 'saved-blocks', 'fabric-assets',
+  'store', 'project-persistence', 'reload-checkpoint', 'project-history', 'saved-blocks', 'fabric-assets',
   'samples', 'sample-quilt-files', 'sample-quilts',
   'markup', 'allocation-views', 'assembly-views', 'draft-assembly', 'sewing-instructions',
   'cutting-svg', 'cutting-templates', 'cutting-views', 'cutting-page', 'cutting-charts',
@@ -113,7 +113,7 @@ async function checkGraph(sources) {
   const production = checkBoundary(edges, './production.js', forbiddenInProduction, 'production');
   // Detached readers may depend on file validation. Drawing or opening a
   // block for inspection must never import the user's active project.
-  const active = new Set(['./store.js', './project-persistence.js', './fabric-assets.js']);
+  const active = new Set(['./store.js', './project-persistence.js', './reload-checkpoint.js', './fabric-assets.js']);
   const editing = new Set([...active, './block-draft.js', './grid-edits.js', './edit-core.js', './block-library.js']);
   for (const reader of ['./draft-units.js', './cutting-page.js', './block-library.js']) {
     if (modules.has(reader)) checkBoundary(edges, reader, reader === './block-library.js' ? active : editing, 'reader');

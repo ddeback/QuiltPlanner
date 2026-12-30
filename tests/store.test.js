@@ -147,6 +147,79 @@
     assert.deepEqual(clean.transactions, [], 'flushing again without edits does not write');
   });
 
+  // Do all edits in one turn. No transaction can complete until this turn
+  // yields, independent of browser speed or the machine running the tests.
+  storeTest('store: Undo during a palette save cannot guarantee a safe exit until both writes finish', async () => {
+    await fresh();
+    const original = S().fabrics;
+    store().addFabric({ name: 'Provisional', kind: 'color', color: '#113355' });
+    store().undo();
+    assert.equal(S().fabrics, original, 'Undo restores the last committed palette');
+    store().rename('After undo');
+    const safe = store().flushOnExit();
+    assert.deepEqual(await store().flushPending(), { ok: true });
+    assert.equal(safe, false, 'the in-flight addition could commit before Undo reaches the database');
+    assert.equal(store().flushOnExit(), true);
+    const { project, fabrics } = await stored();
+    assert.deepEqual([project.name, project.fabricOrder], ['After undo', ids(original)]);
+    assert.equal(fabrics.length, original.length);
+  });
+
+  storeTest('store: a burst of 256 purchase edits saves the first and latest snapshots only', async () => {
+    await fresh();
+    const before = db().transactions.length;
+    const activity = [];
+    const stop = store().onPending(dirty => activity.push(dirty));
+    try {
+      for (let i = 1; i <= 256; i++) store().setCuttingSettings({ copies: 1 + i % 199 });
+      assert.deepEqual(await store().flushPending(), { ok: true });
+      assert.deepEqual(db().transactions.slice(before), [['kv'], ['kv']]);
+      assert.equal((await stored()).project.quilt.copies, 58);
+      assert.deepEqual(activity, [true, false], 'an old completion must not acknowledge newer edits');
+    } finally {
+      stop();
+    }
+  });
+
+  storeTest('store: drain a replacement and all its palette edits before closing the database', async () => {
+    await fresh();
+    const before = db().transactions.length;
+    store().rename('Outgoing');
+    store().addFabric({ name: 'Outgoing blue', kind: 'color', color: '#1111ff' });
+    store().importProjectFile(projectFile());
+    const incoming = store().addFabric({ name: 'Incoming', kind: 'color', color: '#771122' });
+    store().setCuttingSettings({ copies: 7 });
+    await store().closeDatabase();
+    const { project, fabrics } = await stored();
+    assert.deepEqual(db().transactions.slice(before), [['kv'], ['kv', 'fabrics']]);
+    assert.deepEqual([project.name, project.quilt.copies, fabrics], [S().name, 7, S().fabrics]);
+    assert.deepEqual(project.fabricOrder, ids(S().fabrics));
+    assert.ok(project.fabricOrder.includes(incoming.id));
+    assert.deepEqual(store().saveStatus(), { ok: true });
+  });
+
+  storeTest('store: abort stops a burst, keeps its latest intent dirty and rewrites the palette on retry', async () => {
+    await fresh();
+    const previous = await stored(), before = db().transactions.length;
+    db().setFailWriteOn(() => true);
+    try {
+      const fabric = store().addFabric({ name: 'Pending', kind: 'color', color: '#123456' });
+      store().updateFabric(fabric.id, { color: '#ffeebb' });
+      store().setCuttingSettings({ copies: 13 });
+      const result = await store().flushPending();
+      assert.deepEqual([result.ok, result.pending, result.reason], [false, true, 'quota']);
+      assert.equal(db().transactions.length - before, 1, 'no implicit retry');
+      assert.deepEqual(await stored(), previous);
+    } finally {
+      db().setFailWriteOn(null);
+    }
+    assert.deepEqual(await store().flushPending(), { ok: true });
+    const { project, fabrics } = await stored();
+    assert.equal(project.quilt.copies, 13);
+    assert.equal(fabrics.at(-1).color, '#ffeebb');
+    assert.deepEqual(fabrics, S().fabrics);
+  });
+
   storeTest('a quota abort fails saving with reason quota and emits save-status once', async () => {
     await fresh();
     const emits = recordEmits();
@@ -368,6 +441,7 @@
     assert.ok(message.test(status.message), status.message);
     assert.deepEqual(JSON.parse(tab.exportProjectFile()).fabrics, before.fabrics, 'surviving fabrics can be downloaded');
     tab.rename('An ordinary edit');
+    assert.equal(tab.flushOnExit(), false, 'edits on a held project need an exit warning');
     assert.deepEqual(await tab.flushPending(), status);
     tab.addFabric({ name: 'New', kind: 'color', color: '#ff00ff' });
     tab.setLocked(true);

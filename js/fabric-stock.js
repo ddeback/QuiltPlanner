@@ -14,7 +14,13 @@ const UNITS = {
 const precutOf = (unit) => (Object.prototype.hasOwnProperty.call(UNITS, unit) ? UNITS[unit] : null);
 const unitFor = (fabric) => (fabric && precutOf(fabric.boughtAs) ? fabric.boughtAs : 'yd');
 const usableWidth = (settings, precut) => precut ? Math.min(precut.width, settings.width) : settings.width;
+
+// Allow one millionth of an inch on the full span. Applying EPS to a
+// count instead would let longer cuts overrun the fabric by more. Only
+// remove arithmetic noise when the division lands on a whole count.
 const fitsWidth = (x, W) => x <= W + measurements.EPS;
+const fitsAcross = (W, length) => Math.max(0, Math.floor(measurements.calculated((W + measurements.EPS) / length)));
+const lengthsNeeded = (length, advance) => Math.ceil(measurements.calculated((length - measurements.EPS) / advance)) + 0;
 
 // A free template may put either side across the fabric. Neither side can be joined.
 function fitsTemplate({ cutW, cutH }, settings, unit) {
@@ -23,4 +29,4 @@ function fitsTemplate({ cutW, cutH }, settings, unit) {
   return fitsWidth(cutW, Math.max(width, length)) && fitsWidth(cutH, Math.min(width, length));
 }
 
-export const fabricStock = { UNITS, precutOf, unitFor, usableWidth, fitsWidth, fitsTemplate };
+export const fabricStock = { UNITS, precutOf, unitFor, usableWidth, fitsWidth, fitsAcross, lengthsNeeded, fitsTemplate };

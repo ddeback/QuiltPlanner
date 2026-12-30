@@ -75,6 +75,14 @@ def cancelled_touch_adds_no_corner(run, fingers):
               before == [] and after == [], before=before, after=after)
 
 
+def pause_gesture_clock(run):
+    # A delayed driver must not turn the gap between pointerdown and
+    # the first move into a long press. Advance only for intentional holds.
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    run.page.clock.install(time=now)
+    run.page.clock.pause_at(now + timedelta(hours=1))
+
+
 def cancelled_corner_drag_puts_corner_back(run, fingers):
     before = run.js(CORNERS)
     origin = run.js(MIDDLE, '#draw-svg .vertex[data-i="1"]')
@@ -117,6 +125,7 @@ def finish_and_adjust_triangle(run, fingers):
     run.page.mouse.click(*midpoint)
     run.wait_until(CORNER_COUNT_IS, arg=4)
     fingers.put_down(midpoint)
+    run.page.clock.run_for(600)
     run.wait_until(CORNER_COUNT_IS, arg=3)
     fingers.lift_all()
     after_press = run.js(CORNERS)
@@ -171,9 +180,11 @@ def run_builder_safety(run):
     run.page.click("#draw-clear")  # the next checks start from an empty board, whatever the first one found
     run.wait_until(CORNER_COUNT_IS, arg=0)
     click_corners(run, [(0.3, 0.3), (0.7, 0.3), (0.5, 0.7)])
+    pause_gesture_clock(run)
     cancelled_corner_drag_puts_corner_back(run, fingers)
     cancelled_touch_slid_onto_first_corner_does_not_close(run, fingers)
     finish_and_adjust_triangle(run, fingers)
+    run.page.clock.resume()
     close_builder(run)
     unknown_type_opens_as_drawn_shape(run)
     cancelled_midpoint_drag_adds_no_corner(run, fingers)
@@ -189,10 +200,7 @@ def run_corner_gestures(run):
     run.page.click("#draw-close")
     before = run.js(CORNERS)
     origin = run.js(MIDDLE, '#draw-svg .vertex[data-i="1"]')
-    # Control the long-press interval independently of the speed of the browser.
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    run.page.clock.install(time=now)
-    run.page.clock.pause_at(now + timedelta(hours=1))
+    pause_gesture_clock(run)
     for finish in ("return", "cancel", "release"):
         fingers.put_down(origin)
         for step in range(1, 31):
@@ -211,12 +219,27 @@ def run_corner_gestures(run):
                   travelled and after == expected, before=before, moved=moved, after=after)
         if len(after) != 4:
             return
+    # Switching tabs must disarm the pending long press before the clock advances.
+    fingers.put_down(run.js(MIDDLE, '#draw-svg .vertex[data-i="1"]'))
+    run.page.click('#shape-dialog [data-tab=basic]')
+    run.page.clock.run_for(600)
+    fingers.lift_all()
+    run.page.click('#shape-dialog [data-tab=draw]')
+    run.check("builder: switching tabs cancels a pending corner deletion", run.js(CORNERS) == after)
+
     fingers.put_down(run.js(MIDDLE, '#draw-svg .vertex[data-i="1"]'))
     run.page.clock.run_for(600)
     fingers.lift_all()
     removed = run.js(CORNERS)
     run.check("builder: a stationary long press still deletes the touched corner",
               removed == after[:1] + after[2:], before=after, after=removed)
+
+    fingers.put_down(run.js(MIDDLE, '#draw-svg .vertex[data-i="2"]'))
+    run.page.click("#draw-clear")
+    fingers.slide(origin, DRAG)
+    fingers.lift_all()
+    run.check("builder: clearing a held corner leaves an empty board and disables Save",
+              run.js(CORNERS) == [] and not run.page.is_enabled("#shape-save"))
 
 
 # ============================================================ builder_dialog
@@ -382,6 +405,36 @@ def enter_straight_after_edit_stays_in_drawing_mode(run):
 
 # ------------------------------------------------------------ finding 3: the drawing board of a built-in shape
 
+def undo_during_corner_drag(run):
+    edit(run, SQ)
+    run.page.click("#shape-dialog [data-tab=draw]")
+    before = run.js(CORNERS)
+    mouse = run.page.mouse
+    mouse.move(*run.js(MIDDLE, '#draw-svg .vertex[data-i="3"]'))
+    mouse.down()
+    run.js("""() => {
+      for (const type of ['pointermove', 'pointerup', 'pointercancel'])
+        document.querySelector('#draw-svg').dispatchEvent(new PointerEvent(type, { pointerId: 99 }));
+    }""")
+    untouched = run.js(CORNERS)
+    mouse.move(*run.js(BOARD_POINT, [0.35, 0.7]))
+    moved = run.js(CORNERS)
+    run.page.keyboard.press("Control+z")
+    cancelled = run.js(CORNERS)
+    run.page.keyboard.press("Control+z")
+    run.page.keyboard.press("Control+z")
+    mouse.move(*run.js(BOARD_POINT, [0.4, 0.65]))
+    mouse.up()
+    if run.page.is_enabled("#draw-close"):
+        run.page.click("#draw-close")
+    triangle = board_reading(run)
+    run.check("builder: only the owning pointer drags, and Undo cancels it before removing corners",
+              untouched == before == cancelled and moved[:3] == before[:3] and moved[3] != before[3]
+              and triangle == {"corners": SQUARE_4[:3], "closed": True, "board": "6"}
+              and run.page.is_enabled("#shape-save"), before=before, moved=moved, cancelled=cancelled, triangle=triangle)
+    close_builder(run)
+
+
 def built_in_board_shows_its_outline(run):
     edit(run, DRAWN)  # leaves the 8″ L on the 12″ board, as any earlier visit would
     run.wait_until(DRAWING_MODE_OPEN)
@@ -484,6 +537,7 @@ def run_builder_dialog(run):
     enter_on_board_and_backspace_on_button(run)
     enter_on_board_list(run)
     enter_straight_after_edit_stays_in_drawing_mode(run)
+    undo_during_corner_drag(run)
     built_in_board_shows_its_outline(run)
     built_in_saved_from_board_keeps_its_outline(run)
     new_shape_board_is_empty(run)

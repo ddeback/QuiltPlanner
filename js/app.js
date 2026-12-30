@@ -634,18 +634,29 @@ function initToolbar() {
   editor.onValueViewChange = followValueView;
 
   const name = $('#project-name');
-  let nameProject;
-  name.addEventListener('input', () => { nameProject = store.projectGeneration(); });
+  let nameProject, displayedName;
+  name.addEventListener('focus', () => { displayedName = name.value; });
+  name.addEventListener('input', () => {
+    nameProject = name.value === displayedName ? undefined : store.projectGeneration();
+  });
   function commitName() {
     if (nameProject === store.projectGeneration()) store.rename(name.value);
     nameProject = undefined;
+    displayedName = name.value;
   }
   name.addEventListener('change', commitName);
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
-  window.addEventListener('pagehide', () => {
-    // Reload can skip the focused input's change event.
+  // Reload can skip the focused input's change event. Flush synchronously
+  // here as well as on pagehide, which may be the only signal on mobile.
+  function prepareExit() {
     commitName();
-    store.flushOnExit();
+    return store.flushOnExit();
+  }
+  window.addEventListener('pagehide', prepareExit);
+  window.addEventListener('beforeunload', (event) => {
+    if (prepareExit()) return;
+    event.preventDefault();
+    event.returnValue = true;
   });
 
   $('#btn-zoom-in').addEventListener('click', editor.zoomIn);

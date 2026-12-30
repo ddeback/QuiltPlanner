@@ -189,6 +189,7 @@
 
   test('import: replace mode sets the quilt to the grid\'s size and the grid size to fit the cell', () => {
     const state = quilt({ gridSize: 1 }), c = importOf(state, grid(4, 3), 3, 'replace'), pieces = piecesOf(c);
+    assert.equal(c.replacesDesign, true, 'Replace starts a new design even when the name is unchanged');
     assert.deepEqual([c.ok, quiltAfter(c), c.quilt], [true, { width: 12, height: 9 }, {}]);
     assert.equal(pieces.length, 12);
     assert.deepEqual(c.added, pieces.map((p) => p.id));
@@ -238,6 +239,7 @@
     const state = quilt({ gridSize: 2 });
     for (const [result, cell] of [[grid(120, 2), 3.5], [grid(1, 1), 0.5]]) {
       const c = importOf(state, result, cell, 'add'), pieces = c.tree.layout.centre.pieces;
+      assert.equal(c.replacesDesign, false, 'Add keeps the current design');
       assert.deepEqual([c.ok, c.quilt, quiltAfter(c)], [true, {}, { width: 36, height: 48 }]);
       assert.equal(pieces.length, 1 + result.pieces.length);
       assert.equal(pieces[0], state.layout.centre.pieces[0]);

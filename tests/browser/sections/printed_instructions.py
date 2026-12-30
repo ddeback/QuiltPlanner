@@ -6,6 +6,7 @@ import re
 
 from common import pdf_paths, pdf_text
 from guide import open_guide
+from page_state import FINISH_READ, HOLD_READ
 from sections.guide_output import (QUARTER_DIAMOND_CUT_PT, SQUARE_PT, STUB_PRINT, fit_under_print,
                                    print_templates, stroked)
 
@@ -25,6 +26,32 @@ def open_packet(run, quilt):
     open_guide(run)
     run.expect(page.locator("#cutting-print")).to_be_enabled()
     run.js(STUB_PRINT)
+
+
+def chart_supersedes_guide(run):
+    open_packet(run, json.loads(SAMPLE.read_text()))
+    page = run.page
+    for via in ("browser", "button"):
+        # Keep the promise to wait for all work on the superseded packet.
+        run.js(HOLD_READ, "decode")
+        run.js("""() => {
+          delete window.finishRead;
+          window.printCalls = 0;
+          window.pendingGuide = Q.cuttingGuide.print();
+        }""")
+        page.wait_for_function("() => !!window.finishRead")
+        page.click("#cg-charts")
+        if via == "button":
+            page.click("#chart-print")
+        text = " ".join(pdf_text(page.pdf(format="Letter")).split())
+        page.click("#chart-dialog [data-close]")
+        run.js(FINISH_READ, False)
+        run.js("() => window.pendingGuide")
+        calls = run.js("() => window.printCalls")
+        run.check(f"packet: {via} print uses the active chart and retiring the guide requests no extra print",
+                  text.startswith("Half-square triangles") and "Fabric requirements" not in text
+                  and calls == int(via == "button") and not page.locator("#print-area > *").count(),
+                  heading=text[:120], calls=calls)
 
 
 def long_name(run):
@@ -82,6 +109,6 @@ def check_templates(run, kind, letters):
 def run(run):
     alphabet = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     many = alphabet + ["A" + c for c in alphabet] + ["B" + c for c in alphabet]
-    run.isolated_groups(long_name, lambda r: check_templates(r, "hexagon", alphabet[:12]),
+    run.isolated_groups(chart_supersedes_guide, long_name, lambda r: check_templates(r, "hexagon", alphabet[:12]),
                         lambda r: check_templates(r, "quarterDiamond", alphabet[:12]),
                         lambda r: check_templates(r, "quarterDiamond", many))

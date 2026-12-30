@@ -2,10 +2,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blocks } from '../js/blocks.js';
+import { cutPlan } from '../js/cut-plan.js';
+import { cuttingCharts } from '../js/cutting-charts.js';
 import { cuttingPage } from '../js/cutting-page.js';
 import { edgeFit } from '../js/edge-fit.js';
 import { productionCuts } from '../js/production-cuts.js';
 import { editCore } from '../js/edit-core.js';
+import { fabricStock } from '../js/fabric-stock.js';
 import { templatePlan } from '../js/template-plan.js';
 import { geo } from '../js/geometry.js';
 import { guideFields } from '../js/guide-fields.js';
@@ -545,6 +548,101 @@ test('reusing a polygon in two orientations keeps the on-point cut separate from
   }
 });
 
+function* layerOrders(ids) {
+  if (!ids.length) yield [];
+  for (const id of ids) {
+    for (const rest of layerOrders(ids.filter(other => other !== id))) yield [id, ...rest];
+  }
+}
+
+function halfSquareFile(parts) {
+  const fabrics = ['A', 'B', 'C'].map(id => ({ id, name: id, kind: 'color', color: '#345678' }));
+  const pieces = parts.map(([id, fabricId, x, rotation]) => ({ id, fabricId, x, y: 10, rotation, shapeId: 's0' }));
+  const state = design([{ type: 'hst', params: { size: 20 } }], pieces, fabrics, {}, [40, 20]);
+  return JSON.parse(projectFiles.exportProjectFile(state));
+}
+
+test('all 120 layer orders keep the two exact seams, warning and purchases with a nearby extra half', () => {
+  const file = halfSquareFile([['a', 'A', 10, 0], ['b', 'B', 10, 180], ['c', 'C', 10 + 1 / 32, 180],
+    ['d', 'A', 30, 0], ['e', 'B', 30, 180]]);
+  let orders = 0;
+  for (const order of layerOrders(file.order)) {
+    orders++;
+    for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+      const state = read({ ...file, order, quilt: { ...file.quilt, sewing: { triangles } } });
+      const guide = production.build(state), label = triangles + ' ' + order.join('');
+      assert.equal(guide.sewnSize.status, 'unmeasured', label);
+      assert.deepEqual(guide.checks.map(c => c.kind), ['overlap', 'coverageUnknown'], label);
+      assert.deepEqual(guide.fabrics.map(f => [f.fabricId, f.amount.value, f.buy.toBuy]),
+        [['A', 0.75, 0.75], ['B', 0.75, 0.75], ['C', 0.75, 0.75]], label);
+      assert.deepEqual(guide.sewing.groups.map(g => g.needed), triangles === 'cut' ? [] : [2], label);
+      if (triangles === 'cut') continue;
+      const { units, stillCut } = productionCuts.analyze(state).cut.sewn;
+      assert.deepEqual(units.map(u => u.pieceIds.join('')).sort(), ['ab', 'de'], label);
+      assert.deepEqual(stillCut.meetNone, ['c'], label);
+    }
+  }
+  assert.equal(orders, 120);
+});
+
+test('sewing needs reciprocal unique choices before any half leaves the search', () => {
+  const a = ['a', 'A', 10, 0], b = ['b', 'B', 10, 180];
+  for (const [parts, expected] of [
+    [[a, b, ['c', 'C', 10, 180]], []],
+    [[a, ['b', 'B', 10 - 1 / 32, 180], ['c', 'C', 10 + 1 / 32, 180]], []],
+    // C and D each prefer an exact pair's member. Removing A and B first would invent a second seam.
+    [[a, b, ['c', 'C', 10 - 1 / 64, 180], ['d', 'A', 10 + 1 / 64, 0]], ['ab']],
+    // The same-fabric candidates cannot displace the eligible partner in either direction.
+    [[a, b, ['c', 'B', 10, 0]], ['ab']],
+  ]) {
+    const file = halfSquareFile(parts);
+    for (const order of layerOrders(file.order)) {
+      const state = read({ ...file, order });
+      const { cut } = productionCuts.analyze(state, undefined, { triangles: 'sew' });
+      assert.deepEqual(cut.sewn.units.map(unit => unit.pieceIds.join('')), expected, order.join(''));
+    }
+  }
+});
+
+test('hand placement can suggest a batch without certifying the seam', () => {
+  const file = halfSquareFile([['a', 'A', 10, 0], ['b', 'B', 10 + 1 / 32, 180], ['d', 'A', 30, 0], ['e', 'B', 30, 180]]);
+  for (const triangles of ['cut', 'sew', 'sewAndTrim']) {
+    const { cut, sewnSize } = productionCuts.analyze(read({ ...file, quilt: { ...file.quilt, sewing: { triangles } } }));
+    assert.equal(cut.sewn?.units.length ?? 0, triangles === 'cut' ? 0 : 2);
+    assert.equal(sewnSize.status, 'unmeasured');
+    assert.equal(sewnSize.measured, undefined);
+  }
+});
+
+test('the inspector and chart preserve a tie hidden by the displayed centres', () => {
+  const file = halfSquareFile([['a', 'A', 10, 0], ['b', 'B', 10 - 1 / 32, 180], ['c', 'C', 10 + 1 / 32, 180]]);
+  const state = read({ ...file, quilt: { ...file.quilt, sewing: { triangles: 'sew' } } });
+  assert.deepEqual(state.pieces.map(p => p.x), [10, 9.9688, 10.0313]);
+  assert.deepEqual(production.build(state).sewing.groups, []);
+  assert.deepEqual([...cuttingCharts.quiltSizes(state).triangleSquares], []);
+  assert.match(cuttingPage.cutLine(state, [state.pieces[0]]), /^Cut .*once on the diagonal/);
+});
+
+test('two geese, clipped bases or hourglasses claiming the same triangles stay loose in either order', () => {
+  const fabrics = ['A', 'B', 'C'].map(id => ({ id, name: id, kind: 'color', color: '#345678' }));
+  const part = (fabricId, x, y, rotation, shapeId = 's0') => ({ fabricId, x, y, rotation, shapeId });
+  const wing = (x, y, rotation) => part('B', x, y, rotation, 's1');
+  for (const [shapes, first, second, others] of [
+    [[{ type: 'isoTriangle', params: { w: 6, h: 3 } }, { type: 'hst', params: { size: 3 } }],
+      part('A', 3, 1.5, 180), part('C', 3, 1.5, 180), [wing(1.5, 1.5, 270), wing(4.5, 1.5, 180)]],
+    [[{ type: 'custom', points: [[0, 0], [10, 0], [10, 7.5], [7.5, 10], [0, 10]] }, { type: 'hst', params: { size: 2.5 } }],
+      part('A', 5, 5, 0), part('C', 5, 5, 0), [wing(8.75, 8.75, 180)]],
+    // Both top quarters meet the other three within 1/16″, but are 3/32″ apart.
+    [[{ type: 'qst', params: { size: 4 } }], part('A', 5 - 3 / 64, 4, 0), part('C', 5 + 3 / 64, 4, 0),
+      [part('B', 4, 5, 270), part('B', 6, 5, 90), part('A', 5, 6, 180)]],
+  ]) {
+    for (const pair of [[first, second], [second, first]]) {
+      const quilt = design(shapes, [...pair, ...others], fabrics, { sewing: { triangles: 'sew' } }, [10, 10]);
+      assert.deepEqual(productionCuts.analyze(quilt).cut.sewn.units, [], shapes[0].type);
+    }
+  }
+});
+
 function snowballState(width, count, seamAllowance, triangles, {
   reverse = false, exactBase = true, exactCorners = false, height = width,
 } = {}) {
@@ -845,6 +943,87 @@ test('analytic arcs at different source scales agree on a charm fit, notches and
     assert.ok(Math.abs(cut.recipe.exactW - (d + 0.5)) < 1e-9);
     assert.equal(cut.recipe.cutW, d > 4.5 ? 5.125 : 5);
     assert.equal(!!cut.unitMiss, d > 4.5);
+  }
+});
+
+// One millionth of an inch on the entire span, even for several cuts or joins.
+const stockShortfalls = [0, 0.99e-6, 1e-6, 1.01e-6, 1e-5];
+
+test('two 20″ blanks agree with a single 40″ width check and the yardage purchased', () => {
+  assert.equal(cutPlan.fitsAcross(40, 40.0000001), 1);
+  for (const short of stockShortfalls) {
+    const fabricWidth = 40 - short, fits = short <= 1e-6;
+    const state = design([{ type: 'square', params: { size: 19.5 } }],
+      [{ x: 9.75, y: 9.75 }, { shapeId: 's0', x: 29.25, y: 9.75 }], {}, { fabricWidth }, [39, 19.5]);
+    const { rows: [row], amount, buy } = production.build(state).fabrics[0];
+    assert.equal(fabricStock.fitsWidth(40, fabricWidth), fits);
+    assert.deepEqual([row.perStrip, row.strips, amount.usedInches, buy.toBuy],
+      fits ? [2, 1, 20, 0.625] : [1, 2, 40, 1.25], String(short));
+  }
+});
+
+test('a 30° diamond strip pays the angled lead once and fits every slice before purchase', () => {
+  const side = 10.3812, height = side / 2 + 0.5;
+  // tan(30°) = 1/√3 and sin(30°) = ½.
+  const span = height * (Math.sqrt(3) + 3 * 2);
+  for (const short of [...stockShortfalls, span - 44]) {
+    const state = design([{ type: 'angleDiamond', params: { side, angle: 30 } }],
+      [5, 12, 19].map(x => ({ x, y: 11, shapeId: 's0' })), {}, { fabricWidth: span - short }, [24, 22]);
+    const guide = production.build(state), { rows: [row], amount, buy } = guide.fabrics[0];
+    assert.equal(guide.sewnSize.status, 'unmeasured');
+    checkLength(row.recipe.lead + 3 * row.recipe.advance, span, 'three slices');
+    assert.deepEqual([row.perStrip, row.strips, amount.usedInches, buy.toBuy],
+      short <= 1e-6 ? [3, 1, 5.75, 0.25] : [2, 2, 11.5, 0.375], String(short));
+  }
+});
+
+test('two joined strips must cover the cut after losing the seam, with tolerance applied once', () => {
+  for (const short of [...stockShortfalls, 2e-5]) {
+    const fabricWidth = 40 - short / 2;
+    const state = design([{ type: 'rectangle', params: { w: 79, h: 4 } }],
+      [{ x: 39.5, y: 2 }], {}, { fabricWidth }, [79, 4]);
+    const { rows: [row], amount, buy } = production.build(state).fabrics[0];
+    const { fullStrips, endPiece, pieces } = row.join;
+    const joined = fullStrips * fabricWidth + (pieces - fullStrips) * endPiece - (pieces - 1) * 0.5;
+    assert.ok(joined + 1e-6 >= 79.5, String(joined));
+    assert.deepEqual([pieces, row.strips, amount.usedInches, buy.toBuy],
+      short <= 1e-6 ? [2, 2, 9, 0.375] : [3, 3, 13.5, 0.5], String(short));
+    assert.equal(cutPlan.spanCount(79.5, fabricWidth, 0.5), pieces);
+    assert.equal(yardage.joinLayout(75.5, 4.5, 1, { width: fabricWidth, seam: 0.25 }, { diagonal: true }).join.pieces, pieces);
+  }
+});
+
+test('the middle of a mitred strip uses the same width threshold as its ends', () => {
+  // Two 20¼″ ends and a 20⅛″ middle, less two 9⅛″ diagonal joins, give 42⅜″.
+  for (const short of stockShortfalls) {
+    const stock = { width: 20.25 - short, seam: 0.25 };
+    const { join, tooBig, strips } = yardage.joinLayout(42.375, 9.125, 1, stock, { mitred: true, diagonal: true });
+    if (short > 1e-6) assert.deepEqual([join, tooBig], [null, true]);
+    else assert.deepEqual([join.endPiece, join.middle, strips], [20.25, [{ count: 1, length: 20.125 }], 3]);
+  }
+});
+
+test('precut packing checks the total across and down each 5″ charm in inches', () => {
+  const settings = cutPlan.settings();
+  for (const short of stockShortfalls) {
+    const side = (5 + short) / 2;
+    const recipe = { kind: 'rect', cutW: side, cutH: side, piecesPerCut: 1 };
+    const rows = yardage.planFabric([{ recipe, fabricId: 'cloth', count: 4 }], settings, 'charm');
+    const [{ amount }] = yardage.fabricAmounts(rows, settings);
+    assert.deepEqual([rows[0].perStrip, rows[0].strips, amount.unit, amount.value],
+      short <= 1e-6 ? [2, 2, 'charm', 1] : [1, 4, 'charm', 4], String(short));
+  }
+});
+
+test('stock on hand, purchases and bias strips use the same inch threshold', () => {
+  for (const short of stockShortfalls) {
+    const fits = short <= 1e-6;
+    assert.equal(yardage.yardsDown((36 - short) / 36), fits ? 1 : 0.875);
+    assert.equal(yardage.yardsUp((36 + short) / 36), fits ? 1 : 1.125);
+    const side = 0.25 + 6 * 2.5 * Math.SQRT2 - short;
+    const rows = fits ? 6 : 5;
+    checkLength(yardage.biasSquareYield(side, 2.5, 0.25),
+      (rows * (side - 0.75) + 0.5) * Math.SQRT2 - 2.5, 'bias rows');
   }
 });
 

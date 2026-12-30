@@ -744,7 +744,9 @@
     assert.deepEqual(ids(measured), pairs);
     assert.ok(measured.every(u => u.type === 'hst'));
     assert.deepEqual(ids(sewn(quilt).triangleSquares), pairs);
-    assert.deepEqual(ids(sewn({ ...quilt, blocks: [] }).triangleSquares), [[a.id, d.id], [c.id, b.id]]);
+    const unscoped = sewn({ ...quilt, blocks: [] });
+    assert.deepEqual(unscoped.triangleSquares, [], 'neither diagonal has a unique partner without the recorded units');
+    assert.deepEqual(stillCut(unscoped), { ...NOTHING_CUT, meetNone: 4 });
   });
   test('triangle units: a measured perimeter cannot certify a hole in the middle', () => {
     const state = fx.hstPairs(9, 3);

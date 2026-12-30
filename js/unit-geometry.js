@@ -43,8 +43,10 @@ const ROUND_THE_TURN = 4;
 
 const midpoint = (edge) => [(edge[0][0] + edge[1][0]) / 2, (edge[0][1] + edge[1][1]) / 2];
 const meets = (a, b, reach = REACH) => dist(a, b) <= reach;
-const sameEdge = (e, f, reach) => (meets(e[0], f[0], reach) && meets(e[1], f[1], reach)) ||
-  (meets(e[0], f[1], reach) && meets(e[1], f[0], reach));
+// Both ends must meet, whichever way the two outlines traverse the seam.
+const edgeGap = ([a, b], [c, d]) => Math.min(
+  Math.max(dist(a, c), dist(b, d)), Math.max(dist(a, d), dist(b, c)));
+const sameEdge = (e, f, reach) => edgeGap(e, f) <= reach;
 // Positive when p lies left of the line along edge, negative when right, 0 on it.
 const sideOf = (edge, p) => cross([edge[1][0] - edge[0][0], edge[1][1] - edge[0][1]], [p[0] - edge[0][0], p[1] - edge[0][1]]);
 const onOppositeSides = (edge, p, q) => sideOf(edge, p) * sideOf(edge, q) < 0;
@@ -137,19 +139,26 @@ function triangleSearch(triangles, unitByPiece, batching = false) {
   const halves = triangles.filter((t) => t.recipe.diagonal === 'once');
   const byLongEdge = pointFile();
   halves.forEach((t) => byLongEdge.add(midpoint(t.long), t));
-  // An available half-square triangle whose long edge is edge, and that fits accepts.
+  // A measurement needs exactly one candidate. A batch may suggest the
+  // closest seam, but a tie gives no reason to choose either triangle.
   function halfOn(source, edge, fits) {
-    const nearby = byLongEdge.around(midpoint(edge));
-    const matches = (o) => available(o) && sameUnit(source, o) && sameEdge(o.long, edge, reach) && fits(o);
-    // A sewing batch takes the first free partner. A measured edge
-    // requires a unique partner so overlapping patches cannot imply a fit.
-    if (batching) return nearby.find(matches);
-    const candidates = nearby.filter(matches);
-    return candidates.length === 1 ? candidates[0] : null;
+    let best = null, first = Infinity, second = Infinity;
+    for (const other of byLongEdge.around(midpoint(edge))) {
+      if (!available(other) || !sameUnit(source, other) || !fits(other)) continue;
+      const gap = edgeGap(edge, other.long);
+      if (gap > reach) continue;
+      if (!batching && best) return null;
+      if (gap < first) {
+        second = first;
+        first = gap;
+        best = other;
+      } else second = Math.min(second, gap);
+    }
+    return second < Infinity && measurements.sameSide(first, second) ? null : best;
   }
   return {
     halves, quarters: triangles.filter((t) => t.recipe.diagonal === 'twice'), taken, isFree, available, halfOn,
-    batching, sameUnit, sameSize, reach,
+    sameUnit, sameSize, reach,
     take: (list) => list.forEach((t) => taken.add(t)),
     // halfOn's triangle, on the side of edge away from point.
     halfAcross: (source, edge, point, fits) => halfOn(source, edge, (o) => fits(o) && onOppositeSides(edge, o.corner, point)),
@@ -159,14 +168,21 @@ function triangleSearch(triangles, unitByPiece, batching = false) {
 const pieceIdsOf = (triangles) => triangles.map((t) => t.piece.id);
 
 function* quarterSquares(search) {
-  const byCorner = pointFile();
+  const byCorner = pointFile(), choices = new Map();
   search.quarters.forEach((t) => byCorner.add(t.corner, t));
   for (const t of search.quarters) {
     if (!search.isFree(t)) continue;
     const four = byCorner.around(t.corner).filter((o) => search.isFree(o) && search.sameUnit(t, o) &&
       search.sameSize(o, t) && meets(o.corner, t.corner, search.reach));
     const turn = four.length === ROUND_THE_TURN ? roundThePoint(four, t.corner, search.reach) : null;
-    if (turn) yield turn;
+    if (turn) choices.set(t, turn);
+  }
+  // Two displaced quarters can each see a complete hourglass containing
+  // the same other three. Require all four to agree on their neighbours.
+  for (const turn of choices.values()) {
+    if (!turn.every(t => choices.get(t)?.every(other => turn.includes(other)))) continue;
+    for (const t of turn) choices.delete(t);
+    yield turn;
   }
 }
 
@@ -189,12 +205,17 @@ function* splitSquares(search) {
 }
 
 function* halfSquares(search, accepts) {
+  // Freeze the choices before yielding. Taking a pair must not promote
+  // another triangle's second choice partway through the drawing order.
+  const choices = new Map();
   for (const t of search.halves) {
     if (!search.available(t)) continue;
     const partner = search.halfAcross(t, t.long, t.corner, (o) => o !== t && search.sameSize(o, t) && accepts(t, o));
-    if (!partner) continue;
-    // For a measured pair *both* halves need a unique partner.
-    if (!search.batching && search.halfAcross(partner, partner.long, partner.corner, o => search.sameSize(o, partner)) !== t) continue;
+    if (partner) choices.set(t, partner);
+  }
+  for (const [t, partner] of choices) {
+    if (choices.get(partner) !== t) continue;
+    choices.delete(partner);
     yield [t, partner];
   }
 }
@@ -211,6 +232,16 @@ function* flyingGeese(search) {
     const sides = goose.short.map((edge) => search.halfAcross(goose, edge, pointOff(goose, edge), fits));
     if (sides[0] && sides[1] && sides[0] !== sides[1]) yield { goose, sides, finished: [w, h] };
   }
+}
+
+// Resolve competing claims on wings and corners before consuming any of
+// them. An ambiguous triangle cannot supply either of two overlapping sets.
+function unshared(groups, trianglesOf) {
+  const uses = new Map();
+  for (const group of groups) {
+    for (const t of trianglesOf(group)) uses.set(t, (uses.get(t) || 0) + 1);
+  }
+  return groups.filter(group => trianglesOf(group).every(t => uses.get(t) === 1));
 }
 
 // A larger template can be squared up with a ruler-cut partner. A
@@ -233,12 +264,7 @@ function* recognizedUnits(triangles, unitByPiece) {
       if (side) yield { type, pieceIds: pieceIdsOf(group), finished: [side, side] };
     }
   }
-  // Two overlapping geese can claim the same wing. Skip both instead of
-  // resolving an ambiguous measurement by the order of the cut rows.
-  const geese = [...flyingGeese(search)], uses = new Map();
-  for (const { sides } of geese) for (const side of sides) uses.set(side, (uses.get(side) || 0) + 1);
-  for (const { goose, sides } of geese) {
-    if (!sides.every(side => uses.get(side) === 1)) continue;
+  for (const { goose, sides } of unshared([...flyingGeese(search)], group => group.sides)) {
     const group = [goose, ...sides];
     const w = pressedSide(group);
     if (w) yield { type: 'geese', pieceIds: pieceIdsOf(group), finished: [w, w / 2] };
@@ -261,4 +287,4 @@ export function definitionUnits(parts, shapes, membership) {
 }
 
 export const unitGeometry = { REACH, meets, sideOf, edgesOf, triangleSearch, pieceIdsOf,
-  quarterSquares, halfSquares, flyingGeese, recognizedUnits };
+  quarterSquares, halfSquares, flyingGeese, unshared, recognizedUnits };

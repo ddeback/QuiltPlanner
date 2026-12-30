@@ -15,7 +15,7 @@ let editing = null; // shape being edited, or null for a new one
 let nameTouched = false, readShapeName;
 
 const basic = { type: 'square', params: {} };
-const draw = { pts: [], closed: false, cursor: null, board: 12, snap: 0.25, dragIdx: -1 };
+const draw = { pts: [], closed: false, cursor: null, board: 12, snap: 0.25 };
 
 const fmtIn = (v) => `${+v.toFixed(2)}″`;
 const coarse = () => matchMedia('(pointer: coarse)').matches;
@@ -71,7 +71,10 @@ function init() {
   svg.addEventListener('pointerdown', onDrawDown);
   svg.addEventListener('pointerup', onDrawUp);
   svg.addEventListener('pointercancel', onDrawCancel);
-  svg.addEventListener('pointerleave', () => {
+  svg.addEventListener('lostpointercapture', onDrawCancel);
+  dlg.addEventListener('close', () => { if (!dlg.open) cancelGesture(); });
+  svg.addEventListener('pointerleave', (e) => {
+    if (gesture && gesture.id !== e.pointerId) return;
     draw.cursor = null;
     renderDraw();
   });
@@ -84,9 +87,11 @@ function init() {
   });
   $('#draw-undo').addEventListener('click', undoPoint);
   $('#draw-clear').addEventListener('click', () => {
+    cancelGesture();
     draw.pts = [];
     draw.closed = false;
     renderDraw();
+    validate();
   });
   $('#draw-close').addEventListener('click', closeShape);
   dlg.addEventListener('keydown', (e) => {
@@ -103,6 +108,7 @@ function init() {
 }
 
 function open(shape) {
+  cancelGesture();
   editing = shape || null;
   nameTouched = !!shape;
   $('#shape-dialog-title').textContent = shape ? 'Edit shape' : 'New shape';
@@ -158,6 +164,7 @@ function showActiveTile() {
 }
 
 function setTab(t) {
+  cancelGesture();
   tab = t;
   for (const b of dlg.querySelectorAll('[data-tab]')) b.classList.toggle('active', b.dataset.tab === t);
   for (const p of dlg.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== t;
@@ -275,13 +282,27 @@ const tolerance = () => draw.board / 60;
 
 // Touch: points are placed when the finger lifts (slide to aim first), and a long press on a
 // corner removes it.
-let pendingTouch = false;
-let pressTimer = null;
-let dragStart = null; // the corner being dragged: where it began, and whether this press made it
-const cancelPress = () => {
-  clearTimeout(pressTimer);
-  pressTimer = null;
-};
+// One pointer owns a provisional corner edit (or a touch aiming a new corner).
+// Discard that edit before changing the outline, so its index can never outlive the corner.
+let gesture = null;
+
+function releaseGesture() {
+  const { id, timer } = gesture;
+  gesture = null;
+  clearTimeout(timer);
+  const svg = $('#draw-svg');
+  if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
+}
+
+function cancelGesture() {
+  if (gesture) {
+    const { index, made, at } = gesture;
+    releaseGesture();
+    if (made) draw.pts.splice(index, 1);
+    else if (at) draw.pts[index] = at;
+  }
+  draw.cursor = null;
+}
 
 function appendCorner(p) {
   const last = draw.pts[draw.pts.length - 1];
@@ -289,11 +310,10 @@ function appendCorner(p) {
 }
 
 function onDrawUp(e) {
-  cancelPress();
-  draw.dragIdx = -1;
-  dragStart = null;
-  if (!pendingTouch) return;
-  pendingTouch = false;
+  if (gesture?.id !== e.pointerId) return;
+  const { aiming } = gesture;
+  releaseGesture();
+  if (!aiming) return;
   const p = draw.cursor || boardPoint(e); // where the finger was aimed, not where it lifted
   draw.cursor = null;
   if (draw.pts.length >= 3 && near(draw.pts[0], p, tolerance() * 1.5)) return closeShape();
@@ -302,29 +322,24 @@ function onDrawUp(e) {
   validate();
 }
 
-// A lost touch changes nothing: it adds no corner, does not close the shape, and a corner being dragged goes back to
-// where the drag began (a corner the press made is taken away again).
-function onDrawCancel() {
-  cancelPress();
-  pendingTouch = false;
-  if (draw.dragIdx >= 0 && dragStart) {
-    if (dragStart.made) draw.pts.splice(draw.dragIdx, 1);
-    else draw.pts[draw.dragIdx] = dragStart.at;
-  }
-  draw.dragIdx = -1;
-  dragStart = null;
-  draw.cursor = null;
+function onDrawCancel(e) {
+  if (gesture?.id !== e.pointerId) return;
+  cancelGesture();
   renderDraw();
   validate();
 }
 
 function onDrawMove(e) {
+  if (gesture && gesture.id !== e.pointerId) return;
   const p = boardPoint(e);
-  if (draw.dragIdx >= 0) {
+  if (gesture && !gesture.aiming) {
     // Compare the unsnapped finger position with the press, even when
     // each step is tiny or the finger later returns to the same corner.
-    if (pressTimer && !near([e.clientX, e.clientY], dragStart.pointer, dragStart.radius)) cancelPress();
-    draw.pts[draw.dragIdx] = p;
+    if (gesture.timer && !near([e.clientX, e.clientY], gesture.pointer, gesture.radius)) {
+      clearTimeout(gesture.timer);
+      gesture.timer = null;
+    }
+    draw.pts[gesture.index] = p;
     validate();
   }
   draw.cursor = p;
@@ -342,15 +357,12 @@ function pressCorner(e, i) {
     draw.closed = true;
     return;
   }
-  draw.dragIdx = i;
-  dragStart = { at: draw.pts[i], made: false };
+  gesture = { id: e.pointerId, index: i, at: draw.pts[i] };
   if (e.pointerType !== 'touch' || !removable) return;
-  dragStart.pointer = [e.clientX, e.clientY];
-  dragStart.radius = tolerance() * 0.5 * $('#draw-svg').getScreenCTM().a;
-  pressTimer = setTimeout(() => {
-    pressTimer = null;
-    draw.dragIdx = -1;
-    dragStart = null;
+  gesture.pointer = [e.clientX, e.clientY];
+  gesture.radius = tolerance() * 0.5 * $('#draw-svg').getScreenCTM().a;
+  gesture.timer = setTimeout(() => {
+    releaseGesture();
     draw.pts.splice(i, 1);
     if (!draw.pts.length) draw.closed = false;
     renderDraw();
@@ -359,34 +371,39 @@ function pressCorner(e, i) {
 }
 
 function onDrawDown(e) {
+  // Redrawing removes the pressed handle. Keep keyboard commands on the board.
+  e.preventDefault();
+  if (gesture) return;
+  e.currentTarget.focus({ preventScroll: true });
   const p = boardPoint(e);
   const t = e.target;
-  $('#draw-svg').setPointerCapture(e.pointerId);
   if (t.classList.contains('vertex')) {
     pressCorner(e, +t.dataset.i);
   } else if (t.classList.contains('midpoint')) {
     const i = +t.dataset.i;
     draw.pts.splice(i + 1, 0, p);
-    draw.dragIdx = i + 1;
-    dragStart = { at: p, made: true };
+    gesture = { id: e.pointerId, index: i + 1, made: true };
   } else if (e.pointerType === 'touch' && !draw.closed) {
-    pendingTouch = true;
+    gesture = { id: e.pointerId, aiming: true };
     draw.cursor = p;
   } else if (e.button === 0 && !draw.closed) {
     appendCorner(p);
   }
+  if (gesture) $('#draw-svg').setPointerCapture(e.pointerId);
   renderDraw();
   validate();
 }
 
 function undoPoint() {
-  if (draw.closed) draw.closed = false;
+  if (gesture) cancelGesture();
+  else if (draw.closed) draw.closed = false;
   else draw.pts.pop();
   renderDraw();
   validate();
 }
 
 function closeShape() {
+  cancelGesture();
   if (draw.pts.length >= 3) draw.closed = true;
   renderDraw();
   validate();
@@ -517,6 +534,10 @@ function validate() {
 }
 
 function save() {
+  if (gesture) {
+    cancelGesture();
+    renderDraw();
+  }
   if (!validate()) return;
   const name = readShapeName();
   // Preserve omitted params on an existing drawing. Inserting null alone

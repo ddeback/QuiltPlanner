@@ -73,6 +73,7 @@ function changeFrom(state, file, uid) {
   return quiltEdits.changeWith(state, {
     fabrics,
     shapes: shapes.made,
+    replacesDesign: true,
     tree: sampleTree(file, pieces),
     added: pieces.map((p) => p.id),
     ...(state.name === UNTITLED ? { name: file.name } : {}),

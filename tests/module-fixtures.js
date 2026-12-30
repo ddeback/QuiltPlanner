@@ -68,6 +68,7 @@ export * from '../js/quilt-edits.js';
 export * from '../js/quilt-tools.js';
 export * from '../js/record-checks.js';
 export * from '../js/record-values.js';
+export * from '../js/reload-checkpoint.js';
 export * from '../js/resize-design.js';
 export * from '../js/sample-quilt-files.js';
 export * from '../js/sample-quilts.js';

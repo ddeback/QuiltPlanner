@@ -95,6 +95,7 @@ const CORE = [
   'js/quilt-tools.js',
   'js/record-checks.js',
   'js/record-values.js',
+  'js/reload-checkpoint.js',
   'js/resize-design.js',
   'js/sample-picker.js',
   'js/sample-quilt-files.js',

@@ -10,12 +10,13 @@ import { measurements } from './measurements.js';
 const INCHES_PER_YARD = 36;
 // Fabric for the patches and the binding is bought in eighths of a yard; backing in quarters (backingLengths).
 const EIGHTH_YARD = 0.125;
+const PURCHASE_STEP = EIGHTH_YARD * INCHES_PER_YARD;
 // The least added to a fabric's length before rounding, for straightening the cut end; the waste percentage
 // covers it where that comes to more (yardsFor). The binding adds it in full.
 const SQUARING_INCHES = 2;
 const EPS = cutPlan.tolerance;
 
-const { UNITS, precutOf, unitFor, usableWidth, fitsWidth } = fabricStock;
+const { UNITS, precutOf, unitFor, usableWidth, fitsWidth, fitsAcross, lengthsNeeded } = fabricStock;
 
 // Charm and layer cake squares, which strips are cut across.
 const isPrecutSquare = (unit) => unit === 'charm' || unit === 'layerCake';
@@ -47,10 +48,10 @@ function chooseLayout(recipe, cuts, W, precut, directional) {
   const shorter = byLength(turned, upright) < 0 ? turned : upright;
   if (!precut) return shorter;
   const { length } = precut;
-  const precuts = (way) => Math.ceil(way.strips / cutPlan.fitsAcross(length, way.stripHeight));
+  const precuts = (way) => Math.ceil(way.strips / fitsAcross(length, way.stripHeight));
   const isFullHeight = (way) => Math.abs(way.stripHeight - length) <= EPS;
   const byPrecuts = (a, b) => precuts(a) - precuts(b) || Number(isFullHeight(b)) - Number(isFullHeight(a)) || byLength(a, b);
-  const ways = [turned, upright].filter((way) => way.stripHeight <= length + EPS);
+  const ways = [turned, upright].filter((way) => fitsWidth(way.stripHeight, length));
   return ways.length ? ways.sort(byPrecuts)[0] : shorter;
 }
 
@@ -79,27 +80,27 @@ function middleCuts(total, pieces, end, loss, W) {
 function joinPieces(total, pieces, W, loss, minimum, mitred) {
   if (mitred && !fitsWidth(minimum, W)) return null;
   const end = total - (pieces - 1) * W;
-  const rounded = (x) => Math.min(W, cutPlan.roundUp(x, cutPlan.eighthInch));
+  const step = cutPlan.eighthInch;
+  const rounded = (span, count) => Math.min(W, lengthsNeeded(span, count * step) * step);
   if (end >= minimum - EPS) {
-    const endPiece = rounded(end);
+    const endPiece = rounded(end, 1);
     return { fullStrips: pieces - 1, endPiece, pieces, ...(endPiece > end + EPS && { trim: 'end' }) };
   }
-  const endPiece = rounded(total / pieces);
+  const endPiece = rounded(total, pieces);
   const excess = pieces * endPiece - total;
   if (!mitred || endPiece - excess / 2 >= minimum - EPS) {
     return { fullStrips: 0, endPiece, pieces, ...(excess > EPS && { trim: mitred ? 'both' : 'end' }) };
   }
   // A non-ruler fabric width can accumulate several extra eighths
   // across full strips. For measured cuts, count only whole eighths.
-  const step = cutPlan.eighthInch;
-  const stock = Math.floor(W / step + EPS) * step;
-  const count = Math.max(pieces, Math.ceil((total - pieces * loss) / (stock - loss) - EPS));
+  const stock = fitsAcross(W, step) * step;
+  const count = Math.max(pieces, lengthsNeeded(total - pieces * loss, stock - loss));
   const middle = middleCuts(total + (count - pieces) * loss, count, minimum, loss, W);
   return middle && { fullStrips: 0, endPiece: minimum, pieces: count, middle };
 }
 
 function joinStrips(join, count, W) {
-  const needed = (n, width) => Math.ceil(count * n / cutPlan.fitsAcross(W, width));
+  const needed = (n, width) => Math.ceil(count * n / fitsAcross(W, width));
   if (join.middle) {
     return needed(2, join.endPiece) + join.middle.reduce((sum, m) => sum + needed(m.count, m.length), 0);
   }
@@ -113,13 +114,13 @@ function joinLayout(length, stripHeight, count, settings, options) {
   const mitred = Boolean(options?.mitred), diagonal = Boolean(options?.diagonal);
   const W = settings.width, loss = diagonal ? stripHeight : 2 * settings.seam;
   const usableAdvance = Math.max(cutPlan.eighthInch, W - loss);
-  const pieces = Math.max(2, Math.ceil((length - loss) / usableAdvance - EPS));
+  const pieces = Math.max(2, lengthsNeeded(length - loss, usableAdvance));
   const total = length + (pieces - 1) * loss;
   const tail = Math.max(MITRE_SEAM_CLEARANCE, cutPlan.mitredBorderAllowance(settings.seam) / 2);
   const minimumEnd = (mitred ? stripHeight + tail : 1) + loss;
   const join = joinPieces(total, pieces, W, loss, minimumEnd, mitred);
   if (join && diagonal) join.diagonal = true;
-  const strips = join ? joinStrips(join, count, W) : Math.ceil(length / W) * count;
+  const strips = join ? joinStrips(join, count, W) : lengthsNeeded(length, W) * count;
   return { join, stripHeight, strips, lengthUsed: strips * stripHeight, ...(!join && { tooBig: true, minimumEnd }) };
 }
 
@@ -163,7 +164,7 @@ function layoutFor(recipe, cuts, count, settings, precut, directional) {
   return { ...fits, ...joined, perStrip: null, usedWidth: null, spare: joined.tooBig ? null : fits.spare };
 }
 
-const fitsPrecut = (layout, precut) => layout.stripHeight <= precut.length + EPS && (precut.joins || !layout.join);
+const fitsPrecut = (layout, precut) => fitsWidth(layout.stripHeight, precut.length) && (precut.joins || !layout.join);
 
 // A precut row is planned across the precut's width, never wider than the quilt's fabric width setting (a jelly
 // roll strip is the width of its fabric). A too-big row keeps the figures of its layout.
@@ -246,9 +247,9 @@ function stripsLeft(row) {
 // Up to `wanted` cuts lying along × across taken from what is left: from the last strip first, then from as few full
 // strips as the rest needs.
 function takeOneWay(left, wanted, along, across) {
-  const perCol = cutPlan.fitsAcross(left.height, across);
-  const fullCols = left.full > 0 ? cutPlan.fitsAcross(left.fullW, along) : 0;
-  const lastHolds = left.lastW > 0 ? cutPlan.fitsAcross(left.lastW, along) * perCol : 0;
+  const perCol = fitsAcross(left.height, across);
+  const fullCols = left.full > 0 ? fitsAcross(left.fullW, along) : 0;
+  const lastHolds = left.lastW > 0 ? fitsAcross(left.lastW, along) * perCol : 0;
   const perFullEnd = fullCols * perCol;
   const lastEnd = Math.min(wanted, lastHolds), rest = wanted - lastEnd;
   const fullEnds = perFullEnd ? Math.min(left.full, Math.ceil(rest / perFullEnd)) : 0;
@@ -372,10 +373,11 @@ function shareStrips(rows) {
 // ---------------------------------------------------------------- amounts
 // Count usable stock down to a full buying increment and purchases up
 // to the next one. Backing uses its own larger step in backingLengths.
-const yardsDown = (yards) => Math.floor(yards / EIGHTH_YARD + EPS) * EIGHTH_YARD;
-const yardsUp = (yards) => cutPlan.roundUp(yards, EIGHTH_YARD);
+const yardsDown = (yards) => fitsAcross(yards * INCHES_PER_YARD, PURCHASE_STEP) * EIGHTH_YARD;
+const purchasedYards = (inches) => lengthsNeeded(inches, PURCHASE_STEP) * EIGHTH_YARD;
+const yardsUp = (yards) => purchasedYards(yards * INCHES_PER_YARD);
 const yardsFor = (usedInches, settings) =>
-  yardsUp((usedInches + Math.max(usedInches * settings.waste / 100, SQUARING_INCHES)) / INCHES_PER_YARD);
+  purchasedYards(usedInches + Math.max(usedInches * settings.waste / 100, SQUARING_INCHES));
 
 // Strips of equal height added up across rows, tallest first.
 function stripsByHeight(rows) {
@@ -387,7 +389,7 @@ function stripsByHeight(rows) {
 // A strip must come from one continuous length. Find the greatest total that fits on the
 // cloth on hand. Work in eighths of an inch, bounded by HAVE (at most 1,000 yards).
 function splitStrips(rows, inches) {
-  const step = cutPlan.eighthInch, limit = Math.floor(inches / step);
+  const step = cutPlan.eighthInch, limit = fitsAcross(inches, step);
   const strips = stripsByHeight(rows).filter(({ count }) => count > 0);
   // Each reachable total records the last strip added and the run of that height. Process
   // each height only once. An earlier way to reach a total uses none of the current height.
@@ -431,7 +433,7 @@ function yardPurchase(rows, settings, have, shortfall) {
 // takes all it holds before the next is used. Returns the runs of equal room they become and the strips left
 // over. A strip taller than the room (a too-big row) takes a precut to itself.
 function fillRun(run, height, strips) {
-  const each = Math.max(1, cutPlan.fitsAcross(run.room, height));
+  const each = Math.max(1, fitsAcross(run.room, height));
   const roomAfter = (n) => Math.max(0, run.room - n * height);
   const full = Math.min(run.precuts, Math.floor(strips / each));
   let left = strips - full * each, untouched = run.precuts - full;
@@ -466,7 +468,7 @@ function packedPrecuts(rows, length) {
     const next = [];
     let left = count;
     for (const run of runs) {
-      if (left === 0 || cutPlan.fitsAcross(run.room, height) === 0) {
+      if (left === 0 || fitsAcross(run.room, height) === 0) {
         next.push(run);
         continue;
       }
@@ -475,7 +477,7 @@ function packedPrecuts(rows, length) {
       left = filled.left;
     }
     if (left > 0) {
-      const opened = { room: length, precuts: Math.ceil(left / Math.max(1, cutPlan.fitsAcross(length, height))) };
+      const opened = { room: length, precuts: Math.ceil(left / Math.max(1, fitsAcross(length, height))) };
       next.push(...fillRun(opened, height, left).runs);
     }
     runs = joinedRuns(next);
@@ -491,13 +493,13 @@ function precutsFor(rows, precut, settings) {
   // Include binding strips. Compare before adding spare fabric so that
   // increasing waste never hides a necessary cutting instruction.
   const separate = rows.reduce((sum, row) => {
-    const capacity = Math.max(1, cutPlan.fitsAcross(precut.length, row.stripHeight));
+    const capacity = Math.max(1, fitsAcross(precut.length, row.stripHeight));
     return sum + Math.ceil(row.strips / capacity);
   }, 0);
   let value = packed;
   if (precut.waste) {
     const inches = rows.reduce((sum, r) => sum + r.strips * Math.min(r.stripHeight, precut.length), 0);
-    value = Math.max(packed, cutPlan.roundUp((inches * (1 + settings.waste / 100)) / precut.length, 1));
+    value = Math.max(packed, lengthsNeeded(inches * (1 + settings.waste / 100), precut.length));
   }
   return { value, sharesPrecuts: separate > packed };
 }
@@ -553,7 +555,7 @@ function quiltBox(state) {
 
 const backingLengths = (panels, panelLength) => {
   const inches = panels * panelLength;
-  return { panels, panelLength, inches, yards: cutPlan.roundUp(inches / INCHES_PER_YARD, 0.25) };
+  return { panels, panelLength, inches, yards: lengthsNeeded(inches, INCHES_PER_YARD / 4) / 4 };
 };
 
 const backingOption = (side, panelLength, W) => backingLengths(cutPlan.spanCount(side, W, BACKING_SEAM), panelLength);
@@ -574,7 +576,7 @@ function fewerBackingOption(side, quiltSide, panelLength, W) {
   const spare = (panels * W - (panels - 1) * BACKING_SEAM - quiltSide) / 2;
   if (spare < FEWER_BACKING_MIN_EXTRA - EPS) return null;
   // Rounded down, so the figure shown is never more than the quilt really gets.
-  const extraEachSide = Math.floor(spare / cutPlan.eighthInch + EPS) * cutPlan.eighthInch;
+  const extraEachSide = fitsAcross(spare, cutPlan.eighthInch) * cutPlan.eighthInch;
   return { ...backingLengths(panels, panelLength), extraEachSide };
 }
 
@@ -588,7 +590,7 @@ function fewerBacking(box, needW, needH, W, standard) {
 
 // The smallest packaged size that covers the need with the batting either way up, as it is listed.
 function battingSize(needW, needH) {
-  const covers = (listed, w, h) => w <= listed.w + EPS && h <= listed.h + EPS;
+  const covers = (listed, w, h) => fitsWidth(w, listed.w) && fitsWidth(h, listed.h);
   const size = BATTING_SIZES.find((listed) => covers(listed, needW, needH) || covers(listed, needH, needW));
   return size ? { ...size } : null;
 }
@@ -597,7 +599,7 @@ function battingSize(needW, needH) {
 // Yield(S) = (floor((S - s) / (b·√2)) · (S - 3s) + 2s)·√2 - b.
 function biasSquareYield(side, stripWidth, seam) {
   if (!(side > 3 * seam + EPS) || !(stripWidth > EPS)) return 0;
-  const rows = Math.floor((side - seam) / (stripWidth * Math.SQRT2) + EPS);
+  const rows = fitsAcross(side - seam, stripWidth * Math.SQRT2);
   if (rows < 1) return 0;
   return Math.max(0, (rows * (side - 3 * seam) + 2 * seam) * Math.SQRT2 - stripWidth);
 }
@@ -607,11 +609,11 @@ function biasSquareYield(side, stripWidth, seam) {
 function biasBinding(w, h, settings, maxSide = settings.width) {
   const W = settings.width, b = settings.bindingStrip, s = settings.seam, step = cutPlan.eighthInch;
   const need = 2 * (w + h) + BINDING_EXTRA;
-  const cap = Math.floor(Math.min(W, maxSide) / step + EPS) * step;
+  const cap = fitsAcross(Math.min(W, maxSide), step) * step;
   const minSide = cutPlan.roundUp(b * Math.SQRT2 + 3 * s, step);
   const maxOne = biasSquareYield(cap, b, s);
   if (cap < minSide - EPS || maxOne <= b + EPS) return null;
-  const squares = maxOne >= need - EPS ? 1 : 1 + Math.ceil((need - maxOne) / (maxOne - b) - EPS);
+  const squares = cutPlan.spanCount(need, maxOne, b);
   const totalYield = (side) => squares * biasSquareYield(side, b, s) - (squares - 1) * b;
   let lo = Math.round(minSide / step), hi = Math.round(cap / step);
   while (lo < hi) {
@@ -620,7 +622,7 @@ function biasBinding(w, h, settings, maxSide = settings.width) {
     else lo = mid + 1;
   }
   const squareSide = lo * step;
-  const perStrip = Math.max(1, cutPlan.fitsAcross(W, squareSide));
+  const perStrip = Math.max(1, fitsAcross(W, squareSide));
   const strips = Math.ceil(squares / perStrip);
   const lengthUsed = strips * squareSide;
   const inches = lengthUsed + SQUARING_INCHES;
@@ -635,7 +637,7 @@ function biasBinding(w, h, settings, maxSide = settings.width) {
     yieldInches: geo.round(totalYield(squareSide)),
     lengthUsed,
     inches,
-    yards: yardsUp(inches / INCHES_PER_YARD),
+    yards: purchasedYards(inches),
   };
 }
 
@@ -648,7 +650,7 @@ function binding(w, h, settings, grain = 'straight') {
   const need = 2 * (w + h) + BINDING_EXTRA;
   const strips = cutPlan.spanCount(need, W, stripWidth);
   const inches = strips * stripWidth + SQUARING_INCHES;
-  return { strips, stripWidth, inches, yards: yardsUp(inches / INCHES_PER_YARD) };
+  return { strips, stripWidth, inches, yards: purchasedYards(inches) };
 }
 
 // Straight binding needs a joinable unit (yard, fat quarter, jelly roll); continuous 45° bias binding needs a wide cut

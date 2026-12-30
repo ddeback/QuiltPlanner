@@ -310,8 +310,9 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 
 - **Autosave** saves your work in this browser. The Quilt panel shows how much is stored and
   whether the browser has promised to keep it. Press **Enter** or leave the name field to save
-  a rename immediately. If you reload while typing, the app also tries to keep the unfinished name
-  for that quilt in the same tab.
+  a rename immediately. If you reload before a save finishes, the app tries to recover the quilt
+  and its name together in the same tab. If the browser asks whether to leave, stay and use
+  **Save** to download a copy. This is especially important after adding a photo.
 - **Working in two tabs** — If another tab saves first, autosave pauses in this tab to protect
   the newer quilt and its fabrics. Use *Save* to download your local changes before reloading.
   After the 0.8.0 storage upgrade, older versions cannot autosave. Download unsaved work

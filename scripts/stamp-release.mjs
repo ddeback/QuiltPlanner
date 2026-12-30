@@ -1,5 +1,5 @@
-// Stamp the staged Pages site. The worker carries the expected bytes for this
-// exact build, so it never trusts a manifest from a different deployment.
+// The page can load before its worker takes control. Give both the expected
+// bytes for this exact build, including dependencies of the entry module.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,6 +29,26 @@ for (const dir of ['js', 'css']) {
     hashes[dir + '/' + file] = 'sha384-' + createHash('sha384').update(bytes).digest('base64');
   }
 }
-writeFileSync(page, html);
+const map = html.match(/<script type="importmap">([\s\S]*?)<\/script>/);
+const stylesheet = 'css/styles.css';
+const link = `<link rel="stylesheet" href="${stylesheet}?v=${stamp}">`;
+if (!map || !html.includes(link) || !hashes[stylesheet]) {
+  throw new Error('Missing release import map or stylesheet.');
+}
+const { imports } = JSON.parse(map[1]);
+const integrity = {};
+for (const [path, hash] of Object.entries(hashes)) {
+  if (!path.endsWith('.js')) continue;
+  const url = `./${path}?v=${stamp}`;
+  if (imports['./' + path] !== url) throw new Error('Missing release mapping for ' + path);
+  integrity[url] = hash;
+}
+if (!imports['./js/app.js'] || Object.keys(imports).length !== Object.keys(integrity).length) {
+  throw new Error('The release import map does not match the staged scripts.');
+}
+const stamped = html
+  .replace(map[1], '\n' + JSON.stringify({ imports, integrity }, null, 2) + '\n')
+  .replace(link, `<link rel="stylesheet" href="${stylesheet}?v=${stamp}" integrity="${hashes[stylesheet]}">`);
+writeFileSync(page, stamped);
 writeFileSync(worker, source.replace('quilt-planner-dev', 'quilt-planner-' + stamp)
   .replace(marker, 'const INTEGRITY = ' + JSON.stringify(hashes, null, 2) + ';'));

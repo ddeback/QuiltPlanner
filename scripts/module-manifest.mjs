@@ -39,6 +39,7 @@ const groups = [
     'fabric-assets',
     'project-history',
     'project-files',
+    'reload-checkpoint',
     'project-persistence',
     'store',
   ]],

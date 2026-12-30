@@ -59,10 +59,14 @@ const { readProjectFile, storedState, UNSUPPORTED_FILE } = projectFiles;
 const exportProjectFile = (project = state) => projectFiles.exportProjectFile(project);
 const pictures = fabricAssets.create(() => emit('fabrics'));
 const { releaseFabricAsset } = pictures;
-const history = projectHistory.create(state);
+// The scope is local to one design. A sample is an undoable replacement,
+// so its predecessor can become eligible for recovery again on Undo.
+let designScope = Symbol();
+const currentScope = () => designScope;
+const history = projectHistory.create(state, currentScope);
 const persistence = projectPersistence.create(storeOptions,
   () => ({ project: projectFiles.storageRecord(state), fabrics: state.fabrics }),
-  () => emit('save-status'));
+  () => emit('save-status'), currentScope);
 const { markFabric, scheduleSave, saveProject, resumeWrites, holdWrites } = persistence;
 
 function putTree(tree, library, fabrics = state.fabrics) {
@@ -141,7 +145,7 @@ function commit(reason = 'change') {
 function restore(result) {
   if (!result.applied) return result;
   const { name, quilt, blocks, layout, order, shapes, fabrics } = result.entry;
-  if (!result.renameOnly && name !== state.name) persistence.resetNameTargets();
+  designScope = result.entry.scope;
   state.name = name;
   state.quilt = quilt;
   putTree({ blocks, layout, order }, shapes, fabrics);
@@ -212,16 +216,11 @@ function openBlankQuilt(keepLibrary) {
 
 const load = () => persistence.read(prepareRecord, openRecord);
 
-function openRecord(record, pendingName) {
+function openRecord(record, recoveryId) {
   if (record.empty) return newProject(true);
-  let renamed = false;
   try {
     if (!record.ok) throw record.error;
     putOpened(record.opened);
-    if (!record.incomplete && pendingName && pendingName !== state.name) {
-      state.name = pendingName;
-      renamed = true;
-    }
     repairsAtOpen = record.repairs;
     shapesAddedAtOpen = record.shapesAdded;
     isLevelBehindAtOpen = record.isLevelBehind;
@@ -230,19 +229,24 @@ function openRecord(record, pendingName) {
     holdWrites(error, error instanceof projectFiles.UnsupportedFormat ? 'unsupported' : 'unread');
     openBlankQuilt(true);
   }
-  if (!record.incomplete && (renamed || wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
-    saveProject({ rewriteFabrics: wasRepaired(repairsAtOpen) });
+  if (!record.incomplete && (recoveryId || wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
+    saveProject({ recoveryId, rewriteFabrics: wasRepaired(repairsAtOpen) });
   }
+  resetHistory();
+  emit('load');
+}
+
+function replaceProject() {
+  designScope = Symbol();
+  resumeWrites();
+  saveProject({ rewriteFabrics: true });
   resetHistory();
   emit('load');
 }
 
 function newProject(keepLibrary) {
   openBlankQuilt(keepLibrary);
-  resumeWrites();
-  saveProject({ rewriteFabrics: true });
-  resetHistory();
-  emit('load');
+  replaceProject();
 }
 
 // The synchronous reader also runs in Node. Browser file pickers must
@@ -273,10 +277,7 @@ function openFile({ opened, repairs }) {
   repairsAtOpen = repairs;
   shapesAddedAtOpen = 0;
   isLevelBehindAtOpen = false;
-  resumeWrites();
-  saveProject({ rewriteFabrics: true });
-  resetHistory();
-  emit('load');
+  replaceProject();
 }
 
 // ---------------- mutations used by the UI ----------------
@@ -291,8 +292,7 @@ function applyDesign(change, prepare) {
     // A command's layout flag can refuse an edit early. Only its prepared
     // geometry can establish that the lock permits the change.
     if (state.locked && !history.permits(prepared.project)) return { applied: false, reason: 'locked' };
-    // A name supplied with a design (e.g. laying a sample) belongs to that design.
-    if (prepared.project.name !== state.name) persistence.resetNameTargets();
+    if (change.replacesDesign) designScope = Symbol();
     putPrepared(prepared.project);
     commit(prepared.changesLibrary ? 'shapes' : 'quilt');
   }
@@ -402,7 +402,7 @@ export const store = {
   newProject,
   saveNow: persistence.saveNow,
   flushPending: persistence.flushPending,
-  flushOnExit: () => persistence.flushOnExit(state.name),
+  flushOnExit: persistence.flushOnExit,
   onPending: persistence.onPending,
   saveStatus: persistence.saveStatus,
   lastRepairs,

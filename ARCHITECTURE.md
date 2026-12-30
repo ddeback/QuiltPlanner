@@ -13,7 +13,7 @@ Read [Domain rules](DOMAIN.md) for ownership and invariants, [Project files](QUI
 
 Start with the [module directory by domain aspect](#modules-by-domain-aspect) to locate a change. Use the maps below to find its callers and dependencies. The [runtime diagram](#runtime-and-data-flow) follows a quilt through the application.
 
-**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 97 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
+**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 98 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
 
 ### Application, editing and storage
 
@@ -44,6 +44,7 @@ flowchart TD
     store --> project_history
     store --> project_files["project-files.js"]
     store --> project_persistence["project-persistence.js"]
+    project_persistence --> reload_checkpoint["reload-checkpoint.js"]
     project_files --> layout["layout.js"]
     cutting_guide --> cutting_page["cutting-page.js"]
     cutting_page --> production["production.js"]
@@ -258,6 +259,7 @@ Each module has one primary home below. **Bold module links** identify the 34 mo
 |  | [`store.js`](js/store.js) | Own the active quilt, check proposal revisions and notify observers |
 |  | [`project-history.js`](js/project-history.js) | Record undo and redo snapshots and enforce layout locks |
 |  | [`project-persistence.js`](js/project-persistence.js) | Coordinate IndexedDB transactions, pending writes and revision checks |
+|  | [`reload-checkpoint.js`](js/reload-checkpoint.js) | Hold one tab-local project during reload and check ownership before removing it |
 |  | [`storage-status.js`](js/storage-status.js) | Display save failures, storage use and recovery choices |
 | Quilt files and validation | [`project-files.js`](js/project-files.js) | Read and write Format 3 projects and browser records |
 |  | **[`record-checks.js`](js/record-checks.js)** | Validate and normalize pieces, fabrics, shapes and settings |
@@ -402,6 +404,10 @@ For example, a Star drawn at 36.03″ can produce 3″ and 6″ finished squares
 
 ### Yardage and stock
 
+[Unit geometry](js/unit-geometry.js) resolves the physical endpoints before batching. For half-square triangles each partner must uniquely prefer the other. Freeze the choices before assigning any cuts. A tied seam or competing claims on one patch leave it loose. [Cutting charts](js/cutting-charts.js), the [inspector cutting line](js/cut-instructions.js) and the production calculation use the same precise placements. The drawing order controls which fabric is on top.
+
+[Fabric stock](js/fabric-stock.js) applies the stock tolerance once, in inches, to the available width or required span before division. This keeps accepted arithmetic noise independent of strip width. Joining loss, angled lead-in and purchasing increments remain properties of the technique. The stock tolerance is separate from ruler rounding and finished seam verification.
+
 An assigned binding row carries its plan from [yardage](js/yardage.js) into finishing and the stock summary. Binding in an assigned fat quarter uses its usable length even when full-width yardage is available elsewhere.
 
 [The production calculation](js/production.js) supplies each fabric's rows to [yardage](js/yardage.js). The planner accounts for usable width, directional fabric, precut dimensions, reusable strip ends and any required joins. Mitred joins need clearance at both ends after redistribution. A precut that cannot supply that length triggers a new estimate for the whole fabric by the yard. A free print can be turned down the bolt. An impossible directional cut carries a warning.
@@ -468,11 +474,13 @@ The [editor](js/editor.js) tracks a separate intent to apply an uploaded photo. 
 
 Dialog state has two lifetimes. Closing the cutting guide or Block Studio releases its rendered content and cancels work for that opening. Pattern Import keeps a crop for the same project. Accepting New or Open clears the draft and releases installed and pending image URLs. An export can finish its captured download after closing. Only its own opening can change the controls.
 
-[Persistence](js/project-persistence.js) tracks the newest edit separately from the last completed save. An earlier write cannot mark a later edit saved. Loading flushes pending edits first and preserves the open design if the flush fails. Hiding the app starts a pending save, though a browser that is forcibly terminated can interrupt the transaction.
+[Persistence](js/project-persistence.js) distinguishes the newest local edit, the acknowledged generation and the opaque database revision. There is one active writer. Subsequent requests flag the need to save the latest snapshot when the current transaction commits. Changes to the palette accumulate until a matching library revision commits. A dropped connection invalidates the library receipt even during picture decoding. An abort leaves the last complete database snapshot in place and the newer edit pending. Load, explicit flush and connection close wait for the active writer and any queued save.
 
-A quilt rename creates one undo step and starts a write immediately. On `pagehide`, the toolbar commits any unfinished name edit for the same project. If a save is pending, persistence keeps just the name and eligible revision IDs in this tab’s `sessionStorage`. This covers the last committed revision and queued writes that could finish during navigation. New, Open and a name change bundled with a design replacement retire the previous IDs.
+The store assigns a transient identity to the design. New and Open replace it and reset history. Laying a sample or choosing Replace in Pattern Import also changes the identity, even if the title stays the same. Adding a pattern keeps the current identity. [History](js/project-history.js) restores the previous identity on Undo. The identity stays out of the project file. Renaming creates one undo step. Returning the field to its original value cancels the pending name edit.
 
-Only a reload can recover the pending name. Once the project and its photos have been checked, the store applies the name to a complete, matching revision and saves through the usual revision check. An interrupted photo check leaves the pending name available for another reload. If tab storage is disabled, only the IndexedDB write is available.
+When the app becomes hidden it flushes the pending save. Before leaving, the toolbar commits a pending name and requests a save. For a reload, [the checkpoint](js/reload-checkpoint.js) can hold one Format 3 project in this tab’s `sessionStorage`. Only a revision from the same design with the same immutable palette can supply the fabric records. This covers the last committed version and a transaction finishing during navigation. A browser may ask the user to stay if the pending edit lacks a safe recovery path. Photo bytes stay in IndexedDB. An abrupt browser shutdown can still interrupt a save.
+
+On reload, validate the committed project first. Require a matching revision and exact fabric order. Pass the candidate through the normal Format 3 reader and picture validation. Reject partial or repaired candidates. A failed startup read leaves the checkpoint untouched. A recovered project is saved through the same revision check. Only a matching acknowledgement may remove that checkpoint, so an interrupted recovery can be retried. A confirmed revision mismatch or an explicit replacement ends eligibility.
 
 The persistence module writes the project and any changed fabrics in one IndexedDB transaction. It compares the saved revision before writing. A stale tab pauses autosave so the quilter can download its work before reloading. IndexedDB version 3 requires a revision check. Its number is independent of the project file version. A failed initial read leaves the revision unknown. A replacement hold makes New and Open ask before releasing writes. Confirmation permits replacing an unversioned record while a newly saved revision still causes a conflict. A blocked upgrade or conflict holds writes through New and Open until reload. Download any unsaved work before closing older tabs.
 
@@ -524,4 +532,4 @@ The [dependency checks](scripts/check-module-dag.mjs) protect both calculation a
 
 [Sample synchronization](scripts/sync-samples.mjs) reads [the ordered index](samples/index.json) and the corresponding source projects. It uses the app reader, layout view and guide checks before writing [the offline bundle](js/sample-quilt-files.js). The [Tumbling Cubes module](js/square-cubes.js) supplies its own geometry, example grid, sewing choices, labels and help. [The picker](js/block-picker.js) reads those fields. [Sample extraction](js/block-library.js) corrects rounding only while turning the on-point Irish Chain sample upright. Expected guide messages stay in the index. Check mode compares exact bytes without executing the bundle. The [Pages workflow](.github/workflows/pages.yml) checks before collecting the app files.
 
-The deployment workflow publishes pushes to `main` and also supports manual dispatch. A push to `development` alone leaves the published application unchanged. [Release stamping](scripts/stamp-release.mjs) displays the version and commit date, keys asset URLs and the offline cache by the first eight hexadecimal characters of the commit ID, and records the SHA-384 digest of each script and stylesheet in [the service worker](sw.js). On installation the browser verifies those bytes and the worker checks both page URLs. If a server returns an old module with HTTP 200, the install fails and the previous working cache stays available for offline use. Offline tests and local setup are covered in [Running the checks](tests/README.md).
+The deployment workflow publishes pushes to `main` and also supports manual dispatch. A push to `development` alone leaves the published application unchanged. [Release stamping](scripts/stamp-release.mjs) displays the version and commit date, keys asset URLs and the offline cache by the first eight hexadecimal characters of the commit ID, and records the SHA-384 digest of each script and stylesheet in [the service worker](sw.js) and the page. The import map and stylesheet integrity metadata let supporting browsers check the page before its own worker takes control. A startup failure keeps the editor disabled and offers Retry. On installation the browser verifies those bytes and the worker checks both page URLs. If a server returns an old module with HTTP 200, the install fails and the previous working cache stays available for offline use. Offline tests and local setup are covered in [Running the checks](tests/README.md).

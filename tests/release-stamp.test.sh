@@ -57,19 +57,21 @@ check "the release is the VERSION file's number and the commit's own date" \
   count '<meta name="release" content="2.3.4 · 7 Dec 2026">' "$w/_site/index.html" 1
 check "no file link keeps the dev stamp" count '?v=dev' "$w/_site/index.html" 0
 check "the offline cache is named for the release" count "'quilt-planner-abc1234f'" "$w/_site/sw.js" 1
-# sw.js answers from its cache only the files stamped with its cache name's release, so the two must match. The
-# closing quote makes it an exact match: a longer stamp such as the whole sha must fail.
-check "every file link carries the cache name's release" \
-  count '?v=abc1234f"' "$w/_site/index.html" "$(grep -oF -- '?v=dev"' "$root/index.html" | wc -l)"
-
-check "the worker verifies every script and stylesheet against the deployed bytes" python3 - "$w/_site" <<'PYTHON'
-import base64, hashlib, json, pathlib, sys
+check "the page and worker pin every script and stylesheet to this release's bytes" python3 - "$w/_site" <<'PYTHON'
+import base64, hashlib, json, pathlib, re, sys
 site = pathlib.Path(sys.argv[1])
 worker = (site / 'sw.js').read_text()
 hashes, _ = json.JSONDecoder().raw_decode(worker.split('const INTEGRITY = ')[1])
 files = [*site.glob('js/*.js'), *site.glob('css/*.css')]
 assert hashes == {p.relative_to(site).as_posix(): 'sha384-' + base64.b64encode(
     hashlib.sha384(p.read_bytes()).digest()).decode() for p in files}
+
+html = (site / 'index.html').read_text()
+assert set(re.findall(r'\?v=([^"]+)"', html)) == {'abc1234f'}
+mapping = json.loads(re.search(r'<script type="importmap">(.*?)</script>', html, re.S)[1])
+assert mapping['imports'] == {'./' + path: './' + path + '?v=abc1234f' for path in hashes if path.endswith('.js')}
+assert mapping['integrity'] == {url: hashes[path[2:]] for path, url in mapping['imports'].items()}
+assert f'<link rel="stylesheet" href="css/styles.css?v=abc1234f" integrity="{hashes["css/styles.css"]}">' in html
 PYTHON
 
 refused() { ! run_stamp "$w"; }
@@ -77,6 +79,26 @@ refused() { ! run_stamp "$w"; }
 w="$(make_workspace untagged)"
 sed -i '/name="release"/d' "$w/_site/index.html"
 check "a page with no release tag stops the deploy" refused
+
+w="$(make_workspace missing_map)"
+sed -i '/<script type="importmap">/d' "$w/_site/index.html"
+check "a missing import map stops the deploy" refused
+
+w="$(make_workspace missing_entry)"
+sed -i '/"\.\/js\/cut-recipes\.js":/d' "$w/_site/index.html"
+check "a missing module mapping stops the deploy" refused
+
+w="$(make_workspace missing_module)"
+rm "$w/_site/js/cut-recipes.js"
+check "a missing module stops the deploy" refused
+
+w="$(make_workspace missing_css)"
+rm "$w/_site/css/styles.css"
+check "a missing stylesheet stops the deploy" refused
+
+w="$(make_workspace missing_link)"
+sed -i '/rel="stylesheet"/d' "$w/_site/index.html"
+check "a missing stylesheet link stops the deploy" refused
 
 w="$(make_workspace unversioned)"
 rm "$w/VERSION"

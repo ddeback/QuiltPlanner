@@ -48,7 +48,7 @@ function lockedLayout(entry) {
   return entry.lockedLayout ??= protectedLayout(entry);
 }
 
-function create(state) {
+function create(state, currentScope = () => undefined) {
   const past = [], future = [];
   let lastEntry = null;
   let pieceOrLibraryEdits = 0;
@@ -65,6 +65,7 @@ function create(state) {
 
   function captureEntry() {
     const entry = fields();
+    entry.scope = currentScope();
     entry.quilt = structuredClone(entry.quilt);
     // Library records, including custom outlines, are shared across all
     // revisions that use them. Only the live quilt fields change in place.
@@ -112,6 +113,7 @@ function create(state) {
     const next = from[from.length - 1];
     if (state.locked && !agreesWithCurrent(lockedLayout(next))) return { applied: false, reason: 'locked' };
     const entry = {
+      scope: next.scope,
       name: next.name,
       quilt: { ...structuredClone(next.quilt), ...guideFieldsOf(state.quilt) },
       shapes: next.shapes,

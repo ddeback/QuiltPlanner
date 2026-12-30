@@ -6,7 +6,7 @@ Run from the repository root. `bash tests/check.sh` runs the static and producti
 | --- | --- |
 | `static` | JavaScript syntax, native module linking and dependency checks, the test inventory, example downloads, project round trips, offline cache and release stamp |
 | `production` | Every sample and example quilt, seven sampler edits, linked Sawtooth Star and linked Pinwheel at 100%, 125% and 150% with ⅛″, ¼″, ⅜″ and ½″ seams using all three triangle modes |
-| `modules` | Measurement type checks and functional tests in Chromium over local HTTP. Run `npm ci` and set `CHROME_PATH` if necessary. |
+| `modules` | Strict checks for measurement, grid, draft and storage contracts plus functional tests in Chromium over local HTTP. Run `npm ci` and set `CHROME_PATH` if necessary. |
 | `ui` | Full application workflows at desktop and phone widths. Install Python Playwright, its Chromium browser and `pdftotext` (from `poppler-utils`) for checking printed instructions. Set `PYTHON` to the interpreter in your environment. `BROWSER_JOBS` sets workers per viewport and defaults to one. |
 | `all` | All four groups |
 
@@ -37,7 +37,7 @@ suite stages a second copy with the [Pages helper](../scripts/stamp-release.mjs)
 real module URLs without injecting the test namespace. It tests a rejected update containing
 a stale script, recovery and offline startup. Running that suite requires Node on the path.
 
-Run `npm ci` then `npm run check:types` for the typed measurements, grid cells and draft units.
+Run `npm ci` then `npm run check:types` for the typed measurements, grid cells, draft units, save coordinator and reload checkpoint. The [storage type tests](persistence-contracts.ts) check the file producer against the save contract and keep an unread revision out of comparisons.
 The draft reader, assembly renderer and detached block library must load without the active store. Run `node scripts/check-module-dag.mjs` to catch missing imports, cycles and accidental
 dependencies on browser state or rendering in the production calculation.
 

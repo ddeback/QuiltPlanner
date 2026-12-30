@@ -246,9 +246,8 @@ function disposeGuide() {
   if (ui.dialog.open) return;
   ui.opening++;
   ui.pictures.cancel();
-  ui.prints.cancel();
+  cancelGuidePrint();
   dropRedraws();
-  if (ui.packet) printArea.clear();
   dropPicture();
   if (ui.guide) ui.expanded = expandedSections();
   ui.guide = ui.picturePending = ui.lastClear = null;
@@ -546,11 +545,16 @@ function showPicture() {
   for (const layer of ui.page.querySelectorAll('.as-diagram image')) layer.setAttribute('href', ui.picture);
 }
 
+function cancelGuidePrint() {
+  ui.prints.cancel();
+  if (ui.packet) printArea.clear();
+}
+
 function showPacket(picture) {
   const area = printArea.show('cutting-guide', printPageHtml(picture), { cleanup: () => { ui.packet = null; } });
   // The same print area is reused between jobs. Track this particular
   // content so clearing or replacing it retires its pending decode.
-  ui.packet = { area };
+  ui.packet = { area, outdated: false };
   return ui.packet;
 }
 
@@ -568,17 +572,18 @@ async function print() {
     const packet = showPacket(picture);
     const images = packet.area.querySelectorAll('img, .as-diagram image');
     await Promise.all([...images].map((img) => img.decode?.().catch(() => {})));
-    if (current() && ui.packet === packet) {
-      window.print();
-      return;
-    }
+    // Only a store edit requests a rebuild. Another print or afterprint
+    // retires the packet without asking for a second print dialog.
+    if (packet.outdated) continue;
+    if (current() && ui.packet === packet) window.print();
+    return;
   }
 }
 
 // The templates are built from the quilt as it is now. When none prints (the quilt has changed since the button showed)
 // nothing is printed, rather than an empty page.
 async function printTemplates() {
-  ui.prints.cancel();
+  cancelGuidePrint();
   saveFocusedBoxes();
   const state = store.state;
   const html = cuttingPage.templatesHtml(cuttingPage.build(state), state);
@@ -732,6 +737,7 @@ function initCharts($) {
   }
 
   function openChart(requestedUnit) {
+    cancelGuidePrint();
     const state = store.state;
     matches = quiltSizes(state);
     unit.value = requestedUnit || Object.keys(units).find((key) => matches[key].size) || 'triangleSquares';
@@ -821,7 +827,10 @@ function init({ select, swatchStyle }) {
   ui.dialog.addEventListener('contextmenu', endPress);
   store.subscribe((reason) => {
     if (!ui.dialog.open || !shouldRerender(reason)) return;
-    if (ui.packet) printArea.clear();
+    if (ui.packet) {
+      ui.packet.outdated = true;
+      printArea.clear();
+    }
     if (!sameProject()) return;
     // A previously unavailable fabric can also finish decoding without
     // an edit to the project records.

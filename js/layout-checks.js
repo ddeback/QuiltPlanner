@@ -409,7 +409,7 @@ function readTree(raw, libraryShapes, repairs) {
   return read ? { ok: true, ...read } : { ok: false, error: new Error(recordChecks.UNREADABLE_ID) };
 }
 
-export const layoutChecks = {
+export const layoutChecks = /** @type {const} */ ({
   version: VERSION, readTree,
   // The fields the open keeps on each record of the tree these checks read: the ones the format names for it.
   recordFields: Object.freeze({
@@ -423,4 +423,4 @@ export const layoutChecks = {
     border: BORDER_FIELDS,
     slotEntry: SLOT_FIELDS,
   }),
-};
+});

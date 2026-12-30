@@ -4,6 +4,8 @@ the network is slow, lays a sample quilt offline after one visit, and keeps an u
 It still answers online when its cache cannot be read, never makes a deleted cache again, and refuses to install another
 release's page."""
 
+import base64
+import hashlib
 import pathlib
 import shutil
 import subprocess
@@ -358,19 +360,24 @@ def refuses_stale_script(run, server):
     active_controller(run)
     server.release = "stale"
     # Deliver the bad response last, so aborting the batch needn't cancel other requests.
-    path = "/js/shape-labels.js"
+    path = "/js/cut-recipes.js"
     server.path_delays = {path: 250}
     try:
         refused = run.js(INSTALL_OUTCOME, True)
     finally:
         server.path_delays = {}
     caches = run.js("() => caches.keys()")
+    # A still controls B's page and passes the foreign stamp through to
+    # the network. The stale recipe exports everything B expects.
+    server.worker_release = "A"
+    run.expect_console(f"error: {FAILED_LOAD}")
     page = run.open_app(context, server.url, ready="() => document.querySelector('#startup-failure').open")
     retry = page.get_by_role("button", name="Retry", exact=True)
     run.expect(retry).to_be_focused()
     page.keyboard.press("Escape")
-    run.check("offline: a broken online module leaves Retry reachable and the editor disabled",
-              retry.is_visible() and run.js("() => document.body.inert && !window.Q"))
+    run.check("offline: B refuses a valid but stale cutting module before it executes under A's worker",
+              retry.is_visible() and run.js(CONTROLLED) and run.js(WHICH)["html"] == RELEASES["B"][1]
+              and run.js("() => document.body.inert && !window.staleRecipe && !document.querySelector('.save-banner')"))
     context.set_offline(True)
     retry.click()
     page.wait_for_function(BOOTED)
@@ -381,13 +388,43 @@ def refuses_stale_script(run, server):
               and caches == ["quilt-planner-" + RELEASES["A"][0]] and seen == {"page": "A", "script": "A"},
               refused=refused, answers=answers, caches=caches, seen=seen)
     context.set_offline(False)
-    server.release = "B"
+    server.release, server.worker_release = "B", None
     installed = run.js(INSTALL_OUTCOME, True)
     context.set_offline(True)
     open_release(run, context, server.url)
     seen = releases_seen(run)
     run.check("offline: a clean retry installs B and reopens offline",
               installed == "activated" and seen == {"page": "B", "script": "B"}, installed=installed, seen=seen)
+
+
+def refuses_incomplete_page(run, server):
+    """A failed release must offer recovery even before its own worker runs."""
+    for release, path, status in [("missing", "js/shape-labels.js", 404), ("style", "css/styles.css", 200)]:
+        context = context_under_a(run, server)
+        server.release = release
+        url = f"{path}?v={RELEASES['B'][0]}"
+        if release == "style":
+            data = (server.release_dirs[release] / path).read_bytes()
+            digest = base64.b64encode(hashlib.sha384(data).digest()).decode()
+            run.expect_console("error: Failed to find a valid digest in the 'integrity' attribute for resource "
+                               f"'{server.url}{url}' with computed SHA-384 integrity '{digest}'. "
+                               "The resource has been blocked.")
+        else:
+            run.expect_console(f"error: {FAILED_LOAD}")
+        page = run.open_app(context, server.url, ready="() => document.querySelector('#startup-failure').open")
+        answers = served(server, "/" + path)
+        retry = page.get_by_role("button", name="Retry", exact=True)
+        run.check(f"offline: {path} returning {status} from an incomplete release leaves Retry available",
+                  f"{release} {status} /{url}" in answers and retry.is_visible()
+                  and run.js("() => document.body.inert && !document.querySelector('.save-banner')"), answers=answers)
+        server.release = "B"
+        retry.click()
+        page.wait_for_function(BOOTED)
+        run.check(f"offline: Retry with complete {path} loads B under A's worker",
+                  releases_seen(run) == {"page": "B", "script": "B"}
+                  and run.js(WHICH)["recipes"] == [RELEASES["B"][0]])
+        page.close()
+    server.worker_release = None
 
 
 def rejected_boot(run, server):
@@ -407,10 +444,14 @@ def run(run):
     with tempfile.TemporaryDirectory() as tmp:
         releases = {name: stamp_release(run.app_dir, pathlib.Path(tmp) / name, name) for name in RELEASES}
         releases["dev"] = unstamped_copy(run.app_dir, pathlib.Path(tmp) / "dev")
-        # Replace just one asset after stamping. The page-only case already
-        # uses identical scripts and styles in both builds.
-        releases["stale"] = shutil.copytree(releases["B"], pathlib.Path(tmp) / "stale")
-        (releases["stale"] / "js" / "shape-labels.js").write_text("export const obsolete = true;")
+        # Simulate individual responses during deployment. Preserve the
+        # recipe's exports, so linking alone cannot detect the stale bytes.
+        for copy in ["stale", "missing", "style"]:
+            releases[copy] = shutil.copytree(releases["B"], pathlib.Path(tmp) / copy)
+        with (releases["stale"] / "js" / "cut-recipes.js").open("a") as recipe:
+            recipe.write("\nwindow.staleRecipe = true;\n")
+        (releases["missing"] / "js" / "shape-labels.js").unlink()
+        (releases["style"] / "css" / "styles.css").write_text("body { color: green }")
         with pages_server.serve(releases) as server:
             print(f"server log: {server.log_path}")
             context = run.new_context(service_workers="allow")
@@ -426,4 +467,5 @@ def run(run):
             deleted_cache_stays_deleted(run, server)
             refuses_other_releases_page(run, server)
             refuses_stale_script(run, server)
+            refuses_incomplete_page(run, server)
             rejected_boot(run, server)

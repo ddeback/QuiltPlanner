@@ -21,6 +21,7 @@ import { layout } from './layout.js';
 import { markup } from './markup.js';
 import { patchLibrary } from './patch-library.js';
 import { quiltEdits } from './quilt-edits.js';
+import { sameValue } from './record-values.js';
 import { store } from './store.js';
 import { ui as uiApi } from './ui.js';
 
@@ -196,11 +197,20 @@ const interiorSamples = (() => {
   return out;
 })();
 
+// As for fabric photos, view and analyse transparent pixels over white.
+const BACKING = '#fff';
+function imageContext(canvas) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = BACKING;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  return ctx;
+}
+
 function sampleImage(img, crop, cols, rows) {
   const c = document.createElement('canvas');
   c.width = cols * SAMPLES;
   c.height = rows * SAMPLES;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const ctx = imageContext(c);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
@@ -496,6 +506,14 @@ function fabricMaker(state, uid) {
   return { fabricFor, made };
 }
 
+function gridRefusal(cols, rows, cellSize) {
+  if (![cols, rows].every((n) => Number.isInteger(n) && n >= 1 && n <= 120)) {
+    return 'Enter whole numbers from 1 to 120 for columns and rows.';
+  }
+  if (!Number.isFinite(cellSize) || cellSize < 0.25) return 'Enter a finished square size of at least ¼″.';
+  return null;
+}
+
 // A replace import sets the quilt to the grid's size, which must fit the canvas: why it cannot, or null.
 function sizeRefusal(cols, rows, cellSize) {
   const { min, max } = quiltEdits.canvasSide;
@@ -533,7 +551,8 @@ function addedTree(state, pieces) {
 // it is applied.
 function importChange(state, result, cellSize, mode, uid) {
   const isReplace = mode === 'replace';
-  const refusal = isReplace ? sizeRefusal(result.cols, result.rows, cellSize) : null;
+  const refusal = gridRefusal(result.cols, result.rows, cellSize) ||
+    (isReplace && sizeRefusal(result.cols, result.rows, cellSize));
   if (refusal) return { ok: false, message: refusal };
   const { fabricFor, made: newFabrics } = fabricMaker(state, uid);
   const fabricIdOf = new Map(result.palette.map((g) => [g.index, fabricFor(g).id]));
@@ -551,6 +570,7 @@ function importChange(state, result, cellSize, mode, uid) {
     fill: {},
   }));
   return quiltEdits.changeWith(state, {
+    replacesDesign: isReplace,
     quilt: isReplace ? gridSizeFor(state.quilt, cellSize) : {},
     shapes: unitShapes.made,
     fabrics: newFabrics,
@@ -564,10 +584,7 @@ const emptyPattern = () => ({
   img: null, // full-resolution image
   url: null,
   pending: null,
-  scale: 1, // analysis-canvas px → image px
   crop: null, // in image px
-  cols: 8,
-  rows: 8,
   result: null,
   drag: null,
 });
@@ -575,13 +592,18 @@ let ui = emptyPattern();
 let timer = null;
 const pictures = uiApi.latestRequest(), pickers = uiApi.latestRequest();
 
+function stopAnalysis() {
+  clearTimeout(timer);
+  timer = null;
+}
+
 function cancelPicture() {
+  stopAnalysis();
+  if (ui.drag) endDrag();
   pickers.cancel();
   pictures.cancel();
   if (ui.pending) URL.revokeObjectURL(ui.pending);
   ui.pending = null;
-  clearTimeout(timer);
-  timer = null;
 }
 
 // Closing pauses this project's work. Only a committed project replacement
@@ -638,31 +660,19 @@ function init() {
     if (item) loadFile(item.getAsFile());
   });
 
-  for (const id of ['import-cols', 'import-rows']) {
-    $('#' + id).addEventListener('input', (e) => {
-      const v = Math.round(+e.target.value);
-      if (v >= 1 && v <= 120) {
-        ui[id === 'import-cols' ? 'cols' : 'rows'] = v;
-        renderOverlay();
-        schedule();
-      }
-    });
-  }
-  for (const id of ['import-cell', 'import-colours', 'import-detail', 'import-tri', 'import-split']) {
+  for (const id of ['import-cols', 'import-rows', 'import-cell', 'import-colours', 'import-detail', 'import-tri', 'import-split']) {
     $('#' + id).addEventListener('input', schedule);
     $('#' + id).addEventListener('change', schedule);
   }
   for (const radio of document.querySelectorAll('input[name=import-mode]')) {
-    radio.addEventListener('change', () => ui.result && renderSummary());
+    radio.addEventListener('change', run);
   }
   $('#import-auto').addEventListener('click', autoDetect);
   $('#import-go').addEventListener('click', () => {
-    if (ui.pending) return;
-    // A change typed in the last moment has not been analysed yet: analyse it now, so its size is the one checked.
-    if (timer !== null) run();
-    if (!ui.result) return;
+    // Read even the last keystroke before committing the preview.
+    if (!run()) return;
     const mode = importMode();
-    const change = importChange(store.state, ui.result, cellSize(), mode, store.uid);
+    const change = importChange(store.state, ui.result, ui.result.inputs.cellSize, mode, store.uid);
     const outcome = quiltEdits.applyChange(change);
     if (outcome.applied) {
       editor.setSelection(mode === 'replace' ? [] : change.added);
@@ -680,9 +690,11 @@ function init() {
   const svg = $('#import-svg');
   svg.addEventListener('pointerdown', onDown);
   svg.addEventListener('pointermove', onMove);
-  svg.addEventListener('pointerup', () => {
-    if (ui.drag) schedule();
-    ui.drag = null;
+  svg.addEventListener('pointerup', (e) => {
+    if (ui.drag?.id !== e.pointerId) return;
+    ui.crop = ui.drag.preview;
+    endDrag();
+    run();
   });
   svg.addEventListener('pointercancel', cancelDrag);
   // Follows every pointerup, which has already ended its drag: only a pointer taken away mid-drag finds one still set.
@@ -694,10 +706,7 @@ function open() {
   cancelPicture();
   $('#import-dialog').showModal();
   setHasImage(!!ui.img);
-  if (ui.img) {
-    renderOverlay();
-    schedule();
-  }
+  if (ui.img) schedule();
 }
 
 function setHasImage(has) {
@@ -736,56 +745,76 @@ function loadFile(file) {
 }
 
 function autoDetect() {
+  if (ui.pending || !ui.img) return;
+  if (ui.drag) endDrag();
   const img = ui.img;
   const max = 700;
   const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(img.naturalWidth * s));
   c.height = Math.max(1, Math.round(img.naturalHeight * s));
-  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const ctx = imageContext(c);
   ctx.filter = 'blur(1px)'; // calm photo noise and fabric texture
   ctx.drawImage(img, 0, 0, c.width, c.height);
   const g = detectGrid(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
   ui.crop = { x: g.crop.x / s, y: g.crop.y / s, w: g.crop.w / s, h: g.crop.h / s };
-  ui.cols = g.cols;
-  ui.rows = g.rows;
-  $('#import-cols').value = ui.cols;
-  $('#import-rows').value = ui.rows;
-  renderOverlay();
+  $('#import-cols').value = g.cols;
+  $('#import-rows').value = g.rows;
   schedule();
 }
 
-const cellSize = () => Math.max(0.25, +$('#import-cell').value || 3);
 const importMode = () => $('input[name=import-mode]:checked').value;
 
-function schedule() {
-  clearTimeout(timer);
-  timer = setTimeout(run, 60);
-}
-
-// Analyses the picture now; a run still scheduled is dropped.
-function run() {
-  clearTimeout(timer);
-  timer = null;
-  if (ui.pending || !ui.img || !ui.crop) return;
-  const opts = {
-    crop: ui.crop,
-    cols: ui.cols,
-    rows: ui.rows,
+// Invalid fields invalidate the whole preview. Never fall back to the last
+// accepted row count, a rounded count or a default square size.
+function readInputs() {
+  stopAnalysis();
+  if (ui.pending || ui.drag || !ui.img || !ui.crop) return;
+  const cols = $('#import-cols').valueAsNumber, rows = $('#import-rows').valueAsNumber;
+  const cellSize = $('#import-cell').valueAsNumber;
+  const refusal = gridRefusal(cols, rows, cellSize);
+  if (refusal) {
+    ui.result = null;
+    $('#import-preview').replaceChildren();
+    $('#import-palette').replaceChildren();
+    $('#import-go').textContent = 'Import';
+    showRefusal(refusal);
+    return;
+  }
+  return {
+    crop: ui.crop, cols, rows, cellSize,
     colours: +$('#import-colours').value,
     detail: +$('#import-detail').value,
     triangles: $('#import-tri').checked,
     splits: $('#import-split').checked,
   };
-  ui.result = analyse(ui.img, opts);
-  renderPreview();
+}
+
+function schedule() {
+  const inputs = readInputs();
+  if (ui.pending || ui.drag) return;
+  renderOverlay(inputs);
+  if (inputs) timer = setTimeout(run, 60);
+}
+
+// The result carries the exact grid, scale, crop and settings that produced
+// it. Reuse it only if the visible inputs still agree at submission.
+function run() {
+  const inputs = readInputs();
+  if (!inputs) return false;
+  if (!sameValue(inputs, ui.result?.inputs)) {
+    ui.result = { inputs, ...analyse(ui.img, inputs) };
+    renderOverlay(inputs);
+    renderPreview();
+    $('#import-go').textContent = `Import ${ui.result.pieces.length} pieces`;
+  }
   renderSummary();
-  $('#import-go').textContent = `Import ${ui.result.pieces.length} pieces`;
+  return !$('#import-go').disabled;
 }
 
 // What the import will make; in replace mode, a quilt size the canvas cannot take is said instead and Import waits.
 function renderSummary() {
-  const r = ui.result, c = cellSize();
+  const r = ui.result, c = r.inputs.cellSize;
   const refusal = importMode() === 'replace' ? sizeRefusal(r.cols, r.rows, c) : null;
   if (refusal) return showRefusal(refusal);
   $('#import-summary').textContent = `${r.pieces.length} pieces · ${r.palette.length} colours · quilt ${+(r.cols * c).toFixed(2)}″ × ${+(r.rows * c).toFixed(2)}″`;
@@ -798,22 +827,23 @@ function showRefusal(message) {
 }
 
 // ---- image + grid overlay
-function renderOverlay() {
+function renderOverlay({ cols, rows } = {}) {
   const svg = $('#import-svg');
   const img = ui.img;
   if (!img) return;
   const W = img.naturalWidth, H = img.naturalHeight;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = '';
+  el('rect', { width: W, height: H, fill: BACKING }, svg);
   el('image', { href: ui.url, width: W, height: H }, svg);
   const box = svg.getBoundingClientRect();
   const k = Math.max(W / (box.width || 400), H / (box.height || 400)); // image px per screen px
-  const { x, y, w, h } = ui.crop;
+  const { x, y, w, h } = ui.drag?.preview ?? ui.crop;
   // Dim outside the frame
   el('path', { d: `M0 0H${W}V${H}H0Z M${x} ${y}V${y + h}H${x + w}V${y}Z`, class: 'import-dim', 'fill-rule': 'evenodd' }, svg);
   let d = '';
-  for (let i = 1; i < ui.cols; i++) d += `M${x + (w * i) / ui.cols} ${y}V${y + h}`;
-  for (let j = 1; j < ui.rows; j++) d += `M${x} ${y + (h * j) / ui.rows}H${x + w}`;
+  for (let i = 1; i < cols; i++) d += `M${x + (w * i) / cols} ${y}V${y + h}`;
+  for (let j = 1; j < rows; j++) d += `M${x} ${y + (h * j) / rows}H${x + w}`;
   el('path', { d, class: 'import-grid', 'vector-effect': 'non-scaling-stroke' }, svg);
   el('rect', { x, y, width: w, height: h, class: 'import-frame', 'data-h': 'move', 'vector-effect': 'non-scaling-stroke' }, svg);
   for (const [hx, hy, name] of [[x, y, 'tl'], [x + w, y, 'tr'], [x, y + h, 'bl'], [x + w, y + h, 'br']]) {
@@ -827,35 +857,44 @@ function svgPoint(e) {
   return [p.x, p.y];
 }
 
-// Ends a frame drag without applying it (a lost touch, a pointer the browser took away, a button no longer down): the
-// frame goes back to where the drag found it. The analysis is as it was, since only a finished drag runs it again.
-function cancelDrag() {
-  if (!ui.drag) return;
-  ui.crop = ui.drag.crop;
+// No analysis runs on a provisional crop. On release or cancellation,
+// recheck the final frame and any inputs that changed during the drag.
+function endDrag() {
+  const { id } = ui.drag;
   ui.drag = null;
-  renderOverlay();
+  const svg = $('#import-svg');
+  if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
+}
+
+function cancelDrag(e) {
+  if (!ui.drag || (e && ui.drag.id !== e.pointerId)) return;
+  endDrag();
+  renderOverlay(ui.result?.inputs);
+  run();
 }
 
 function onDown(e) {
-  const h = e.target.dataset && e.target.dataset.h;
+  const h = e.target.dataset.h;
   cancelDrag(); // a drag an earlier pointer left has no end coming
-  if (!h) return;
+  if (!h || ui.pending) return;
+  stopAnalysis();
   $('#import-svg').setPointerCapture(e.pointerId);
-  ui.drag = { h, start: svgPoint(e), crop: { ...ui.crop } };
+  ui.drag = { id: e.pointerId, h, start: svgPoint(e), preview: ui.crop };
+  showRefusal('Release the frame to update the preview.');
 }
 
 function onMove(e) {
-  if (!ui.drag) return;
+  if (ui.drag?.id !== e.pointerId) return;
   // A button let go where no pointerup came (outside the window, say) leaves the drag set, so it ends at the next move.
   if (e.buttons === 0) {
     cancelDrag();
     return;
   }
   const [px, py] = svgPoint(e);
-  const { h, start, crop } = ui.drag;
+  const { h, start } = ui.drag;
   const W = ui.img.naturalWidth, H = ui.img.naturalHeight;
   const dx = px - start[0], dy = py - start[1];
-  let { x, y, w, h: hh } = crop;
+  let { x, y, w, h: hh } = ui.crop;
   const min = 8;
   if (h === 'move') {
     x = Math.max(0, Math.min(W - w, x + dx));
@@ -871,8 +910,8 @@ function onMove(e) {
     w = x1 - x0;
     hh = y1 - y0;
   }
-  ui.crop = { x, y, w, h: hh };
-  renderOverlay();
+  ui.drag.preview = { x, y, w, h: hh };
+  renderOverlay(ui.result?.inputs);
 }
 
 // ---- result preview

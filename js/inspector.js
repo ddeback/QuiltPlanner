@@ -266,9 +266,14 @@ function bindQuilt() {
   $('#q-snap').addEventListener('change', (e) => set({ snapStep: +e.target.value }));
   const pickInto = (id, key, title) =>
     $('#' + id).addEventListener('click', async () => {
-      const revision = store.revisionOf(S());
-      const c = await colourPicker.pick(q()[key], title);
-      if (c && revision === store.revisionOf(S())) set({ [key]: c });
+      const project = store.projectGeneration(), original = q()[key];
+      const c = await colourPicker.pick(original, title);
+      if (!c || project !== store.projectGeneration()) return;
+      if (q()[key] !== original) {
+        ui.toast(`${title} changed while you were choosing. Choose again to replace it.`);
+        return;
+      }
+      set({ [key]: c });
     });
   pickInto('q-bg', 'background', 'Background colour');
   pickInto('q-seam-color', 'seamColor', 'Seam colour');

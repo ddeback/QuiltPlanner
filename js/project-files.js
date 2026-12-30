@@ -93,7 +93,7 @@ function readProjectFile(data) {
 }
 
 function storageRecord(state) {
-  return {
+  return /** @type {const} */ ({
     version: FORMAT,
     name: state.name,
     quilt: quiltFieldsOf(state.quilt),
@@ -104,7 +104,7 @@ function storageRecord(state) {
     locked: state.locked,
     fabricOrder: state.fabrics.map((f) => f.id),
     starterLevel: STARTER_LEVEL,
-  };
+  });
 }
 
 export const projectFiles = { storageRecord, storedState, exportProjectFile, readProjectFile, UnsupportedFormat, UNSUPPORTED_FILE };

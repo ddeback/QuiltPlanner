@@ -5,6 +5,7 @@ import { cutMeasures } from './cut-measures.js';
 import { cutRecipes } from './cut-recipes.js';
 import { cutTemplates } from './cut-templates.js';
 import { cutTriangles } from './cut-triangles.js';
+import { fabricStock } from './fabric-stock.js';
 import { geo } from './geometry.js';
 import { measurements } from './measurements.js';
 import { placedTriangle, unitGeometry } from './unit-geometry.js';
@@ -12,7 +13,7 @@ import { unitMembership } from './unit-membership.js';
 
 const { dist, dot } = geo;
 const { REACH, meets, sideOf, edgesOf, triangleSearch, pieceIdsOf,
-  quarterSquares, halfSquares, flyingGeese, recognizedUnits } = unitGeometry;
+  quarterSquares, halfSquares, flyingGeese, unshared, recognizedUnits } = unitGeometry;
 const {
   EPS, EIGHTH_INCH, SAME_LENGTH, ANGLE_SLACK, MAX_ANGLE_DRIFT, ODD_MARGIN,
   roundUp, isMultiple, snapEighth, cutSize, overCut, cleanOutline, withinAngleAndDrift,
@@ -151,14 +152,13 @@ function readNumber(text) {
   return Number.isFinite(value) ? value : null;
 }
 
-// Whole cuts of that length side by side across W.
-const fitsAcross = (W, length) => Math.floor(W / length + EPS);
+const { fitsAcross, lengthsNeeded } = fabricStock;
 
 // Lengths of W, each overlapping the next by overlap (a seam), needed to span length; at least one.
-const spanCount = (length, W, overlap) => Math.max(1, Math.ceil(measurements.calculated((length - overlap) / (W - overlap))));
+const spanCount = (length, W, overlap) => Math.max(1, lengthsNeeded(length - overlap, W - overlap));
 
 function perStrip(recipe, W, lengthAlongStrip) {
-  if (recipe.kind === 'strip') return Math.max(0, Math.floor((W - recipe.lead) / recipe.advance + EPS));
+  if (recipe.kind === 'strip') return fitsAcross(W - recipe.lead, recipe.advance);
   return fitsAcross(W, lengthAlongStrip);
 }
 
@@ -426,20 +426,18 @@ function triangleSquareSets(search) {
 
 // 3. Flying geese: sew the wings in one fabric different from the goose.
 function gooseSets(search) {
-  const sets = [];
-  for (const { goose, sides, finished } of flyingGeese(search)) {
-    const sideFabricId = sides[0].fabricId;
-    if (sides[1].fabricId !== sideFabricId || sideFabricId === goose.fabricId) continue;
-    sets.push({ goose: goose.piece.id, sides: pieceIdsOf(sides), gooseFabricId: goose.fabricId, sideFabricId, finished });
+  const candidates = [...flyingGeese(search)].filter(({ goose, sides: [a, b] }) =>
+    a.fabricId === b.fabricId && a.fabricId !== goose.fabricId);
+  return unshared(candidates, group => group.sides).map(({ goose, sides, finished }) => {
     search.take([goose, ...sides]);
-  }
-  return sets;
+    return { goose: goose.piece.id, sides: pieceIdsOf(sides), gooseFabricId: goose.fabricId, sideFabricId: sides[0].fabricId, finished };
+  });
 }
 
 // 4. Corners sewn on: a base with half-square triangles of one other fabric and one leg on its edges, outside it,
 // the whole a rectangle with their right angles at its corners.
 function cornerSets(search, bases) {
-  const sets = [];
+  const candidates = [];
   for (const base of bases) {
     const inward = Math.sign(geo.signedArea(base.pts));
     // On the side of the edge away from the base's inside.
@@ -449,14 +447,15 @@ function cornerSets(search, bases) {
     const { fabricId, recipe } = corners[0];
     const alike = corners.every((t) => t.fabricId === fabricId && Math.abs(t.recipe.finished[0] - recipe.finished[0]) <= SAME_LENGTH);
     const finished = alike && fabricId !== base.fabricId ? filledRectangle(base, corners) : null;
-    if (!finished) continue;
-    sets.push({
+    if (finished) candidates.push({ base, corners, finished });
+  }
+  return unshared(candidates, group => group.corners).map(({ base, corners, finished }) => {
+    search.take(corners);
+    return {
       base: base.piece.id, baseFabricId: base.fabricId, finished,
       corners: corners.map((t) => ({ pieceId: t.piece.id, fabricId: t.fabricId, leg: t.recipe.finished[0] })),
-    });
-    search.take(corners);
-  }
-  return sets;
+    };
+  });
 }
 
 // Every triangle in no set, under the first reason that applies: to trim, no fabric, or no partner to sew it with.

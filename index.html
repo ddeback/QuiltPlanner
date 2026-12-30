@@ -267,14 +267,14 @@
         <section>
           <h4>Grid</h4>
           <div class="row gap">
-            <label class="field"><span>Columns</span><input type="number" id="import-cols" min="1" max="120" value="8"></label>
-            <label class="field"><span>Rows</span><input type="number" id="import-rows" min="1" max="120" value="8"></label>
+            <label class="field"><span>Columns</span><input type="number" id="import-cols" required min="1" max="120" value="8"></label>
+            <label class="field"><span>Rows</span><input type="number" id="import-rows" required min="1" max="120" value="8"></label>
           </div>
           <button class="btn sm block" id="import-auto"><svg><use href="#i-grid"/></svg>Detect grid again</button>
         </section>
         <section>
           <label class="field"><span>Finished size of each grid square</span>
-            <div class="input-unit"><input type="number" id="import-cell" min="0.25" step="0.25" value="3"><em>in</em></div>
+            <div class="input-unit"><input type="number" id="import-cell" required min="0.25" step="0.25" value="3"><em>in</em></div>
           </label>
         </section>
         <section>
@@ -1026,6 +1026,7 @@
       "./js/quilt-tools.js": "./js/quilt-tools.js?v=dev",
       "./js/record-checks.js": "./js/record-checks.js?v=dev",
       "./js/record-values.js": "./js/record-values.js?v=dev",
+      "./js/reload-checkpoint.js": "./js/reload-checkpoint.js?v=dev",
       "./js/resize-design.js": "./js/resize-design.js?v=dev",
       "./js/sample-picker.js": "./js/sample-picker.js?v=dev",
       "./js/sample-quilt-files.js": "./js/sample-quilt-files.js?v=dev",
@@ -1057,7 +1058,11 @@
   <script type="module">
     // The import map stamps the entry and all its dependencies. Keep recovery
     // independent of that graph so a missing export can never disable Retry.
+    const stylesheet = document.querySelector('link[rel="stylesheet"]');
     try {
+      // The module script runs after blocking stylesheets settle. A missing
+      // or rejected sheet must leave Retry available, with the editor inert.
+      if (!stylesheet?.sheet) throw new Error('Stylesheet unavailable');
       const { boot } = await import('./js/app.js');
       await boot();
     } catch (error) {
@@ -1065,7 +1070,16 @@
       document.body.inert = true;
       const recovery = document.getElementById('startup-failure');
       recovery.addEventListener('cancel', event => event.preventDefault());
-      recovery.querySelector('button').addEventListener('click', () => location.reload());
+      recovery.querySelector('button').addEventListener('click', async () => {
+        // A normal reload can reuse the rejected stylesheet from memory.
+        // Refresh it first. Offline, reload can still open the cached release.
+        if (stylesheet && !stylesheet.sheet) {
+          try {
+            await fetch(stylesheet.href, { cache: 'reload', integrity: stylesheet.integrity });
+          } catch { /* The current release may still be unavailable. */ }
+        }
+        location.reload();
+      });
       recovery.showModal();
     }
   </script>

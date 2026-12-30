@@ -5,6 +5,7 @@ import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { guideFields } from './guide-fields.js';
 import { laying } from './laying.js';
+import { layout } from './layout.js';
 import { markup } from './markup.js';
 
 const { html } = markup;
@@ -33,7 +34,7 @@ function methods(unit) {
 // Mark sizes, never fabric quantities. The same sets can be previewed when
 // the quilt is still set to cut loose triangles.
 function quiltSizes(state) {
-  const sets = cutPlan.sewnSets(state, cutPlan.settings(state.quilt));
+  const sets = cutPlan.sewnSets(layout.placedGeometry(state).view(), cutPlan.settings(state.quilt));
   const widths = (groups) => new Set(groups.map((group) => group.finished[0]));
   const setting = new Set();
   for (const grid of state.layout.centre.grids) {

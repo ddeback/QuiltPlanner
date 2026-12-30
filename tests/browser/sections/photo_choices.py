@@ -194,5 +194,39 @@ def changed_shapes(run):
               and run.js(ON_F2) == "Renamed")
 
 
+def quilt_colours(run):
+    page = run.open_app()
+    hold_photo(run, "Swatch")
+    run.click("#q-bg")
+    page.fill(".colour-dialog .cp-hex input", "#123456")
+    release(run, "Swatch")
+    page.click(".colour-dialog [value=ok]")
+    page.locator(".colour-dialog").wait_for(state="detached")
+    run.check("Colours: a photo arriving during a background choice keeps both edits",
+              run.js("() => Q.store.state.quilt.background") == "#123456" and run.js(LIBRARY)[-1] == "Swatch")
+
+    run.click("#q-seam-color")
+    page.fill(".colour-dialog .cp-hex input", "#445566")
+    run.js("() => Q.store.setViewSettings({ seamColor: '#abcdef' })")
+    page.click(".colour-dialog [value=ok]")
+    page.locator(".colour-dialog").wait_for(state="detached")
+    run.check("Colours: a concurrent seam colour edit is kept and the conflict explained",
+              run.js("() => Q.store.state.quilt.seamColor") == "#abcdef"
+              and "Seam colour changed while you were choosing" in run.toast(), toast=run.toast())
+
+    run.click("#q-bg")
+    page.fill(".colour-dialog .cp-hex input", "#345678")
+    # Replace with an identical file between pressing Use colour and
+    # delivery of the close event. Even the original background matches.
+    run.js("""() => {
+      const file = Q.store.exportProjectFile();
+      document.querySelector('.colour-dialog [value=ok]').click();
+      Q.store.importProjectFile(file);
+    }""")
+    page.locator(".colour-dialog").wait_for(state="detached")
+    run.check("Colours: an old confirmation cannot edit an identically coloured replacement project",
+              run.js("() => Q.store.state.quilt.background === '#123456' && !Q.store.canUndo()"))
+
+
 def run(run):
-    run.isolated_groups(assignments, linked, changed_shapes)
+    run.isolated_groups(quilt_colours, assignments, linked, changed_shapes)

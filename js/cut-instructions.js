@@ -3,6 +3,7 @@
 import { cutPlan } from './cut-plan.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
+import { layout } from './layout.js';
 import { measurements } from './measurements.js';
 import { productionCuts } from './production-cuts.js';
 import { sewingInstructions } from './sewing-instructions.js';
@@ -470,6 +471,8 @@ function cutLine(state, pieces) {
   if (!pieces.length) return '';
   const settings = cutPlan.settings(state.quilt), sewing = cutPlan.sewingOf(state.quilt);
   if (!isCuttingFirst(sewing)) {
+    // The rounded selection can break a tie between physical seams.
+    state = layout.placedGeometry(state).view();
     const ids = pieces.map((p) => p.id), sewnAs = cutPlan.sewnPieces(state, settings, sewing, ids);
     const first = sewnAs.get(ids[0]);
     if (ids.some((id) => sewnAs.get(id) !== first)) return '';
