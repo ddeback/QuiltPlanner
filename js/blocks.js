@@ -8,7 +8,6 @@ import { blockConstruction } from './block-construction.js';
 import { blockMath } from './block-math.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
-import { geo } from './geometry.js';
 import { laying as layingApi } from './laying.js';
 import { layout as layoutApi } from './layout.js';
 import { mixedGrids } from './mixed-grids.js';
@@ -145,19 +144,9 @@ function layoutRefusal(state, { blockPieces, box, laying }) {
   return null;
 }
 
-// The ids of the shapes, among these pieces', whose outline the quilt checks can read: what editCore.piecesBox
-// measures by. Whether an outline can be read is the shape's, so one piece of each shape is asked, all in one call;
-// the side panel asks on every redraw.
-function readableShapeIds(state, pieces) {
-  const pieceOfShape = new Map();
-  for (const piece of pieces) if (!pieceOfShape.has(piece.shapeId)) pieceOfShape.set(piece.shapeId, piece);
-  const readable = quiltChecks.readable({ shapes: state.shapes, pieces: [...pieceOfShape.values()] });
-  return new Set(readable.map((item) => item.piece.shapeId));
-}
-
-// True when Repeat can lay a block from these pieces: at least one is a loose piece of the centre with an outline the
-// quilt checks can read.
-const hasRepeatablePiece = (state, pieces) => readableShapeIds(state, pieces.filter(isLoose)).size > 0;
+// Readability follows the placed scale, even for two copies of one shape.
+const hasRepeatablePiece = (state, pieces) =>
+  quiltChecks.readable({ shapes: state.shapes, pieces: pieces.filter(isLoose) }).length > 0;
 
 const NOTHING_TO_REPEAT = 'These pieces have a missing or unreadable shape, so there is no block to repeat';
 const UNLINK_FIRST = 'Unlink the blocks first';
@@ -206,12 +195,9 @@ function repeat(state, ids, answers, uid) {
   if (cellPiece) return cellPieceRefusal(state, cellPiece);
   const isWholeQuilt = !state.layout.centre.grids.length && loose.length === state.pieces.filter(isLoose).length;
   if (arrangement === ON_POINT && !isWholeQuilt) return refusal(ON_POINT_WHOLE_QUILT);
-  const readable = readableShapeIds(state, loose);
-  // Measure from the stored centres and typed dimensions. Drawing marks on either
-  // can change the finished block size and prevent it fitting an identical repeat.
-  const blockPieces = layoutApi.piecesInCentre(state, loose.filter((piece) => readable.has(piece.shapeId)));
-  const shapes = state.shapes.filter(shape => readable.has(shape.id)).map(geo.designShape);
-  const box = blockPieces.length ? editCore.piecesBox({ shapes, pieces: blockPieces }) : null;
+  const source = { pieces: layoutApi.piecesInCentre(state, loose), shapes: state.shapes };
+  const { items, box } = layoutApi.placedGeometry(source).readable();
+  const blockPieces = items.map(item => item.piece);
   const misshapen = box && blockShapeRefusal(arrangement, box);
   if (misshapen) return misshapen;
   if (blockPieces.length > LIMITS.parts) return refusal(`A linked block holds at most ${LIMITS.parts} pieces: select fewer`);
@@ -626,7 +612,7 @@ function goneText({ droppedCopies, droppedPlains }) {
 function gridOverlap(view, gridId) {
   const belongs = (piece) => piece.origin.node === gridId && piece.origin.kind !== 'border';
   if (view.pieces.every(belongs)) return { notes: [], pieceIds: [] };
-  const { pieceIds, unreadableIds } = quiltChecks.overlapWith(view, belongs);
+  const { pieceIds, unreadableIds } = quiltChecks.overlapWith(layoutApi.placedGeometry(view).view(), belongs);
   const hit = new Set(pieceIds);
   const grids = new Set();
   let loose = 0, borders = 0;
@@ -678,7 +664,7 @@ function placedGridChange(state, { grid, nextGrid, definition, ids, facts, isFab
   const tree = { blocks: tidy.blocks, layout, order };
   const view = layoutApi.view(tree, state.shapes);
   const isGone = !tidy.grids.includes(nextGrid);
-  const { notes, pieceIds } = isGone ? { notes: [GRID_GOES], pieceIds: [] } : gridOverlap(view, grid.id);
+  const { notes, pieceIds } = isGone ? { notes: [GRID_GOES], pieceIds: [] } : gridOverlap({ ...tree, ...view }, grid.id);
   return editCore.changeWith(state, {
     tree, added, line: sentences([...changeNotes(facts), ...notes]), pieceIds,
     ...(isFabricOnly ? { layout: false } : {}),

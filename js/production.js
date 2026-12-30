@@ -182,7 +182,7 @@ function withPartnerNames(row, names) {
 }
 
 function build(state) {
-  const { settings, choice, cut, checks: fits, sewnSize, planned } = productionCuts.stock(state);
+  const { settings, choice, cut, physical, checks: fits, sewnSize, planned } = productionCuts.stock(state);
   const { asCut, measured } = sewnSize;
   // Sewing first, the cut-first plan is built beside it, with its binding and shared strips, for the Triangles list
   // and the amounts sentence; cutting first, the plan is the cut-first plan.
@@ -214,7 +214,7 @@ function build(state) {
       row.draftRef = cutAllocation.reference(names.get(row.fabricId), i);
     }
   });
-  const allChecks = quiltChecks.run(state, settings, { advisories: true });
+  const allChecks = quiltChecks.run(physical.view(), settings, { advisories: true });
   const baseChecks = allChecks.filter((c) => !ADVISORY_KINDS.has(c.kind));
   const advisories = allChecks.filter((c) => ADVISORY_KINDS.has(c.kind));
   const checks = baseChecks.concat(rowChecks(planned, quiltFabrics, { templateRows, templateWhys }), fits);
@@ -238,7 +238,7 @@ function build(state) {
     ...(printGrains.size && { printGrains }),
   };
   // The final outside edges still matter after Unlink removes the last row chart.
-  const grain = cutAllocation.perimeterGrain(state, fabrics, sewnSize.angled);
+  const grain = cutAllocation.perimeterGrain(state, fabrics, sewnSize.angled, physical);
   checks.push(...grain.grainChecks);
   const assembly = assemblyPlan.build(state, guide, grain);
   const warned = new Set(checks.filter(c => c.level === 'warn').flatMap(c => c.fabricIds));

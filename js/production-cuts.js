@@ -3,11 +3,15 @@
 
 import { cutPlan } from './cut-plan.js';
 import { edgeFit } from './edge-fit.js';
+import { layout } from './layout.js';
 import { yardage } from './yardage.js';
 
 function analyze(state, settings = cutPlan.settings(state.quilt), choice = cutPlan.sewingOf(state.quilt)) {
-  const cut = cutPlan.rows(state, settings, choice);
-  return { settings, choice, cut, ...edgeFit.analyze(state, settings, cut) };
+  // Cutting, fit, perimeter and fabric checks must see the same physical
+  // positions, even when two nearby placements draw at the same mark.
+  const physical = layout.placedGeometry(state), view = physical.view();
+  const cut = cutPlan.rows(view, settings, choice);
+  return { settings, choice, cut, physical, ...edgeFit.analyze(view, settings, cut) };
 }
 
 function stock(state, settings, choice) {

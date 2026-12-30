@@ -1,6 +1,7 @@
 /* Share a chart when the cuts and print directions agree. Fabric letters and
  * sewing methods come from this cutting guide, including its loose triangles. */
 
+import { orientation } from './orientation.js';
 import { assemblyPlan } from './assembly-plan.js';
 import { blockMath } from './block-math.js';
 import { compoundAssembly } from './compound-assembly.js';
@@ -125,16 +126,10 @@ function instructions({ cells }, recipes, sizes) {
         Lay out each row from left to right. Sew the units right sides together.</p>`;
 }
 
-// Move the placement mirror ahead of the saved core turn. A quarter turn
-// swaps its axes. Combine with the saved flips before describing the chart,
-// leaving the final placement turn on the completed block in the quilt rows.
 function chartPose(cell, core, fabricAt) {
   const placement = assemblyPlan.pose(cell, fabricAt);
-  const { rotation = 0, flipX = 1, flipY = 1 } = core || {};
   // A non-directional double mirror already became a placement half turn.
-  const x = placement.mirror ? cell.copy.flipX : 1;
-  const y = placement.mirror ? cell.copy.flipY : 1;
-  const copy = { rotation, flipX: flipX * (rotation % 180 ? y : x), flipY: flipY * (rotation % 180 ? x : y) };
+  const copy = orientation.chartMirror(placement.mirror ? cell.copy : {}, core || {});
   const chart = assemblyPlan.pose({ copy, ids: cell.ids }, fabricAt);
   // A second pair of flips can also collapse to an inner half turn.
   if (chart.mirror) Object.assign(chart, { flipX: copy.flipX, flipY: copy.flipY });

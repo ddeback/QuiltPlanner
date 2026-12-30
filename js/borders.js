@@ -19,7 +19,7 @@ const SNAP_STEPS = [1, 0.5, 0.25, 0.125];   // the "Snap every" choices a width 
 const { MAX_BLOCKS, isBlockCount } = blockMath;
 const {
   MAX_NEW_PIECES, plural, takesText, sentences, unchangedChange, freshGridId, gridOrderAfter, hasOwnFabric,
-  isOverridden, newPiecesRefusal, tooBig, quiltTooBig, piecesBox, knownFabric, fillsCentre, looseOn,
+  isOverridden, newPiecesRefusal, tooBig, quiltTooBig, knownFabric, fillsCentre, looseOn,
   centreGrownTo, centreSizeAfter, hasLoosePiecePast,
 } = editCore;
 
@@ -45,15 +45,21 @@ function borderSnapStep(step, width, endWidth) {
   return loweredSnapStep(sideStep ?? step, endWidth) ?? sideStep;
 }
 
-// items: quiltChecks.readable's, so this refusal and the quilt check agree on which pieces are outside.
-function outsideRefusal(items, quilt) {
-  const out = items.filter((it) => quiltChecks.reachesOutside(it.box, quilt.width, quilt.height));
+// Check the same physical coordinates and extent as the production guide.
+function edgeCheck(state) {
+  const view = layoutApi.placedGeometry(state).view();
+  const items = quiltChecks.readable(view);
+  const outside = items.filter(it => quiltChecks.reachesOutside(it.box, view.quilt.width, view.quilt.height));
+  return { items, outside: outside.map(it => it.piece.id) };
+}
+
+function outsideRefusal(out) {
   if (!out.length) return null;
   return {
     ok: false,
     message: plural(out.length, "1 piece reaches outside the quilt: move it in or change the quilt's size first",
       "N pieces reach outside the quilt: move them in or change the quilt's size first"),
-    pieceIds: out.map((it) => it.piece.id),
+    pieceIds: out,
   };
 }
 
@@ -84,7 +90,7 @@ function prepareBorder(state, { width: typed, endWidth: end = typed, fabricId, m
   if (message) return { ok: false, message };
   const newW = geo.round(old.width + 2 * (width - (replacing?.width || 0)));
   const newH = geo.round(old.height + 2 * (endWidth - (replacing?.endWidth || replacing?.width || 0)));
-  const refusal = tooBig(newW, newH) || outsideRefusal(quiltChecks.readable(state), old);
+  const refusal = tooBig(newW, newH) || outsideRefusal(edgeCheck(state).outside);
   if (refusal) return refusal;
 
   const settings = {
@@ -243,8 +249,8 @@ function addSashing(state, answers, uid) {
   const size = sashedSize(cells, answers.width), grown = centreSizeFor(centre, grid, cells, size);
   const sizeRefusal = quiltTooBig({ ...state.layout, centre: { ...centre, ...grown } });
   if (sizeRefusal) return sizeRefusal;
-  const items = quiltChecks.readable(state), outside = outsideRefusal(items, state.quilt);
-  if (outside) return outside;
+  const { items, outside } = edgeCheck(state);
+  if (outside.length) return outsideRefusal(outside);
   const loose = layoutApi.looseItemsInCentre(state.layout, items);
   const crowded = grid ? inTheWayRefusal(loose, grid, cells, size) : onBorderRefusal(loose, centre);
   if (crowded) return crowded;
@@ -487,11 +493,9 @@ function changeBorder(state, index, answers) {
 // the quilt check's own measure (quiltChecks.readable), so the two name the same pieces. The quilt as it is is
 // measured only when some piece reaches outside the one the tree lays.
 function leftOutside(state, tree) {
-  const outsideIds = (pieces, shapes, { width, height }) => quiltChecks.readable({ pieces, shapes })
-    .filter((it) => quiltChecks.reachesOutside(it.box, width, height)).map((it) => it.piece.id);
-  const seen = layoutApi.view(tree, state.shapes), outside = outsideIds(seen.pieces, seen.shapes, seen);
+  const { outside } = edgeCheck({ ...tree, ...layoutApi.view(tree, state.shapes) });
   if (!outside.length) return outside;
-  const before = new Set(outsideIds(state.pieces, state.shapes, state.quilt));
+  const before = new Set(edgeCheck(state).outside);
   return outside.filter((id) => !before.has(id));
 }
 
@@ -605,7 +609,7 @@ const bordersApi = {
   // does (§7.4).
   centreSizeAfter,
   looseOn,
-  piecesBox,
+  piecesBox: state => layoutApi.placedGeometry(state).readable().box,
   // The limits Repeat (blocks) shares with Sashing, so the two tools refuse alike.
   tooBig,
   quiltTooBig,

@@ -77,6 +77,7 @@ const CORE = [
   'js/markup.js',
   'js/measurements.js',
   'js/mixed-grids.js',
+  'js/orientation.js',
   'js/paste-preview.js',
   'js/patch-library.js',
   'js/pattern-import.js',

@@ -15,6 +15,8 @@ import { piecedBorders } from '../js/pieced-borders.js';
 import { production } from '../js/production.js';
 import { productionCuts } from '../js/production-cuts.js';
 import { projectFiles } from '../js/project-files.js';
+import { quiltChecks } from '../js/quilt-checks.js';
+import { quiltEdits } from '../js/quilt-edits.js';
 import { recordChecks } from '../js/record-checks.js';
 import { resizeDesign } from '../js/resize-design.js';
 import { targetSize } from '../js/target-size.js';
@@ -27,7 +29,9 @@ let sequence = 0;
 const nextId = prefix => prefix + '_angle_' + ++sequence;
 function apply(state, edit) {
   assert.ok(edit.ok, edit.message);
-  const next = editCore.preview(state, edit);
+  return reopen(editCore.preview(state, edit));
+}
+function reopen(next) {
   const { opened, repairs } = projectFiles.readProjectFile(JSON.parse(projectFiles.exportProjectFile(next)));
   assert.ok(!recordChecks.wasRepaired(repairs));
   const view = layout.view(opened.tree, opened.shapes);
@@ -264,5 +268,143 @@ test('a repeated drawing handle does not change sewing edges, cut stock or targe
       }
       assert.equal(targetSize.find(linked, { width: 10, height: 10 }).choices.length, 5);
     }
+  }
+});
+
+function circleProject(d, other, pose, rotation = 0, width = d) {
+  const tree = layout.emptyTree(width, d);
+  const shapes = [{ id: 'disc', name: 'Circle', type: 'circle', params: { d } }, { id: 'mate', name: 'Mate', ...other }];
+  tree.order = ['disc', 'mate'];
+  tree.layout.centre.pieces = tree.order.map(id => ({
+    id, shapeId: id, x: d / 2, y: d / 2, rotation: 0, scale: 1, flipX: 1, flipY: 1, fill: {}, fabricId: 'cloth',
+    ...(id === 'disc' ? { rotation } : pose),
+  }));
+  return reopen({ name: 'Medallion', ...tree, shapes, quilt: { ...recordChecks.defaultQuilt(), fabricWidth: 40 },
+    fabrics: [{ id: 'cloth', name: 'Blue', kind: 'color', color: '#0000ff' }] });
+}
+
+test('a linked circle may extend exactly 0.01″ beyond the block after a turn, move or scale', () => {
+  for (const [d, rotation] of [[52, 2], [32, 2.5], [40, 5]]) {
+    const state = circleProject(d, { type: 'square', params: { size: 2 } }, { x: 1, y: 1 }, rotation);
+    const linked = apply(state, blocks.repeat(state, state.order, { across: 1, down: 1 }, nextId));
+    const move = amount => quiltEdits.moveTo(linked, ['disc'], -amount, -amount);
+    const scale = amount => quiltEdits.setScale(linked, ['disc'], 1 + 2 * amount / d);
+    for (const [edit, span] of [[move, d + 0.01], [scale, d + 0.02]]) {
+      const refused = edit(0.016);
+      assert.equal(refused.ok, false);
+      assert.match(refused.message, /stay inside/);
+      const accepted = apply(linked, edit(0.01));
+      const { checks, finishing } = production.build(accepted);
+      assert.ok(!checks.some(c => c.kind === 'outside'));
+      assert.ok(Math.abs(finishing.box.w - span) < 1e-9, 'the warning tolerance never shrinks real backing');
+    }
+  }
+});
+
+test('a rotated duplicate circle keeps its warning and both blanks after reopening', () => {
+  const copy = { type: 'circle', params: { d: 10 } };
+  const state = circleProject(20, copy, { scale: 2, flipX: -1, rotation: 2 });
+  const { checks, fabrics } = production.build(state);
+  assert.deepEqual(checks.find(c => c.kind === 'duplicate')?.pieceIds, ['mate']);
+  assert.ok(!checks.some(c => c.kind === 'overlap'));
+  assert.equal(fabrics[0].warn, true);
+  assert.equal(fabrics[0].amount.value, 1.375);
+  const drawn = { type: 'custom', points: geo.buildShape('circle', { d: 20 }) };
+  for (const project of [circleProject(20, copy, { scale: 2, x: 10.02 }), circleProject(20, drawn, {})]) {
+    const kinds = production.build(project).checks.map(c => c.kind);
+    assert.ok(kinds.includes('overlap') && !kinds.includes('duplicate'));
+  }
+});
+
+test('the guide and placement preview agree on the true depth of contact with a turned circle', () => {
+  for (const rotation of [0, 2.5, 47]) for (const depth of [-0.02, 0, 0.01, 0.0101, 1 / 32]) {
+    const strip = { type: 'rectangle', params: { w: 6, h: 52 } };
+    const disc = { type: 'circle', params: { d: 12 } };
+    for (const [other, r] of [[strip, 3], [disc, 6]]) {
+      const state = circleProject(52, other, { x: 52 + r - depth }, rotation, 65);
+      const expected = depth > 0.01;
+      assert.equal(production.build(state).checks.some(c => c.kind === 'overlap'), expected);
+      const preview = layout.placedGeometry(state).view();
+      assert.deepEqual(quiltChecks.overlapWith(preview, p => p.id === 'disc').pieceIds, expected ? ['mate'] : []);
+    }
+  }
+});
+
+test('a move just past the circle overlap threshold survives canvas rounding and reopening', () => {
+  const strip = { type: 'rectangle', params: { w: 6, h: 52 } };
+  const start = circleProject(52, strip, { x: 55 }, 2.5, 65);
+  for (const depth of [0.009999, 0.01, 0.010001]) {
+    const move = quiltEdits.moveTo(start, ['mate'], 52 - depth, null);
+    assert.ok(move.ok, move.message);
+    const moved = editCore.preview(start, move);
+    for (const state of [moved, reopen(moved)]) {
+      assert.equal(state.pieces[1].x, 54.99);
+      assert.ok(Math.abs(state.layout.centre.pieces[1].x - (55 - depth)) < 1e-9);
+      assert.equal(production.build(state).checks.some(c => c.kind === 'overlap'), depth > 0.01);
+      const preview = layout.placedGeometry(state).view();
+      assert.deepEqual(quiltChecks.overlapWith(preview, p => p.id === 'mate').pieceIds, depth > 0.01 ? ['disc'] : []);
+    }
+  }
+});
+
+test('circle overlap measures the narrowest width at a corner or along a bias strip', () => {
+  const disc = { id: 'disc', type: 'circle', params: { d: 4 } };
+  function overlaps(other, pose) {
+    const pieces = [{ id: 'a', shapeId: 'mate', x: 100, y: 100, ...pose },
+      { id: 'b', shapeId: 'disc', x: 100, y: 100, rotation: 2.5 }];
+    const view = { shapes: [disc, { id: 'mate', ...other }], pieces };
+    return quiltChecks.overlapWith(view, p => p.id === 'b').pieceIds.length > 0;
+  }
+  for (const depth of [0, 0.01, 0.010001, 1 / 32]) {
+    // The nearest corner lies on the radius at 30°.
+    const offset = 2 + 2 * Math.SQRT2 - depth;
+    const pose = { x: 100 + offset * Math.sqrt(3) / 2, y: 100 + offset / 2, rotation: 75 };
+    assert.equal(overlaps({ type: 'square', params: { size: 4 } }, pose), depth > 0.01);
+    if (depth) assert.equal(overlaps({ type: 'rectangle', params: { w: 2, h: depth } }, { rotation: 45 }), depth > 0.01);
+  }
+  // Two thin arms reach 2″ into the circle. Their connector stays outside.
+  // Over a diagonal just over 2″, the mean thickness is almost twice one arm.
+  for (const thickness of [0.004, 0.008]) {
+    const points = [[0, 0], [5, 0], [5, 0.08], [0, 0.08], [0, 0.08 - thickness],
+      [4, 0.08 - thickness], [4, thickness], [0, thickness]];
+    assert.equal(overlaps({ type: 'custom', points }, { x: 102.5 }), thickness === 0.008);
+  }
+});
+
+test('contact with either side of a quarter arc is independent of the drawing chords', () => {
+  const r = 52, bearing = 46.875 * Math.PI / 180;
+  for (const radius of [4, 20]) for (const cutout of [false, true]) {
+    const side = cutout ? 54 : r;
+    const scale = radius === 4 ? 1000 : 1;
+    const other = cutout ? { type: 'drunkardsPath', params: { size: side / scale, r: r / scale } }
+      : { type: 'quarterCircle', params: { r: r / scale } };
+    const start = circleProject(2 * radius, other, { x: side / 2, y: side / 2, scale }, 4.375, 80);
+    for (const depth of [-0.02, 0, 0.01, 0.010001, 1 / 32]) {
+      const distance = r + (cutout ? depth - radius : radius - depth);
+      const left = distance * Math.cos(bearing) - radius, top = distance * Math.sin(bearing) - radius;
+      const opened = apply(start, quiltEdits.moveTo(start, ['disc'], left, top));
+      assert.equal(production.build(opened).checks.some(c => c.kind === 'overlap'), depth > 0.01);
+      const preview = layout.placedGeometry(opened).view();
+      assert.deepEqual(quiltChecks.overlapWith(preview, p => p.id === 'disc').pieceIds, depth > 0.01 ? ['mate'] : []);
+      // Against the top edge the flat side limits the overlap.
+      const edge = apply(start, quiltEdits.moveTo(start, ['disc'], (cutout ? 53 : 26) - radius, depth - 2 * radius));
+      assert.equal(production.build(edge).checks.some(c => c.kind === 'overlap'), depth > 0.01);
+    }
+  }
+});
+
+test('a border and the guide agree about overhangs that have the same canvas mark', () => {
+  const start = circleProject(52, { type: 'square', params: { size: 2 } }, { x: 1, y: 1 }, 2);
+  for (const excess of [0.009999, 0.01, 0.010001]) {
+    const measured = apply(start, quiltEdits.moveTo(start, ['disc'], -excess, null));
+    const outside = excess > 0.01;
+    const border = borders.addBorder(measured, { width: 2, fabricId: 'cloth' }, nextId);
+    assert.equal(production.build(measured).checks.some(c => c.kind === 'outside'), outside);
+    assert.equal(border.ok, !outside, String(excess));
+    if (outside) assert.deepEqual(border.pieceIds, ['disc']);
+    const framed = apply(start, borders.addBorder(start, { width: 2, fabricId: 'cloth' }, nextId));
+    const inward = apply(framed, quiltEdits.moveTo(framed, ['disc'], 2 - excess, null));
+    const remove = borders.removeBorder(inward, 0);
+    assert.deepEqual(remove.pieceIds, outside ? ['disc'] : []);
   }
 });

@@ -535,25 +535,20 @@ const BATTING_SIZES = [
   { name: 'King', w: 120, h: 120 },
 ];
 
-// Rounding a patch centre can push an edge half a drawing step past the canvas.
-// Check each edge independently so a real overhang on the opposite side survives.
-const canvasEdge = (position, edge) => Math.abs(position - edge) <= measurements.POSITION_TOLERANCE ? edge : position;
-
 // The canvas, grown to take in every piece that reaches past it; a piece with an unreadable shape is left out.
 function quiltBox(state) {
-  const shapes = geo.designShapesById(state.shapes);
+  const { box } = layout.placedGeometry(state).readable();
   const { width, height } = layout.productionSize(state);
-  let minX = 0, minY = 0, maxX = width, maxY = height;
-  for (const piece of state.pieces) {
-    const shape = shapes.get(piece.shapeId);
-    if (!shape || !cutPlan.cleanOutline(shape.points, geo.pieceScale(piece))) continue;
-    const box = geo.pieceWorldBounds(piece, shape);
-    minX = Math.min(minX, box.minX);
-    minY = Math.min(minY, box.minY);
-    maxX = Math.max(maxX, box.maxX);
-    maxY = Math.max(maxY, box.maxY);
+  if (!box) return { w: width, h: height };
+  // A standalone canvas can only supply drawing marks. A layout supplies
+  // source positions, so even an overhang below half a drawing step counts.
+  const tolerance = state.layout?.centre ? 0 : measurements.POSITION_TOLERANCE;
+  function span(size, min, max) {
+    const first = min < -tolerance ? min : 0;
+    const last = max > size + tolerance ? max : size;
+    return measurements.calculated(last - first);
   }
-  return { w: canvasEdge(maxX, width) - canvasEdge(minX, 0), h: canvasEdge(maxY, height) - canvasEdge(minY, 0) };
+  return { w: span(width, box.minX, box.maxX), h: span(height, box.minY, box.maxY) };
 }
 
 const backingLengths = (panels, panelLength) => {

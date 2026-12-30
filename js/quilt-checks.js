@@ -36,8 +36,9 @@ function prepare(state) {
     if (!byScale.has(scale)) byScale.set(scale, cutPlan.cleanOutline(design.points, scale));
     const outline = byScale.get(scale);
     if (!outline) { unreadable.push({ piece }); continue; }
-    const points = geo.pieceWorldPoints(piece, design), box = geo.pieceWorldBounds(piece, design, points);
-    readable.push({ piece, shape: entry.shape, design, points, outline, box, scale });
+    const points = geo.pieceWorldPoints(piece, design);
+    const { box, circle, wire } = geo.pieceWorldGeometry(piece, design, points);
+    readable.push({ piece, shape: entry.shape, design, points, outline, scale, box, circle, wire });
   }
   return { readable, unreadable };
 }
@@ -58,7 +59,19 @@ function eachPointNear(a, b) {
   return a.every(([x, y]) => b.some(([u, v]) => Math.abs(x - u) <= NEAR && Math.abs(y - v) <= NEAR));
 }
 
+// A small gap can come from subtracting two large world coordinates.
+const magnitude = box => Math.max(Math.abs(box.minX), Math.abs(box.minY), Math.abs(box.maxX), Math.abs(box.maxY));
+const beyondNear = (gap, a, b) => gap > NEAR &&
+  !measurements.sameCalculated(gap, NEAR, Math.max(magnitude(a.box), magnitude(b.box)));
+
 function isStacked(a, b) {
+  if (a.circle || b.circle) {
+    if (!a.circle || !b.circle) return false;
+    const [x, y] = a.circle.center, [u, v] = b.circle.center;
+    // Maximum discrepancy of corresponding extrema on either axis.
+    const diff = Math.max(Math.abs(x - u), Math.abs(y - v)) + Math.abs(a.circle.radius - b.circle.radius);
+    return !beyondNear(diff, a, b);
+  }
   if (a.points.length !== b.points.length) return false;
   const p = a.box, q = b.box;
   if (Math.abs(p.minX - q.minX) > NEAR || Math.abs(p.minY - q.minY) > NEAR || Math.abs(p.maxX - q.maxX) > NEAR || Math.abs(p.maxY - q.maxY) > NEAR) return false;
@@ -94,12 +107,7 @@ function duplicate(items, stackOf, fabricIds) {
     plural(extra.length, '1 piece sits exactly on top of another piece and is counted twice', 'N pieces sit exactly on top of other pieces and are counted twice'));
 }
 
-function reachesOutside(box, w, h) {
-  const excess = Math.max(-box.minX, -box.minY, box.maxX - w, box.maxY - h);
-  // Turning a piece can put an extremum a few floating-point steps past
-  // the warning threshold. This comparison does not affect stock sizing.
-  return excess > NEAR && !measurements.sameCalculated(excess, NEAR, Math.max(w, h));
-}
+const reachesOutside = (box, w, h) => geo.reachesOutside(box, w, h, NEAR);
 
 function outside(items, w, h, fabricIds) {
   const out = items.filter((it) => reachesOutside(it.box, w, h));
@@ -157,15 +165,28 @@ function convexParts(points) {
   return { points, parts };
 }
 
-// The world points of an item's convex parts, worked out the first time they are needed.
-function worldParts(it, partsByOutline) {
+// A disk is already convex. Split polygon outlines only when first needed.
+function worldParts(it, other, partsByOutline) {
+  if (it.circle) return [it];
+  if (it.wire && other.circle) {
+    // Near an arc's endpoints the straight sides can clip the contact.
+    // Refine in placed inches, independently of the display and source scale.
+    if (it.refined) return it.refined;
+    const world = geo.tessellateBulgeWire(it.wire, NEAR / 20);
+    it.refined = placedParts(convexParts(world).parts, world);
+    return it.refined;
+  }
   if (it.parts) return it.parts;
   let local = partsByOutline.get(it.outline);
   if (!local) partsByOutline.set(it.outline, (local = convexParts(it.outline)));
   const m = geo.pieceMatrix(it.piece, it.design);
   const world = local.points.map((p) => M.apply(m, p));
-  it.parts = local.parts.map((idx) => { const pts = idx.map((i) => world[i]); return { pts, box: geo.bounds(pts) }; });
+  it.parts = placedParts(local.parts, world);
   return it.parts;
+}
+
+function placedParts(parts, world) {
+  return parts.map(idx => { const pts = idx.map(i => world[i]); return { pts, box: geo.bounds(pts) }; });
 }
 
 // Sutherland–Hodgman: the part of convex polygon `subject` inside convex polygon `clip`.
@@ -200,18 +221,119 @@ function minWidth(points) {
 
 const boxesMeet = (a, b) => a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
 
+// Clip each edge of a convex part to the disk. Work relative to the centre
+// so its arc contributes a circular sector and each straight span a triangle.
+function clipToCircle({ center: [cx, cy], radius: r }, points) {
+  const local = points.map(([x, y]) => [x - cx, y - cy]);
+  const sign = Math.sign(geo.signedArea(local));
+  const sector = (a, b) => r * r * Math.atan2(geo.cross(a, b), geo.dot(a, b));
+  const edges = [], ends = [];
+  let twiceArea = 0;
+  for (let i = 0, j = local.length - 1; i < local.length; j = i++) {
+    const a = local[j], b = local[i], u = geo.unit([b[0] - a[0], b[1] - a[1]]);
+    const normal = [sign * u[1], -sign * u[0]], limit = geo.dot(normal, a);
+    if (limit <= -r) return null;
+    edges.push({ normal, limit });
+    // The chord extends equally far in each direction from the perpendicular foot.
+    const half = Math.sqrt(Math.max(0, (r - limit) * (r + limit)));
+    const start = geo.dot(a, u), end = geo.dot(b, u);
+    if (!half || start >= half || end <= -half) {
+      twiceArea += sector(a, b);
+      continue;
+    }
+    const p = start < -half ? [a[0] - u[0] * (half + start), a[1] - u[1] * (half + start)] : a;
+    const q = end > half ? [b[0] + u[0] * (half - end), b[1] + u[1] * (half - end)] : b;
+    ends.push(p, q);
+    twiceArea += sector(a, p) + geo.cross(p, q) + sector(q, b);
+  }
+  if (!ends.length && edges.some(edge => edge.limit < 0)) return null;
+
+  // Furthest projection is on the arc if the extreme point lies inside
+  // every half-plane. Otherwise one of the clipped endpoints attains it.
+  function support(n) {
+    if (edges.every(({ normal, limit }) => r * geo.dot(normal, n) <= limit)) return r;
+    let furthest = -Infinity;
+    for (const p of ends) furthest = Math.max(furthest, geo.dot(n, p));
+    return furthest;
+  }
+  // Minimum width occurs at a straight edge normal or between an arc
+  // and a vertex on the same radius. A whole disk spans its diameter.
+  const span = ([x, y]) => support([x, y]) + support([-x, -y]);
+  let width = 2 * r;
+  for (const { normal } of edges) width = Math.min(width, span(normal));
+  for (const p of local) {
+    const d = Math.hypot(...p);
+    if (d > 0 && d < r) width = Math.min(width, span(geo.unit(p)));
+  }
+  const box = { minX: cx - support([-1, 0]), maxX: cx + support([1, 0]),
+    minY: cy - support([0, -1]), maxY: cy + support([0, 1]) };
+  // At a tangent nearly equal sectors can cancel imperfectly. Bound the
+  // area by the minimum width times the diagonal of the enclosing box.
+  const diagonal = Math.hypot(box.maxX - box.minX, box.maxY - box.minY);
+  return { width, area: Math.min(Math.abs(twiceArea) / 2, Math.max(0, width) * diagonal), box };
+}
+
+function intersectParts(a, b) {
+  if (a.circle) return clipToCircle(a.circle, b.pts);
+  if (b.circle) return clipToCircle(b.circle, a.pts);
+  const points = clipConvex(a.pts, b.pts);
+  if (points.length < 3) return null;
+  return { width: minWidth(points), area: geo.polygonArea(points), box: geo.bounds(points) };
+}
+
+// The other built-in curves each have one quarter arc. A disk approaches
+// a sector from outside its circle and a Drunkard's Path from inside it.
+function diskOnArc(disk, other) {
+  const { wire } = other;
+  const i = wire.findIndex(edge => edge.bulge);
+  const arc = geo.arcFromBulge(wire[i].p, wire[(i + 1) % wire.length].p, wire[i].bulge);
+  if (!arc) return null;
+  const { center, radius } = disk.circle, [x, y] = arc.center;
+  const distance = geo.dist(center, arc.center);
+  const inward = other.design.type === 'quarterCircle' ? 1 : -1;
+  const depth = radius + inward * (arc.radius - distance);
+  if (!beyondNear(depth, disk, other)) return false;
+
+  // Prove the overlap by fitting a NEAR-wide disk just inside the arc.
+  // Its centre must clear the square's edges, even after a reflection.
+  const half = NEAR / 2, reach = arc.radius - inward * half;
+  if (!distance || Math.abs(distance - reach) >= radius - half) return null;
+  const size = geo.shapeBounds(other.design).w * other.scale;
+  for (const [u, v] of [arc.p0, arc.p1]) {
+    const projection = ((center[0] - x) * (u - x) + (center[1] - y) * (v - y)) / (distance * arc.radius);
+    const offset = reach * projection;
+    if (offset <= half || offset >= size - half) return null;
+  }
+  return true;
+}
+
 // Deeper than NEAR: some clipped part is wider than NEAR, or, when the overlap is split over
 // several parts, its area over the diagonal of its box (a mean thickness) is.
 function outlinesOverlap(a, b, partsByOutline) {
+  if (a.circle && b.circle) {
+    // The lens is narrowest along the line of centres. A contained
+    // circle contributes at most its own diameter.
+    const sum = a.circle.radius + b.circle.radius;
+    const depth = Math.min(2 * a.circle.radius, 2 * b.circle.radius, sum - geo.dist(a.circle.center, b.circle.center));
+    return beyondNear(depth, a, b);
+  }
+  if (a.circle && b.wire || b.circle && a.wire) {
+    const contact = a.circle ? diskOnArc(a, b) : diskOnArc(b, a);
+    if (contact !== null) return contact;
+  }
+  const first = worldParts(a, b, partsByOutline), second = worldParts(b, a, partsByOutline);
   let area = 0, minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const pa of worldParts(a, partsByOutline)) {
-    for (const pb of worldParts(b, partsByOutline)) {
+  for (const pa of first) {
+    for (const pb of second) {
       if (!boxesMeet(pa.box, pb.box)) continue;
-      const common = clipConvex(pa.pts, pb.pts);
-      if (common.length < 3) continue;
-      if (minWidth(common) > NEAR) return true;
-      area += geo.polygonArea(common);
-      const box = geo.bounds(common);
+      const common = intersectParts(pa, pb);
+      if (!common) continue;
+      if (a.circle || b.circle) {
+        if (beyondNear(common.width, a, b)) return true;
+        if (first.length === 1 && second.length === 1) return false;
+      } else if (common.width > NEAR) return true;
+      area += common.area;
+      const { box } = common;
       minX = Math.min(minX, box.minX); minY = Math.min(minY, box.minY); maxX = Math.max(maxX, box.maxX); maxY = Math.max(maxY, box.maxY);
     }
   }

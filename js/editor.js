@@ -187,14 +187,7 @@ function init(stageEl) {
     // Once an affected patch changes, moving it back cannot revive a request.
     if (reason === 'history' || reason === 'load' ||
         (photoChoice && !photoChoice.painting && !photoChoice.targets.current(S()))) photoChoice = null;
-    const held = new Map(S().pieces.map((p) => [p.id, p]));
-    // Dropped before anything is drawn (fit() may draw the overlay, and render() below always does), and not drawn
-    // back: render() draws the quilt as it now is. A drag the notice left alone keeps showing its preview.
-    if (reason === 'load' || isDragOutdated(held)) {
-      clearMoveQueue();
-      drag = null;
-      stage.classList.remove('panning');
-    }
+    reconcileGesture(reason);
     if (reason === 'load') {
       touches.clear();
       // A file may finish opening after the picker has listed the previous quilt.
@@ -203,7 +196,6 @@ function init(stageEl) {
       editor.selection.clear();
       fit();
     }
-    for (const id of editor.selection) if (!held.has(id)) editor.selection.delete(id);
     renderKeepingDrag();
   });
 }
@@ -478,7 +470,7 @@ function startPrimaryDrag(e, touch) {
   drag = {
     mode: 'marquee',
     origin: clientToWorld(e),
-    base: keep ? before : new Set(),
+    keep,
     before,
     outlines: null,
     outlinesOf: null,
@@ -548,13 +540,32 @@ function onPointerCancel(e) {
   cancelDrag();
 }
 
-// A move or rotate drag is outdated once the layout is locked, or once the quilt no longer holds one of its pieces as
-// the same object (an undo, a load, a delete, a shape removed). `held` maps each piece id to the piece the quilt holds.
-function isDragOutdated(held) {
-  if (!drag || !drag.pieces) return false;
-  // A prepared edit also depends on unselected placements and the grid.
-  if (drag.revision !== undefined && drag.revision !== store.revisionOf(S())) return true;
-  return S().locked || (drag.originals || drag.pieces).some((p) => held.get(p.id) !== p);
+// A marquee remains live across Undo. Its initial selection is also used
+// by Escape, so drop deleted IDs before either operation can restore them.
+// Linked previews and moves with cached snap targets depend on the whole
+// design. A free move only depends on the pieces it is already moving.
+function reconcileGesture(reason) {
+  const state = S(), held = new Map(state.pieces.map(p => [p.id, p]));
+  function prune(ids) {
+    for (const id of ids) if (!held.has(id)) ids.delete(id);
+  }
+  prune(editor.selection);
+  if (!drag) return;
+  if (reason !== 'load') {
+    if (drag.mode === 'marquee') {
+      prune(drag.before);
+      return;
+    }
+    if (!drag.pieces) {
+      if (drag.single && !held.has(drag.single)) drag.single = null;
+      return;
+    }
+    const current = drag.revision === undefined || drag.revision === store.revisionOf(state);
+    if (!state.locked && current && (drag.originals || drag.pieces).every(p => held.get(p.id) === p)) return;
+  }
+  clearMoveQueue();
+  drag = null;
+  stage.classList.remove('panning');
 }
 
 function pinchState() {
@@ -574,18 +585,16 @@ function startPinch() {
 // Done on the first move past the drag threshold, not at the press, so a click that never drags pays nothing for it.
 function prepareMove(d) {
   if (d.pieces.some(p => p.block)) d.originals = quiltEdits.sharedDragTargets(S(), d.ids, 'move');
-  if (d.originals) d.revision = store.revisionOf(S());
-  const state = S(), { snapPieces, snapGrid } = state.quilt;
+  const state = S(), { snapPieces } = state.quilt;
+  if (d.originals || snapPieces) d.revision = store.revisionOf(state);
   const selected = new Set(d.ids);
   const moving = d.originals ? new Set(d.originals.map(p => p.id)) : selected;
   const movingPts = [], extents = [], paths = [], corners = [];
   // Resolve once per drag. Both sides of a snap use unrounded positions.
-  const snapping = snapPieces || snapGrid;
-  const shapes = snapping && geo.designShapesById(state.shapes);
-  const pieces = snapping ? layout.piecesInQuilt(state, snapPieces ? state.pieces : d.pieces) : d.pieces;
+  const { pieces, shapes } = layout.placedGeometry(state, snapPieces ? state.pieces : d.pieces);
   for (const p of pieces) {
     if (moving.has(p.id) && !selected.has(p.id)) continue;
-    const shape = shapes ? shapes.get(p.shapeId) : store.shapeById(p.shapeId);
+    const shape = shapes.get(p.shapeId);
     if (!shape) continue;
     const pts = geo.pieceWorldPoints(p, shape);
     if (selected.has(p.id)) {
@@ -727,7 +736,7 @@ function updateMarquee(d, [x, y]) {
     d.outlinesOf = pieces;
   }
   const box = { minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height };
-  const next = boxedSelection(d.base, box, d.outlines);
+  const next = boxedSelection(d.keep ? d.before : [], box, d.outlines);
   if (replaceSelection(next) || !shiftMarqueeOverlay(r)) renderOverlay({ marquee: r });
 }
 
@@ -815,6 +824,7 @@ function duplicateSelected() {
 function copySelected() {
   if (!editor.selection.size) return false;
   const snapshot = quiltEdits.clipboardOf(S(), [...editor.selection]);
+  if (!snapshot.pieces.length) return false;
   const absent = patchLibrary.missing(snapshot);
   if (absent) {
     ui.toast('Cannot copy. The selection is missing a ' + absent + '.');
@@ -822,7 +832,7 @@ function copySelected() {
   }
   clipboard = snapshot;
   copiedElsewhere = false;
-  return clipboard.pieces.length > 0;
+  return true;
 }
 
 function cutSelected() {

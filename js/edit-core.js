@@ -8,7 +8,6 @@ import { geo } from './geometry.js';
 import { layout as layoutApi } from './layout.js';
 import { measurements } from './measurements.js';
 import { mixedGrids } from './mixed-grids.js';
-import { quiltChecks } from './quilt-checks.js';
 import { recordChecks } from './record-checks.js';
 import { revisionOf, sameValue } from './record-values.js';
 
@@ -168,19 +167,6 @@ function withoutEmptyNodes(blocks, grids, before = blocks) {
 
 // ---- grid & centre helpers shared between blocks and borders
 const knownFabric = (state, fabricId) => (state.fabrics.some((f) => f.id === fabricId) ? fabricId : null);
-
-function piecesBox(state) {
-  const items = quiltChecks.readable(state);
-  if (!items.length) return null;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const { box } of items) {
-    if (box.minX < minX) minX = box.minX;
-    if (box.minY < minY) minY = box.minY;
-    if (box.maxX > maxX) maxX = box.maxX;
-    if (box.maxY > maxY) maxY = box.maxY;
-  }
-  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
-}
 
 const looseOn = (items, { left, top, w, h }) =>
   items.filter(({ piece, box }) =>
@@ -552,7 +538,6 @@ export const editCore = {
   laysNothing,
   withoutEmptyNodes,
   knownFabric,
-  piecesBox,
   looseOn,
   fillsCentre,
   centreGrownTo,

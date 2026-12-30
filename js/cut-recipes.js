@@ -93,6 +93,7 @@ function stripRecipe(shape, cut) {
     kind: 'strip', key, shapeType: shape.type, name: cut.name, finished: cut.finished, measures: [],
     cutW, cutH, exactW: cutW, exactH, piecesPerCut: 1,
     ...(height < cutH && { trimStrip: height }),
+    ...(cut.onGrain && { onGrain: cut.onGrain }),
     odd: !cut.extraOnLongEdge && overCut(cutH, exactH),
     lead, advance, spacing, exactSpacing, angle, chiral: cut.chiral, alternates: !!cut.alternates,
   };
@@ -102,7 +103,7 @@ function stripRecipe(shape, cut) {
 function equilateralRecipe(shape, a, seam) {
   const exactH = (a * Math.sqrt(3)) / 2 + 3 * seam, cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
-    name: 'triangle', finished: [a], angle: 60, singleWidth: true,
+    name: 'triangle', finished: [a], angle: 60, singleWidth: true, onGrain: 'any',
     cutH, exactH, chiral: false, alternates: true,
   });
 }
@@ -172,7 +173,7 @@ function halfDiamondRecipe(shape, pts, seam) {
   const a = exact ? measurements.calculated(mean) : geo.round(mean);
   const exactH = a / 2 + seam * (1 + 2 / Math.sqrt(3)), cutH = roundUp(exactH, EIGHTH_INCH);
   return stripRecipe(shape, {
-    name: 'half diamond', finished: [a], angle: 30, singleWidth: true,
+    name: 'half diamond', finished: [a], angle: 30, singleWidth: true, onGrain: 'long',
     cutH, exactH, chiral: false, alternates: true, extraOnLongEdge: true,
   });
 }

@@ -5,6 +5,8 @@ import test from 'node:test';
 import { assemblyViews } from '../js/assembly-views.js';
 import { blockDraft } from '../js/block-draft.js';
 import { blockLibrary } from '../js/block-library.js';
+import { blockMath } from '../js/block-math.js';
+import { orientation } from '../js/orientation.js';
 import { blocks } from '../js/blocks.js';
 import { borders } from '../js/borders.js';
 import { cutAllocation } from '../js/cut-allocation.js';
@@ -1021,6 +1023,73 @@ test('a saved mirrored compound keeps its first seam checks inside a sashed feat
       const text = chart.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       assert.ok(text.includes('Widths after each seam · ' + width + ' → 12½″'));
       assert.ok(text.includes('Sew row 2 below row 1. Check for 12½″ × ' + height));
+    }
+  }
+});
+
+// Independent vector multiplication checks order, handedness and the two
+// stored flips, including when a double mirror has a distinct print angle.
+test('placing, unplacing and charting a framed block preserve the same physical axes', () => {
+  const placed = ({ rotation, flipX, flipY }, [x, y]) => {
+    const t = rotation * Math.PI / 180;
+    return [x * flipX * Math.cos(t) - y * flipY * Math.sin(t),
+      x * flipX * Math.sin(t) + y * flipY * Math.cos(t)];
+  };
+  const poses = degrees => degrees.flatMap(rotation => [-1, 1].flatMap(flipX =>
+    [-1, 1].map(flipY => ({ rotation, flipX, flipY }))));
+  const samePoint = (a, b) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-10);
+  const block = { width: 8, height: 6 };
+  for (const copy of poses([0, 45, 90, 135, 180, 225, 270, 315])) {
+    const placement = { ...copy, x: 12, y: 10 };
+    for (const local of poses([0, 12.345, 90, 180, 270])) {
+      const part = { ...local, x: 2.5, y: 1, scale: 1 };
+      const patch = blockMath.placedPart(block, part, placement);
+      samePoint([patch.x - 12, patch.y - 10], placed(copy, [-1.5, -2]));
+      for (const v of [[1, 0], [0, 1]]) {
+        const physical = placed(copy, placed(local, v));
+        samePoint(placed(patch, v), physical);
+        if (local.rotation % 90 === 0) {
+          const chart = orientation.chartMirror(copy, local);
+          samePoint(placed({ ...copy, flipX: 1, flipY: 1 }, placed(chart, v)), physical);
+        }
+      }
+      const recovered = blockMath.placementOf(block, part, patch);
+      samePoint([recovered.x, recovered.y], [12, 10]);
+      assert.deepEqual([recovered.rotation, recovered.flipX, recovered.flipY], [copy.rotation, copy.flipX, copy.flipY]);
+      const restored = blockMath.partFromPiece(block, part, blockMath.lay(block, part, placement), placement);
+      assert.deepEqual([restored.rotation, restored.flipX, restored.flipY], [local.rotation, local.flipX, local.flipY]);
+    }
+  }
+});
+
+test('unequal triangle legs use their physical outside edge and allocated grain in both guides', () => {
+  for (const w of [2.3094, 6.9282]) for (const flipX of [1, -1]) for (const rotation of [0, 180]) {
+    const h = 4, tree = layout.emptyTree(h + w, h);
+    const wedge = { x: h + w / 2, shapeId: 'wedge', flipX };
+    const pieces = [{}, { rotation: 180 }, { ...wedge, rotation, fabricId: birds.id },
+      { ...wedge, rotation: 180 - rotation }];
+    tree.layout.centre.pieces = pieces.map((p, i) => ({ id: 'p' + i, shapeId: 'half', x: 2, y: 2, scale: 1,
+      flipX: 1, flipY: 1, rotation: 0, fabricId: accent.id, fill: {}, ...p }));
+    tree.order = tree.layout.centre.pieces.map(p => p.id);
+    const shapes = [{ id: 'half', type: 'hst', name: 'Half square', params: { size: h } },
+      { id: 'wedge', type: 'rightTriangle', name: 'Wedge', params: { w, h } }];
+    const base = open({ ...tree, app: 'quilt-designer', version: 3, name: 'Printed wedge', locked: false,
+      quilt: recordChecks.defaultQuilt(), fabrics: [accent, birds], shapes });
+    for (const angle of [0, 45, 90, 135]) {
+      const state = open(file(apply(base, quiltEdits.setFill(base, ['p2'], { rotation: angle }))));
+      const guide = production.build(state);
+      const theta = (angle + rotation) * Math.PI / 180;
+      const bias = Math.min(Math.abs(w * Math.sin(theta)), Math.abs(w * Math.cos(theta))) > 1e-6;
+      const warnings = guide.checks.filter(c => c.kind === 'edgeGrain' || c.kind === 'settingGrain');
+      assert.equal(guide.sewnSize.status, 'verified');
+      assert.deepEqual(warnings.flatMap(c => c.pieceIds), bias ? ['p2'] : []);
+      assert.equal(guide.fabrics.find(f => f.fabricId === birds.id).warn, bias);
+      for (const page of packetViews(state, guide)) {
+        if (bias) {
+          assert.match(grainWarnings(page), /B1 · .*on the bias/);
+          assert.doesNotMatch(page, /keep the straight grain on the outside/);
+        }
+      }
     }
   }
 });

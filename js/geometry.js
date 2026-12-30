@@ -1,6 +1,7 @@
 /* Geometry helpers: matrices, shape generators and piece transforms.
  * All lengths are in inches. */
 
+import { measurements } from './measurements.js';
 import { shapeLabels } from './shape-labels.js';
 
 // ---- 2D affine matrices as [a, b, c, d, e, f] (same layout as SVG / DOMMatrix) ----
@@ -752,12 +753,29 @@ function pieceWorldPoints(piece, shape) {
   return shape.points.map((p) => M.apply(m, p));
 }
 
-// A turned arc can reach past the vertices sampled for display. Measure
-// its extrema in quilt coordinates. Polygon checks can reuse their points.
-function pieceWorldBounds(piece, shape, worldPoints) {
-  const wire = shapeBulgeWire(shape);
-  if (wire) return bulgeWireBounds(transformBulgeWire(wire, pieceMatrix(piece, shape)));
-  return bounds(worldPoints ?? pieceWorldPoints(piece, shape));
+// A circle's centre and radius survive every turn and reflection. A drawn
+// polygon with the same vertices as the display ring still has straight edges.
+function pieceWorldGeometry(piece, shape, worldPoints) {
+  const params = shape.type === 'circle' && shapeParams(shape.type, shape.params);
+  if (params) {
+    const { x, y } = piece, radius = params.d * pieceScale(piece) / 2;
+    const box = bounds([[x - radius, y - radius], [x + radius, y + radius]]);
+    return { box, circle: { center: [x, y], radius }, wire: null };
+  }
+  // A turned arc can reach past the vertices sampled for display.
+  const local = shapeBulgeWire(shape);
+  const wire = local && transformBulgeWire(local, pieceMatrix(piece, shape));
+  const box = wire ? bulgeWireBounds(wire) : bounds(worldPoints ?? pieceWorldPoints(piece, shape));
+  return { box, circle: null, wire };
+}
+
+const pieceWorldBounds = (piece, shape, worldPoints) => pieceWorldGeometry(piece, shape, worldPoints).box;
+
+// Allow subtraction noise at the warning and linked-edit threshold.
+// Always keep the original bounds for sizing stock.
+function reachesOutside(box, w, h, tolerance) {
+  const excess = Math.max(-box.minX, -box.minY, box.maxX - w, box.maxY - h);
+  return excess > tolerance && !measurements.sameCalculated(excess, tolerance, Math.max(w, h));
 }
 
 // Add just the opposite corners to a selection's bounds. Keep these
@@ -1145,7 +1163,9 @@ export const geo = {
   pieceScale,
   pieceMatrix,
   pieceWorldPoints,
+  pieceWorldGeometry,
   pieceWorldBounds,
+  reachesOutside,
   includePieceBounds,
   shapeBounds,
   fabricTile,

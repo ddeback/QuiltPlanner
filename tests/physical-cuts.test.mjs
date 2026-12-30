@@ -98,16 +98,17 @@ test('cleanup measures distances and area in placed inches, including shared out
   }
 });
 
+const printed = { id: 'cloth', name: 'Stripe', kind: 'image', directional: true,
+  widthIn: 1, imgW: 1, imgH: 1, dataUrl: 'data:image/png;base64,AAAA' };
+
 // A rotated print makes even a square use a template. Calculate the actual
 // sewing width first, then the number of panels with 4″ extra on each side.
 function templateField(cols, rows, pitch, height, shape, scale, displacement = 0) {
-  const print = { id: 'cloth', name: 'Stripe', kind: 'image', directional: true,
-    widthIn: 1, imgW: 1, imgH: 1, dataUrl: 'data:image/png;base64,AAAA' };
   const pieces = Array.from({ length: cols * rows }, (_, i) => ({
     shapeId: 's0', scale, x: (i % cols + 0.5) * pitch + (i === cols + 1 ? displacement : 0),
     y: (Math.floor(i / cols) + 0.5) * height, fill: { rotation: 45 },
   }));
-  return production.build(design([shape], pieces, [print], {}, [cols * pitch, rows * height]));
+  return production.build(design([shape], pieces, [printed], {}, [cols * pitch, rows * height]));
 }
 
 test('equivalent template scales agree on sewn length and backing across the 40″ threshold', () => {
@@ -180,6 +181,86 @@ test('equal-diagonal diamonds follow the same exact-cut and placement policy as 
 
 const seams = [0.125, 0.25, 0.375, 0.5];
 const charmOffsets = [-0.006, -0.004, 0, 0.004, 0.006];
+
+// A hexagon at 15° touches all four sides of its cell. Opposite gaps
+// are copies of the same corner turned 180°. The six-sided polygon
+// starts 90° earlier, so at 345° its vertices shift by two full steps.
+function hexPanel(edge, across, types, reverse, flips, cutDone, rotations) {
+  const half = edge / 2, side = half / Math.cos(Math.PI / 12);
+  const large = half + side * Math.sin(Math.PI / 12), small = edge - large;
+  const inset = half - side / Math.SQRT2;
+  const shapes = [
+    { type: 'hexagon', params: { side } }, { type: 'polygon', params: { sides: 6, side } },
+    { type: 'custom', points: [[0, small], [small, small], [small, 0]] },
+    { type: 'custom', points: [[0, 0], [inset, large - inset], [large, large], [0, large]] },
+  ];
+  const pieces = [];
+  for (let i = 0; i < 2 * across; i++) {
+    const x = (i % across) * edge, y = Math.floor(i / across) * edge, type = types[i % types.length];
+    pieces.push({ id: 'hex' + (reverse ? 2 * across - i - 1 : i), shapeId: 's' + type,
+      x: x + half, y: y + half, rotation: rotations ? rotations[i % rotations.length] : type ? 345 : 15, flipX: flips[i % flips.length] });
+    for (const sign of [1, -1]) {
+      const corner = { fabricId: 'green', rotation: sign === 1 ? 0 : 180 };
+      pieces.push({ ...corner, shapeId: 's2', x: x + half + sign * large / 2, y: y + half + sign * large / 2 },
+        { ...corner, shapeId: 's3', x: x + half - sign * small / 2, y: y + half + sign * small / 2 });
+    }
+  }
+  const fabrics = ['cloth', 'green'].map(id => ({ id, name: id, kind: 'color', color: '#345678' }));
+  if (rotations) fabrics[0].boughtAs = 'charm';
+  return design(shapes, pieces, fabrics, { cutDone }, [edge * across, 2 * edge]);
+}
+
+test('a shared hexagon keeps its physical grain, stock and tick whichever drawing fits the page', () => {
+  for (const [edge, across, blank, yards] of [[4.5, 4, 5.125, 0.375], [6.5, 3, 7.125, 0.5]]) {
+    // The seam moves each vertex out by seam / cos(30°). On grain the
+    // cutting line spans the same distance along and across the bolt.
+    const span = edge + 2 * 0.25 * Math.cos(Math.PI / 12) / Math.cos(Math.PI / 6);
+    const count = 2 * across;
+    assert.equal(Math.floor(40 / blank), count - 1);
+    let cutDone;
+    for (const types of [[0], [1], [0, 1]]) for (const reverse of [false, true]) for (const flips of [[1], [-1], [1, -1]]) {
+      const label = JSON.stringify({ edge, types, reverse, flips });
+      const state = hexPanel(edge, across, types, reverse, flips, cutDone);
+      const guide = production.build(state), { rows, amount } = guide.fabrics[0];
+      assert.equal(guide.sewnSize.status, 'verified', label);
+      assert.equal(rows.length, 1, label);
+      const [row] = rows, { drawing, exactW, exactH, cutW, cutH } = row.recipe;
+      assert.equal(drawing.grain.angle, drawing.w > drawing.h ? 15 : 75, label);
+      if (edge === 6.5 && types.includes(1)) assert.ok(drawing.w < 7.25 && drawing.h > 7.25 && drawing.h < 7.5, label);
+      checkLength(exactW, span, label);
+      checkLength(exactH, span, label);
+      assert.deepEqual([row.count, cutW, cutH, row.strips, amount.value], [count, blank, blank, 2, yards], label);
+      if (cutDone) assert.equal(row.tick.ticked, true, label);
+      else cutDone = { [row.key]: count };
+    }
+  }
+});
+
+test('a shared arrow at the charm boundary is independent of which piece supplies the paper', () => {
+  const edge = 5 - 0.5 * Math.cos(Math.PI / 12) / Math.cos(Math.PI / 6);
+  for (const angles of [[15, 75.001], [15, 15.001], [15, 15.4, 14.6]]) {
+    for (let i = 0; i < angles.length; i++) {
+      const turns = angles.slice(i).concat(angles.slice(0, i));
+      const state = hexPanel(edge, 4, [0], false, [1], undefined, turns);
+      const guide = production.build(state), { rows, amount } = guide.fabrics[0];
+      const { drawing, cutW, cutH } = rows[0].recipe;
+      if (angles.length === 2) assert.equal(guide.sewnSize.status, 'verified');
+      assert.equal(drawing.grain.angle % 30, 15, String(turns));
+      assert.deepEqual([cutW, cutH, amount.unit, amount.value], [5, 5, 'charm', 8]);
+    }
+  }
+});
+
+test('only a true rotational symmetry can align the same template in two poses', () => {
+  const h = Math.sqrt(3);
+  for (const drift of [0, 0.001]) {
+    const shape = { type: 'custom', points: [[0, h], [1, 0], [3, 0], [4 + drift, h], [3, 2 * h], [1, 2 * h]] };
+    const [row] = rows(design([shape], [{ rotation: 17 }, { shapeId: 's0', rotation: 77 }]));
+    assert.equal(row.count, 2);
+    if (drift) assert.deepEqual(row.recipe.drawing.grain, { none: 'angles' });
+    else assert.equal(row.recipe.drawing.grain.angle, 17);
+  }
+});
 
 // Two wedges fill a rectangle. In the mixed pair swap only the piece IDs,
 // which break ties when choosing the drawing for the shared template.
@@ -743,8 +824,8 @@ test('a reflected quarter circle reaches its radius only along the axis swept by
     const state = design([sector], [piece], {}, {}, [60, 52]), guide = production.build(state);
     const { box, batting } = guide.finishing;
     assert.equal(box.w, 60);
-    // Reopening rounds the placement to a canvas mark. Include that shift.
-    checkLength(box.h, r + flipY * (state.pieces[0].y - piece.y), JSON.stringify(piece));
+    // The stored centre fixes the radius even when the canvas rounds its position.
+    checkLength(box.h, r, JSON.stringify(piece));
     assert.equal(batting.h, 60.125);
     assert.deepEqual(guide.checks.find(c => c.kind === 'outside')?.pieceIds, ['p0']);
   }
@@ -789,4 +870,47 @@ test('a rounded diagonal stays distinct when magnification changes the required 
   const cuts = rows(design(shapes, [{ scale: 1000 }, { scale: 1000 }]));
   assert.equal(cuts.length, 2);
   assert.deepEqual(cuts.map(r => r.recipe.cutH).sort(), [2.25, 2.375]);
+});
+
+test('repeating one shape at different scales checks readability per piece, in either order', () => {
+  const tiny = { type: 'custom', points: [[0, 0], [0.005, 0], [0.005, 0.005], [0, 0.005]] };
+  const pieces = [{ x: 2.5, y: 2.5, scale: 1000 }, { x: 20, y: 2.5, scale: 0.05 }];
+  for (const order of [pieces, [...pieces].reverse()]) {
+    const state = design([tiny], order.map(p => ({ ...p, shapeId: 's0' })));
+    let serial = 0;
+    const repeat = blocks.repeat(state, state.order, { across: 2, down: 1 }, key => key + serial++);
+    assert.ok(repeat.ok, repeat.message);
+    const [block] = repeat.tree.blocks;
+    assert.deepEqual([block.width, block.height, block.parts.length], [5, 5, 1]);
+    assert.equal(repeat.tree.layout.centre.width, 10);
+  }
+});
+
+test('the sewing tolerance and backing panel boundary use stored centres on either side of the same mark', () => {
+  for (const size of [22, 52]) for (const excess of [0.000499, 0.000501]) {
+    const pos = size / 2 + excess;
+    const state = design([{ type: 'square', params: { size } }], [{ x: pos, y: pos }],
+      {}, { fabricWidth: size + 8 }, [size, size]);
+    const guide = production.build(state), within = excess < 0.0005;
+    assert.equal(guide.sewnSize.status, within ? 'verified' : 'unmeasured');
+    assert.equal(guide.finishing.backing.standard.panels, within ? 1 : 2);
+    assert.equal(productionCuts.analyze(state).sewnSize.status, guide.sewnSize.status);
+  }
+});
+
+test('the physical triangle controls the grain warning even when entered with four vertices', () => {
+  const solid = { id: 'corners', name: 'Plain', kind: 'color', color: '#abcdef' };
+  for (const top of [0, 0.0008, 2]) {
+    const bottom = 4 + top;
+    const wedge = top ? { type: 'trapezoid', params: { top, bottom, h: 2 } }
+      : { type: 'kite', params: { w: bottom, cross: 2, h: 2 } };
+    const state = design([wedge, { type: 'hst', params: { size: 2 } }], [
+      { x: bottom / 2, y: 1, fill: { rotation: 45 } },
+      { shapeId: 's1', x: 1, y: 1, fabricId: solid.id },
+      { shapeId: 's1', x: bottom - 1, y: 1, fabricId: solid.id, flipX: -1 },
+    ], [printed, solid], {}, [bottom, 2]);
+    const guide = production.build(state);
+    const warnings = guide.checks.filter(c => c.kind === 'edgeGrain' || c.kind === 'settingGrain');
+    assert.deepEqual(warnings.flatMap(c => c.pieceIds), top === 2 ? [] : ['p0']);
+  }
 });

@@ -2,6 +2,7 @@
  * Extracted from js/blocks.js so laying, layout, layoutChecks, and cuttingTemplates
  * never form cycles with block-editing controllers. All lengths are in inches. */
 
+import { orientation } from './orientation.js';
 import { measurements } from './measurements.js';
 import { geo } from './geometry.js';
 
@@ -67,10 +68,8 @@ function definitionFrom(pieces, box, { id, name }) {
   return { id, name, width: length(box.w), height: length(box.h), parts };
 }
 
-function partOffset(definition, part, { rotation, flipX, flipY }) {
-  const dx = (part.x - definition.width / 2) * flipOf(flipX);
-  const dy = (part.y - definition.height / 2) * flipOf(flipY);
-  return geo.rotateAround([dx, dy], [0, 0], rotation);
+function partOffset(definition, part, placement) {
+  return orientation.offset(placement, [part.x - definition.width / 2, part.y - definition.height / 2]);
 }
 
 // Transform at design precision. An upright copy can translate its parts
@@ -78,15 +77,13 @@ function partOffset(definition, part, { rotation, flipX, flipY }) {
 function placedPart(definition, part, placement) {
   const flipX = flipOf(placement.flipX), flipY = flipOf(placement.flipY);
   const rotation = placement.rotation || 0;
-  const [ox, oy] = partOffset(definition, part, { rotation, flipX, flipY });
+  const [ox, oy] = partOffset(definition, part, placement);
   return {
     shapeId: part.shapeId,
     ...(part.exactCut ? { exactCut: true } : {}),
     x: measurements.calculated(!rotation && flipX === 1 ? placement.x - definition.width / 2 + part.x : placement.x + ox),
     y: measurements.calculated(!rotation && flipY === 1 ? placement.y - definition.height / 2 + part.y : placement.y + oy),
-    rotation: geo.normAngle(flipX * flipY * angleOf(part) + rotation),
-    flipX: flipOf(part.flipX) * flipX,
-    flipY: flipOf(part.flipY) * flipY,
+    ...orientation.compose(placement, part),
     scale: geo.pieceScale(part),
   };
 }
@@ -99,11 +96,9 @@ function lay(definition, part, placement) {
 }
 
 function placementOf(definition, part, piece) {
-  const flipX = flipOf(part.flipX) * flipOf(piece.flipX);
-  const flipY = flipOf(part.flipY) * flipOf(piece.flipY);
-  const rotation = geo.normAngle(angleOf(piece) - flipX * flipY * angleOf(part));
-  const [ox, oy] = partOffset(definition, part, { rotation, flipX, flipY });
-  return { x: piece.x - ox, y: piece.y - oy, rotation, flipX, flipY };
+  const pose = orientation.compose(piece, orientation.inverse(part));
+  const [ox, oy] = partOffset(definition, part, pose);
+  return { x: piece.x - ox, y: piece.y - oy, ...pose };
 }
 
 function areAnglesNear(a, b) {
@@ -152,8 +147,7 @@ function framedConstruction(block, pose, outer) {
   });
   layers.push(outer);
   return {
-    core: { ...core, rotation: geo.normAngle(rotation + flipX * flipY * core.rotation),
-      flipX: flipX * core.flipX, flipY: flipY * core.flipY },
+    core: { ...core, ...orientation.compose(pose, core) },
     layers,
   };
 }
@@ -234,7 +228,7 @@ function frameOf(definition, shapes) {
   if (partIds.length !== remaining.size) return null;
   const width = rotation % 180 ? bounds.height : bounds.width;
   const height = rotation % 180 ? bounds.width : bounds.height;
-  const inverse = { x: width / 2, y: height / 2, rotation: -flipX * flipY * rotation, flipX, flipY };
+  const inverse = { x: width / 2, y: height / 2, ...orientation.inverse(core) };
   const parts = [];
   for (const id of partIds) {
     const part = remaining.get(id);
@@ -400,20 +394,17 @@ const hasNewPose = (after, before) =>
 // the copy's turn and flips on that vector, leaving the precise local
 // centre intact when a patch turns or flips in place.
 function partFromPiece(definition, part, piece, placement) {
-  const { rotation, flipX, flipY } = placement;
-  const fx = flipOf(flipX), fy = flipOf(flipY);
+  const inverse = orientation.inverse(placement);
   const before = lay(definition, part, placement);
   const move = [piece.x - before.x, piece.y - before.y];
-  const [dx, dy] = geo.rotateAround(move, [0, 0], -rotation);
+  const [dx, dy] = orientation.offset(inverse, move);
   const magnitude = Math.max(Math.abs(piece.x) + Math.abs(before.x), Math.abs(piece.y) + Math.abs(before.y));
   const next = {
     ...part,
     shapeId: piece.shapeId,
-    x: part.x + fx * measurements.calculated(dx, magnitude),
-    y: part.y + fy * measurements.calculated(dy, magnitude),
-    rotation: geo.normAngle(fx * fy * (angleOf(piece) - rotation)),
-    flipX: flipOf(piece.flipX) * fx,
-    flipY: flipOf(piece.flipY) * fy,
+    x: part.x + measurements.calculated(dx, magnitude),
+    y: part.y + measurements.calculated(dy, magnitude),
+    ...orientation.compose(inverse, piece),
     scale: geo.pieceScale(piece),
   };
   return next;
@@ -422,8 +413,8 @@ function partFromPiece(definition, part, piece, placement) {
 function isInsideBlock(definition, part, shapes) {
   const shape = shapes instanceof Map ? shapes.get(part.shapeId) : shapes.find((s) => s.id === part.shapeId);
   if (!shape) return true;
-  const box = geo.bounds(geo.pieceWorldPoints(part, shape));
-  return box.minX >= -NEAR && box.minY >= -NEAR && box.maxX <= definition.width + NEAR && box.maxY <= definition.height + NEAR;
+  const box = geo.pieceWorldBounds(part, geo.designShape(shape));
+  return !geo.reachesOutside(box, definition.width, definition.height, NEAR);
 }
 
 function withoutShapeParts(blocks, shapeId) {

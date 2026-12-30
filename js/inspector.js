@@ -629,8 +629,10 @@ function bindSelection(sel) {
     });
   onBox('s-angle', 'angle', editor.setRotation);
   onBox('s-scale', 'scale', (percent) => percent > 0 && editor.setScale(percent / 100));
-  onBox('s-x', 'left', (left) => editor.setPosition(left, null));
-  onBox('s-y', 'top', (top) => editor.setPosition(null, top));
+  // The inspector accepts canvas marks. Round only the typed destination.
+  // The distance from the stored edge to that mark may need more precision.
+  onBox('s-x', 'left', left => editor.setPosition(geo.round(left), null));
+  onBox('s-y', 'top', top => editor.setPosition(null, geo.round(top)));
   on('s-save-block', 'click', () => blockPicker.saveSelection([...editor.selection]));
   on('s-copy', 'click', () => {
     if (editor.copySelected()) ui.toast('Copied. Open the other quilt in this tab and choose Paste in the Quilt panel.');

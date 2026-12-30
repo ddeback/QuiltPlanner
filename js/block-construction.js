@@ -1,6 +1,7 @@
 /* Construction records reference part IDs. Source geometry and fabric
  * remain on the definition. A grid draft specifies the row order. Other
  * blocks can have compound units interspersed with individual patches. */
+import { orientation } from './orientation.js';
 import { compoundJoins } from './compound-joins.js';
 import { blockMath } from './block-math.js';
 import { definitionUnits as groups } from './unit-geometry.js';
@@ -74,7 +75,7 @@ function afterReflection(block, previous, shapes) {
   const { construction } = block, { core } = construction;
   const plan = core ? core.construction : construction;
   if (!plan?.across) return null;
-  const hand = p => p.flipX * p.flipY;
+  const { hand } = orientation;
   const before = new Map(previous.parts.map(p => [p.id, hand(p)]));
   const reflected = new Set(block.parts.filter(p => hand(p) === -before.get(p.id)).map(p => p.id));
   if (reflected.size < 4) return null;

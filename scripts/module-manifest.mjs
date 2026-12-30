@@ -5,6 +5,7 @@ const groups = [
     'markup',
     'shape-labels',
     'geometry',
+    'orientation',
     'samples',
     'sample-quilt-files',
     'measurements',

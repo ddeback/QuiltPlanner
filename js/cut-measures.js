@@ -1,5 +1,6 @@
 /* Ruler tolerances, outline measurements and print orientation shared by cutting recipes. Lengths are in inches. */
 
+import { orientation } from './orientation.js';
 import { geo, M } from './geometry.js';
 import { measurements } from './measurements.js';
 
@@ -29,9 +30,9 @@ function cleanOutline(points, scale = 1) {
 }
 
 // Use the same retained vertices as the recipe, in the original placement
-// frame. Typed shapes already have design vertices and may carry exact arcs.
+// frame. Keep the original points for shapes with analytic arcs.
 function placedOutline(piece, shape) {
-  if (shape.type !== 'custom') return geo.pieceWorldPoints(piece, shape);
+  if (geo.shapeBulgeWire(shape)) return geo.pieceWorldPoints(piece, shape);
   const local = cleanOutline(shape.points, geo.pieceScale(piece));
   if (!local) return [];
   const matrix = geo.pieceMatrix(piece, shape);
@@ -64,7 +65,7 @@ function withinAngleAndDrift(deg, want, span) {
 
 // The sign of a flip, -1 or 1, by the rule the store cleans a flip with (js/store.js repairPiece): below 0 is -1, else 1.
 const flipSign = (flip) => (flip < 0 ? -1 : 1);
-const isFlipped = (piece) => flipSign(piece.flipX) * flipSign(piece.flipY) < 0;
+const isFlipped = (piece) => orientation.hand(piece) < 0;
 
 // Only print (image) fabrics carry visible print placement; solid directional fabrics ignore stale piece.fill.
 const fillRotationFor = (piece, fabric) =>

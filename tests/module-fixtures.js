@@ -50,6 +50,7 @@ export * from '../js/layout-checks.js';
 export * from '../js/markup.js';
 export * from '../js/measurements.js';
 export * from '../js/mixed-grids.js';
+export * from '../js/orientation.js';
 export * from '../js/paste-preview.js';
 export * from '../js/patch-library.js';
 export * from '../js/pattern-import.js';

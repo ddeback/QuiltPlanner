@@ -173,7 +173,7 @@ Each entry in `shapes` is an outline kept in the shape library. **A built-in sha
 
 ### How `type`, `params` and `points` work together
 
-- **A built-in shape's outline is built from `type` and `params`** (the table below says what each type is), each vertex rounded to 4 decimal places and normalised to `minX = 0, minY = 0`. The editor and reader share `typedShape` in `js/geometry.js`. Edits that supply contradictory points or unsupported parameters are refused before saving. The vertex order and starting corner are those of `buildShape`; this page does not repeat them. Quilt Designer builds the outline once on opening and each time the shape is edited, and every reader uses that outline. A tool that needs an outline of its own should write the shape as `"custom"` with its `points`.
+- **A built-in shape stores its geometry in `type` and `params`.** The editor and reader share `typedShape` in [geometry.js](js/geometry.js). The canvas uses vertices rounded to four decimal places and normalised to `minX = 0, minY = 0`. Physical measurements reconstruct the design outline with `designShape` from the stored parameters before applying scale and placement. The vertex order and starting corner follow `buildShape`. Edits with contradictory points or unsupported parameters are refused. Use `"custom"` for an outline defined by its own vertices.
 - **A `"custom"` shape's outline is its `points`**, as stored. A name-only edit keeps every coordinate at source precision. The drawing board applies its four-place precision when the outline changes.
 - **Editing a shape** opens the *Basic shape* tab for a built-in `type` (pre-filled with its sizes), or the *Draw point to point* tab for a `"custom"` one; saving from the point-to-point tab stores the shape as `"custom"`.
 - **Cutting guide recipes** use the built-in ruler cutting recipe for the built-in types that have one (see the table). For any other shape, and where the built-in recipe gives no cut, the guide checks whether the outline is a 4-corner right-angled rectangle (within `0.5°` and `0.002″` opposite sides), a half diamond or a half hexagon (recognised by outline, like a rectangle, within `0.5°` and `0.002″` on the sides that must be equal; a half hexagon's long side is twice its short side within `0.004″`) and otherwise lists it as a template piece.
@@ -445,7 +445,7 @@ A cell's place is its row and column (or its place in the on-point lattice), not
 
 **A copy's pieces.** A copy lays each part of the definition. For a [feature block](#feature-blocks), use the entire spanned rectangle as the cell box. Let `(cx, cy)` be the centre of the cell's box, `r`, `fx`, `fy` the copy's `rotation`, `flipX` and `flipY`, and `q = (part.x − w / 2, part.y − h / 2)` the part's centre from the block's centre (`w`, `h` the block's size). With `R(a)` the clockwise turn by `a` degrees, the part's piece has:
 
-- centre `(cx, cy) + R(r)(fx × qx, fy × qy)`, rounded to `0.0001″`;
+- centre `(cx, cy) + R(r)(fx × qx, fy × qy)`, rounded to `0.0001″` only for display;
 - rotation `r + fx × fy × part.rotation`, rounded to `0.001°` and brought into `[0, 360)`;
 - flips `(fx × part.flipX, fy × part.flipY)`, and scale `part.scale`;
 - the part's `shapeId`, `fabricId` and `fill`.
@@ -497,7 +497,7 @@ An on-point grid's `triangles` is `{ "fabric", "own" }`. The triangles are worke
 - **Side triangles**, edge by edge (top, right, bottom, left), each edge counted left to right or top to bottom: one at each block corner, `(k + 1) × d` along the edge for `k` from `0`, its box's centre `d / 4` in from the edge. Each is a `qst` of size `d`, long side on the edge, turned `0°` on the top, `90°` on the right, `180°` on the bottom and `270°` on the left. There are `across − 1` on the top and the bottom, and `down − 1` on each side.
 - **Corner triangles**, one in each corner, clockwise from the top left: an `hst` of size `d / 2`, its box's centre `d / 4` in from both edges, turned `0°` top left, `90°` top right, `180°` bottom right and `270°` bottom left.
 
-Each centre is rounded to `0.0001″`. There are `2 × (across − 1) + 2 × (down − 1)` side triangles and `4` corner triangles.
+Display each centre at `0.0001″` precision. Keep the calculated positions for measuring and sewing. There are `2 × (across − 1) + 2 × (down − 1)` side triangles and `4` corner triangles.
 
 ### Borders
 
@@ -541,7 +541,7 @@ Each butted strip lies centred on its box, laid as a `rectangle` turned `90°` w
 | `top` | `{ "top": W, "bottom": W + 2w, "h": w }` | `(round(fullW / 2), round(w / 2))` | `180°` |
 | `bottom` | `{ "top": W, "bottom": W + 2w, "h": w }` | `(round(fullW / 2), round(w + H + w / 2))` | `0°` |
 
-For both corner styles, round positions to `0.0001″`. Use the layer dimensions above for sizes. See [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes).
+For both corner styles, round positions to `0.0001″` only for display. Use the layer dimensions above for sizes. See [Laid pieces and layout shapes](#laid-pieces-and-layout-shapes).
 
 ### Laid pieces and slots
 

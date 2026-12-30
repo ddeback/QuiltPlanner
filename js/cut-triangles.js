@@ -1,6 +1,8 @@
 /* Squares cut on the diagonal and starting sizes for sewing triangles in sets. */
 
-import { triangleTypes as types, triangleProfile as profile } from './unit-geometry.js';
+import { geo } from './geometry.js';
+import { orientation } from './orientation.js';
+import { boxEdge, placedTriangle, triangleTypes as types, triangleProfile as profile } from './unit-geometry.js';
 import { cutMeasures } from './cut-measures.js';
 import { measurements } from './measurements.js';
 
@@ -177,11 +179,61 @@ const SEWN_WAYS = {
   },
 };
 
-// The straight side of an opened triangle depends on its role within the
-// method. A flying goose and its two wings use different edges of the stock.
-function straightEdge({ kind, diagonal, sewn }) {
-  if (kind === 'square-cut') return SQUARE_CUTS[diagonal].onGrain;
-  if (sewn) return SEWN_WAYS[sewn.set][sewn.way].parts[sewn.part].onGrain;
+// Remove redundant collinear points only for recognizing triangle edges.
+// The cutting pattern keeps all its original vertices and allowances.
+function sides(points) {
+  const corners = points.length === 3 ? points :
+    points.filter((_, i) => !measurements.sameSide(cutMeasures.turnDegrees(points, i), 0));
+  if (corners.length !== 3) return [];
+  const { long, short } = placedTriangle(null, null, corners, null);
+  return [long, ...short];
+}
+
+// A printed wedge, a loose triangle and a half of a sewn unit can all
+// contribute to the perimeter. Preserve the actual exposed segments.
+function exterior(piece, shape, box) {
+  if (!shape || geo.shapeBulgeWire(shape)) return [];
+  const edges = sides(cutMeasures.placedOutline(piece, shape));
+  return edges.flatMap((edge, i) => {
+    const name = boxEdge(edge, box);
+    return name ? [{ edge, name, side: i ? 'short' : 'long' }] : [];
+  });
+}
+
+function onAxis([a, b], rotation) {
+  const [x, y] = orientation.offset({ rotation }, [b[0] - a[0], b[1] - a[1]]);
+  return measurements.sameSide(Math.min(Math.abs(x), Math.abs(y)), 0);
+}
+
+// A plain template can serve both hands. Corresponding edges keep their
+// lengths. If equal sides disagree on grain, ask for a test piece.
+function paperGrain(drawing, edge) {
+  const angle = drawing.grain?.angle;
+  if (!Number.isFinite(angle)) return 'unknown';
+  const length = geo.dist(...edge);
+  const matches = sides(drawing.outline).filter(candidate => measurements.sameJoin(geo.dist(...candidate), length));
+  const axes = new Set(matches.map(candidate => onAxis(candidate, angle)));
+  return axes.size !== 1 ? 'unknown' : axes.has(true) ? 'straight' : 'bias';
+}
+
+// A print angle is already in quilt axes. A plain cut takes its grain
+// from the actual template, strip or assigned role in the sewing batch.
+function edgeGrain(recipe, print, { edge, side }) {
+  if (!recipe) return 'unknown';
+  if (print !== null) return onAxis(edge, -print) ? 'straight' : 'bias';
+  if (recipe.kind === 'template') return paperGrain(recipe.drawing, edge);
+  const { kind, diagonal, sewn } = recipe;
+  let straight = recipe.onGrain;
+  if (kind === 'square-cut') straight = SQUARE_CUTS[diagonal].onGrain;
+  if (sewn) straight = SEWN_WAYS[sewn.set][sewn.way].parts[sewn.part].onGrain;
+  if (!straight) return 'unknown';
+  return straight === 'any' || side === straight ? 'straight' : 'bias';
+}
+
+function perimeterGrain(edges, recipe, print) {
+  const results = edges.map(edge => edgeGrain(recipe, print, edge));
+  if (results.includes('bias')) return 'bias';
+  return results.includes('unknown') ? 'unknown' : 'straight';
 }
 
 // The cuts for sewing a set one way: { made, parts, trimTo, trimmed, centre }, each part { cutW, cutH, count }.
@@ -206,4 +258,4 @@ function sewnCut(args) {
   return { made: way.made, parts, trimTo: way.trimTo ? way.trimTo(args) : null, trimmed, centre: way.centre ? way.centre(args) : null };
 }
 
-export const cutTriangles = { typedRecipes, templateProfile, straightEdge, SEWN_WAYS, sewnCut };
+export const cutTriangles = { typedRecipes, templateProfile, exterior, perimeterGrain, SEWN_WAYS, sewnCut };

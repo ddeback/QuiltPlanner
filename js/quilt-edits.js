@@ -5,6 +5,7 @@
  * works out the view every reader draws from, makes one undo step and sends the redraw notice. Nothing here toasts or
  * touches the selection. */
 
+import { orientation } from './orientation.js';
 import { blocks as blocksApi } from './blocks.js';
 import { borders as bordersApi } from './borders.js';
 import { cutPlan } from './cut-plan.js';
@@ -140,26 +141,6 @@ function selectPieces(pieces, ids) {
   return selected ? pieces.filter(selected) : pieces.slice();
 }
 
-// For placement, measure each whole linked copy by its finished frame. A
-// partial selection and loose pieces still use their own patch outlines.
-function boxOf(shapes, pieces, frames) {
-  return pieceBounds(new Map(shapes.map(s => [s.id, s])), pieces, frames);
-}
-
-function pieceBounds(shapeById, pieces, frames = []) {
-  const points = [], framed = frames.length ? new Set() : null;
-  for (const { box, pieces: block } of frames) {
-    points.push([box.minX, box.minY], [box.maxX, box.maxY]);
-    for (const p of block) framed.add(p);
-  }
-  for (const p of pieces) {
-    if (framed?.has(p)) continue;
-    const shape = shapeById.get(p.shapeId);
-    if (shape) geo.includePieceBounds(points, p, shape);
-  }
-  return points.length ? geo.bounds(points) : null;
-}
-
 // Round canvas previews. Group edits keep each patch's precise displacement.
 const movePieces = (pieces, dx, dy, mark = geo.round) => pieces.map((p) => ({ ...p, x: mark(p.x + dx), y: mark(p.y + dy) }));
 
@@ -173,6 +154,14 @@ const rotatePieces = (pieces, centre, deg, mark = geo.round) =>
 
 const snapTo = (v, step) => Math.round(v / step) * step;
 
+// Place the measured corner once for the whole group. A rotated edge can
+// land a few floating-point steps from zero even when it touches the axis.
+function cornerMotion(box, left, top) {
+  const delta = (target, edge, span) => target == null ? 0 :
+    measurements.calculated(target - edge, Math.abs(target) + Math.abs(edge) + span);
+  return { dx: delta(left, box.minX, box.w), dy: delta(top, box.minY, box.h) };
+}
+
 // A group passing the quilt's right edge by no more than this still fits there: its box carries float noise.
 const RIGHT_EDGE_NOISE = 1e-6;
 
@@ -180,7 +169,7 @@ const RIGHT_EDGE_NOISE = 1e-6;
 // the centre's frame (layout.toCentre) stores in the centre. Centred on `at`, its corner on the snap step; else after
 // the pieces in `afterIds`, top aligned, or under them from the centre's left edge when that passes its right edge;
 // else the top left corner of an empty quilt; else centred on `centre`, its corner on the grid.
-function groupCorner(state, box, { corner, at, afterIds = [], centre }) {
+function groupCorner(state, box, { corner, at, afterIds = [], centre }, bounds) {
   // The transfer dialog already measures the upper-left corner inside the borders.
   if (corner) return corner;
   const q = state.quilt, { borders } = state.layout, inCentre = (length, axis) => length - layoutApi.bordersWidth(borders, axis);
@@ -189,7 +178,7 @@ function groupCorner(state, box, { corner, at, afterIds = [], centre }) {
     return [inCentre(snapTo(at[0] - box.w / 2, step)), inCentre(snapTo(at[1] - box.h / 2, step), 'y')];
   }
   const selected = layoutApi.piecesInCentre(state, state.pieces.filter(isOneOf(afterIds)));
-  const after = boxOf(state.shapes, selected, blockFrames(state, selected));
+  const after = bounds(selected, blockFrames(state, selected));
   const rightEdge = state.layout.centre.width;
   if (after) return after.maxX + box.w > rightEdge + RIGHT_EDGE_NOISE ? [0, after.maxY] : [after.maxX, after.minY];
   if (state.pieces.every((piece) => piece.origin.kind === BORDER)) return [0, 0];
@@ -207,10 +196,11 @@ function addGroup(state, pieces, place, uid, keepLinks = false) {
   const { shapeIdOf, made } = libraryShapes(state, pieces, uid);
   const shapes = state.shapes.concat(made);
   const copies = pieces.map((piece) => ({ ...JSON.parse(JSON.stringify(piece)), shapeId: shapeIdOf(piece) }));
-  const frames = blockFrames(state, copies), box = boxOf(shapes, copies, frames);
+  const { bounds } = layoutApi.placedGeometry({ shapes, pieces: copies });
+  const frames = blockFrames(state, copies), box = bounds(copies, frames);
   if (!box) return changeWith(state, {});
-  const [left, top] = groupCorner(state, box, place);
-  const dx = left - box.minX, dy = top - box.minY;
+  const [left, top] = groupCorner(state, box, place, bounds);
+  const { dx, dy } = cornerMotion(box, left, top);
   const tree = treeOf(state), idOf = new Map(copies.map((piece) => [piece, layoutApi.freshId(tree, uid)]));
   const { centre } = state.layout, grids = [], linked = new Set(), room = layoutApi.MAX_GRIDS - centre.grids.length;
   let pastLimit = 0;
@@ -229,13 +219,13 @@ function addGroup(state, pieces, place, uid, keepLinks = false) {
   }
   const loose = copies.filter((piece) => !linked.has(piece)).map((piece) => {
     const { origin, block, outline, ...stored } = piece;
-    return { ...stored, id: idOf.get(piece), x: measurements.calculated(piece.x + dx), y: measurements.calculated(piece.y + dy) };
+    return { ...stored, id: idOf.get(piece), x: shifted(piece.x, dx), y: shifted(piece.y, dy) };
   });
   const roomForGroup = place.corner ? {
     width: Math.max(centre.width, measurements.calculated(left + box.w)),
     height: Math.max(centre.height, measurements.calculated(top + box.h)),
   } : {};
-  const placed = withLoosePlaced({ ...centre, ...roomForGroup, grids: centre.grids.concat(grids) }, loose, shapes, state.blocks);
+  const placed = withLoosePlaced({ ...centre, ...roomForGroup, grids: centre.grids.concat(grids) }, loose, bounds, state.blocks);
   const grown = grownCentre(placed, grids, state.blocks);
   if (grown.width !== centre.width || grown.height !== centre.height) {
     const tooBig = editCore.quiltTooBig({ ...state.layout, centre: grown });
@@ -289,7 +279,7 @@ function blockFrames(state, pieces = state.pieces) {
 // Translate the frame once and keep its pose, with new ids for every part.
 function singleGrid({ block, pieces, box, arrangement, copy }, dx, dy, idOf, id) {
   return {
-    id, left: measurements.calculated(box.minX + dx), top: measurements.calculated(box.minY + dy), block, arrangement,
+    id, left: shifted(box.minX, dx), top: shifted(box.minY, dy), block, arrangement,
     across: 1, down: 1, cells: [{ kind: 'linked', block, copy, ids: Object.fromEntries(pieces.map((piece) => [piece.block.part, idOf.get(piece)])) }],
     plainFabric: null, triangles: null, sashing: null,
   };
@@ -298,14 +288,14 @@ function singleGrid({ block, pieces, box, arrangement, copy }, dx, dy, idOf, id)
 // The centre with each loose piece in the cell of loose pieces its box lies inside, in the cell's frame, else among the
 // centre's own pieces (design §9.1, by Add sashing's rule, laying.cellOfBox). Cells of loose pieces are a pieced
 // grid's and an unlinked block's; an on-point grid's cells are turned, so none lies in one.
-function withLoosePlaced(centre, pieces, shapes, blocks) {
+function withLoosePlaced(centre, pieces, bounds, blocks) {
   if (!pieces.length) return centre;
   const definitions = new Map(blocks.map((definition) => [definition.id, definition]));
   const takers = centre.grids.map((grid) => ({ grid, places: layoutApi.placesOf(grid, definitions.get(grid.block)) }))
     .filter(({ grid }) => grid.arrangement !== ON_POINT && grid.cells.some((cell, i) => takesPieces(grid, i)));
   const joining = new Map(), own = [];
   for (const piece of pieces) {
-    const box = takers.length ? boxOf(shapes, [piece]) : null;
+    const box = takers.length ? bounds([piece]) : null;
     const found = box && cellHolding(takers, box);
     if (!found) {
       own.push(piece);
@@ -382,18 +372,20 @@ function addPiece(state, shapeId, place, uid) {
 // place needs no centre: copies that have a box are of originals that have one, so afterIds always places them.
 const duplicate = (state, ids, uid) => addGroup(state, layoutApi.piecesInCentre(state, state.pieces.filter(isOneOf(ids))), { afterIds: ids }, uid);
 
-// Save the source records now. Loading another project replaces the entire library.
-function clipboardOf(state, ids) {
-  const pieces = layoutApi.piecesInCentre(state, state.pieces.filter(isOneOf(ids)));
+// A local paste and a saved clipboard both start with the original positions.
+function capturePieces(state, selected) {
+  const pieces = layoutApi.piecesInCentre(state, selected);
   return patchLibrary.capture(state, pieces, wholeBlocks(state, pieces));
 }
+
+// Save the source records now. Loading another project replaces the entire library.
+const clipboardOf = (state, ids) => capturePieces(state, selectPieces(state.pieces, ids));
 
 // An array of local view pieces is also accepted for in-project callers. All
 // clipboard pastes, including previews, go through the same placement path.
 function paste(state, clipboard, place, uid) {
   if (!clipboard) return changeWith(state, {});
-  const source = Array.isArray(clipboard)
-    ? patchLibrary.capture(state, clipboard, wholeBlocks(state, clipboard)) : clipboard;
+  const source = Array.isArray(clipboard) ? capturePieces(state, clipboard) : clipboard;
   if (!source.pieces.length) return changeWith(state, {});
   const message = pieceCountRefusal(state.pieces.length + source.pieces.length, state);
   if (message) return { ok: false, message };
@@ -868,10 +860,10 @@ const editGroup = (state, ids, edit) =>
     // check report its owner before looking for editable source positions.
     const fixed = given.some(isSlot);
     const source = fixed ? given : layoutApi.piecesInCentre(state, given);
-    const shapes = geo.designShapesById(state.shapes);
-    const box = pieceBounds(shapes, source);
+    const { bounds } = layoutApi.placedGeometry({ shapes: state.shapes, pieces: source });
+    const box = bounds();
     if (!box) return null;
-    const transformed = edit(source, box, fixed ? geo.round : n => n, shapes);
+    const transformed = edit(source, box, fixed ? geo.round : n => n, bounds);
     if (fixed) return transformed;
     return transformed.map((p, i) => {
       const dx = measurements.calculated(p.x - source[i].x, Math.abs(p.x) + Math.abs(source[i].x));
@@ -886,11 +878,12 @@ const middleOf = (box) => [box.minX + box.w / 2, box.minY + box.h / 2];
 // hand turned over and its angle reversed. A piece from an old file with no flips or rotation counts them as 1 and 0.
 function mirrored(pieces, box, axis, mark) {
   const [mx, my] = middleOf(box);
-  const placeOf =
-    axis === 'h'
-      ? (p) => ({ x: mark(2 * mx - p.x), flipX: -(p.flipX || 1) })
-      : (p) => ({ y: mark(2 * my - p.y), flipY: -(p.flipY || 1) });
-  return pieces.map((p) => ({ ...p, ...placeOf(p), rotation: geo.normAngle(-(p.rotation || 0)) }));
+  const mirror = axis === 'h' ? { flipX: -1 } : { flipY: -1 };
+  return pieces.map(p => {
+    const { rotation, flipX, flipY } = orientation.compose(mirror, p);
+    return axis === 'h' ? { ...p, rotation, flipX, x: mark(2 * mx - p.x) }
+      : { ...p, rotation, flipY, y: mark(2 * my - p.y) };
+  });
 }
 
 // True when every piece in `state` is a loose piece stored in centre.pieces in the exact same order, with no blocks,
@@ -973,8 +966,10 @@ function moveBy(state, ids, dx, dy, { exact = false } = {}) {
 
 // Pure: the given pieces moved so their box's top left corner is at (left, top); a side given as null stays.
 function moveTo(state, ids, left, top) {
-  const box = boxOf(state.shapes, state.pieces.filter(isOneOf(ids)));
-  return box ? moveBy(state, ids, (left ?? box.minX) - box.minX, (top ?? box.minY) - box.minY) : changeWith(state, {});
+  const box = layoutApi.placedGeometry(state, selectPieces(state.pieces, ids)).bounds();
+  if (!box) return changeWith(state, {});
+  const { dx, dy } = cornerMotion(box, left, top);
+  return moveBy(state, ids, dx, dy, { exact: true });
 }
 
 // Pure: the given pieces turned deg degrees about the middle of their box, the centre the rotate handle turns about.
@@ -989,9 +984,9 @@ function setRotation(state, ids, deg) {
 // Pure: the given pieces mirrored across the middle of their box, left to right ('h') or top to bottom ('v'). The
 // group then goes back to its box's top left corner: rounding a turned piece's mirrored place can shift the box.
 const flip = (state, ids, axis) =>
-  editGroup(state, ids, (given, box, mark, shapes) => {
+  editGroup(state, ids, (given, box, mark, bounds) => {
     const flipped = mirrored(given, box, axis, mark);
-    const after = pieceBounds(shapes, flipped);
+    const after = bounds(flipped);
     return movePieces(flipped, box.minX - after.minX, box.minY - after.minY, mark);
   });
 

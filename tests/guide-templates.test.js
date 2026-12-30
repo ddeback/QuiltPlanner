@@ -280,12 +280,13 @@
   test('templates: angles agree round the 90° circle', () => { const hex = fx.shape('hexagon', { side: 2 });
     assert.equal(angleOf([hex], [[hex, 89.8], [hex, 0.1]]), 89.8);
   });
-  test('templates: an achiral shape whose mirror line is oblique gets no arrow in both hands', () => {
+  test('templates: opposite hands of an oblique kite need a compensating turn for a face-up arrow', () => {
     const kite30 = fx.custom(turned([[1.5, 0], [3, 1.5], [1.5, 5], [0, 1.5]], 30), 'Kite turned');
     assert.deepEqual(angleOf([kite30], [[kite30, 0], [kite30, 0, -1]]), { none: 'angles' });
+    assert.equal(angleOf([kite30], [[kite30, 0], [kite30, 60, -1]]), 0);
     assert.equal(angleOf([kite30], [[kite30, 0]]), 0);
   });
-  test('templates: the mirror-line test reads the shape at scale 1', () => { const pentagon = fx.shape('polygon', { sides: 5, side: 2 });
+  test('templates: a large mirrored pentagon keeps its shared grain', () => { const pentagon = fx.shape('polygon', { sides: 5, side: 2 });
     const st = templateQuilt([pentagon], [fx.piece(pentagon, { fabricId: 'f1', scale: 10 }), fx.piece(pentagon, { fabricId: 'f1', scale: 10, flipX: -1 })]);
     const [entry] = templatesOf(st);
     assert.deepEqual([entry.why, entry.grain.angle], ['tooBig', 0]);
@@ -299,7 +300,8 @@
     assert.equal(angleOf([qd, qd30], [[qd, 0], [qd30, 330]]), 0);
     assert.deepEqual(angleOf([qd, qdMirror], [[qd, 30], [qdMirror, 30]]), { none: 'angles' });
     assert.equal(angleOf([qd, qdMirror], [[qd, 30], [qdMirror, 330]]), 30);
-    assert.deepEqual(angleOf([hex, hexagon6], [[hex, 0], [hexagon6, 0]]), { none: 'angles' });
+    assert.equal(angleOf([hex, hexagon6], [[hex, 0], [hexagon6, 0]]), 0);
+    assert.deepEqual(angleOf([hex, hexagon6], [[hex, 0], [hexagon6, 15]]), { none: 'angles' });
     assert.equal(angleOf([hex, hexagon6], [[hex, 0], [hexagon6, 330]]), 0);
   });
   test('templates: a long arrow that leaves the outline is halved', () => { const qd = fx.shape('quarterDiamond', { side: 2 });

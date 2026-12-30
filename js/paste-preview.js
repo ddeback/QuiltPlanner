@@ -5,6 +5,7 @@ import { blockLayouts } from './block-layouts.js';
 import { cutPlan } from './cut-plan.js';
 import { editCore } from './edit-core.js';
 import { geo } from './geometry.js';
+import { layout } from './layout.js';
 import { markup } from './markup.js';
 import { quiltChecks } from './quilt-checks.js';
 import { quiltEdits } from './quilt-edits.js';
@@ -57,7 +58,7 @@ function open(clipboard, apply, entry = null) {
       warning.textContent = prepared.message;
       return;
     }
-    const view = prepared.project;
+    const view = layout.placedGeometry(prepared.project).view();
     const added = new Set(plan.added), hits = quiltChecks.overlapWith(view, (p) => added.has(p.id));
     picture(svg, view, added);
     const facts = ['Quilt ' + inches(view.quilt.width) + ' × ' + inches(view.quilt.height)];

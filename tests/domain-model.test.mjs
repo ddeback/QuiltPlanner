@@ -642,6 +642,81 @@ test('snaps remove subtraction noise but keep fractional motion to a patch or gr
   assert.ok(Math.abs(step.dy - 1 / 6) < 1e-13);
 });
 
+function onPointNinePatch() {
+  const nine = blockLibrary.stateOf(samples.find(s => s.slug === 'nine-patch'));
+  const repeated = apply(nine, blocks.changeBlocks(nine, grid(nine).id,
+    { across: 3, down: 3, setting: 'onPoint', triangleFabricId: nine.fabrics[0].id }, nextId));
+  const sized = apply(repeated, resizeDesign.resize(repeated, 52));
+  return reopen({ ...sized, quilt: { ...sized.quilt, fabricWidth: 60, backingOverage: 4 } });
+}
+
+// A 52″ top with two 4″ margins fits exactly across the bolt. A real
+// displacement on both axes needs two lengths rounded up to the next ⅛″.
+function checkBacking(state, excess) {
+  const { finishing, sewnSize } = production.build(reopen(state));
+  const { panels, panelLength, yards } = finishing.backing.standard;
+  assert.deepEqual([panels, panelLength, yards, finishing.batting.size.name],
+    excess ? [2, 60.125, 3.5, 'Twin'] : [1, 60, 1.75, 'Throw']);
+  if (!excess) {
+    assert.equal(sewnSize.status, 'verified');
+    assert.deepEqual(sewnSize.measured, { w: 52, h: 52 });
+  }
+}
+
+test('typing Left and Top uses the exact 26/3″ corner of the on-point grid', () => {
+  const start = onPointNinePatch();
+  const off = apply(start, quiltEdits.moveBy(start, start.order, -1, -1, { exact: true }));
+  const left = apply(off, quiltEdits.moveTo(off, off.order, 0, null));
+  assert.deepEqual([grid(left).left, grid(left).top], [0, -1]);
+  const returned = apply(left, quiltEdits.moveTo(left, left.order, null, 0));
+  const nudged = apply(off, quiltEdits.moveBy(off, off.order, 1, 1, { exact: true }));
+  assert.deepEqual(fileOf(returned), fileOf(start));
+  assert.deepEqual(fileOf(returned), fileOf(nudged));
+  checkBacking(returned, false);
+  const placed = apply(off, quiltEdits.moveTo(off, off.order, 0.00004, 0.00004));
+  assert.deepEqual([grid(placed).left, grid(placed).top], [0.00004, 0.00004]);
+  checkBacking(placed, true);
+});
+
+test('pasting linked and detached on-point blocks grows the centre only for real excess', () => {
+  const linked = onPointNinePatch();
+  const loose = apply(linked, blocks.unlinkGrid(linked, grid(linked).id, nextId));
+  const blank = { ...linked, ...layout.emptyTree(52, 52), shapes: [], pieces: [], fabrics: [] };
+  for (const source of [linked, loose]) {
+    const local = apply(source, quiltEdits.paste(source, source.pieces, { corner: [0, 0] }, nextId));
+    assert.deepEqual(layout.productionSize(local), { width: 52, height: 52 });
+    const clip = quiltEdits.clipboardOf(source, source.order);
+    for (const offset of [0, 0.00004]) {
+      const pasted = apply(blank, quiltEdits.paste(blank, clip, { corner: [offset, offset] }, nextId));
+      assert.equal(pasted.pieces.length, source.pieces.length);
+      assert.equal(pasted.blocks.length, source.blocks.length);
+      assert.deepEqual(layout.productionSize(pasted), { width: 52 + offset, height: 52 + offset });
+      checkBacking(pasted, offset > 0);
+    }
+  }
+});
+
+test('an incomplete top keeps a real overhang smaller than a canvas mark', () => {
+  const linked = onPointNinePatch();
+  const loose = apply(linked, blocks.unlinkGrid(linked, grid(linked).id, nextId));
+  const topLeft = linked.pieces.find(p => p.origin.slot === 'corner:topLeft').id;
+  const open = apply(loose, quiltEdits.removePieces(loose, [loose.order[0]]));
+  for (const offset of [0, 0.00004]) {
+    const placed = reopen(apply(open, quiltEdits.moveBy(open, open.order, offset, offset, { exact: true })));
+    const { finishing, sewnSize } = production.build(placed);
+    assert.equal(sewnSize.status, 'unmeasured');
+    assert.deepEqual(finishing.box, { w: 52 + offset, h: 52 + offset });
+    assert.equal(finishing.backing.standard.panels, offset ? 2 : 1);
+    // A proposed X belongs to the preview. Its unchanged Y still belongs
+    // to the source. The top-left setting triangle has two 26/3″ legs.
+    const corner = placed.pieces.find(p => p.id === topLeft);
+    const proposal = { ...corner, x: 13 / 3 + 1 / 32 };
+    const box = layout.placedGeometry(placed, [proposal]).bounds();
+    assert.ok(Math.abs(box.minX - 1 / 32) < 1e-12);
+    assert.ok(Math.abs(box.minY - offset) < 1e-12);
+  }
+});
+
 test('restoring a typed finished size restores panel count, progress and exact border repeats', () => {
   const original = sampler(44);
   for (const side of [28, 32]) {

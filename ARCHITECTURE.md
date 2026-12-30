@@ -13,7 +13,7 @@ Read [Domain rules](DOMAIN.md) for ownership and invariants, [Project files](QUI
 
 Start with the [module directory by domain aspect](#modules-by-domain-aspect) to locate a change. Use the maps below to find its callers and dependencies. The [runtime diagram](#runtime-and-data-flow) follows a quilt through the application.
 
-**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 95 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
+**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 96 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
 
 ### Application, editing and storage
 
@@ -88,6 +88,11 @@ flowchart TD
     project_files --> layout_checks["layout-checks.js"]
     layout_checks --> block_construction
     mixed_grids --> layout
+    layout --> block_math["block-math.js"]
+    block_math --> orientation["orientation.js"]
+    block_construction --> orientation
+    quilt_edits["quilt-edits.js"] --> orientation
+    orientation --> geometry["geometry.js"]
     layout --> laying["laying.js"]
     laying --> border_pattern["border-pattern.js"]
 ```
@@ -123,6 +128,8 @@ flowchart TD
     assembly_plan --> section_assembly["section-assembly.js"]
     assembly_plan --> border_assembly["border-assembly.js"]
     assembly_plan --> cut_allocation["cut-allocation.js"]
+    production_cuts --> layout["layout.js"]
+    yardage --> layout
     production_cuts --> edge_fit["edge-fit.js"]
     production_cuts --> cut_plan["cut-plan.js"]
     production_cuts --> yardage["yardage.js"]
@@ -142,13 +149,17 @@ flowchart TD
     cut_recipes --> cut_templates["cut-templates.js"]
     cut_plan --> cut_templates
     template_plan --> cut_templates
+    cut_templates --> orientation["orientation.js"]
+    cut_triangles --> orientation
+    cut_allocation --> cut_triangles
+    draft_assembly --> orientation
 ```
 
 For example, a wrong strip count starts in `yardage.js`. A correct strip count sent to the wrong block points to `cut-allocation.js`. For a wrong join measurement, compare the sewn result in `edge-fit.js` with the checkpoints from `assembly-plan.js` and `section-assembly.js` before changing the diagram.
 
 ## Modules by domain aspect
 
-Each module has one primary home below. **Bold module links** identify the 32 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
+Each module has one primary home below. **Bold module links** identify the 33 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
 
 [Quilt construction](#quilt-construction) · [Cutting, sewing and purchases](#cutting-sewing-and-purchases) · [Editing and project storage](#editing-and-project-storage) · [Application and example content](#application-and-example-content)
 
@@ -159,6 +170,7 @@ Each module has one primary home below. **Bold module links** identify the 32 mo
 | Geometry and measurements | **[`geometry.js`](js/geometry.js)** | Build outlines, transform points and measure placed shapes |
 |  | **[`shape-labels.js`](js/shape-labels.js)** | Name shapes and label their dimensions |
 |  | **[`measurements.js`](js/measurements.js)** | Convert finished and unfinished measurements and round ruler cuts |
+|  | **[`orientation.js`](js/orientation.js)** | Compose and invert turns and reflections, transform offsets and resolve nested chart mirrors |
 |  | **[`block-math.js`](js/block-math.js)** | Calculate grid geometry, block poses and setting triangles |
 | Placement and coverage | **[`layout.js`](js/layout.js)** | Derive placements, patch IDs and drawing order from the construction tree |
 |  | **[`laying.js`](js/laying.js)** | Measure grid spans, count sashing and place patches, strips and border layers |
@@ -201,7 +213,7 @@ Each module has one primary home below. **Bold module links** identify the 32 mo
 | Cutting techniques | **[`cut-plan.js`](js/cut-plan.js)** | Group patch cuts and sewing units across the quilt |
 |  | **[`cut-measures.js`](js/cut-measures.js)** | Measure outlines and check ruler tolerances and print orientation |
 |  | **[`cut-recipes.js`](js/cut-recipes.js)** | Select straight, angled, directional or template cuts |
-|  | **[`cut-triangles.js`](js/cut-triangles.js)** | Determine starting squares and yields for sewn triangle methods |
+|  | **[`cut-triangles.js`](js/cut-triangles.js)** | Determine starting squares, yields and grain on exposed triangle edges |
 |  | **[`cut-templates.js`](js/cut-templates.js)** | Construct seam outlines and grain lines |
 | Fabric and yardage | **[`fabric-stock.js`](js/fabric-stock.js)** | Supply usable widths, precut sizes and blank fit to templates and yardage |
 |  | **[`yardage.js`](js/yardage.js)** | Plan strips, join trims, precuts, purchase increments, backing, batting and binding |
@@ -306,6 +318,12 @@ The recovery script in [index.html](index.html) imports [app.js](js/app.js) thro
 
 A block definition owns local parts and optional sewing units. Each unit references parts by ID. A definition with no recorded construction stays freeform when saved, opened or pasted. Drafting and grouping a new selection can create units. Editing a part that breaks the geometry invalidates its construction. A saved file claiming an impossible relationship is refused.
 
+**Definition and placement.** A definition owns each part’s local position, turn and reflections. The cell owns the copy’s orientation. [Orientation](js/orientation.js) applies the local mirrors before the clockwise turn. `compose(copy, part)` expresses the part in the quilt. A mirrored copy reverses the part’s turn. The inverse takes an edit back to the definition. The two flip flags stay separate because the print follows the turn. A nested chart uses the core’s axes for the mirror and reserves the final block turn for placement.
+
+**Physical measurements.** [Layout](js/layout.js) resolves the stored coordinates of a selection or a whole design through `placedGeometry`. Its `view()` pairs those positions with the exact top dimensions. A proposed edit can replace one axis without losing the precision of the other. Its `bounds()` can include a complete linked frame. Its `readable()` measures only patches whose outlines survive cleanup at their placed scale. Repeat, the border tools and the finishing estimate use this distinction. [Production cuts](js/production-cuts.js) resolves the placement before calculating cuts and sewn fit and shares it with perimeter and quilt checks.
+
+[Geometry](js/geometry.js) supplies analytic bounds for built-in curves. [Quilt checks](js/quilt-checks.js) use the centre and radius of a full circle for stacking and intersections. A circle against a quarter arc uses radial contact where possible and refined chords near the ends. Two partial curves still use sampled outlines for overlap.
+
 [Group edits](js/quilt-edits.js) measure a linked selection from its source positions. [Part conversion](js/block-math.js) transforms only the displacement into local coordinates. Turning about a patch’s centre leaves the exact centre intact. Reflecting a complete hourglass reverses the clockwise order of its four triangles, preserving the first ID and checking the resulting geometry again.
 
 The [cell record](js/grid-cells.js) has the same four variants in memory, in a project file and in browser storage. Every linked instance owns its definition ID, pose and map of part IDs to physical patch IDs. The grid default supplies spacing and the design for new copies. Deleting the default promotes a compatible surviving placement. A plain patch, independent group or empty cell has no linked definition. A separate placement intent distinguishes local references from imported snapshots.
@@ -378,7 +396,7 @@ An assigned binding row carries its plan from [yardage](js/yardage.js) into fini
 
 [The production calculation](js/production.js) supplies each fabric's rows to [yardage](js/yardage.js). The planner accounts for usable width, directional fabric, precut dimensions, reusable strip ends and any required joins. Mitred joins need clearance at both ends after redistribution. A precut that cannot supply that length triggers a new estimate for the whole fabric by the yard. A free print can be turned down the bolt. An impossible directional cut carries a warning.
 
-[Template cutting](js/cut-templates.js) resolves matching pieces and their shared grain before allocating stock. The blank must contain the cutting line aligned with the grain arrow. A directional print fixes the axes. Without a shared arrow, the printed orientation determines the blank. The inspector uses the same group as the complete guide. Paper dimensions remain in the drawing's axes. For equal stock, prefer a drawing that fits the printable area. If both fit or neither fits, a stable ID keeps the reference hand and grain frame consistent. When a template must be drawn by hand, the same planned turn applies to a typed shape and a point-by-point outline. Both directions identify the cutting row if alignment matters. Neither typed dimensions nor sewing-line points locate a clipped tip. When the drawing cannot be printed, [template planning](js/template-plan.js) requires a full-size pattern for that cut and the finished size remains unmeasured.
+[Template cutting](js/cut-templates.js) resolves matching pieces and their shared grain before allocating stock. The blank must contain the cutting line aligned with the grain arrow. A directional print fixes the axes. Without a shared arrow, the printed orientation determines the blank. The inspector uses the same group as the complete guide. Paper dimensions remain in the drawing's axes. For equal stock, prefer a drawing that fits the printable area. A stable ID breaks remaining ties for the paper drawing. Each outline contributes every matching rotation in the required hand. A shared arrow must be an actual bearing that fits every copy within half a degree, allowing a quarter turn for crossgrain. [Perimeter advice](js/cut-triangles.js) compares exposed triangle edges with the allocated cut or print direction. It checks the physical outline after cleanup, including a three-cornered patch entered with an extra point. When a template must be drawn by hand, the same planned turn applies to a typed shape and a point-by-point outline. Both directions identify the cutting row if alignment matters. Neither typed dimensions nor sewing-line points locate a clipped tip. When the drawing cannot be printed, [template planning](js/template-plan.js) requires a full-size pattern for that cut and the finished size remains unmeasured.
 
 [Yardage](js/yardage.js) packs whole strips into precuts from widest to narrowest. Each strip goes into the first open piece with room. The plan compares separate and shared counts before adding the fat-quarter waste allowance. When rows share stock, [production](js/production.js) uses the same strip order for the guide and print packet, including assigned binding. Sorting preserves the order of equal-width strips so that saved ends always follow their sources. Cut references are assigned after sorting.
 
@@ -412,7 +430,7 @@ For a top fabric bought by the yard, add the greater of 2″ or the configured w
 
 ## Events, saving and recovery
 
-The editor and design previews subscribe through [`store.onDesignChange`](js/store.js). A save status change, selection, cutting adjustment or progress tick leaves a canvas gesture in place. A design edit invalidates it.
+The editor and design previews subscribe through [`store.onDesignChange`](js/store.js). A save status change, selection, cutting adjustment or progress tick leaves a canvas gesture in place. A design change cancels a preview that depends on cached snap targets or linked copies. A free drag can survive an unrelated edit while its original patches remain unchanged. A selection box stays active through Undo and drops deleted IDs from both the current selection and the selection Escape can restore. Loading a project clears the gesture.
 
 | Action | Store notice | Expected effect |
 | --- | --- | --- |

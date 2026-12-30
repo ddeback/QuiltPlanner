@@ -1,14 +1,12 @@
 /* Follow the guide's cuts back to patches on the quilt. No second cut plan or per-block yardage rounding. */
 
 import { blockMath } from './block-math.js';
-import { cutMeasures } from './cut-measures.js';
 import { cutPlan } from './cut-plan.js';
 import { cutTriangles } from './cut-triangles.js';
 import { geo } from './geometry.js';
 import { guideFields } from './guide-fields.js';
 import { layout as layoutApi } from './layout.js';
 import { measurements } from './measurements.js';
-import { boxEdge, placedTriangle } from './unit-geometry.js';
 import { unitMembership } from './unit-membership.js';
 
 const { isBindingRow, patches, join } = guideFields;
@@ -98,59 +96,21 @@ function placement(piece, fabric, cut, rotation = piece.rotation || 0) {
   return { ref: cut?.ref, print };
 }
 
-// Ignore only zero turns on the circular sewing line. A drawn midpoint
-// can even be the first vertex. Never simplify the actual cutting pattern.
-function triangleSides(points) {
-  const corners = points.length === 3 ? points :
-    points.filter((_, i) => !measurements.sameSide(cutMeasures.turnDegrees(points, i), 0));
-  if (corners.length !== 3) return;
-  const { short, long } = placedTriangle(null, null, corners, null);
-  const leg = geo.dist(...short[0]);
-  if (measurements.sameJoin(leg, geo.dist(...short[1])) &&
-      measurements.sameJoin(leg * Math.SQRT2, geo.dist(...long))) return { short, long };
-}
-
-// Work from the original patch even if two halves have since been pressed
-// into a square. Repeating a centre may leave just one leg on the outside.
 function outsideTriangle(piece, shape, box) {
-  if (!shape || (shape.type !== 'custom' && shape.points.length !== 3) || geo.shapeBulgeWire(shape)) return;
-  const triangle = triangleSides(cutMeasures.placedOutline(piece, shape));
-  if (!triangle) return;
-  const { long, short } = triangle;
-  const edges = [long, ...short].filter(edge => boxEdge(edge, box));
+  const edges = cutTriangles.exterior(piece, shape, box);
   if (!edges.length) return;
-  if (edges.length === 2) return { side: 'short', location: edges.map(edge => boxEdge(edge, box)).join(' ') };
-  const [edge] = edges, name = boxEdge(edge, box);
+  if (edges.length > 1) return { edges, location: edges.map(e => e.name).join(' ') };
+  const [{ edge, name }] = edges;
   const vertical = name === 'left' || name === 'right', axis = vertical ? 1 : 0;
   const offset = (edge[0][axis] + edge[1][axis]) / 2 - (vertical ? box.minY : box.minX);
   const location = name + ' edge, ' + cutPlan.formatTarget(offset) + ' from the ' + (vertical ? 'top' : 'left');
-  return { side: edge === long ? 'long' : 'short', location };
+  return { edges, location };
 }
 
 function settingLabel(slot) {
   const [, side, index] = slot.key.split(':');
   return slot.role === 'corner' ? side.replace(/[A-Z]/g, c => ' ' + c.toLowerCase()) :
     side + ' ' + (Number(index) + 1);
-}
-
-// The print is already in quilt axes. A plain template's arrow is in
-// paper axes. The long side and the two perpendicular legs are distinct
-// in either hand, even when the same cut supplies many rotated copies.
-function edgeGrain(cut, side, print) {
-  if (!cut) return 'unknown';
-  if (print !== null) return print % 90 === 0 ? 'straight' : 'bias';
-  const { recipe } = cut;
-  if (recipe.kind !== 'template') {
-    const straight = cutTriangles.straightEdge(recipe);
-    if (!straight) return 'unknown';
-    return side === straight ? 'straight' : 'bias';
-  }
-  const { outline, grain } = recipe.drawing;
-  const sides = triangleSides(outline);
-  if (!sides || !Number.isFinite(grain?.angle)) return 'unknown';
-  const [a, b] = side === 'long' ? sides.long : sides.short[0];
-  const [dx, dy] = geo.rotateAround([b[0] - a[0], b[1] - a[1]], [0, 0], grain.angle);
-  return measurements.sameSide(Math.min(Math.abs(dx), Math.abs(dy)), 0) ? 'straight' : 'bias';
 }
 
 function grainCheck(members) {
@@ -188,7 +148,7 @@ function grainAdvice(members) {
 
 // A recorded block unit keeps its role even beside an angled block. For
 // detached centres retain the physical warning without naming a lost role.
-function perimeterGrain(state, fabrics, angled) {
+function perimeterGrain(state, fabrics, angled, physical = layoutApi.placedGeometry(state)) {
   const slots = layoutApi.slotsByPiece(state), materials = guideFields.fabricsById(state);
   const { left, top, width, height } = layoutApi.centreFrame(state);
   // The centre must be handled as a unit before adding borders. Only
@@ -197,22 +157,22 @@ function perimeterGrain(state, fabrics, angled) {
   const outer = (state.layout?.borders?.length || 0) - 1;
   const size = layoutApi.productionSize(state);
   const topBox = { minX: 0, minY: 0, maxX: size.width, maxY: size.height };
-  const shapes = geo.designShapesById(state.shapes), positions = new Map();
-  for (const piece of state.pieces) {
+  const positions = new Map();
+  for (const piece of physical.pieces) {
     const slot = slots.get(piece.id);
     const border = slot?.kind === 'border';
     if (border && slot.border !== outer) continue;
-    const outside = outsideTriangle(piece, shapes.get(piece.shapeId), border ? topBox : centre);
+    const outside = outsideTriangle(piece, physical.shapes.get(piece.shapeId), border ? topBox : centre);
     if (outside) positions.set(piece.id, { piece, slot, inner: !border && outer >= 0, ...outside });
   }
   if (!positions.size) return { grainChecks: [] };
   const cuts = cutsForPieces(fabrics, positions), recorded = angled && unitMembership(state);
   const groups = new Map(), members = [];
-  for (const [id, { piece, slot, side, location, inner }] of positions) {
+  for (const [id, { piece, slot, edges, location, inner }] of positions) {
     const setting = slot?.kind === 'triangle';
     const kind = setting || (angled && slot?.kind !== 'border' && !recorded.get(id)?.unit) ? 'settingGrain' : 'edgeGrain';
     const cut = cuts.get(id), { ref, print } = placement(piece, materials.get(piece.fabricId), cut);
-    const grain = edgeGrain(cut, side, print);
+    const grain = cutTriangles.perimeterGrain(edges, cut?.recipe, print);
     const member = { piece, kind, setting, ref, print, grain, inner, location: setting ? settingLabel(slot) : location };
     members.push(member);
     if (grain === 'straight') continue;

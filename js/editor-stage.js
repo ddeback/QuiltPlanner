@@ -3,6 +3,7 @@
 
 import { blockMath } from './block-math.js';
 import { geo, M } from './geometry.js';
+import { layout } from './layout.js';
 import { store } from './store.js';
 import { ui } from './ui.js';
 
@@ -451,17 +452,20 @@ function worldPoints(p) {
 
 const hasOutline = (p) => worldPoints(p).length > 0;
 
-// The same extents drive the handles and selection box, including the
-// points a circular arc reaches between the vertices of its preview.
-function selectionBounds(pieces = selectedPieces(), draw = false) {
+// The inspector and rotate handle measure the selection before drawing.
+const selectionBounds = (pieces = selectedPieces()) => layout.placedGeometry(S(), pieces).bounds();
+
+// Previews may have moved since the last edit. Draw them where they are.
+function drawShownOutlines(pieces) {
   const extents = [];
   for (const p of pieces) {
     const shape = store.shapeById(p.shapeId);
     if (!shape) continue;
     const pts = geo.pieceWorldPoints(p, shape);
     geo.includePieceBounds(extents, p, shape, pts);
-    if (draw) drawOutline(p, shape, pts);
+    drawOutline(p, shape, pts);
   }
+  drawBlockOutlines(pieces, overlayG);
   return extents.length ? geo.bounds(extents) : null;
 }
 
@@ -470,12 +474,6 @@ function drawOutline(p, shape, pts) {
   const d = wire ? geo.bulgeWireToSvgPath(geo.transformBulgeWire(wire, geo.pieceMatrix(p, shape))) : geo.polygonPath(pts);
   el('path', { d, class: 'sel-halo', 'vector-effect': 'non-scaling-stroke' }, overlayG);
   el('path', { d, class: 'sel-outline', 'vector-effect': 'non-scaling-stroke' }, overlayG);
-}
-
-function drawShownOutlines(shown) {
-  const b = selectionBounds(shown, true);
-  drawBlockOutlines(shown, overlayG);
-  return b;
 }
 
 // A move drag's outlines, built once at the drag threshold, in one group the drag shifts by its offset, with the

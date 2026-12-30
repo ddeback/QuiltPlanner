@@ -327,29 +327,25 @@ function independentPieces(definition, place, cell) {
 // Regroup and Unlink change ownership. Take coordinates directly from the
 // tree, in drawing order, without reversing border offsets or view rounding.
 function piecesInCentre(state, pieces) {
-  return positionedPieces(state, pieces, 0, 0);
+  return positionedPieces(state, pieces, false);
 }
 
-// Snapping compares physical corners of pieces from every layout node.
-// Use the same local coordinates as Unlink, before the view rounds them.
-function piecesInQuilt(state, pieces) {
-  const { borders } = state.layout;
-  return positionedPieces(state, pieces, bordersWidth(borders), bordersWidth(borders, 'y'));
-}
-
-function positionedPieces({ layout, blocks }, pieces, left, top) {
-  const { centre, borders } = layout;
-  const nodes = new Set(pieces.map(p => p.origin.node));
+function positionedPieces({ layout, blocks = [] }, pieces, inQuilt) {
+  const { centre, borders = [] } = layout;
+  const dx = bordersWidth(borders), dy = bordersWidth(borders, 'y');
+  const nodes = new Set(pieces.map(p => p.origin?.node));
   const positions = new Map(pieces.map(p => [p.id, null]));
-  if (nodes.has(CENTRE)) for (const p of centre.pieces) positions.set(p.id, p);
-  if (pieces.some(p => p.origin.kind === BORDER_KIND)) {
-    const dx = bordersWidth(borders), dy = bordersWidth(borders, 'y');
-    for (const { id, pose } of borderSlots(layout)) positions.set(id, { x: pose.x - dx, y: pose.y - dy });
+  if (nodes.has(CENTRE)) for (const p of centre.pieces) {
+    if (positions.has(p.id)) positions.set(p.id, inQuilt ? { x: p.x + dx, y: p.y + dy } : p);
   }
-  const definitions = definitionMap(blocks);
+  if (pieces.some(p => p.origin?.kind === BORDER_KIND)) {
+    for (const { id, pose } of borderSlots(layout)) positions.set(id, inQuilt ? pose : { x: pose.x - dx, y: pose.y - dy });
+  }
+  const definitions = definitionMap(blocks), frame = frameOf(borders);
   for (const grid of centre.grids) {
     if (!nodes.has(grid.id)) continue;
-    for (const slot of gridSlots(grid, definitions.get(grid.block))) {
+    const slots = inQuilt ? gridPlan(grid, definitions, borders, frame).physical : gridSlots(grid, definitions.get(grid.block));
+    for (const slot of slots) {
       if (!slot.ids.some(id => positions.has(id))) continue;
       const { kind, place, index } = slot, cell = grid.cells[index];
       if (kind === 'block') {
@@ -361,11 +357,52 @@ function positionedPieces({ layout, blocks }, pieces, left, top) {
       } else if (slot.id) positions.set(slot.id, slot.pose);
     }
   }
+  // Measuring an edited view must retain an explicitly proposed coordinate.
+  // Only recover the stored value for an axis still showing its canvas mark.
+  const source = (value, shown) => inQuilt && geo.round(measurements.calculated(value)) !== shown ? shown : value;
   return pieces.map(piece => {
     const position = positions.get(piece.id);
-    const x = position.x + left, y = position.y + top;
-    return { ...piece, x, y };
+    if (!position || !piece.origin) return piece;
+    const x = source(position.x, piece.x), y = source(position.y, piece.y);
+    return inQuilt && x === piece.x && y === piece.y ? piece : { ...piece, x, y };
   });
+}
+
+// A view's displayed centres and vertices can both be rounded. Recover the
+// physical placements and typed dimensions together, before any transform.
+// Clipboard groups without a tree already carry their own source positions.
+function placedGeometry(state, selection = state.pieces ?? []) {
+  const pieces = state.layout?.centre && selection.some(p => p.origin) ? positionedPieces(state, selection, true) : selection;
+  const shapes = geo.designShapesById(state.shapes ?? []);
+  // For placement, complete linked copies occupy their finished frames,
+  // even when a patch is missing at the edge. Other pieces use their outlines.
+  function bounds(group = pieces, frames = []) {
+    const points = [], framed = frames.length ? new Set() : null;
+    for (const { box, pieces: block } of frames) {
+      points.push([box.minX, box.minY], [box.maxX, box.maxY]);
+      for (const p of block) framed.add(p);
+    }
+    for (const piece of group) {
+      if (framed?.has(piece)) continue;
+      const shape = shapes.get(piece.shapeId);
+      if (shape) geo.includePieceBounds(points, piece, shape);
+    }
+    return points.length ? geo.bounds(points) : null;
+  }
+  // Readers that check a whole design need the actual quilt extent and
+  // the resolved coordinates together. Never mutate the live canvas view.
+  function view() {
+    const { width, height } = productionSize(state);
+    return { ...state, pieces, quilt: { ...state.quilt, width, height } };
+  }
+  // A scaled-down patch can lose its entire cutting outline even when
+  // larger copies of the same shape are usable. Measure retained copies only.
+  function readable() {
+    const items = quiltChecks.readable({ shapes: state.shapes, pieces });
+    const corners = items.flatMap(({ box }) => [[box.minX, box.minY], [box.maxX, box.maxY]]);
+    return { items, box: corners.length ? geo.bounds(corners) : null };
+  }
+  return { pieces, shapes, bounds, view, readable };
 }
 
 // The view and the guide consume the same positions. Drawing order is
@@ -907,7 +944,7 @@ const layoutApi = {
   toCentre,
   independentPieces,
   piecesInCentre,
-  piecesInQuilt,
+  placedGeometry,
   looseItemsInCentre,
   looseInCentre,
   gridInQuilt,

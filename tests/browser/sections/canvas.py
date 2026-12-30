@@ -605,6 +605,61 @@ def canvas_box_shift_keeps_selection(run):
               mid_box_and_released=boxed)
 
 
+def canvas_undo_other_piece(run):
+    """Undo removes an unselected snap target or the initial selection of an active box."""
+    one_square = """() => {
+      const tree = Q.layout.emptyTree(16, 10);
+      tree.layout.centre.pieces.push({id: 'a', shapeId: 'sq', x: 2, y: 4, rotation: 0,
+        flipX: 1, flipY: 1, scale: 1, fabricId: 'white', fill: {}});
+      Q.store.importProjectFile(JSON.stringify({...tree, order: ['a'], app: 'quilt-designer', version: 3,
+        name: 'Undo during a drag', locked: false, quilt: {snapGrid: false, snapPieces: true},
+        shapes: [{id: 'sq', type: 'square', params: {size: 2}, name: 'Square'}],
+        fabrics: [{id: 'white', name: 'White', color: '#ffffff', kind: 'color'}]}));
+      return 1;
+    }"""
+
+    def duplicate():
+        start_fixture(run, one_square, ["a"])
+        press_key(run, "Control+c")
+        press_key(run, "Control+d")
+        run.wait_until(PIECES_DRAWN, arg=2)
+
+    duplicate()
+    origin, target = piece_middle(run, "a"), client_at(run, [5.9, 4])
+    draw_box_to(run, origin, target)
+    run.wait_until("() => !!document.querySelector('.snap-dot')")
+    press_key(run, "Control+z")
+    move_through(run, target, [(1, 0)])
+    release(run)
+    result = run.js("""() => ({placed: Q.store.state.pieces.map(p => [p.x, p.y]),
+        redo: Q.store.canRedo(), snapped: !!document.querySelector('.snap-dot')})""")
+    run.check("canvas: Undo cancels a prepared loose drag and preserves Redo when its snap target disappears",
+              result == {"placed": [[2, 4]], "redo": True, "snapped": False}, result=result)
+
+    for extend, cancel in [(False, True), (True, False)]:
+        duplicate()
+        start, end = client_at(run, [10, 7]), client_at(run, [13, 8])
+        if extend:
+            run.page.keyboard.down("Shift")
+        draw_box_to(run, start, end)
+        if extend:
+            run.page.keyboard.up("Shift")
+        press_key(run, "Control+z")
+        if cancel:
+            press_key(run, "Escape")
+        else:
+            move_through(run, end, [(10, 5)])
+        release(run)
+        selection = run.js(SELECTION)
+        press_key(run, "Control+c")
+        clipboard = run.js("() => Q.editor.clipboardSize()")
+        press_key(run, "Control+v")
+        count = run.js("() => Q.store.state.pieces.length")
+        run.check("canvas: a deleted ID stays out of the selection and Copy preserves the clipboard after " +
+                  ("Escape" if cancel else "a Shift box"),
+                  selection == [] and clipboard == 1 and count == 2, selection=selection, copied=clipboard, pasted=count)
+
+
 def canvas_box_after_undo(run):
     """Guard (call 3): the box reads the quilt as it is after an undo, so a piece Ctrl+Z puts back under it is taken."""
     start_fixture(run, SNAP_PROJECT, [])
@@ -751,6 +806,7 @@ def run_canvas(run):
     canvas_box_across_a_strip(run)
     canvas_box_shift_keeps_selection(run)
     canvas_box_after_undo(run)
+    canvas_undo_other_piece(run)
     canvas_big_group_snaps_every_corner(run)
     canvas_alt_drags_unsnapped(run)
     canvas_grid_snap_unchanged(run)
