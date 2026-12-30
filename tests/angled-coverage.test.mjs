@@ -408,3 +408,125 @@ test('a border and the guide agree about overhangs that have the same canvas mar
     assert.deepEqual(remove.pieceIds, outside ? ['disc'] : []);
   }
 });
+
+// Specify each quadrant by the corner from which its radii start. Compute
+// the stored centre independently of the geometry under test.
+function arcPair(first, second, { turn = 0, reflect = 1, scale = 1, reverse = false } = {}) {
+  const tree = layout.emptyTree(260, 260), shapes = [];
+  const radians = degrees => degrees * Math.PI / 180;
+  const patches = [first, second].map(({ corner = [0, 0], rotation = 0, r, size }, i) => {
+    const id = i ? 'right' : 'left', local = radians(rotation), global = radians(turn);
+    const side = size ?? r, s = i ? scale : 1;
+    const x = reflect * (corner[0] + side / 2 * (Math.cos(local) - Math.sin(local)));
+    const y = corner[1] + side / 2 * (Math.cos(local) + Math.sin(local));
+    shapes.push(size ? { id, name: id, type: 'drunkardsPath', params: { size: size / s, r: r / s } }
+      : { id, name: id, type: 'quarterCircle', params: { r: r / s } });
+    return { id, shapeId: id, x: 130 + x * Math.cos(global) - y * Math.sin(global),
+      y: 130 + x * Math.sin(global) + y * Math.cos(global),
+      rotation: (360 + turn + reflect * rotation) % 360, scale: s, flipX: reflect, flipY: 1, fill: {}, fabricId: 'cloth' };
+  });
+  tree.layout.centre.pieces = reverse ? patches.reverse() : patches;
+  tree.order = patches.map(p => p.id);
+  return reopen({ ...tree, shapes, name: 'Arc contacts', quilt: recordChecks.defaultQuilt(),
+    fabrics: [{ id: 'cloth', name: 'Blue', kind: 'color', color: '#0000ff' }] });
+}
+
+function checkArcContact(a, b, expected) {
+  for (const pose of [{}, { turn: 23.375, reflect: -1, scale: 1000, reverse: true }]) {
+    const state = arcPair(a, b, pose), label = JSON.stringify({ a, b, pose });
+    const guide = production.build(state);
+    const preview = quiltChecks.overlapWith(layout.placedGeometry(state).view(), p => p.id === 'right');
+    assert.deepEqual(guide.checks.find(c => c.kind === 'overlap')?.pieceIds ?? [], expected ? state.order : [], label);
+    assert.deepEqual(preview.pieceIds, expected ? ['left'] : [], label);
+    assert.deepEqual(preview.proposedIds, expected ? ['right'] : [], label);
+    assert.equal(quiltChecks.coverage(layout.placedGeometry(state).view(), 260, 260).hasOverlap, expected, label);
+  }
+}
+
+const contactDepths = [-0.02, 0, 0.009999, 0.01, 0.010001, 1 / 32];
+// Halfway between the display vertices, a 52″ radius lies 0.02784″ outside its chord.
+const radialPoint = distance => [Math.cos(46.875 * Math.PI / 180) * distance, Math.sin(46.875 * Math.PI / 180) * distance];
+
+test('partial arcs use external and internal tangency between drawing vertices', () => {
+  for (const d of contactDepths) {
+    checkArcContact({ r: 52 }, { r: 12, corner: radialPoint(52 + 12 - d), rotation: 180 }, d > 0.01);
+    checkArcContact({ size: 56, r: 52 }, { r: 12, corner: radialPoint(52 - 12 + d), rotation: 1.875 }, d > 0.01);
+  }
+});
+
+test('partial arcs measure radial thickness along a shared seam even with different endpoints', () => {
+  for (const d of contactDepths) for (const rotation of [0, 1.875, 33]) {
+    checkArcContact({ size: 52, r: 52 }, { r: 52 + d, rotation }, d > 0.01);
+  }
+});
+
+test('partial arcs respect quadrant endpoints, straight sides and corners of two cutouts', () => {
+  for (const d of contactDepths) {
+    checkArcContact({ r: 52 }, { r: 12, corner: [64 - d, 0], rotation: 90 }, d > 0.01);
+    checkArcContact({ size: 56, r: 52 }, { r: 12, corner: [40 + d, 0] }, d > 0.01);
+    checkArcContact({ size: 56, r: 52 }, { size: 16, r: 8, corner: [72 - d, 28], rotation: 180 }, d > 0.01);
+    checkArcContact({ size: 56, r: 52 }, { size: 8, r: 7, corner: radialPoint(52 + d).map(v => v - 8) }, d > 0.01);
+  }
+});
+
+test('partial arcs distinguish containment from material in an empty quadrant or a cutout', () => {
+  for (const size of [undefined, 12]) {
+    checkArcContact({ size: 56, r: 52 }, { size, r: 9, corner: [10, 10] }, false);
+    checkArcContact({ size: 56, r: 52 }, { size, r: 9, corner: [44, 44] }, true);
+  }
+  checkArcContact({ r: 52 }, { r: 9, corner: [3, 0], rotation: 180 }, false);
+  checkArcContact({ r: 52 }, { r: 9, corner: [7, 11] }, true);
+});
+
+test('partial arcs retain the lens between opposite quarters of the same square in either order', () => {
+  // In the common frame the two centres are one diagonal apart. The
+  // intersection has width r(2 - √2), regardless of the square's turn.
+  for (const turn of [4, 18, 26, 31, 51, 110.125]) for (const reverse of [false, true]) {
+    const state = arcPair({ r: 1, corner: [-0.5, -0.5] }, { r: 1, corner: [0.5, 0.5], rotation: 180 }, { turn, reverse });
+    assert.deepEqual(production.build(state).checks.find(c => c.kind === 'overlap')?.pieceIds, state.order, String(turn));
+    const preview = quiltChecks.overlapWith(layout.placedGeometry(state).view(), p => p.id === 'left');
+    assert.deepEqual(preview.pieceIds, ['right']);
+  }
+});
+
+test('a split outline inside a curved patch retains its mean thickness across both arms', () => {
+  // The L has two 10″ arms. The removed quarter disk ends before either
+  // arm, then reaches into both, then covers the whole L.
+  for (const thickness of [0.004, 0.009]) for (const r of [2, 16, 24]) {
+    const points = [[0, 0], [10, 0], [10, thickness], [thickness, thickness], [thickness, 10], [0, 10]];
+    const shapes = [{ id: 'L', type: 'custom', points }, { id: 'path', type: 'drunkardsPath', params: { size: 30, r } }];
+    const pieces = shapes.map(({ id }) => ({ id, shapeId: id, x: 15, y: 15 }));
+    const hit = quiltChecks.overlapWith({ shapes, pieces }, p => p.id === 'L');
+    // At r=16 the surviving arms are about 7.51″ each across a 10√2″ diagonal.
+    assert.deepEqual(hit.pieceIds, thickness === 0.009 && r === 2 ? ['path'] : []);
+  }
+});
+
+test('partial arcs measure the narrow cap shared by opposing cutouts at the exact crossing', () => {
+  // Mirrored cutouts of radius R have a common cap of height
+  // R - sqrt(R² - (d/2)²). R = 2.005 and d = 0.4 give exactly 0.01″.
+  const r = 2.005;
+  for (const distance of [0.39999, 0.4, 0.40001]) {
+    checkArcContact({ size: r, r }, { size: r, r, corner: [distance, 0], rotation: 90 }, distance > 0.4);
+  }
+});
+
+test('a collapsed tangent at the corner of a frame cannot create an overlap', () => {
+  const shapes = [
+    { id: 'a', type: 'drunkardsPath', params: { size: 2, r: 1 } },
+    { id: 'b', type: 'quarterCircle', params: { r: 1.1 } },
+  ];
+  for (const shift of [0, 1, 10, 40]) {
+    const pieces = [{ id: 'a', shapeId: 'a', x: 2 + shift, y: 2 + shift },
+      { id: 'b', shapeId: 'b', x: 1.55 + shift, y: 0.764213562373096 + shift }];
+    assert.deepEqual(quiltChecks.overlapWith({ shapes, pieces }, p => p.id === 'b').pieceIds, []);
+  }
+});
+
+test('partial arcs check the caliper from a cutout endpoint to a clipped sector', () => {
+  // Radius from (0.2, -0.6) to (1, 0) is one inch. Projecting the
+  // sector onto that radius leaves r - 1 between its arc and the corner.
+  for (const r of [1.009999, 1.01, 1.010001]) {
+    checkArcContact({ size: 2, r: 1 }, { r, corner: [0.2, -0.6] }, r > 1.01);
+  }
+});

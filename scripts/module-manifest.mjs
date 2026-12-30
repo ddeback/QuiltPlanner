@@ -22,6 +22,7 @@ const groups = [
     'cut-plan',
     'border-pattern',
     'yardage',
+    'patch-contact',
     'quilt-checks',
     'record-checks',
     'record-values',

@@ -38,6 +38,10 @@ Format 3 stores a mixed grid once. Its cells distinguish a linked copy, a plain 
 4. Cutting chooses a method for each geometric unit. A unit may be pressed in its own rotated frame. Its internal seams and the boundary it presents to adjacent patches must both fit. A pattern too large to print needs precise manual drafting information for certification. Pressed edges establish the centre. Diagonal joins must agree along their full length, including where several short edges meet a longer one. A trim gauge measures the perpendicular cutting width. Yardage uses the larger stock width. Each plain layer must fit that centre or the preceding layer. Pieced bands must also fit their corners, and mitres retain tails for joining. The result is verified, mismatched or unmeasured. A supported measured size supplies assembly, binding and backing. A target search requires a verified fit.
 5. The same slot and order checks protect edits, files and autosaves. Typed dimensions determine the outline. Saved blocks must be readable, including their photographs, before storage. An initial storage failure leaves the saved revision unknown and ordinary edits cannot release the write hold. Replacement retires pending fields and asynchronous work from the outgoing project. A photograph’s encoded bytes outlive temporary display failures.
 
+## Curved seams
+
+Measure a quarter circle and its matching Drunkard’s Path cutout at their placed radii. Apply turns, reflections and scale before checking the common region. Touching at a point, sharing a seam or overlapping by at most 0.01″ is allowed by the contact check. A deeper intersection is reported even if the canvas drawing hides it. Keep the same decision when the drawing order reverses. An overlap warning leaves both patches on the cutting list because the quilter may intend an appliqué.
+
 ## Acceptance checks
 
 - Repeat a resize, export and reopen in both directions. Preserve original size, patch IDs, draft editing and assembly order.

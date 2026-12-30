@@ -1,6 +1,37 @@
 # QuiltPlanner development review
 
-## Architecture changes after 9f1fe3f
+## Partial-curve overlap on development after 9f1fe3f
+
+**Resolved.** Preview, coverage and the production guide now use [the same contact calculation](js/patch-contact.js) for quarter circles and Drunkard’s Path cutouts. Two patches can share a seam or touch at a corner. The guide warns when the overlap is deeper than 0.01″ and retains both cuts for possible appliqué. This change concerns overlap warnings. It does not certify the sewn size of an unsupported curved construction.
+
+The old test used straight chords between drawing vertices. Halfway along a chord on a 52″ radius the error can reach 0.02784″, enough to hide a real overlap or report one on a matching seam. [Quilt checks](js/quilt-checks.js) now pass the placed square, centre and radius into the calculation. Straight edges, arc crossings and extreme points determine the narrowest width. For inward curves, a bound can rule out contact but only an actual separating tangent can establish it. A split concave polygon retains the combined area of its parts outside the cutout.
+
+### Evidence for the fix
+
+| Check | Result |
+| --- | --- |
+| Independent placements after file round-trip | Before the fix, preview and production each missed 48 overlaps and gave 88 false warnings in 568 cases. All 568 now agree with the expected result in both paths. |
+| [Nine permanent regression tests](tests/angled-coverage.test.mjs) | Passed on both sides of the tolerance and at exactly 0.01″. Cases include opposing quarters, matching seams, clipped endpoints, containment, mirrored cutouts, a thin L, reflections, scale changes and reversed drawing order. |
+| Generated placements | All 64,800 cases with calculated expectations passed. Reversing 200,000 random pairs changed no decisions. The latter checks symmetry only. |
+| Independent geometry bounds | GEOS confirmed 2,706 overlaps using inner regions and 2,282 disjoint pairs using outer regions. For the last 12 pairs the outer intersection was at most 0.00975″ wide. All 5,000 classifications agreed. |
+| Existing geometry and editing checks | All 5,400 full-circle and 1,680 mixed circle and arc cases passed. Replaying G01–G06 reproduced none of the original defects. |
+
+### Cutting, assembly and yardage
+
+The [sample matrix](tests/sample-production.test.mjs) used 100%, 125% and 150% sizes, ⅛″, ¼″, ⅜″ and ½″ seams, and all three triangle methods. Both exported result tables matched the previous architecture run byte for byte.
+
+| Fabric settings and scope | Plans passed | Patches | Cut rows | Assembly rows | Fabric purchases |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 40″ usable, 10% waste · all 13 samples, four examples and nine edited layouts | 936 | 202,896 | 15,000 | 1,836 | 2,844 |
+| 20″ usable, 25% waste · 48″ sampler and loose and linked versions of Sawtooth Star and Pinwheel | 180 | 26,676 | 1,728 | 432 | 432 |
+
+An independent calculation reconstructed all 43,032 patches in 204 additional plans at 87.5%, 112.5% and 175%. It confirmed 196 matching finished sizes and eight correct warnings where rounding Patchwork Squares cuts changes the sewn size. All 544 additional cutting combinations, 4,500 stock groups and 17,049 finishing cases passed.
+
+All 268 Node regression tests, type checks, 2,229 Chromium module checks, static checks and release simulations passed. The full application passed 1,008 desktop checks at 1280 px and 497 phone checks at 390 px, including the applicable G07 and G08 workflows. The [system map](ARCHITECTURE.md) covers 97 application modules with zero import cycles. Production reaches 34 modules. The offline cache contains 104 files.
+
+**Timing for drift only.** Production suite 113.1 s, standard matrix alone 55.9 s, narrow stock 20.4 s, independent math 50.6 s, browser modules with type checks 165.8 s, static checks 96.2 s and desktop and phone workflows together 696.8 s.
+
+## Earlier architecture changes after 9f1fe3f
 
 The working tree keeps Format 3. One definition can serve linked cells with independent turns and reflections. The changes address the three architectural problems identified in the review below. The result is a targeted recheck of G01–G08. A new independent 12-dimensional merge review remains outstanding.
 
@@ -17,7 +48,7 @@ The working tree keeps Format 3. One definition can serve linked cells with inde
 | G03 · P1 | [Edits](js/quilt-edits.js), snapping, transfers and [yardage](js/yardage.js) use stored coordinates. The inspector preserves an unchanged axis. | 32 returns and 32 transfers showed no drift in size, backing or batting. [Domain tests](tests/domain-model.test.mjs) retain a real 0.00004″ overhang. [Cutting tests](tests/physical-cuts.test.mjs) distinguish 0.000499″ and 0.000501″ at a backing panel boundary. |
 | G04 · P2 | [Block containment](js/block-math.js) and [border edits](js/borders.js) use physical bounds and the same edge tolerance as the guide. | All 108 excessive circle moves refused, all 36 controls accepted. All 192 scale cases agreed with the expected result. [Border tests](tests/angled-coverage.test.mjs) distinguish both sides of the 0.01″ tolerance. |
 | G05 · P2 | [Stack detection](js/quilt-checks.js) identifies a full circle by its centre and radius. Rotation can still change print direction. | 48 duplicates flagged and 48 controls clear. [The test](tests/angled-coverage.test.mjs) checks both physical cuts after reopening. |
-| G06 · P3 | [Overlap checks](js/quilt-checks.js) measure full circles against circles and polygon edges. They use radial contact against a quarter arc and refine the outline near its ends. | All 720 generated cases agreed with the oracle. [Regression cases](tests/angled-coverage.test.mjs) cover tangencies, concave patches and both sides of a curved seam. |
+| G06 · P3 | [Overlap checks](js/quilt-checks.js) measure full circles against circles and polygon edges. The follow-up above extends the calculation to partial arcs and their endpoints. | All 720 generated cases agreed with the oracle. [Regression cases](tests/angled-coverage.test.mjs) cover tangencies, concave patches and both sides of a curved seam. |
 | G07 · P2 | [Drag reconciliation](js/editor.js) clears a pending snap when Undo removes its target. | [Chromium](tests/browser/sections/canvas.py) verified the original position and Redo. Paste and Duplicate during a free move still let the original patch move. |
 | G08 · P2 | [Selection reconciliation](js/editor.js) removes deleted IDs from both the live and saved selection. Copy leaves the clipboard alone if no patch survives. | [Chromium](tests/browser/sections/canvas.py) verified Escape and continuing a Shift selection after Undo. |
 
@@ -33,7 +64,7 @@ The [system map](ARCHITECTURE.md) covers all 96 application modules. The module 
 
 The broad UI runs exercised 1,008 desktop and 497 phone checks. The initial desktop run caught three regressions and the phone run caught one of the same three. Pasting or duplicating a patch interrupted an unrelated free drag. Typing 0.00004″ at zero made an invisible edit. The fixes limit drag invalidation to its dependencies and round the inspector’s typed destination before computing the exact displacement. The reruns passed all 94 desktop canvas checks and all 44 panel checks at each of the desktop and phone widths. The stored 0.00004″ overhang and the on-point inspector return were rechecked. Only the affected UI sections were rerun on the revised code.
 
-**Limits.** Partial curves against other partial curves still use sampled overlap checks. For a full circle against a quarter arc, the fallback near an endpoint refines chords toward 0.0005″ deviation subject to the 512-segment cap. The PDF checks cover content and geometry in Chromium. Physical print scaling and actual sewing were not tested.
+**Scope of this earlier run.** The follow-up above replaces the sampled checks for partial curves and the chord fallback near arc endpoints. The PDF checks cover content and geometry in Chromium. Physical print scaling and actual sewing were not tested.
 
 **Timing for drift only.** Standard plans 190.7 s, narrow stock 76.8 s, static checks 333.3 s, browser modules 695.2 s and targeted paper output 436.5 s. Desktop UI 2492.4 s, phone UI 1034.1 s, canvas rerun 563.3 s and panel reruns 291.9 s desktop and 207.5 s phone. These are elapsed times on a shared machine. They did not determine acceptance.
 

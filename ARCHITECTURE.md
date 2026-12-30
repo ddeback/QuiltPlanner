@@ -13,7 +13,7 @@ Read [Domain rules](DOMAIN.md) for ownership and invariants, [Project files](QUI
 
 Start with the [module directory by domain aspect](#modules-by-domain-aspect) to locate a change. Use the maps below to find its callers and dependencies. The [runtime diagram](#runtime-and-data-flow) follows a quilt through the application.
 
-**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 96 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
+**An arrow means the source module directly imports the destination module.** These maps show selected paths through the 97 modules in [`js/`](js/). The [page](index.html) loads `app.js`. The [service worker](sw.js) runs separately and caches the page, scripts and styles. The two browser databases hold the active project and the independent My blocks library.
 
 ### Application, editing and storage
 
@@ -122,6 +122,10 @@ flowchart TD
     compound_assembly --> compound_joins["compound-joins.js"]
     draft_assembly --> cut_allocation
     production --> assembly_plan
+    production --> quilt_checks["quilt-checks.js"]
+    quilt_checks --> patch_contact["patch-contact.js"]
+    patch_contact --> geometry["geometry.js"]
+    patch_contact --> measurements["measurements.js"]
     production --> production_cuts["production-cuts.js"]
     production --> guide_materials["guide-materials.js"]
     production --> template_plan["template-plan.js"]
@@ -159,7 +163,7 @@ For example, a wrong strip count starts in `yardage.js`. A correct strip count s
 
 ## Modules by domain aspect
 
-Each module has one primary home below. **Bold module links** identify the 33 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
+Each module has one primary home below. **Bold module links** identify the 34 modules reached from `production.js`, including the entry itself. They calculate a packet from a project snapshot without importing the active store, editor, sample catalogue or browser views. The [test manifest](scripts/module-manifest.mjs) groups files by test environment, so a quilting task can span several of its groups.
 
 [Quilt construction](#quilt-construction) · [Cutting, sewing and purchases](#cutting-sewing-and-purchases) · [Editing and project storage](#editing-and-project-storage) · [Application and example content](#application-and-example-content)
 
@@ -179,6 +183,7 @@ Each module has one primary home below. **Bold module links** identify the 33 mo
 |  | [`compound-joins.js`](js/compound-joins.js) | Build and validate rectangular rows and vertical stacks from local sewing units |
 |  | [`block-construction.js`](js/block-construction.js) | Create sewing units when authoring a block and check their geometry on read and edit |
 |  | **[`quilt-checks.js`](js/quilt-checks.js)** | Detect uncovered areas, overlaps and patches outside the top |
+|  | **[`patch-contact.js`](js/patch-contact.js)** | Measure contact between placed patches using straight sides, disks and circular cutouts |
 | Drafting and reusing blocks | [`draft-units.js`](js/draft-units.js) | Read saved square and triangle units and provide patch poses to the block designer and assembly diagrams |
 |  | [`block-draft.js`](js/block-draft.js) | Convert squares, half-square triangles and hourglasses into editable definitions |
 |  | [`block-studio.js`](js/block-studio.js) | Paint a draft, save a variation or update linked copies |
@@ -322,7 +327,12 @@ A block definition owns local parts and optional sewing units. Each unit referen
 
 **Physical measurements.** [Layout](js/layout.js) resolves the stored coordinates of a selection or a whole design through `placedGeometry`. Its `view()` pairs those positions with the exact top dimensions. A proposed edit can replace one axis without losing the precision of the other. Its `bounds()` can include a complete linked frame. Its `readable()` measures only patches whose outlines survive cleanup at their placed scale. Repeat, the border tools and the finishing estimate use this distinction. [Production cuts](js/production-cuts.js) resolves the placement before calculating cuts and sewn fit and shares it with perimeter and quilt checks.
 
-[Geometry](js/geometry.js) supplies analytic bounds for built-in curves. [Quilt checks](js/quilt-checks.js) use the centre and radius of a full circle for stacking and intersections. A circle against a quarter arc uses radial contact where possible and refined chords near the ends. Two partial curves still use sampled outlines for overlap.
+**Patch overlap.** [Quilt checks](js/quilt-checks.js) use the analytic bounds from [geometry](js/geometry.js) to find pairs that might overlap. Both the placement preview and the production guide use [patch contact](js/patch-contact.js) to measure those pairs. The guide reports a stack separately. A proposed placement also needs to detect a stack against an existing patch.
+
+A quarter circle is the part of its placed square inside a disk. A Drunkard’s Path piece is the part outside the disk at the cutout corner. The contact calculation intersects the square frames, clips straight edges to the circles and includes circle crossings and arc extrema. It checks the narrowest width against 0.01″. The number of vertices used to draw the curves has no role in this test.
+
+For a cutout, a separating tangent keeps a convex region on the fabric side of the circle. The calculation uses the surviving corners and crossings to bound that region. When a single tangent is inconclusive, it narrows the range of possible tangent directions. A relaxed bound can rule out a region. Only contact at an actual tangent can establish overlap. Straight concave outlines can split into several thin parts, so the existing mean thickness check also counts their combined area after subtracting the cutout.
+
 
 [Group edits](js/quilt-edits.js) measure a linked selection from its source positions. [Part conversion](js/block-math.js) transforms only the displacement into local coordinates. Turning about a patch’s centre leaves the exact centre intact. Reflecting a complete hourglass reverses the clockwise order of its four triangles, preserving the first ID and checking the resulting geometry again.
 

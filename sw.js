@@ -79,6 +79,7 @@ const CORE = [
   'js/mixed-grids.js',
   'js/orientation.js',
   'js/paste-preview.js',
+  'js/patch-contact.js',
   'js/patch-library.js',
   'js/pattern-import.js',
   'js/pieced-borders.js',
