@@ -216,7 +216,7 @@
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'stored Format 1 record is never overwritten');
       assert.equal(store().saveStatus().ok, false);
-      assert.equal(store().saveStatus().reason, 'unread');
+      assert.equal(store().saveStatus().reason, 'unsupported');
       assert.equal(store().saveStatus().message, 'The saved quilt has a version Quilt Designer cannot read.');
     } finally {
       await fresh();
@@ -230,7 +230,7 @@
       assert.deepEqual([S().name, S().pieces.length], ['Untitled quilt', 0], 'a blank quilt in memory');
       await changeAndSave();
       assert.deepEqual(await stored(), saved, 'the stored record and fabrics are unchanged');
-      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unread', hold: 'replace', message: NEWER });
+      assert.deepEqual(store().saveStatus(), { ok: false, reason: 'unsupported', hold: 'replace', message: NEWER });
     } finally {
       await fresh();
     }

@@ -139,11 +139,18 @@ test('1,024 linked instances remain one editable grid across a checkerboard fill
   assert.deepEqual(grid(fileOf(swapped)).cells.slice(0, 2), [cells[1], cells[0]]);
 });
 
+test('both readers distinguish an unsupported format from a damaged Format 3 record', () => {
+  const start = sampler();
+  const unsupported = error => error instanceof projectFiles.UnsupportedFormat && Boolean(error.message);
+  assert.throws(() => projectFiles.readProjectFile({ ...fileOf(start), version: 99 }), unsupported);
+  const record = { ...projectFiles.storageRecord(start), version: 99 };
+  assert.throws(() => projectFiles.storedState(record, start.fabrics), unsupported);
+});
+
 test('a damaged placement must not turn into a plausible but incomplete quilt in either reader', () => {
   const start = sampler(), source = fileOf(start);
   const cell = p => grid(p).cells[0];
   const mutations = {
-    'unsupported format': p => { p.version = 2; },
     'missing shapes': p => { delete p.shapes; },
     'duplicate definition': p => p.blocks.push(structuredClone(p.blocks[0])),
     'invalid border': p => { p.layout.borders[0].width = -1; },

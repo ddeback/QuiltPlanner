@@ -121,18 +121,20 @@ def quilt_file(name, points=SQUARE, fabric=COLOUR_FABRIC):
                        "order": ["p1"]})
 
 
-# A plain Open says so in a toast; one that repaired says so in the notice.
-SAYS = """(text) => ['#toast', '#notice-text'].some((sel) => { const el = document.querySelector(sel);
-  return !!el && el.textContent.includes(text); })"""
+# A refusal can toast without changing the project. A repair notice can
+# match the previous quilt's notice until the new file finishes decoding.
+SAYS = """([text, previous]) => document.querySelector('#toast').textContent.includes(text)
+    || (Q.store.projectGeneration() !== previous && document.querySelector('#notice-text')?.textContent.includes(text))"""
 
 
 def open_file(run, text, said):
     """Opens a .quilt file with the Open button's file input, as a quilter does, waits until the toast or the notice
     says `said`, and returns what each says."""
     run.js(CLEAR_TOAST)
+    previous = run.js("() => Q.store.projectGeneration()")
     run.page.set_input_files("#open-input", files=[{"name": "file.quilt", "mimeType": "application/json",
                                                     "buffer": text.encode()}])
-    run.wait_until(SAYS, arg=said)
+    run.wait_until(SAYS, arg=[said, previous])
     return {"toast": run.toast(), "notice": run.notice()}
 
 
@@ -1078,7 +1080,7 @@ def old_tab_left_open(run):
     shown = old.evaluate(QUILT)
     after = new.evaluate(READ_RECORD)
     # Cancelling New quilt leaves the v0.7.1 record intact. Confirming lifts the write hold.
-    run.click("#btn-new")
+    new.locator(".save-banner").get_by_role("button", name="New quilt").click()
     new.wait_for_selector("dialog[open] [value=no]")
     new.click("dialog[open] [value=no]")
     new.wait_for_selector("dialog .confirm-text", state="detached")
@@ -1094,13 +1096,13 @@ def old_tab_left_open(run):
     run.check("storage_reconnect: a v0.7.1 record is held unread with a warning banner without overwriting, the old tab left open "
               "saves nothing, and New quilt asks before lifting the write hold",
               saved_old == {"ok": True} and before == {"version": None, "name": "Saved by v0.7.1"}
-              and status.get("ok") is False and status.get("reason") == "unread"
+              and status.get("ok") is False and status.get("reason") == "unsupported"
               and new_shown["name"] == "Untitled quilt" and bool(new_shown["banner"])
               and held_record == before
               and failed.get("ok") is False and failed.get("reason") == "unavailable"
               and shown["banner"].startswith("This browser isn't letting the quilt save itself")
               and after == before
-              and after_cancel_status.get("ok") is False and after_cancel_status.get("reason") == "unread"
+              and after_cancel_status.get("ok") is False and after_cancel_status.get("reason") == "unsupported"
               and after_cancel_record == before
               and after_confirm_status.get("ok") is True and after_confirm_record.get("version") == 3,
               saved_old=saved_old, before=before, status=status, new_shown=new_shown, held_record=held_record,
@@ -1163,14 +1165,16 @@ def upgrade_without_revision(run, old_url):
     held = new.evaluate(RENAME_AND_SAVE, "Only in memory")
     run.check("storage_reconnect: upgrading IndexedDB preserves the older project without opening or rewriting it",
               upgraded == {**latest, "database": 3} and upgraded["project"]["version"] == 2
-              and shown["name"] == "Untitled quilt" and "couldn't be read" in shown["banner"]
-              and unread.get("reason") == "unread" and held == unread and new.evaluate(READ_AUTOSAVE) == upgraded
+              and shown["name"] == "Untitled quilt" and "Format 3" in shown["banner"] and "Reload" not in shown["banner"]
+              and unread.get("reason") == "unsupported" and held == unread and new.evaluate(READ_AUTOSAVE) == upgraded
               and upgraded["fabrics"] == [COLOUR_FABRIC] and upgraded["project"]["order"] == ["p1"],
               shown=shown, upgraded=upgraded, status=unread, held=held)
 
     fabric = {**COLOUR_FABRIC, "id": "new", "color": "#abcdef"}
     replacement = {"name": "new.quilt", "mimeType": "application/json", "buffer": quilt_file("New tab", fabric=fabric).encode()}
-    new.set_input_files("#open-input", replacement)
+    with new.expect_file_chooser() as chooser:
+        new.locator(".save-banner").get_by_role("button", name="Open file").click()
+    chooser.value.set_files(replacement)
     new.click("dialog[open] [value=no]")
     new.wait_for_function(CONFIRM_GONE)
     run.check("storage_reconnect: canceling Open leaves the unreadable record and palette protected",

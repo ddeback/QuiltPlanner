@@ -21,7 +21,7 @@ function openedProject(data, fabrics, level, repairs) {
   return { quilt, shapes: read.shapes.concat(added), fabrics: read.fabrics, tree: read.tree, added: added.length };
 }
 
-const UNKNOWN_RECORD = 'The saved quilt has a version Quilt Designer cannot read.';
+class UnsupportedFormat extends Error {}
 
 function storedState(project, fabrics) {
   let incomplete;
@@ -34,7 +34,9 @@ function storedState(project, fabrics) {
     incomplete = 'The saved quilt is missing. A blank quilt shows any recovered fabrics.';
   }
   if (!project || !project.quilt) throw new Error('The saved project holds no quilt.');
-  if (!Object.hasOwn(project, 'version') || project.version !== FORMAT) throw new Error(UNKNOWN_RECORD);
+  if (!Object.hasOwn(project, 'version') || project.version !== FORMAT) {
+    throw new UnsupportedFormat('The saved quilt has a version Quilt Designer cannot read.');
+  }
   const repairs = { ...NO_REPAIRS };
   const level = starterLevelOf(project);
   const opened = openedProject(project, fabrics, level, repairs);
@@ -84,7 +86,7 @@ const UNSUPPORTED_FILE = 'This app opens only Format 3 quilt files.';
 // quilt's pictures, change its undo history or queue an autosave.
 function readProjectFile(data) {
   if (!data || data.app !== 'quilt-designer') throw new Error(NOT_A_QUILT_FILE);
-  if (data.version !== FORMAT) throw new Error(UNSUPPORTED_FILE);
+  if (data.version !== FORMAT) throw new UnsupportedFormat(UNSUPPORTED_FILE);
   const repairs = { ...NO_REPAIRS };
   const opened = openedProject(data, data.fabrics, null, repairs);
   return { opened: { ...opened, name: nameOrUntitled(data.name), locked: !!data.locked }, repairs };
@@ -105,4 +107,4 @@ function storageRecord(state) {
   };
 }
 
-export const projectFiles = { storageRecord, storedState, exportProjectFile, readProjectFile, UNSUPPORTED_FILE };
+export const projectFiles = { storageRecord, storedState, exportProjectFile, readProjectFile, UnsupportedFormat, UNSUPPORTED_FILE };

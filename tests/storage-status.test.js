@@ -58,7 +58,8 @@
     { label: 'conflict', message: /another tab.*autosave is paused.*save a quilt file before reloading/i },
     { label: 'blocked', message: /blocking a storage update.*autosave is paused.*save a quilt file.*clos.*tabs.*reload/i },
     { label: 'error', message: /saving failed/i },
-    { label: 'unread', message: "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again." },
+    { label: 'unread', message: /autosave paused.*browser.*reload.*replace/i },
+    { label: 'unsupported', message: /autosave paused.*browser.*format 3.*replace/i },
   ], async ({ label: reason, message }) => {
     const status = { ok: false, reason, message: 'x' };
     const banner = S().bannerText(status);
@@ -79,6 +80,30 @@
     assert.equal(saves, 1);
     assert.equal(S().bannerText({ ok: true }), '');
     S().renderBanner(el, { ok: true }, () => saves++);
+    assert.equal(el.hidden, true);
+  });
+
+  test('startup offers confirmed replacement instead of downloading the blank canvas as a backup', () => {
+    const el = document.createElement('div');
+    const clicks = [];
+    const actions = { newQuilt: () => clicks.push('new'), openFile: () => clicks.push('open') };
+    for (const reason of ['unsupported', 'unread']) {
+      const status = { ok: false, reason, hold: 'replace' };
+      S().renderBanner(el, status, () => clicks.push('save'), actions);
+      assert.equal(el.hidden, false);
+      assert.equal(/reload/i.test(el.textContent), reason === 'unread');
+      assert.ok(!/keep a copy/i.test(el.textContent));
+      const buttons = [...el.querySelectorAll('button')];
+      assert.deepEqual(buttons.map(b => b.textContent), ['New quilt', 'Open file']);
+      buttons.forEach(b => b.click());
+      for (const action of ['Starting a new quilt', 'Opening a file']) {
+        const warning = S().replacementWarning(status, action);
+        assert.ok(warning.includes(action) && /replace.*shapes and fabrics/i.test(warning));
+        assert.ok(!/reload/i.test(warning));
+      }
+    }
+    assert.deepEqual(clicks, ['new', 'open', 'new', 'open']);
+    S().renderBanner(el, { ok: true }, () => {}, actions);
     assert.equal(el.hidden, true);
   });
 

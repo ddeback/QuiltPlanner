@@ -308,8 +308,10 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 
 ## Saving your work
 
-- **Autosave**: work is saved in the browser (IndexedDB) as you go. The Quilt panel shows how much
-  is stored and whether the browser has promised to keep it.
+- **Autosave** saves your work in this browser. The Quilt panel shows how much is stored and
+  whether the browser has promised to keep it. Press **Enter** or leave the name field to save
+  a rename immediately. If you reload while typing, the app also tries to keep the unfinished name
+  for that quilt in the same tab.
 - **Working in two tabs** — If another tab saves first, autosave pauses in this tab to protect
   the newer quilt and its fabrics. Use *Save* to download your local changes before reloading.
   After the 0.8.0 storage upgrade, older versions cannot autosave. Download unsaved work
@@ -323,11 +325,10 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
 - **If the app cannot start**, use **Retry** after checking your connection. During a partial update the last fully installed version remains available offline.
 - **When saving fails** (storage full, private browsing) a banner says so and offers to save a file
   instead.
-- **If your saved quilt can't be read** when the app starts, you get a blank quilt and a banner.
-  Nothing is written over the saved one, so your new changes are not kept in the browser: reload the
-  page to try again, or save a file. **New quilt** and **Open quilt file** ask first, because either
-  one saves over it. A saved quilt or file with a damaged shape or fabric opens repaired instead, and
-  the app tells you what it changed.
+- **If autosave is paused on startup**, the saved quilt stays in your browser. If the banner says
+  the format is unsupported, reloading won't help. To resume saving, choose **New quilt** or
+  **Open file** and confirm replacement. **Cancel** keeps the browser save untouched.
+  **Save quilt file** downloads only the quilt on screen. It cannot recover a quilt that didn't open.
 - **Keeping the data**: the first time you add a photo fabric, the app asks the browser not to
   clear its data.
 - **Undo**: adding, editing, reordering or deleting a fabric can be undone like any other change,

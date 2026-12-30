@@ -2,9 +2,29 @@
 
 import { recordChecks } from './record-checks.js';
 
+// Navigation can end a transaction before its revision check runs. Keep
+// only the pending name in this tab, never a second copy of the quilt.
+function takeReloadName(key, revision) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return;
+    sessionStorage.removeItem(key);
+    if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return;
+    const draft = JSON.parse(raw);
+    if (typeof revision === 'string' && Array.isArray(draft?.revisions) && draft.revisions.includes(revision) &&
+        typeof draft.name === 'string' && draft.name.trim()) return draft.name;
+  } catch {
+    // Tab storage may be disabled or contain malformed data.
+  }
+}
+
 function create(storeOptions, snapshot, onStatus) {
   const { uid } = recordChecks;
   const DB_NAME = storeOptions.dbName || 'quilt-designer';
+  const nameKey = DB_NAME + '.pending-name';
+  // The next load can see the last commit or any write already in flight.
+  // Only revisions belonging to the currently open project are eligible.
+  const namesByRevision = new Map();
   // Versions 1 and 2 wrote without checking a revision. Keep the stores and
   // records intact, but make those tabs' next open fail with VersionError.
   const DB_VERSION = 3;
@@ -87,19 +107,21 @@ function create(storeOptions, snapshot, onStatus) {
   // or any photos. An unfinished read cannot certify a missing legacy token.
   const UNKNOWN = Symbol('revision not read');
   let savedRevision = UNKNOWN;
-  async function tx(names, mode, fn) {
+  async function tx(names, fn, next) {
     const d = await db();
     return new Promise((resolve, reject) => {
-      const t = d.transaction(names, mode);
+      const writing = next !== undefined;
+      const t = d.transaction(names, writing ? 'readwrite' : 'readonly');
       const kv = t.objectStore('kv');
       const revision = kv.get('revision');
-      const writing = mode === 'readwrite';
-      const next = writing && uid('revision');
       t.onabort = () => reject(t.error || new Error('The browser cancelled the save.'));
       t.oncomplete = () => {
         // IndexedDB serializes transactions that write kv. A queued save
         // must see our previous commit, but never the token of an abort.
-        if (writing) savedRevision = next;
+        if (writing) {
+          namesByRevision.delete(savedRevision);
+          savedRevision = next;
+        }
         resolve(revision.result);
       };
       if (!writing) return fn(kv, t);
@@ -161,7 +183,13 @@ function create(storeOptions, snapshot, onStatus) {
     reportFailure(err, reason, 'replace');
   }
 
+  function resetNameTargets() {
+    namesByRevision.clear();
+  }
+
   function resumeWrites() {
+    // New and Open replace the project even if their first save aborts.
+    resetNameTargets();
     if (status.hold === 'reload') return;
     // Explicit replacement can start from an unversioned record. Never
     // adopt an unseen writer's revision when the database becomes available.
@@ -172,10 +200,12 @@ function create(storeOptions, snapshot, onStatus) {
     }
   }
 
-  function write(storeNames, fn) {
+  function write(storeNames, name, fn) {
     if (status.hold) return Promise.resolve(false);
     const revision = libraryRevision, writing = generation;
-    const done = tx(storeNames, 'readwrite', fn).then(
+    const next = uid('revision');
+    namesByRevision.set(next, name);
+    const done = tx(storeNames, fn, next).then(
       () => {
         if (writing === generation) {
           persisted = writing;
@@ -189,6 +219,7 @@ function create(storeOptions, snapshot, onStatus) {
         return true;
       },
       (err) => {
+        namesByRevision.delete(next);
         if (storeNames.includes('fabrics')) rewriteLibrary = true;
         reportFailure(err, err?.name === 'QuotaExceededError' ? 'quota' : 'error');
         return false;
@@ -203,7 +234,7 @@ function create(storeOptions, snapshot, onStatus) {
     try {
       // A second tab can save while this one opens. Read one consistent version.
       let project, fabrics;
-      const revision = await tx(['kv', 'fabrics'], 'readonly', (kv, t) => {
+      const revision = await tx(['kv', 'fabrics'], (kv, t) => {
         project = kv.get('project');
         fabrics = t.objectStore('fabrics').getAll();
       });
@@ -231,7 +262,7 @@ function create(storeOptions, snapshot, onStatus) {
 
   let saveTimer = null;
   function scheduleSave(reason) {
-    if (reason === 'fabrics') return saveProject();
+    if (reason === 'fabrics' || reason === 'name') return saveProject();
     edited();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persist, 400);
@@ -261,7 +292,7 @@ function create(storeOptions, snapshot, onStatus) {
       if (!rewrite) for (const id of dirtyFabrics) changes.set(id, null);
       for (const f of fabrics) if (rewrite || dirtyFabrics.has(f.id)) changes.set(f.id, { ...f });
     }
-    return write(rewrite || changes.size ? ['kv', 'fabrics'] : ['kv'], (kv, t) => {
+    return write(rewrite || changes.size ? ['kv', 'fabrics'] : ['kv'], project.name, (kv, t) => {
       kv.put(project, 'project');
       if (!rewrite && !changes.size) return;
       const fabrics = t.objectStore('fabrics');
@@ -285,6 +316,23 @@ function create(storeOptions, snapshot, onStatus) {
     return saveStatus();
   }
 
+  function flushOnExit(name) {
+    void flushPending();
+    const revisions = [];
+    if (dirty()) {
+      for (const [id, savedName] of namesByRevision) {
+        if (name !== savedName) revisions.push(id);
+      }
+    }
+    try {
+      // A restored page may exit again after Undo or a completed save.
+      if (revisions.length) sessionStorage.setItem(nameKey, JSON.stringify({ name, revisions }));
+      else sessionStorage.removeItem(nameKey);
+    } catch {
+      // The normal IndexedDB write still runs when tab storage is unavailable.
+    }
+  }
+
   // A newer load, New, Open or edit supersedes the read, including during a flush.
   let loadId = 0;
   async function read(prepare, accept) {
@@ -300,22 +348,27 @@ function create(storeOptions, snapshot, onStatus) {
     // pending edits intact until the replacement project is ready.
     const record = await prepare(stored);
     if (superseded()) return null;
+    const name = takeReloadName(nameKey, stored.revision);
     clearTimeout(saveTimer);
     saveTimer = null;
     if (stored.ok) {
       savedRevision = stored.revision;
+      resetNameTargets();
       dirtyFabrics.clear();
       rewriteLibrary = false;
       persisted = generation;
       // Keep the revision for a confirmed replacement, but never announce a
       // successful load or allow a subscriber to write a partial snapshot.
       if (record.incomplete) holdWrites(record.incomplete, 'incomplete');
-      else if (record.ok) setSaveStatus({ ok: true });
+      else if (record.ok) {
+        if (record.opened && typeof savedRevision === 'string') namesByRevision.set(savedRevision, record.opened.name);
+        setSaveStatus({ ok: true });
+      }
     }
-    if (!superseded()) accept(record);
+    if (!superseded()) accept(record, name);
   }
 
-  return { read, holdWrites, resumeWrites, scheduleSave, saveProject, markFabric, editGeneration: () => generation,
-    closeDatabase, saveStatus, saveNow, flushPending, onPending };
+  return { read, holdWrites, resumeWrites, resetNameTargets, scheduleSave, saveProject, markFabric, editGeneration: () => generation,
+    closeDatabase, saveStatus, saveNow, flushPending, flushOnExit, onPending };
 }
 export const projectPersistence = { create };

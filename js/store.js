@@ -141,11 +141,12 @@ function commit(reason = 'change') {
 function restore(result) {
   if (!result.applied) return result;
   const { name, quilt, blocks, layout, order, shapes, fabrics } = result.entry;
+  if (!result.renameOnly && name !== state.name) persistence.resetNameTargets();
   state.name = name;
   state.quilt = quilt;
   putTree({ blocks, layout, order }, shapes, fabrics);
   state[DESIGN_REVISION]++;
-  scheduleSave();
+  scheduleSave(result.renameOnly ? 'name' : undefined);
   emit('history');
   return { applied: true };
 }
@@ -211,20 +212,25 @@ function openBlankQuilt(keepLibrary) {
 
 const load = () => persistence.read(prepareRecord, openRecord);
 
-function openRecord(record) {
+function openRecord(record, pendingName) {
   if (record.empty) return newProject(true);
+  let renamed = false;
   try {
     if (!record.ok) throw record.error;
     putOpened(record.opened);
+    if (!record.incomplete && pendingName && pendingName !== state.name) {
+      state.name = pendingName;
+      renamed = true;
+    }
     repairsAtOpen = record.repairs;
     shapesAddedAtOpen = record.shapesAdded;
     isLevelBehindAtOpen = record.isLevelBehind;
   } catch (error) {
     // Keep storage protected even if deriving the visible layout fails.
-    holdWrites(error);
+    holdWrites(error, error instanceof projectFiles.UnsupportedFormat ? 'unsupported' : 'unread');
     openBlankQuilt(true);
   }
-  if (!record.incomplete && (wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
+  if (!record.incomplete && (renamed || wasRepaired(repairsAtOpen) || isLevelBehindAtOpen)) {
     saveProject({ rewriteFabrics: wasRepaired(repairsAtOpen) });
   }
   resetHistory();
@@ -285,6 +291,8 @@ function applyDesign(change, prepare) {
     // A command's layout flag can refuse an edit early. Only its prepared
     // geometry can establish that the lock permits the change.
     if (state.locked && !history.permits(prepared.project)) return { applied: false, reason: 'locked' };
+    // A name supplied with a design (e.g. laying a sample) belongs to that design.
+    if (prepared.project.name !== state.name) persistence.resetNameTargets();
     putPrepared(prepared.project);
     commit(prepared.changesLibrary ? 'shapes' : 'quilt');
   }
@@ -394,6 +402,7 @@ export const store = {
   newProject,
   saveNow: persistence.saveNow,
   flushPending: persistence.flushPending,
+  flushOnExit: () => persistence.flushOnExit(state.name),
   onPending: persistence.onPending,
   saveStatus: persistence.saveStatus,
   lastRepairs,

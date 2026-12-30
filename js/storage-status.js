@@ -34,11 +34,16 @@ function bannerText(status) {
   if (status.reason === 'incomplete') {
     return `${status.message} Autosave is paused until you confirm New or Open.`;
   }
+  if (status.reason === 'unsupported') {
+    return 'Autosave paused. The quilt saved in this browser isn’t in Format 3. Start a new quilt or open a Format 3 file to replace it and resume saving.';
+  }
   if (status.reason === 'unread') {
-    return "Your saved quilt couldn't be read, so changes aren't saved in this browser. Reload the page to try again.";
+    return 'Autosave paused. The quilt saved in this browser couldn’t be opened. Reload to retry, or start a new quilt or open a file to replace it.';
   }
   return "Saving failed, so your latest changes aren't saved in this browser.";
 }
+
+const needsNewOrOpen = ({ reason }) => reason === 'unsupported' || reason === 'unread';
 
 // Both actions can release a hold on browser writes. Warn before either
 // replaces a saved quilt or the last surviving copy of its library.
@@ -47,22 +52,39 @@ function replacementWarning(status, action) {
   if (status.reason === 'incomplete') {
     return `${status.message} ${action} replaces the saved data in this browser. Save a quilt file first to keep the recovered work.`;
   }
+  if (needsNewOrOpen(status)) {
+    return `${action} will replace the quilt saved in this browser, including its shapes and fabrics. Any unsaved work on screen will also be lost. This cannot be undone.`;
+  }
   return `Your saved quilt couldn't be read. ${action} can replace it, including its shapes and fabrics. Reload the page to try reading it again.`;
 }
 
-function renderBanner(el, status, onSave) {
+function renderBanner(el, status, onSave, recovery) {
   const text = bannerText(status);
   el.hidden = !text;
+  el.replaceChildren();
   if (!text) return;
-  el.textContent = '';
   const msg = document.createElement('span');
-  msg.textContent = status.reason === 'conflict' || status.reason === 'blocked' ? text : `${text} Save a quilt file to keep a copy.`;
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'btn primary';
-  btn.textContent = 'Save quilt file';
-  btn.onclick = onSave;
-  el.append(msg, btn);
+  msg.textContent = text;
+  el.append(msg);
+  function button(label, action, className = 'btn') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = className;
+    btn.textContent = label;
+    btn.onclick = action;
+    return btn;
+  }
+  // Save can only download the visible canvas, never the unread browser record.
+  if (needsNewOrOpen(status)) {
+    if (!recovery) return;
+    const actions = document.createElement('div');
+    actions.className = 'save-actions';
+    actions.append(button('New quilt', recovery.newQuilt), button('Open file', recovery.openFile));
+    el.append(actions);
+    return;
+  }
+  if (status.reason !== 'conflict' && status.reason !== 'blocked') msg.textContent += ' Save a quilt file to keep a copy.';
+  el.append(button('Save quilt file', onSave, 'btn primary'));
 }
 
 // Ask once, the first time the user adds a photo fabric: that's when losing data starts to hurt.
@@ -143,7 +165,7 @@ const safeMemory = {
 
 // Call after the store has loaded, so the starting fabrics are known. The banner goes first in its container: a
 // failed save outranks anything shown beside it.
-function init({ save, container = document.body, store = storeApi, storage = navigator.storage, memory = safeMemory } = {}) {
+function init({ save, recovery, container = document.body, store = storeApi, storage = navigator.storage, memory = safeMemory } = {}) {
   const banner = document.createElement('div');
   banner.className = 'save-banner';
   banner.setAttribute('role', 'alert');
@@ -153,11 +175,11 @@ function init({ save, container = document.body, store = storeApi, storage = nav
   const status = () => saveStatusOf(store);
   let fabrics = store.state.fabrics;
   const maybeAsk = makePersistAsker({ storage, memory, initialFabrics: fabrics });
-  renderBanner(banner, status(), save);
+  renderBanner(banner, status(), save, recovery);
   store.onPending?.(() => fillStorageLine(document.getElementById('storage-line'), storage, store));
   store.subscribe((reason) => {
     if (reason === 'save-status') {
-      renderBanner(banner, status(), save);
+      renderBanner(banner, status(), save, recovery);
       // app.js does not redraw the quilt panel for this notice, so a storage line showing there is updated here.
       fillStorageLine(document.getElementById('storage-line'), storage, store);
     } else if (reason === 'fabrics' || reason === 'load' || fabrics !== store.state.fabrics) {

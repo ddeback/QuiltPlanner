@@ -634,12 +634,19 @@ function initToolbar() {
   editor.onValueViewChange = followValueView;
 
   const name = $('#project-name');
-  let nameProject = store.projectGeneration();
-  name.addEventListener('focus', () => { nameProject = store.projectGeneration(); });
-  name.addEventListener('change', () => {
+  let nameProject;
+  name.addEventListener('input', () => { nameProject = store.projectGeneration(); });
+  function commitName() {
     if (nameProject === store.projectGeneration()) store.rename(name.value);
-  });
+    nameProject = undefined;
+  }
+  name.addEventListener('change', commitName);
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
+  window.addEventListener('pagehide', () => {
+    // Reload can skip the focused input's change event.
+    commitName();
+    store.flushOnExit();
+  });
 
   $('#btn-zoom-in').addEventListener('click', editor.zoomIn);
   $('#btn-zoom-out').addEventListener('click', editor.zoomOut);
@@ -894,11 +901,14 @@ export async function boot() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) void store.flushPending();
   });
-  window.addEventListener('pagehide', () => { void store.flushPending(); });
   initToolbar();
   initKeyboard();
   document.body.inert = false;
-  storageStatus.init({ save: () => $('#btn-save').click(), container: $('.stage-notes') });
+  storageStatus.init({
+    container: $('.stage-notes'),
+    save: () => $('#btn-save').click(),
+    recovery: { newQuilt: () => $('#btn-new').click(), openFile: () => $('#btn-open').click() },
+  });
   const started = openingNotes();
   if (started) noticeAfterOpen(started);
   refresh('load');

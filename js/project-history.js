@@ -120,10 +120,12 @@ function create(state) {
       layout: next.layout,
       order: next.order,
     };
-    if (!samePiecesAndLibraries(next, lastEntry)) pieceOrLibraryEdits++;
+    const designChanged = !samePiecesAndLibraries(next, lastEntry);
+    if (designChanged) pieceOrLibraryEdits++;
+    const renameOnly = next.name !== lastEntry.name && !designChanged && sameValue(next.quilt, lastEntry.quilt);
     to.push(lastEntry);
     lastEntry = from.pop();
-    return { applied: true, entry };
+    return { applied: true, entry, renameOnly };
   }
 
   return {

@@ -57,6 +57,20 @@
     assert.deepEqual(store().saveStatus(), { ok: true });
   });
 
+  storeTest('rename, undo and redo each start one project write without waiting for a flush', async () => {
+    await fresh();
+    const original = S().name;
+    for (const [edit, name] of [
+      [() => store().rename('  Blue sky  '), 'Blue sky'],
+      [() => store().undo(), original],
+      [() => store().redo(), 'Blue sky'],
+    ]) {
+      const { written, transactions } = await writesDuring(edit);
+      assert.deepEqual(transactions, [['kv']]);
+      assert.equal(written.project.name, name);
+    }
+  });
+
   storeTest('store: loading immediately after resizing Pinwheel from 40″ to 55″ saves the resize first', async () => {
     await fresh();
     store().importProjectFile(JSON.stringify(Q.sampleQuiltFiles.files.pinwheel));
