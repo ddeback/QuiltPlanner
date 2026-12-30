@@ -7,24 +7,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
-### Changed
+## [0.8.0] - 2026-12-30
 
-- **Breaking change.** Project files, saved blocks and browser records now use [Format 3](QUILT_FORMAT.md). This build has no importer or converter for older projects. Keep those projects with the version that created them.
-- Blocks retain their patch relationships, sewing units and frame layers when resized or reused. The guide lists the joins for recognized compound units and shows how to place directional border cuts.
-- Finished sizes, binding and backing use the measured top through every border layer. Where the sewing plan cannot establish a size, the guide flags the uncertainty.
-
-### Fixed
-
-- Finished-size checks now catch shifted stitch-and-flip corners and short template seams. The block library and cutting guide flag sizes the planner cannot verify.
-- Nearly square rectangles keep both cutting dimensions. Angled strips use the trimmed width to count slices and the full strip height to calculate yardage. Recheck completion ticks on affected rows saved by earlier development builds.
-- Pieced borders retain fractional repeat widths. Drafted block charts show the cut reference and print direction for each placement, including on a picture-free printout.
-- A layout lock protects swapped cells even when a part ID matches a project field. Assembly distinguishes unassigned fabric from a fabric named by the ID `null` and reserves user-entered block names before numbering duplicates.
-- Linking a Snowball beside a triangle unit preserves its corner cuts and fabric purchases. Removing one block design keeps unrelated grid placements intact.
-- Opening a quilt retires the previous project's controls. A failed photo preview preserves the source image, and the guide waits for the current pictures before printing.
-
-## [0.8.0] - 2026-12-26
-
-**Before updating**, download unsaved work in older tabs and close them. The browser upgrades the project database in place. Older tabs can still download a quilt file but can no longer autosave after the upgrade. The .quilt file format stays at version 2.
+**Before updating, save your work in every older tab and close it.** Version 0.8.0 opens only [Format 3](QUILT_FORMAT.md) quilts, saved blocks and browser records. It cannot convert earlier files. Keep a copy of the [previous version](https://github.com/ddeback/QuiltPlanner/tree/v0.7.8) for Format 2 projects. Opening 0.8.0 upgrades browser storage at that address and stops older tabs from autosaving. If a browser record cannot be read, autosave pauses until you confirm that you want to replace it.
 
 ### Added
 
@@ -32,13 +17,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Find a finished size by adjusting sashing, border widths or block counts. Preview fabric changes before applying a layout.
 - Place a larger feature block across several grid cells and sew the quilt in sections. A framed block inside a second frame now gives the verified strip sequence from the inside out.
 - Build pieced borders and follow their repeat diagrams in the assembly guide.
-
 - Jump to shopping, cutting and assembly on phones. The cutting counter stays visible while scrolling.
 - Follow row diagrams in the guide and on paper. Tumbling Cubes includes a larger block diagram for matching the diagonals.
-
 - Block library with 12 sample blocks, cutting lists, suggested positions, local saved blocks and import from a second quilt.
 - A mixed sampler and a Tumbling Cubes quilt with printable sewing diagrams. The cube illusion uses half-square triangles and plain squares in straight rows.
-- Join equal-size linked blocks in one grid, with optional sashing and cornerstones. Copies of each design keep their links. Older Format 2 readers see the component grids.
+- Join equal-size linked blocks in one grid, with optional sashing and cornerstones. Copies of each design keep their links.
 - Download the [44″ or 48″ sampler](examples/SAMPLER-48.md) with a 4″ border. The 48″ version adds 2″ sashing and cornerstones.
 - Fabric requirements pair swatches with quantities and uses. Printed guides repeat the triangle method and label cuts to match their destinations. Supporting browsers number the pages.
 - The printable cutting guide includes an assembly plan with unfinished size checks and a breakdown of shared cuts by block and fabric.
@@ -50,13 +33,25 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Blocks retain their patch relationships, sewing units and frame layers when resized or reused. The guide lists the joins for recognized compound units and shows how to place directional border cuts.
+- Finished sizes, binding and backing use the measured top through every border layer. Where the sewing plan cannot establish a size, the guide flags the uncertainty.
 - The app uses native JavaScript modules. The editor, printed guide and shopping list share the production calculation. The [system map](ARCHITECTURE.md#system-map) groups modules by quilting task.
 - The offline installer verifies every script and stylesheet before replacing the working release.
 - Grouped browser tests by task and shared the setup for repeated cases. The sample production suite cross-checks cuts, strips, purchases, assembly and finishing across sizes and seams.
-- Retired the all-square pixel interpretation from the block library and example downloads. Saved quilts remain editable. The traditional diamond sample and the half-square triangle example remain available.
+- Retired the all-square pixel interpretation from the block library and example downloads. The traditional diamond sample and the half-square triangle example remain available.
 
 ### Fixed
 
+- Overlap warnings now use the placed radius of quarter circles and Drunkard’s Path cutouts. A shared seam stays clear when a patch turns or flips.
+- A rotated copy of a circle is recognized as a duplicate. Moving a grid away and back keeps its original backing and batting requirements.
+- Equivalent templates give consistent grain directions and purchases. The guide identifies bias edges on wedge pieces even after a turn or reflection.
+- Undo during a drag or selection clears deleted snap targets and patches.
+- Finished-size checks now catch shifted stitch-and-flip corners and short template seams. The block library and cutting guide flag sizes the planner cannot verify.
+- Nearly square rectangles keep both cutting dimensions. Angled strips use the trimmed width to count slices and the full strip height to calculate yardage. Recheck completion ticks on affected rows saved by earlier development builds.
+- Pieced borders retain fractional repeat widths. Drafted block charts show the cut reference and print direction for each placement, including on a picture-free printout.
+- A layout lock protects swapped cells even when a part ID matches a project field. Assembly distinguishes unassigned fabric from a fabric named by the ID `null` and reserves user-entered block names before numbering duplicates.
+- Linking a Snowball beside a triangle unit preserves its corner cuts and fabric purchases. Removing one block design keeps unrelated grid placements intact.
+- Opening a quilt retires the previous project's controls. A failed photo preview preserves the source image, and the guide waits for the current pictures before printing.
 - Open reports damaged fabric pictures and marks their swatches grey. Block import refuses a file that needs repair. Picture and PDF exports identify an unavailable print instead of silently substituting a color.
 - Reapplying a saved block restores its overlapping pieces in their saved order without disturbing neighboring layers.
 - A stale tab can no longer overwrite a newer autosave. A blocked upgrade holds writes until reload, and a stale removal confirmation cannot delete a different saved block.
@@ -66,7 +61,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Limit Clear ticks to the current cutting rows and allow Undo clear while the guide stays open, until the next tick change.
 - Separate top, backing and binding allowances. Show the binding cuts before adding the squaring allowance.
 - Identify the border sides by cutting label and sewing order and give measurements before trimming.
-
 - Compare rounded cuts against the planned span even when adjacent rows match. Use the sewn size for a verified uniform grid, including finishing supplies.
 - Preserve the assembly rows of resized mixed samplers while rejecting actual holes, unreadable patches and overlaps.
 - Let blocks with only floating-point differences in size share a grid, including after saving and reopening.
@@ -75,7 +69,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Use the fabric key to distinguish identically named fabrics in sashing, cornerstones and borders.
 - Start saving standalone fabric edits immediately so a quick reload keeps new solids, renamed fabrics and uploaded prints.
 - Show precise trim targets for resized patches, square up pressed triangle units and mark Y-seams at the seam-line intersections.
-
 - A paste with missing dependencies now leaves the destination unchanged. Conflicting shape, fabric and block IDs no longer cause partial transfers or substitute a different print.
 - Edits publish the library and layout together and save both in one browser transaction. Undo and redo preserve the original print even when another image reuses its ID.
 

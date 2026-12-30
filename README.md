@@ -20,8 +20,18 @@ static files directly. Your quilts and fabric photos stay in your browser and in
 1. Open [Quilt Designer](https://ddeback.github.io/QuiltPlanner/) in Chrome, Edge, Firefox or Safari.
 2. Pick a shape from the library, open a sample quilt, or choose **Import pattern**.
 
-To try a development checkout, run `python3 -m http.server 8000` in the repository and open
-[localhost](http://localhost:8000/). Browsers restrict module imports from local `file://` URLs.
+GitHub Pages publishes `main`. To run the latest work on a second machine, use a separate
+checkout of `development` and serve it over HTTP.
+
+```sh
+git clone --branch development https://github.com/ddeback/QuiltPlanner.git QuiltPlanner-dev
+cd QuiltPlanner-dev
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open [localhost](http://localhost:8000/). To update that checkout, run
+`git pull --ff-only origin development` in `QuiltPlanner-dev` and reload the page.
+Browsers restrict module imports from local `file://` URLs.
 Use HTTPS or localhost for installation and offline use. A project saved in one site’s browser
 storage is separate from the project at another address.
 
@@ -304,7 +314,7 @@ The in-app **Tips & shortcuts** dialog (the `?` button) lists the same keys and 
   the newer quilt and its fabrics. Use *Save* to download your local changes before reloading.
   After the 0.8.0 storage upgrade, older versions cannot autosave. Download unsaved work
   from those tabs before closing them. If the upgrade was blocked, reload the new tab to retry.
-- **Save to a file** — *Save* downloads a `.quilt` file. This development build accepts
+- **Save to a file** — *Save* downloads a `.quilt` file. Version 0.8.0 accepts
   **Format 3 only**, including My blocks and browser saves. It does not convert earlier files.
   Keep backups of any earlier work. If a browser record cannot be read, autosave stays
   paused until you explicitly replace it. See the [project format](QUILT_FORMAT.md) and
